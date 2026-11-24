@@ -168,12 +168,166 @@ The page already uses `SyncTestWorker` for its sync-server check (`network.py:13
 
 The eventual repair should keep connection/schema/migration rules in the existing core services, introduce one asynchronous setup controller/worker interface, and leave `NetworkPage` responsible only for input, progress, and result presentation. No replacement database implementation is needed.
 
+## Oversized responsibility-cluster map
+
+The inventory has ten files at or above 1,000 lines. The tables below classify responsibilities because of concrete entry points, state coupling, service/worker boundaries, and tests—not because a line threshold proves a defect. “Natural seams” are evidence for later design; they are not automatic extraction instructions.
+
+<!-- task-3-cluster:cbpos/ui/dialogs/product_editor.py:start -->
+### Product Editor (`cbpos/ui/dialogs/product_editor.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | `InventoryView.open_add_dialog()` and `open_edit_dialog()` construct one modal. It coordinates general identity, inventory/pricing/unit/serial settings, bundle composition, image selection, warranty policy/preview, the aggregate save, and explicit stock/cost adjustment actions (`product_editor.py:65-141`, `143-860`, `892-1287`). |
+| Owned state | One refreshed `product`, optimistic `loaded_version`, image path, category/supplier collections, and cross-tab widgets. Item type, weighted state, feature flags, and selected policies enable or constrain fields in other tabs. |
+| Service / worker dependencies | `InventoryService` owns create/update/concurrency, stock and cost; category, supplier, unit, warranty, auth/permission, config, and feature services supply choices and gates. No worker seam exists; constructor loaders and save run synchronously. |
+| Representative test surfaces | `test_auto_generate_barcodes.py`, `test_product_editor_price_fields.py`, `test_product_editor_inventory_responsive.py`, `test_warranty_ui.py`, `test_feature_gating_ui.py`, `test_unit_conversion_ui.py`, plus inventory-service concurrency/cost domain tests. |
+| Shared mutable state | The same product/version and item-type choices feed inventory, composition, conversion, serial, and warranty validation before one save. A post-save stock/cost adjustment targets that same persisted identity. |
+| Natural seams | Choice/data loading; each tab’s presentation and local validation; image handling; warranty preview; the aggregate form-to-command mapper. These can be tested independently without inventing new domain services. |
+| Do not split | Keep one optimistic product mutation and domain validation path in `InventoryService`; do not let tab presenters commit partial product state, duplicate feature rules, or separate item-type constraints from the aggregate save. |
+
+<!-- task-3-cluster:cbpos/ui/dialogs/product_editor.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/admin_tools_view.py:start -->
+### Admin Tools (`cbpos/ui/views/admin_tools_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Eager Settings destination with four orchestration groups: update check/header; database info, integrity, catalog reload and path actions; error-log filter/page/detail/export/clear; printer/drawer/scanner diagnostics (`admin_tools_view.py:85-149`, `153-694`, `698-1116`). |
+| Owned state | Current log result/page selection, database/status labels, scanner keystroke buffer/timing, and printer/drawer/integrity/catalog worker references plus timeout presentation state. `showEvent()` refreshes database, logs, and saved printer configuration. |
+| Service / worker dependencies | `ConfigService`, `ErrorLogService`, `MaintenanceService`, `HardwareTestService`; shared integrity/catalog/printer/drawer workers; shared update controller and hardware feedback mapper. |
+| Representative test surfaces | `test_admin_tools_integrity_check_button.py`, `test_admin_tools_reload_catalog.py`, `test_admin_tools_improvements.py`, `test_admin_tools_hardware_config_hint.py`, `test_hardware_test_feedback.py`, `test_worker_rerun.py`, and trilingual/table-format tests. |
+| Shared mutable state | Tab-local state is mostly independent, but worker references, buttons, status labels, and timeout callbacks jointly define each operation’s single in-flight lifecycle. Refresh-on-show reads saved—not unsaved Hardware-page—configuration. |
+| Natural seams | Database diagnostics, log browser, and hardware diagnostics are separate tab presenters; update checking already delegates to the shared controller. |
+| Do not split | Preserve one terminal-result owner per worker attempt; do not duplicate hardware probing/feedback or update logic. A timeout must not release the action while the originating worker is still live (`U0-SETTINGS-001`). |
+
+<!-- task-3-cluster:cbpos/ui/views/admin_tools_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/credit_book_view.py:start -->
+### Credit Book (`cbpos/ui/views/credit_book_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Lazy Management destination. It owns customer list/search/context navigation; selected-customer header/actions; date presets and ledger reload; range/closing-balance explanation; payment, statement, balance/points adjustment, and customer edit/add dialogs (`credit_book_view.py:67-93`, `99-842`, `846-1187`). |
+| Owned state | `selected_customer`, list/detail stack position, `_showing_all_dates`, active date range/preset, current rows, and displayed opening/closing balance context. |
+| Service / worker dependencies | `CustomerService`, `CustomerCreditService`, config and formatting helpers; dialogs delegate payment/credit/loyalty/customer mutations. No long-running worker seam is currently owned here. |
+| Representative test surfaces | Context-menu/open-shortcut, loyalty display/adjustment, ledger All/range-hint, empty-state, formatting/alignment, translation, and UI-attribute tests under `tests/ui/customers/` and `tests/ui/shell/`. |
+| Shared mutable state | The selected customer drives header, actions, date filter, ledger and statement. Visible-range totals must remain distinguishable from the customer’s full balance. |
+| Natural seams | Customer list presenter; selected-customer/ledger presenter; mutation/dialog launchers. The date-range model is a shared contract between ledger query, hint and summary. |
+| Do not split | Do not let a visual subview invent balances or ledger semantics; retain service-owned credit mutations and keep full-balance versus filtered-range reconciliation explicit. |
+
+<!-- task-3-cluster:cbpos/ui/views/credit_book_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/document_view.py:start -->
+### Document Browser (`cbpos/ui/views/document_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Lazy Management destination and direct Sales-menu route. It owns filters/pagination; list selection and master-detail rendering; status/action eligibility; correlated asynchronous reprint feedback; refund, proforma conversion, void and transfer workflows (`document_view.py:93-111`, `113-885`, `887-1215`). |
+| Owned state | `current_doc`, page/total count, detail-panel selection, and the current reprint job ID plus document labels used to associate one global print result with its initiating action. |
+| Service / worker dependencies | `DocumentBrowserService`, sale/refund/proforma/transaction/user/tax/config services; `PrintWorker` and receipt builders/reprint service; permission override helpers and dialogs. |
+| Representative test surfaces | Document layout/refund/void/transfer, derived-status guards, correlated print-job lifetime, no-printer/timing, proforma naming, unit-conversion row coherence, translation/status-pill and table-format tests. |
+| Shared mutable state | The selected detached document snapshot determines detail content and which actions are legal. Reprint state must remain correlated even if selection changes while a job is in flight. |
+| Natural seams | Query/filter/page model; detail renderer; action-policy presenter; print-job adapter; individual mutation launchers. |
+| Do not split | Keep status-derived action guards consistent with the displayed snapshot and domain service checks; retain print job correlation and never let a stale/global result claim success for another document. |
+
+<!-- task-3-cluster:cbpos/ui/views/document_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/purchase_view.py:start -->
+### Purchasing (`cbpos/ui/views/purchase_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Lazy Management destination with supplier management, GRN composition/PO prefill/receipt, GRN history, supplier payables, and feature/activation orchestration (`purchase_view.py:320-2038`; detailed line map in `issues/purchasing_issues.md`). |
+| Owned state | Current user; supplier/history/payable models and selections; editable GRN rows, supplier/reference/date, linked PO, totals and unit-conversion column schema; active payable supplier/date range. |
+| Service / worker dependencies | Supplier, product, inventory, purchase-order, purchase, and supplier-payable services plus permission override and dialogs. Database-backed loads and `PurchaseService.receive_goods()` currently have no worker boundary (`U0-PURCHASE-001`). |
+| Representative test surfaces | Supplier CRUD/read-only, GRN integrity/discrepancy/product search/history, payable range/negative balances, reorder→GRN prefill, unit conversion, permission override and empty-state tests. |
+| Shared mutable state | One GRN grid combines unit-conversion snapshots, PO discrepancy, supplier/date/reference and authoritative totals. Feature-mode rebuilds must preserve or explicitly discard user-entered rows. |
+| Natural seams | Supplier list/editor; GRN command builder/presenter; history browser; payable list/ledger; feature-schema adapter. |
+| Do not split | `PurchaseService.receive_goods()` remains the atomic stock/AVCO/payable/document transaction; workers receive immutable `GrnRequest` data, and UI presenters must not recreate conversion, discrepancy or payable rules. |
+
+<!-- task-3-cluster:cbpos/ui/views/purchase_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/sales_view.py:start -->
+### Sales (`cbpos/ui/views/sales_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Eager primary POS view owning screen/layout lifecycle; barcode/scale/search; cart rendering and mutation; autosave/recovery; customer state; checkout/finalization; held bills/session/multi-order state; operational dialogs; print/cash-drawer feedback (`sales_view.py:89-2530`; detailed line map in `issues/sales_issues.md`). |
+| Owned state | User/session, `CartService` cart and selected customer, search mode/input, autosave generation/timers/worker/retry state, current order, undo state, and in-flight checkout/dialog/feedback coordination. |
+| Service / worker dependencies | Cart, autosave, customer, product, payment, transaction, tax, shift, suspended-bill, receipt/print/peripheral, serial/warranty and feature/config services; autocomplete/autosave workers and global print signals. |
+| Representative test surfaces | Checkout/Quick Pay/error tests; autosave/recovery/concurrency/lifecycle; barcode/scale/search/focus; cart mutation/permission/serial/discount; customer-state, printer/drawer, price-board, shift, layout, trilingual and theme tests. |
+| Shared mutable state | Cart, customer, autosave generation and order identity cross nearly every cluster. Checkout success must invalidate the exact autosave generation only after the atomic sale succeeds; cancellation/failure must preserve recoverable state. |
+| Natural seams | Input adapter; cart presenter; autosave controller; checkout command/result controller; session/order controller; operational action launchers. Existing services already own most business rules. |
+| Do not split | Preserve one cart/customer/order truth, autosave CAS ordering, and `TransactionService.process_sale()` atomicity. Any async checkout must pass immutable data and return detached results without moving receipt/peripheral ordering into the worker (`U0-SALES-001`). |
+
+<!-- task-3-cluster:cbpos/ui/views/sales_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/settings_pages/network.py:start -->
+### Network Settings (`cbpos/ui/views/settings_pages/network.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Eager Settings config page with form load/validate/save; standalone/network DB-mode guidance and switching; connection/schema/create/upgrade/migration workflows; main/terminal sync mode, pairing, connection test and terminal registry management (`network.py:42-1576`). |
+| Owned state | Settings form values and mode-dependent cards; pending DB-mode confirmation/config summary; sync-test worker/button state; paired-main and registered-terminal presentation. Credentials remain input/config data, not evidence output. |
+| Service / worker dependencies | Config/auth/database setup, schema migration, data migration, sync-terminal and theme services; SQLAlchemy/Alembic adapters; `SyncTestWorker` for only the sync-server check. |
+| Representative test surfaces | LAN-sync/runtime i18n, mode icon, terminal ID validation/normalization, settings package/reset/form alignment, pairing cards and contextual help tests. Blocking PostgreSQL setup paths lack focused worker/liveness tests. |
+| Shared mutable state | DB mode, PostgreSQL config and schema-owner decisions feed validation, summary, migration and final restart/switch behavior. Terminal mode, identity, pairing and registry actions share current sync configuration. |
+| Natural seams | Settings form adapter; database setup command/controller; terminal pairing controller; terminal registry presenter; local guidance. Core services already own schema/migration rules. |
+| Do not split | Keep schema inspection/create/stamp/upgrade/migration ordering behind one service/controller boundary, never expose/log credentials, and allow only one operation with one terminal result. Moving blocking work off-thread must not duplicate database logic (`U0-SETTINGS-002`). |
+
+<!-- task-3-cluster:cbpos/ui/views/settings_pages/network.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/stock_take_view.py:start -->
+### Stock Take (`cbpos/ui/views/stock_take_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Lazy Management destination with item model/count editor; new-count product/category/barcode entry; draft/finalize/approve/void lifecycle; variance totals; history/open/resume/discard/context actions; translation/theme repaint (`stock_take_view.py:85-316`, `319-1226`). |
+| Owned state | `current_stock_count`, actor, item model/edit focus, category/note inputs, `_net_meaning`, selected tab/history row, and visible totals/action state. |
+| Service / worker dependencies | `StockCountService`, product/category services, format/theme helpers and report dialog. Operations are synchronous; domain service owns draft/finalize/apply/void transitions and stock movements. |
+| Representative test surfaces | Counted editor and scan-to-count keyboard flow; history actions/resume/discard; reset after void/approve; draft messaging; variance totals; empty states; table/status/translation/formatting tests. Domain stock-invariant tests cover conservation. |
+| Shared mutable state | Active count identity and item model drive stats, save/finalize/approve/void actions. History resume can replace the active form; discarding the loaded draft must reset it coherently. |
+| Natural seams | Item model/delegate; count-entry presenter; lifecycle command controller; variance presenter; history browser. |
+| Do not split | Preserve `StockCountService` as the sole stock-movement/approval seam; never calculate authoritative variance or apply stock independently in the UI, and keep active-count identity coherent across form/history transitions. |
+
+<!-- task-3-cluster:cbpos/ui/views/stock_take_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/views/warranty_claims_board_view.py:start -->
+### Warranty Claims Board (`cbpos/ui/views/warranty_claims_board_view.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | Dashboard/modal entry creates a master-detail board. It owns debounced search/status filtering, table/detail/action state, inspection/status transitions, supplier RMA dispatch/return/outcome, resolution/rejection/void/collection, and slip/PDF actions (`warranty_claims_board_view.py:57-1001`). |
+| Owned state | Detached `_claims`, `_selected_claim`, 250 ms search timer, filter/search widgets, detail/action state and short-lived artifact workers/dialogs. |
+| Service / worker dependencies | Warranty claim/auth/product/supplier services and DTOs; claim receipt builder, print worker, PDF/export workers, and lifecycle dialogs. |
+| Representative test surfaces | `tests/ui/test_warranty_claims_ui.py` covers board selection/layout, supplier columns/filter and dialog flows; domain warranty-claim transition, supplier RMA, reporting/reminder and sync tests cover lifecycle truth. |
+| Shared mutable state | Selected detached claim controls detail and legal action buttons; each successful mutation must reload/reselect current truth before another action. Supplier and resolution transitions share the same claim state machine. |
+| Natural seams | Query/list presenter; detail/action policy presenter; transition command adapter; supplier-RMA adapter; artifact/print adapter; modal wrapper. |
+| Do not split | `WarrantyClaimService` remains the permission/audit/state-transition authority. UI action availability cannot replace service validation; workers must use detached data and late results must not act on a newly selected claim. |
+
+<!-- task-3-cluster:cbpos/ui/views/warranty_claims_board_view.py:end -->
+
+<!-- task-3-cluster:cbpos/ui/workers.py:start -->
+### Shared UI Workers (`cbpos/ui/workers.py`)
+
+| Contract facet | Evidence |
+|---|---|
+| Entry points / clusters | One process registry plus bounded adapters for import; backup/restore/verify/vacuum; hardware tests; export/report print/email; autocomplete/label loading; sync/catalog; PIN checks; tax/warranty artifacts; and cart autosave (`workers.py:37-1084`). |
+| Owned state | `_BackgroundJobs._running` is the process-level strong-reference set. Each worker owns immutable/scalar request data and emits detached result/error values; view-local buttons and stale-result policy remain with callers. |
+| Service / worker dependencies | Each adapter invokes its existing service. `start_background_job()` owns start/strong-reference/finish cleanup; `wait_for_background_jobs()` owns bounded exit waiting and safe C++ handoff for still-running threads. |
+| Representative test surfaces | `test_report_jobs_outlive_view.py`, report print/email thread tests, scheduler auto-report tests, Sales autosave concurrency/lifecycle tests, hardware feedback/rerun tests, plus feature-specific worker callers. |
+| Shared mutable state | Only the registry is shared across worker families. Individual jobs must not share widgets or SQLAlchemy sessions; caller-owned request IDs/generations distinguish stale results. |
+| Natural seams | Worker families can live near their feature when that reduces coupling, while the small lifetime registry remains shared. Common result DTOs belong with services, not a base QThread hierarchy. |
+| Do not split | Preserve the registry’s strong-reference and exit semantics; never parent a potentially view-outliving job to that view, read widgets from `run()`, reuse a UI-thread session, or perform Qt painting outside the main thread. |
+
+<!-- task-3-cluster:cbpos/ui/workers.py:end -->
+
 ## Current seam assessment
 
 | Concern | Evidence-based status |
 |---|---|
-| Large view responsibilities | Sales and Purchasing clusters are mapped by job; synchronous database defects are confirmed. Extraction decisions remain blocked on journey/performance/test evidence. |
-| Scattered top-level ownership | Shell and file-level feature ownership/lifecycle are classified; Task 3 still maps responsibility clusters for the remaining oversized candidates. |
+| Large view responsibilities | All ten ≥1,000-line candidates have uniform responsibility-cluster contracts grounded in state/dependency/test evidence. Extraction decisions remain blocked on journey and measured-performance evidence. |
+| Scattered top-level ownership | Shell and all file-level ownership/lifecycle are classified; oversized responsibility clusters now include natural seams and do-not-split constraints. |
 | Help/About placement | Confirmed navigation gap: global support is only exposed through the Sales side menu; F1 is separate Sales context help. |
 | Update duplication | Multiple entry points, one shared controller/service; no duplicate deep implementation found. |
 | Hardware duplication | Two UI contexts, one service/worker/feedback stack; no duplicate device rules found. One Admin Tools timeout lifecycle defect found. |
@@ -181,7 +335,6 @@ The eventual repair should keep connection/schema/migration rules in the existin
 
 ## Remaining architecture work
 
-- Map service and worker ownership for the remaining oversized responsibility candidates in Task 3.
 - Verify each feature journey’s service-level permission and mutation seam.
 - Measure construction, activation, query, and worker lifetime behavior; file length and reachability are not performance evidence.
 - Repeat the complete map against the exact final Phase 10B `main` SHA before owner approval.

@@ -30,6 +30,12 @@ This screen group owns 8 visible/stale classification records and 0 nonvisual su
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+`WarrantyClaimsBoardView` has query/list, selected-claim detail/action policy, lifecycle transition, supplier-RMA, artifact/print, and modal-wrapper clusters. They share a detached selected claim whose legal actions must be revalidated by `WarrantyClaimService`; UI action visibility is never the permission or transition authority. Board/dialog tests and domain claim-transition, RMA, report/reminder and sync suites are mapped in `../UI_ARCHITECTURE_MAP.md`.
+
+No duplicate lifecycle finding is created from the multiple action buttons; Tasks 4 and 8-10 still verify journey recovery, permission/audit enforcement and historical truth.
+
 ## Evidence-backed findings
 
 No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.

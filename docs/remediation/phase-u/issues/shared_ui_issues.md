@@ -48,6 +48,12 @@ This screen group owns 21 visible/stale classification records and 2 nonvisual s
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+`cbpos/ui/workers.py` contains one process-lifetime registry and bounded import, backup/maintenance, hardware, report/export, sync/catalog, security/artifact/warranty and autosave adapters. The feature families are natural ownership seams, but the registry’s strong-reference, finish cleanup and bounded exit handoff are one shared safety contract. Workers must receive detached request data, never widgets or UI-thread SQLAlchemy sessions; callers retain request IDs/generations and stale-result policy. Representative outlive-view/exit, report, scheduler, autosave and hardware tests are mapped in `../UI_ARCHITECTURE_MAP.md`.
+
+No “large worker file” finding is recorded. Task 6 measures lifetimes; Task 10 reviews cancellation, timeouts and destroy-time behavior.
+
 ## Evidence-backed findings
 
 No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.

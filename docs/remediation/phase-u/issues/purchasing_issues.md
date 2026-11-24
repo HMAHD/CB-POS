@@ -26,6 +26,7 @@ This screen group owns 4 visible/stale classification records and 0 nonvisual su
 
 <!-- task-2-surface-baseline:end -->
 
+The uniform Task 3 contract in `../UI_ARCHITECTURE_MAP.md` adds Purchasing-owned mutable state, service/worker dependencies, representative test surfaces, natural seams, and do-not-split constraints to the detailed line map below. It groups activation/search/commit blocking under one missing asynchronous orchestration seam while preserving `PurchaseService.receive_goods()` as the atomic stock/AVCO/payable/document boundary.
 
 ## Responsibility trace
 

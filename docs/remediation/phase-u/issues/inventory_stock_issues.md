@@ -37,6 +37,14 @@ This screen group owns 14 visible/stale classification records and 0 nonvisual s
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+- `ProductEditor` couples one optimistic product/version snapshot across general, inventory/pricing/unit/serial, composition, image, warranty, aggregate save, and stock/cost actions. Its natural presentation seams must not become partial product commits or duplicate `InventoryService` rules.
+- `StockTakeView` couples one active count and item model across barcode/count entry, draft/finalize/approve/void, variance totals, and history resume/discard. `StockCountService` remains the sole stock-movement and lifecycle authority.
+- Representative regressions cover Product Editor price/concurrency/warranty/batch/conversion behavior and Stock Take scan/editor/lifecycle/variance/history behavior. The full cluster contracts and test-surface references are in `../UI_ARCHITECTURE_MAP.md`.
+
+No repeated root-cause defect is asserted from these cluster boundaries alone; journey/performance and retrospective invariant evidence remain required.
+
 ## Evidence-backed findings
 
 No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.

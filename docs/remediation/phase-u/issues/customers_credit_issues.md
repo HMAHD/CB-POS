@@ -30,6 +30,12 @@ This screen group owns 8 visible/stale classification records and 0 nonvisual su
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+`CreditBookView` has customer-list, selected-customer header/actions, date-range ledger/reconciliation, and mutation/dialog-launcher clusters. They share `selected_customer` and the distinction between full customer balance and visible-range totals; any later extraction must keep credit mutations and authoritative balances in `CustomerCreditService`. Representative context-menu/open, loyalty, date-range/hint, empty-state, translation and formatting tests are mapped in `../UI_ARCHITECTURE_MAP.md`.
+
+No repeated root-cause defect is asserted from this boundary alone; Task 4 journey evidence and Tasks 8-10 ledger/permission review remain required.
+
 ## Evidence-backed findings
 
 No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.

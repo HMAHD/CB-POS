@@ -8,7 +8,7 @@
 | Area | Status | Evidence |
 |---|---|---|
 | Surface/navigation inventory | complete at provisional baseline | `UI_SURFACE_INVENTORY.md` + `evidence/ui_inventory.json` — all 165 Python modules classified exactly once with concrete caller/lifecycle evidence; final Phase 10B delta remains required |
-| Architecture/ownership map | complete at provisional baseline | `UI_ARCHITECTURE_MAP.md` + per-screen issue files — shell, permissions, lifecycle, Help/About, updates, hardware, and all file-level owners/callers traced; responsibility-cluster detail continues in Task 3 |
+| Architecture/ownership map | complete at provisional baseline | `UI_ARCHITECTURE_MAP.md` + per-screen issue files — shell, permissions, lifecycle, Help/About, updates, hardware, all file-level owners/callers, and uniform responsibility-cluster contracts for all ten ≥1,000-line candidates; final Phase 10B delta remains required |
 | Journey audit | todo | — |
 | Dark/light + EN/SI/TA visual audit | todo | — |
 | Measured performance baseline | todo | — |
@@ -38,7 +38,7 @@ Five evidence-backed findings are recorded. File length remains an inventory sig
 
 | Concern | Status |
 |---|---|
-| Large view responsibilities | Sales and Purchasing responsibility clusters mapped; extraction decisions wait for journey/performance/test evidence |
+| Large view responsibilities | all ten ≥1,000-line candidates mapped by entry points, owned state, dependencies, tests, shared state, natural seams and do-not-split constraints; extraction decisions still wait for journey/performance evidence |
 | Full-product workflow and recovery UX | Sales checkout and Purchasing activation/GRN execution paths traced; remaining states and journeys pending |
 | Scattered ownership | shell and all file-level feature ownership/lifecycle classified; remaining oversized responsibility clusters continue in Task 3 |
 | Opaque/mismatched text backgrounds | visual audit todo |

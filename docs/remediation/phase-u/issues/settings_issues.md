@@ -43,6 +43,12 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+- `AdminToolsView` has database/catalog, log-browser, hardware-diagnostic, and shared update-controller clusters. They are tab-level presentation seams, but each worker attempt must keep one button/status/terminal-result owner; this is the root seam for `U0-SETTINGS-001`.
+- `NetworkPage` has settings-form, database-setup, terminal-pairing, sync-test, and terminal-registry clusters. Schema/create/stamp/upgrade/migration ordering belongs behind the existing service/controller boundary; its synchronous setup orchestration is the root seam for `U0-SETTINGS-002`.
+- The two findings are not merged: one is a worker-attempt lifecycle defect in Admin Tools, while the other is absent asynchronous orchestration for Network setup. Multiple update and hardware entry points continue to share existing deep implementations rather than forming additional defects.
+- Representative tests and the complete state/dependency/do-not-split contracts are in `../UI_ARCHITECTURE_MAP.md`.
 
 ## U0-SETTINGS-001 — A diagnostic timeout allows a second hardware test while the first still runs
 

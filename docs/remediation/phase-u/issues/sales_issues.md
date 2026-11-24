@@ -41,6 +41,7 @@ This screen group owns 18 visible/stale classification records and 0 nonvisual s
 
 <!-- task-2-surface-baseline:end -->
 
+The uniform Task 3 contract in `../UI_ARCHITECTURE_MAP.md` adds Sales-owned mutable state, service/worker dependencies, representative test surfaces, natural seams, and do-not-split constraints to the detailed line map below. It groups checkout responsiveness under the one `TransactionService.process_sale()` call seam rather than counting normal payment and Quick Pay as separate defects.
 
 ## Responsibility trace
 

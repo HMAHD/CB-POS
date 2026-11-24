@@ -36,6 +36,12 @@ This screen group owns 12 visible/stale classification records and 0 nonvisual s
 
 <!-- task-2-surface-baseline:end -->
 
+## Responsibility-cluster evidence
+
+`DocumentBrowserView` has query/filter/page, master-detail rendering, action-policy, correlated print-job, and mutation-launcher clusters. They share `current_doc` and status-derived action eligibility; the reprint adapter additionally owns a job ID so a global/late result cannot claim success for another document. Representative layout/refund/void/transfer/status, print-lifetime, translation, table and conversion tests are mapped in `../UI_ARCHITECTURE_MAP.md`.
+
+No extraction may weaken domain action guards or print-job correlation. No new finding is recorded from the cluster boundary alone.
+
 ## Evidence-backed findings
 
 No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.

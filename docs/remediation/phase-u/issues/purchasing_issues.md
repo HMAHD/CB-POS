@@ -1,7 +1,7 @@
 # Purchasing Issues
 
-> **Audit status:** Purchasing responsibility, activation, data-loading, and GRN commit paths traced against product code `69fd64a`.
-> **Evidence limits:** complete supplier/GRN/payables journey states, screenshots, and measured SQLite/PostgreSQL latency remain pending.
+> **Audit status:** Purchasing responsibility, activation, journey, visual states, local SQLite timing/query counts, and GRN synchronous-call shape traced against product code `69fd64a`.
+> **Evidence limits:** actual GRN commit latency, PostgreSQL contention, and larger-history scaling remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -19,9 +19,9 @@ This screen group owns 4 visible/stale classification records and 0 nonvisual su
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
-| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
-| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Construction lifetime and activation/reload seam | measured locally: first entry 166.679 ms / 6 queries; repeat activation 6.042 ms / 2 queries; GRN commit uses a safe-double stall model |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 supplier/GRN/payables journey passed in the local widget environment |
+| Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -45,13 +45,14 @@ These are real responsibility seams, unlike a split based only on line count. Th
 ## U0-PURCHASE-001 — Purchasing loads and commits database work synchronously on the Qt UI thread
 
 - **Risk:** R2 — important responsiveness and recovery defect.
-- **State:** synchronous paths confirmed; latency measurement and focused regressions still required before repair.
+- **State:** synchronous paths confirmed; local activation timing/query counts and a 50 ms GRN safe-double stall model recorded. Actual SQLite/PostgreSQL mutation latency and focused repair regressions remain required.
 - **Affected paths:** tab activation, supplier search/CRUD, GRN history, product/open-order loading, GRN commit, payable list/detail/ledger/payment/adjustment.
 - **Evidence:**
   - `on_activated()` directly reloads the visible tab through service calls (`cbpos/ui/views/purchase_view.py:2025-2038`).
   - Supplier, history, product, order, and payable loaders call database-backed services synchronously (`purchase_view.py:739-775`, `889-914`, `1138-1183`, `1596-1742`).
   - Payables search calls `SupplierService.get_all_suppliers()` again for each filter invocation before filtering in memory (`purchase_view.py:1601-1611`).
   - `commit_grn()` performs a discrepancy query and then executes the atomic `PurchaseService.receive_goods()` transaction directly in the click handler (`purchase_view.py:1189-1346`).
+  - Local first entry measured 166.679 ms median with 6 statements; repeat activation measured 6.042 ms with 2 statements. A deliberate 50 ms GRN service double measured a 68.244 ms median / 71.441 ms p95 heartbeat gap (`../PERFORMANCE_BASELINE.md`). The safe double proves blocking shape, not real GRN latency.
 - **Concrete scenario:** the shop uses network PostgreSQL and a query or row lock is slow. Entering Purchasing, switching tabs, typing in payable search, or confirming a GRN keeps the Qt event loop inside the service call. The window cannot repaint or accept keyboard/mouse input until it returns.
 - **Wrong behavior:** a routine navigation/search action or stock-receipt commit can make the whole POS appear hung, with no responsive loading/committing state and no stale-result protection.
 

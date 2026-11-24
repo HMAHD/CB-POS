@@ -1,7 +1,7 @@
 # Shared UI Issues
 
-> **Audit status:** reachability, ownership, permission exposure, and lifecycle seams classified against product code `69fd64a`.
-> **Evidence limits:** journeys, visual states, measured performance, and service-level mutation permission checks remain pending.
+> **Audit status:** reachability, ownership, lifecycle seams, visual primary states, worker lifetimes, and Management activation/reload behavior classified against product code `69fd64a`.
+> **Evidence limits:** physical hardware, Windows worker/driver behavior, and service-level mutation permission checks remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -41,9 +41,9 @@ This screen group owns 21 visible/stale classification records and 2 nonvisual s
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
-| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
-| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Construction lifetime and activation/reload seam | measured locally: current-tab click reactivates views; safe-double worker lifetimes recorded; `U0-SHARED-001` recorded |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 representative journey states complete; hardware/OS boundaries remain blocked |
+| Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -56,4 +56,24 @@ No “large worker file” finding is recorded. Task 6 measures lifetimes; Task 
 
 ## Evidence-backed findings
 
-No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.
+## U0-SHARED-001 — Clicking the current Management destination reloads it again
+
+- **Risk:** R3 — avoidable lifecycle/query work and ambiguous refresh behavior.
+- **State:** confirmed by QTest mouse delivery and 10-repeat local query/timing samples at `69fd64a`.
+- **Affected path:** every Management sidebar destination whose view implements `Activatable`.
+- **Evidence:**
+  - `CollapsibleSidebar.add_nav_button()` emits `nav_clicked(index)` on every click, including the checked/current button (`cbpos/ui/widgets/collapsible_sidebar.py:133-152`).
+  - `ManagementView.switch_tab()` always calls `activate(widget)` without checking whether the destination is already current (`cbpos/ui/views/management_view.py:236-243`).
+  - A real QTest click on the selected Inventory button executed two SQL statements.
+  - Across 10 same-tab calls, Inventory, Purchasing, and Credit Book each dispatched 10 reloads with two statements per call. Users, Price Lists, Promotions, Stock Take, and Reorder each dispatched 10 reloads with one statement per call; Warranty dispatched 10 activation calls with no SQL in this state (`../PERFORMANCE_BASELINE.md`).
+  - No exact existing issue was found.
+- **Concrete scenario:** a manager clicks the already-highlighted Inventory or Documents destination for orientation or by mistake. The unchanged page synchronously reloads data, even though no navigation occurred and no explicit Refresh action was requested.
+- **Wrong behavior:** selected-state interaction has an undocumented data-refresh side effect and can trigger avoidable database work on the UI thread.
+
+### Smallest repair acceptance criteria
+
+1. Clicking or keyboard-activating the already-current destination does not dispatch `on_activated()` unless the product explicitly adopts and labels that interaction as Refresh.
+2. Entering a different destination still activates it once, and returning later still refreshes stale data according to the existing lifecycle contract.
+3. Mouse and keyboard navigation share the same current-destination rule and preserve visible selected/focus state.
+4. The repair does not weaken feature-specific explicit Refresh actions or first-entry lazy construction.
+5. A focused Qt regression clicks the selected Inventory button and asserts zero reload calls/queries, then switches away and back and asserts exactly one reload.

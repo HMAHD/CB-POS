@@ -1,7 +1,7 @@
 # Shell and Support Issues
 
-> **Audit status:** top-level Help/About, first-run setup, login, shift entry, logout, and Sales F1 paths traced against product code `69fd64a`.
-> **Evidence limits:** the live dark/English first-run surface is captured; the full dark/light and EN/SI/TA pass remains Task 5.
+> **Audit status:** top-level Help/About, first-run, login/logout, visual matrix, and local construction baseline traced against product code `69fd64a`.
+> **Evidence limits:** Windows installed/frozen startup, cold imports, antivirus/filesystem effects, and final Phase 10B delta remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -31,9 +31,9 @@ This screen group owns 13 visible/stale classification records and 0 nonvisual s
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
-| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
-| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Construction lifetime and activation/reload seam | measured locally: `MainWindow` 2495.992 ms median; eager Settings 1077.372 ms; `U0-SHELL-003` recorded |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 journey audit complete for represented shell states; environment boundaries remain blocked |
+| Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -85,6 +85,28 @@ This screen group owns 13 visible/stale classification records and 0 nonvisual s
 5. The populated reset handles the complete current foreign-key graph without weakening normal runtime foreign-key enforcement.
 6. A focused regression runs both fresh-create and repeat-reset against temporary SQLite files and verifies users, features, warranties, claims, Alembic head, and the configured admin PIN.
 7. Setup Wizard presents a translated actionable error and keeps the user in a recoverable state if database creation still fails for an external reason.
+
+## U0-SHELL-003 — Startup eagerly constructs Management and every Settings page before Login
+
+- **Risk:** R2 — important startup responsiveness defect.
+- **State:** confirmed with one warmup plus 10 local offscreen/SQLite construction samples at `69fd64a`; Windows frozen startup remains required.
+- **Affected path:** `MainWindow` construction before the Login view is presented.
+- **Evidence:**
+  - `MainWindow.init_views()` eagerly constructs Login, Sales, Management, and Settings, then selects Login (`cbpos/ui/main_window.py:92-136`).
+  - `SettingsView.init_ui()` eagerly constructs seven configuration pages and four operational views (`cbpos/ui/views/settings_view.py:140-174`).
+  - `MainWindow` construction measured 2495.992 ms median / 2596.517 ms p95 with 9 SQL statements. Settings alone measured 1077.372 ms / 1243.869 ms with 6 statements (`../PERFORMANCE_BASELINE.md`; `../evidence/performance_baseline.json`).
+  - Management's internal children are already lazy because closed #227 repaired that narrower defect. Closed #722 adds truthful splash progress but does not remove eager top-level construction. No exact issue covers lazy top-level Management/Settings ownership.
+- **Concrete scenario:** the application has finished schema/setup gates and needs to present Login, but it constructs every administrative Settings page that the unauthenticated user cannot yet reach. On the measured local machine, this keeps startup inside `MainWindow()` for about 2.5 seconds before Login can be presented.
+- **Wrong behavior:** startup latency and failure surface include feature trees that are neither visible nor authorized yet.
+
+### Smallest repair acceptance criteria
+
+1. Login can render without constructing Management or Settings; each top-level tree is created once on its first authorized transition.
+2. Sales is available immediately after successful login without duplicate construction or lost signal wiring.
+3. Lazy creation preserves session watchdog, scanner routing, navigation history, permission propagation, theme/language callbacks, and Settings save signals.
+4. A construction failure presents a translated recoverable state and cannot leave the stack pointing at a missing widget.
+5. Focused Qt regressions count factories and prove Login construction does not instantiate Management/Settings, while first navigation creates exactly one instance.
+6. Repeat measurements use the same runner; Windows installed/frozen startup remains a human gate before closing the repair.
 
 ## Verified non-findings
 

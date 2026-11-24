@@ -65,12 +65,13 @@ This establishes natural responsibility clusters for later design. It does not p
 ## U0-SALES-001 — Sale commits run synchronously on the Qt UI thread
 
 - **Risk:** R2 — important checkout responsiveness and recovery defect.
-- **State:** synchronous path confirmed; latency measurement and focused regression still required before repair.
+- **State:** synchronous path confirmed; a 50 ms safe-double model produced a 67.176 ms median Qt heartbeat gap. Actual SQLite/PostgreSQL commit latency and focused repair regressions remain required.
 - **Affected paths:** Payment dialog completion (F5/F10) and Quick Pay (F12).
 - **Evidence:**
   - `process_payment()` invokes `TransactionService.process_sale()` directly from the Payment dialog's finish callback (`cbpos/ui/views/sales_view.py:1327-1402`).
   - `quick_pay()` invokes the same service directly from its shortcut handler (`sales_view.py:2440-2505`).
   - `TransactionService.process_sale()` immediately enters `_execute_sale()` (`cbpos/core/services/transaction_service.py:75-114`). `_execute_sale()` opens a database session, queries payment methods and products, takes stock/customer row locks, writes the sale and related history, and commits (`transaction_service.py:583-724`).
+  - A deliberate 50 ms service double at this traced synchronous seam measured 56.893 ms action median and a 67.176 ms median / 70.821 ms p95 Qt heartbeat gap (`../PERFORMANCE_BASELINE.md`; `../evidence/performance_baseline.json`). This models event-loop blocking shape only, not real commit latency.
 - **Concrete scenario:** a network PostgreSQL connection is slow, another transaction holds a required row lock, or SQLite is temporarily busy. The cashier confirms payment. The Qt event loop remains inside the database transaction, so the payment/POS window cannot repaint or respond until the database call succeeds or fails.
 - **Wrong behavior:** the release-critical checkout surface appears hung at the moment payment is committed, with no responsive in-progress state or cancellation-safe failure presentation.
 

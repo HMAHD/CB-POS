@@ -53,12 +53,13 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 ## U0-SETTINGS-001 — A diagnostic timeout allows a second hardware test while the first still runs
 
 - **Risk:** R2 — important correctness and recovery defect.
-- **State:** confirmed by code trace; focused regression still required before repair.
+- **State:** confirmed by code trace; actual worker lifecycles completed under 10 ms service doubles, but the 15-second overlap path and physical drivers remain unverified before repair.
 - **Affected paths:** Admin Tools test printer and test cash drawer.
 - **Evidence:**
   - Each click creates and starts a new unparented `PrinterTestWorker` or `DrawerTestWorker` and stores only the newest worker reference (`cbpos/ui/views/admin_tools_view.py:936-947`, `964-975`).
   - After 15 seconds, the timeout handler re-enables the corresponding action when that worker is still running; it does not stop or wait for the worker (`cbpos/ui/views/admin_tools_view.py:949-956`, `977-984`).
   - The worker can still be blocked in `HardwareTestService`, which owns the driver open/test/disconnect sequence (`cbpos/core/services/hardware_test_service.py:60-119`).
+  - With 10 ms service doubles and no hardware contact, the actual `PrinterTestWorker` lifecycle measured 14.432 ms median / 16.109 ms p95 and `DrawerTestWorker` measured 13.931 ms / 23.491 ms (`../PERFORMANCE_BASELINE.md`). These rows validate worker completion tracking only; they do not exercise the 15-second timeout or a driver.
 - **Concrete scenario:** a printer connection remains blocked beyond 15 seconds. Admin Tools reports a timeout and re-enables Test Printer. The user clicks again. A second worker starts against the same printer while the first operation and its eventual result are still live. The drawer path has the same behavior.
 - **Wrong behavior:** overlapping device operations are permitted, the single worker reference no longer describes all active work, and a late result can overwrite the status of the newer attempt.
 
@@ -74,7 +75,7 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 ## U0-SETTINGS-002 — Network setup performs blocking database and authentication work on the UI thread
 
 - **Risk:** R2 — important responsiveness and recovery defect.
-- **State:** confirmed by caller trace; focused regressions still required before repair.
+- **State:** confirmed by caller trace; 50 ms safe-double models produced 65.717–68.931 ms median Qt heartbeat gaps across the five operations. Real PostgreSQL/migration/PIN latency and focused repair regressions remain required.
 - **Affected paths:** Network connection test, schema inspection, SQLite→PostgreSQL copy, Start Empty, and Make Main PC & Update.
 - **Evidence:**
   - Button clicks call `_test_connection()`, `_on_copy_data_clicked()`, `_on_start_empty_clicked()`, and `_on_make_main_update_clicked()` directly (`cbpos/ui/views/settings_pages/network.py:240-282`).
@@ -83,6 +84,7 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
   - Copy Data calls the complete table-by-table migration synchronously while only showing an indeterminate `QProgressDialog` (`network.py:1139-1214`; `cbpos/core/services/migration_service.py:97-236`).
   - Start Empty runs PIN authentication, SQLAlchemy `create_all`, Alembic stamping, and owner writes synchronously (`network.py:1031-1070`). Make Main PC likewise authenticates and runs the locked Alembic upgrade synchronously (`network.py:1072-1108`).
   - The same page already uses `SyncTestWorker` for its sync-server test (`network.py:1363-1383`), proving an established asynchronous adapter exists for blocking checks.
+  - Five deliberate 50 ms safe doubles at the traced Network seams measured 65.717–68.931 ms median Qt heartbeat gaps (`../PERFORMANCE_BASELINE.md`; `../evidence/performance_baseline.json`). These are event-loop shape models, not PostgreSQL, migration, or bcrypt latency measurements.
 - **Concrete scenario:** the PostgreSQL host is slow or unreachable, or a shop database contains many rows. The user clicks Test Connection or Copy Data. The main Qt event loop enters the network/database operation; painting, keyboard input, cancellation, and other window events stop until the call returns. The displayed progress dialog cannot remain responsive because the migration itself runs on that same thread.
 - **Wrong behavior:** a settings workflow can make the entire POS appear hung during an unbounded connection attempt, schema operation, bcrypt PIN check, or full data copy.
 

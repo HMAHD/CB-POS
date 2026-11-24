@@ -1,7 +1,7 @@
 # Documents, History, and Refunds Issues
 
-> **Audit status:** reachability, ownership, permission exposure, and lifecycle seams classified against product code `69fd64a`.
-> **Evidence limits:** journeys, visual states, measured performance, and service-level mutation permission checks remain pending.
+> **Audit status:** reachability, ownership, lifecycle, keyboard/mouse journey, visual primary states, and local SQLite query/timing behavior classified against product code `69fd64a`.
+> **Evidence limits:** PostgreSQL, larger history volumes, physical printing, and service-level mutation permission checks remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -29,9 +29,9 @@ This screen group owns 12 visible/stale classification records and 0 nonvisual s
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
-| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
-| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Construction lifetime and activation/reload seam | measured locally: first entry 209.141 ms / 124 queries; repeat 53.266 ms / 62 queries; `U0-DOCUMENTS-001` recorded |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 history/refund journey evidence recorded; physical printing remains blocked |
+| Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -44,4 +44,27 @@ No extraction may weaken domain action guards or print-job correlation. No new f
 
 ## Evidence-backed findings
 
-No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.
+## U0-DOCUMENTS-001 — Document list queries grow with each returned row and the first entry loads twice
+
+- **Risk:** R2 — important scalability and network-mode responsiveness defect.
+- **State:** confirmed with one warmup plus 10 local SQLite samples and an independent page-size query-count probe at `69fd64a`; PostgreSQL amplification remains unmeasured.
+- **Affected path:** first and repeat entry to Management → Documents, with the default 50-row page.
+- **Evidence:**
+  - First entry measured 209.141 ms median / 212.463 ms p95 and exactly 124 SQL statements per sample. Same-tab activation measured 53.266 ms / 54.496 ms and 62 statements (`../PERFORMANCE_BASELINE.md`; `../evidence/performance_baseline.json`).
+  - `search_documents()` query count grows with returned rows: 1→4, 5→10, 10→18, 20→30, and 50→62 statements.
+  - The SQL sequence contains repeated joined-inheritance subclass selects and customer/supplier relationship selects after the page/count queries.
+  - `DocumentBrowserService.search_documents()` queries the polymorphic base and then reads subclass fields and relationships per row (`cbpos/core/services/document_browser_service.py:24-118`).
+  - `DocumentBrowserView.__init__()` loads once, then `ManagementView.switch_tab()` immediately calls `on_activated()` and loads the same page again (`cbpos/ui/views/document_view.py:93-111`, `1213-1215`; `cbpos/ui/views/management_view.py:236-243`).
+  - Closed #89 addresses indexes, not this joined-inheritance/relationship query fan-out. No exact issue was found.
+- **Concrete scenario:** a shop opens Documents with a normal 50-row page. Local SQLite executes 124 statements on first entry. In network mode, the same per-row fan-out can multiply round trips before the table appears, and clicking the current Documents destination repeats 62 statements.
+- **Wrong behavior:** query count scales with visible rows rather than staying bounded, and initial lifecycle wiring duplicates the full load.
+
+### Smallest repair acceptance criteria
+
+1. The 50-row list is assembled with a bounded number of SQL statements that does not grow linearly with returned documents.
+2. Type-specific total/entity fields, user names, ordering, filters, pagination totals, and detached result dictionaries remain correct for Sale, Purchase, and Proforma rows.
+3. First construction/activation performs one logical list load, not two.
+4. Re-entering Documents after another destination still refreshes stale data once; an already-current click follows the shared lifecycle disposition in `U0-SHARED-001`.
+5. A service regression compares 1-row and 50-row pages and enforces the bounded-query contract while asserting mixed document types and relationships.
+6. A focused Qt regression proves first entry invokes one list load and preserves loading/empty/error presentation.
+7. PostgreSQL timing and realistic long-history data remain required before making network-latency claims.

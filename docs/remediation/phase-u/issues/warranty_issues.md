@@ -1,7 +1,7 @@
 # Warranty Issues
 
-> **Audit status:** reachability, ownership, permission exposure, and lifecycle seams classified against product code `69fd64a`.
-> **Evidence limits:** journeys, visual states, measured performance, and service-level mutation permission checks remain pending.
+> **Audit status:** reachability, ownership, permission exposure, lifecycle seams, keyboard/mouse journeys, and dark/light EN/SI/TA primary states classified against product code `69fd64a`.
+> **Evidence limits:** measured performance and service-level mutation permission checks remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -25,7 +25,7 @@ This screen group owns 8 visible/stale classification records and 0 nonvisual su
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; all 6 cells record `U0-WARRANTY-001` |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -38,4 +38,21 @@ No duplicate lifecycle finding is created from the multiple action buttons; Task
 
 ## Evidence-backed findings
 
-No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.
+## U0-WARRANTY-001 — Warranty Policies exposes the raw `common.actions` key
+
+- **Risk:** R3 — visible localization completeness defect.
+- **State:** confirmed in all six dark/light and EN/SI/TA primary-state captures.
+- **Affected path:** Management → Warranty Policies table header.
+- **Evidence:**
+  - `WarrantyPoliciesView.retranslate_ui()` requests `_t("common.actions")` for the action column (`cbpos/ui/views/warranty_policies_view.py:132-163`).
+  - No `common.actions` key exists in `cbpos/i18n/en.json`, `si.json`, or `ta.json`, so the translator returns the literal key.
+  - All six `management_warranty` rows in `../evidence/screenshot_manifest.json` carry the finding.
+  - A GitHub issue-title/body search found adjacent raw-code and Warranty work (#582, #585, #825, and #828) but no exact issue for this missing key.
+- **Wrong behavior:** a user-facing table header exposes an internal translation identifier in every supported language and theme.
+
+### Smallest repair acceptance criteria
+
+1. The action-column heading uses a natural, context-appropriate translation in English, Sinhala, and Tamil.
+2. All three locale files contain the same key and no supported language falls back to the raw identifier.
+3. Existing action permissions and enabled/disabled behavior remain unchanged; the synthetic no-session button state is not evidence of a permission defect.
+4. An i18n/Qt regression renders the header in all three languages and proves that no `common.actions` literal reaches the widget.

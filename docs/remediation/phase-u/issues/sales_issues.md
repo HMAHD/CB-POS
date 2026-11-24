@@ -1,6 +1,6 @@
 # Sales Issues
 
-> **Audit status:** Sales responsibility map and checkout execution path traced against product code `69fd64a`; the 1366×768 keyboard/mouse journey completed with one shortcut finding.
+> **Audit status:** Sales responsibility map, checkout execution path, 1366×768 keyboard/mouse journey, and dark/light EN/SI/TA primary-state matrix completed against product code `69fd64a`.
 > **Evidence limits:** physical scanner, printer, and drawer behavior plus measured SQLite/PostgreSQL latency remain pending.
 
 <!-- task-2-surface-baseline:start -->
@@ -36,7 +36,7 @@ This screen group owns 18 visible/stale classification records and 0 nonvisual s
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 3 light-theme cells record `U0-SALES-003` |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -106,3 +106,22 @@ This establishes natural responsibility clusters for later design. It does not p
 4. Confirmation success still passes through `check_permission_with_override()` and the existing autosave invalidation/audit path.
 5. Cart context-menu line removal remains a separate explicit action; no focus-dependent key performs two different destructive operations.
 6. A focused Qt regression starts with a non-empty cart and `barcode_input` focused, sends the final advertised sequence, observes the confirmation, cancels it, and proves the cart remains intact.
+
+## U0-SALES-003 — The light theme loses the Sales header wordmark
+
+- **Risk:** R3 — visible branding and hierarchy defect.
+- **State:** confirmed in all three light-theme primary-state captures; dark-theme contrast is readable.
+- **Affected paths:** Sales header in English, Sinhala, and Tamil when the light theme is active.
+- **Evidence:**
+  - `SalesView.update_logo()` always loads `cbpos/assets/logo/cover_white.png`, independent of the active theme (`cbpos/ui/views/sales_view.py:562-578`).
+  - In the light-theme captures, the white **CEYLON BYTES** wordmark blends into the white header while the same asset remains legible on the dark header.
+  - The affected manifest cells are `sales/light/en`, `sales/light/si`, and `sales/light/ta` in `../evidence/screenshot_manifest.json`.
+  - A GitHub issue-title/body search found adjacent UI work but no exact issue for theme-aware Sales logo contrast.
+- **Wrong behavior:** the primary checkout screen loses most of the product wordmark in one supported theme.
+
+### Smallest repair acceptance criteria
+
+1. Sales chooses a theme-appropriate existing logo asset, or gives the current wordmark a readable theme-aware treatment, without changing header geometry.
+2. The full logo and wordmark remain legible in all six dark/light and EN/SI/TA release captures at 1366×768.
+3. Live theme switching refreshes the logo without reconstructing the Sales view.
+4. A focused Qt regression switches themes and proves the selected asset/treatment changes at the existing `update_logo()` seam; final contrast remains a human visual-review gate.

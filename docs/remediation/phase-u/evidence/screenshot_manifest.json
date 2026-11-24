@@ -1,0 +1,2252 @@
+[
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "dark",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__dark__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-INVENTORY-001: localized toolbar labels collapse the product search field to an ellipsis-sized control."
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SETTINGS-003: localized receipt-preview item rows overlap and become unreadable."
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "dark",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__dark__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-INVENTORY-001: localized toolbar labels collapse the product search field to an ellipsis-sized control."
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-REPORTS-001: long Tamil report names are hard-clipped in the bounded selector pane."
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SETTINGS-003: localized receipt-preview item rows overlap and become unreadable."
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "dark",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__dark__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SALES-003: the white wordmark asset loses contrast against the light header."
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "light",
+    "language": "en",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__light__en__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SALES-003: the white wordmark asset loses contrast against the light header."
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-INVENTORY-001: localized toolbar labels collapse the product search field to an ellipsis-sized control."
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SETTINGS-003: localized receipt-preview item rows overlap and become unreadable."
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "light",
+    "language": "si",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__light__si__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "login",
+    "journey_state": "J01/login-ready",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__login__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "sales",
+    "journey_state": "J03/empty-cart",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__sales__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SALES-003: the white wordmark asset loses contrast against the light header."
+  },
+  {
+    "surface": "management_dashboard",
+    "journey_state": "J10/dashboard-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_dashboard__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_inventory",
+    "journey_state": "J08/inventory-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_inventory__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-INVENTORY-001: localized toolbar labels collapse the product search field to an ellipsis-sized control."
+  },
+  {
+    "surface": "management_purchasing",
+    "journey_state": "J09/purchasing-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_purchasing__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_credit_book",
+    "journey_state": "J07/credit-book-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_credit_book__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reports",
+    "journey_state": "J11/reports-initial",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reports__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-REPORTS-001: long Tamil report names are hard-clipped in the bounded selector pane."
+  },
+  {
+    "surface": "management_documents",
+    "journey_state": "J06/documents-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_documents__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_users",
+    "journey_state": "J14/users-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_users__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_price_lists",
+    "journey_state": "J08/price-lists-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_price_lists__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_promotions",
+    "journey_state": "J08/promotions-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_promotions__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_stock_take",
+    "journey_state": "J10/stock-count-initial",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_stock_take__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_reorder",
+    "journey_state": "J10/reorder-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_reorder__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "management_warranty",
+    "journey_state": "J15/warranty-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__management_warranty__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-WARRANTY-001: the table exposes the untranslated raw key common.actions."
+  },
+  {
+    "surface": "settings_shop_info",
+    "journey_state": "J13/shop-info",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_shop_info__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_sales_tax",
+    "journey_state": "J13/sales-tax",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_sales_tax__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_documents",
+    "journey_state": "J13/document-settings",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_documents__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_hardware",
+    "journey_state": "J13/hardware-unconfigured",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_hardware__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_receipts",
+    "journey_state": "J13/receipt-preview",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_receipts__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "finding",
+    "review_notes": "U0-SETTINGS-003: localized receipt-preview item rows overlap and become unreadable."
+  },
+  {
+    "surface": "settings_system",
+    "journey_state": "J13/system-update",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_system__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_network",
+    "journey_state": "J13/network-standalone",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_network__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_payment_methods",
+    "journey_state": "J04/payment-methods-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_payment_methods__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_data_safety",
+    "journey_state": "J12/data-safety-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_data_safety__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_admin_tools",
+    "journey_state": "J13/admin-tools-initial",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_admin_tools__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  },
+  {
+    "surface": "settings_features",
+    "journey_state": "J13/features-seeded",
+    "theme": "light",
+    "language": "ta",
+    "viewport": [
+      1366,
+      768
+    ],
+    "baseline_sha": "69fd64a",
+    "file": "phase_u__settings_features__light__ta__1366x768.png",
+    "evidence_kind": "synthetic",
+    "manual_review": "pass",
+    "review_notes": ""
+  }
+]

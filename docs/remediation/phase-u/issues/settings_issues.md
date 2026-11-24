@@ -1,7 +1,7 @@
 # Settings Issues
 
-> **Audit status:** Settings shell, System update entry point, Hardware page, and Admin Tools update/hardware paths traced against product code `69fd64a`.
-> **Evidence limits:** no physical printer, drawer, scanner, or Windows execution was performed.
+> **Audit status:** Settings shell, System update entry point, Hardware/Admin Tools paths, and dark/light EN/SI/TA primary-state matrix traced against product code `69fd64a`.
+> **Evidence limits:** no physical printer, drawer, scanner, Windows execution, or PostgreSQL/multi-machine run was performed.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -38,7 +38,7 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 4 receipt-preview cells record `U0-SETTINGS-003` |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -94,6 +94,25 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 4. Workers never read or mutate widgets and return detached result data without credentials.
 5. Focused Qt regressions replace each blocking adapter with a controllable wait, prove a UI-thread timer still fires, and assert the adapter ran outside `threading.main_thread()`.
 6. PostgreSQL and Windows behavior remain explicitly unverified until their required environments run.
+
+## U0-SETTINGS-003 — Sinhala and Tamil receipt-preview rows overlap
+
+- **Risk:** R2 — important localized receipt-configuration defect.
+- **State:** confirmed in four dark/light Sinhala/Tamil primary-state captures; English preview rows remain readable.
+- **Affected path:** Settings → Receipts preview at 1366×768.
+- **Evidence:**
+  - `ReceiptPreviewWidget._render_command()` rasterizes localized text and inserts each image into a centered `<div>` with `line-height:0` and automatic image height (`cbpos/ui/widgets/receipt_preview_widget.py:226-237`).
+  - Successive Sinhala and Tamil item-description and amount rows overprint one another in both themes, while the English HTML path remains readable.
+  - The affected manifest cells are `settings_receipts/{dark,light}/{si,ta}` in `../evidence/screenshot_manifest.json`.
+  - A GitHub issue-title/body search found adjacent preview-width and renderer work (#325 and #326) but no exact issue for localized preview-row overlap.
+- **Wrong behavior:** shop owners cannot read or validate localized receipt content in the configuration preview.
+
+### Smallest repair acceptance criteria
+
+1. Every rasterized localized row reserves its full vertical extent before the next row is laid out; no text or amount line overlaps another.
+2. English, Sinhala, and Tamil previews remain readable in both themes at the release viewport and for existing receipt width/font presets.
+3. The preview continues to use the real `ReceiptBuilder` output and does not introduce a second receipt-layout implementation.
+4. A focused preview regression renders representative consecutive Sinhala and Tamil rows and proves non-overlapping block geometry; final glyph and sentence flow remain a human visual-review gate.
 
 ## Repeated update and hardware entry-point disposition
 

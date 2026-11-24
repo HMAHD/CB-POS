@@ -1,7 +1,7 @@
 # Inventory and Stock Control Issues
 
-> **Audit status:** reachability, ownership, permission exposure, and lifecycle seams classified against product code `69fd64a`.
-> **Evidence limits:** journeys, visual states, measured performance, and service-level mutation permission checks remain pending.
+> **Audit status:** reachability, ownership, permission exposure, lifecycle seams, keyboard/mouse journeys, and dark/light EN/SI/TA primary states classified against product code `69fd64a`.
+> **Evidence limits:** measured performance and service-level mutation permission checks remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -32,7 +32,7 @@ This screen group owns 14 visible/stale classification records and 0 nonvisual s
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 4 localized cells record `U0-INVENTORY-001` |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
@@ -47,4 +47,21 @@ No repeated root-cause defect is asserted from these cluster boundaries alone; j
 
 ## Evidence-backed findings
 
-No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.
+## U0-INVENTORY-001 — Sinhala and Tamil toolbar labels collapse product search
+
+- **Risk:** R2 — important localized workflow and action-discoverability defect.
+- **State:** confirmed in four dark/light Sinhala/Tamil primary-state captures; English retains a usable field.
+- **Affected path:** Inventory product search at 1366×768 in Sinhala and Tamil.
+- **Evidence:**
+  - `InventoryView.init_ui()` adds the search field followed by six translated action buttons to one horizontal layout without a protected search allocation or adaptive second row (`cbpos/ui/views/inventory_view.py:108-453`).
+  - Longer Sinhala and Tamil button labels consume the row and reduce the search field to an ellipsis-sized control in both themes.
+  - The affected manifest cells are `management_inventory/{dark,light}/{si,ta}` in `../evidence/screenshot_manifest.json`.
+  - A GitHub issue-title/body search found adjacent localized-width work (#587, #589, and #649) but no exact issue for this Inventory toolbar state.
+- **Wrong behavior:** a core inventory workflow no longer presents a recognizable text-search field in two supported languages.
+
+### Smallest repair acceptance criteria
+
+1. The search field remains visibly identifiable and keyboard-usable at 1366×768 in English, Sinhala, and Tamil under both themes.
+2. All six actions remain discoverable without clipping, overlap, or replacing a label with an unexplained ellipsis.
+3. The repair uses the existing layout/component vocabulary and preserves current tab order and shortcuts.
+4. A focused Qt regression constrains the view to 1366×768, switches through all three languages, and asserts a non-collapsed search allocation; final text flow remains a human visual-review gate.

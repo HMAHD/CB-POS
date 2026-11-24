@@ -10,7 +10,7 @@
 | Surface/navigation inventory | complete at provisional baseline | `UI_SURFACE_INVENTORY.md` + `evidence/ui_inventory.json` — all 165 Python modules classified exactly once with concrete caller/lifecycle evidence; final Phase 10B delta remains required |
 | Architecture/ownership map | complete at provisional baseline | `UI_ARCHITECTURE_MAP.md` + per-screen issue files — shell, permissions, lifecycle, Help/About, updates, hardware, all file-level owners/callers, and uniform responsibility-cluster contracts for all ten ≥1,000-line candidates; final Phase 10B delta remains required |
 | Journey audit | complete at provisional baseline | `JOURNEY_AUDIT.md` + `evidence/journey_audit.json` + contact sheet — 16/16 journeys have terminal status, 50 real-widget checkpoints at 1366×768, 229 focused UI tests passed, and absent hardware/OS/network boundaries remain explicitly blocked |
-| Dark/light + EN/SI/TA visual audit | todo | — |
+| Dark/light + EN/SI/TA visual audit | complete at provisional baseline | `VISUAL_AUDIT.md` + `evidence/screenshot_manifest.json` + 150 stable-name PNGs — 25 surfaces × 6 combinations at 1366×768; 131 pass, 19 finding, 0 blocked, 0 pending; final Windows/display-scale walkthrough remains required |
 | Measured performance baseline | todo | — |
 | Existing audit + #963–#975 reconciliation | todo | — |
 | Retrospective integrity audit | todo | — |
@@ -18,13 +18,13 @@
 
 ## Findings
 
-Seven evidence-backed findings are recorded. File length remains an inventory signal only.
+Twelve evidence-backed findings are recorded. File length remains an inventory signal only.
 
 | Severity | Count |
 |---|---:|
 | R1 release/data-integrity blocker | 1 |
-| R2 important correctness/recovery | 5 |
-| R3 evidence gap/maintainability | 1 |
+| R2 important correctness/recovery | 8 |
+| R3 evidence gap/maintainability | 3 |
 
 | ID | Risk | Surface | Finding | Evidence |
 |---|---|---|---|---|
@@ -34,7 +34,12 @@ Seven evidence-backed findings are recorded. File length remains an inventory si
 | U0-SALES-001 | R2 | Sales / Checkout | Normal payment and Quick Pay commit the database transaction synchronously on the Qt UI thread | `issues/sales_issues.md` |
 | U0-SALES-002 | R2 | Sales / Keyboard flow | The advertised Delete-to-Void shortcut does not fire while the normal barcode/search field owns focus | `issues/sales_issues.md` + `evidence/j05_delete_shortcut_focus.png` |
 | U0-PURCHASE-001 | R2 | Purchasing | Tab loads, payable search, and GRN receipt run database work synchronously on the Qt UI thread | `issues/purchasing_issues.md` |
+| U0-INVENTORY-001 | R2 | Inventory | Sinhala and Tamil toolbar labels collapse product search to an ellipsis-sized control in both themes | `issues/inventory_stock_issues.md` + `VISUAL_AUDIT.md` |
+| U0-REPORTS-001 | R2 | Reports | Long Tamil report names are hard-clipped in the selector in both themes | `issues/dashboard_reports_issues.md` + `VISUAL_AUDIT.md` |
+| U0-SETTINGS-003 | R2 | Settings / Receipts | Sinhala and Tamil receipt-preview item and amount rows overlap in both themes | `issues/settings_issues.md` + `VISUAL_AUDIT.md` |
 | U0-SHELL-001 | R3 | Shell / Support | Global About/support is exposed only through the Sales side menu; a Settings move must preserve access for roles without Settings permission and keep Sales F1 | `issues/shell_support_issues.md` |
+| U0-SALES-003 | R3 | Sales / Branding | The white Sales wordmark loses contrast against the light header in all three languages | `issues/sales_issues.md` + `VISUAL_AUDIT.md` |
+| U0-WARRANTY-001 | R3 | Warranty Policies | The action-column heading exposes the raw `common.actions` translation key in every language and theme | `issues/warranty_issues.md` + `VISUAL_AUDIT.md` |
 
 ## Owner concerns tracker
 
@@ -43,7 +48,7 @@ Seven evidence-backed findings are recorded. File length remains an inventory si
 | Large view responsibilities | all ten ≥1,000-line candidates mapped by entry points, owned state, dependencies, tests, shared state, natural seams and do-not-split constraints; extraction decisions still wait for journey/performance evidence |
 | Full-product workflow and recovery UX | all 16 required journeys have terminal status: 50 real-widget checkpoints, 229 focused UI tests, two journey findings, and four environment-specific blocked boundaries recorded in `JOURNEY_AUDIT.md` |
 | Scattered ownership | shell and all file-level feature ownership/lifecycle classified; all ten oversized responsibility clusters have uniform contracts in `UI_ARCHITECTURE_MAP.md` |
-| Opaque/mismatched text backgrounds | visual audit todo |
+| Opaque/mismatched text backgrounds | all 150 primary-state cells reviewed; no recurring opaque/mismatched-background root cause observed, while five distinct visual/localization findings were recorded |
 | Duplicate update/hardware checks | traced: multiple entry points share existing controller/service/worker seams; one Admin Tools worker-timeout defect recorded |
 | Help/About placement with contextual F1 help | traced: global support is Sales-menu-only; preserve permission-independent access and Sales F1 when dispositioned |
 

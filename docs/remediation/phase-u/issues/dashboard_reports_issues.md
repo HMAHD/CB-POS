@@ -1,7 +1,7 @@
 # Dashboard and Reports Issues
 
-> **Audit status:** reachability, ownership, permission exposure, and lifecycle seams classified against product code `69fd64a`.
-> **Evidence limits:** journeys, visual states, measured performance, and service-level mutation permission checks remain pending.
+> **Audit status:** reachability, ownership, permission exposure, lifecycle seams, keyboard/mouse journeys, and dark/light EN/SI/TA primary states classified against product code `69fd64a`.
+> **Evidence limits:** measured performance and service-level mutation permission checks remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -26,11 +26,28 @@ This screen group owns 5 visible/stale classification records and 1 nonvisual su
 | Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
-| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 2 Tamil cells record `U0-REPORTS-001` |
 | Final Phase 10B delta | mandatory before approval |
 
 <!-- task-2-surface-baseline:end -->
 
 ## Evidence-backed findings
 
-No finding is recorded from reachability alone. Any stale candidate above remains a re-baseline and disposition input, not a deletion recommendation.
+## U0-REPORTS-001 — Long Tamil report names are hard-clipped in the selector
+
+- **Risk:** R2 — important localized report-discoverability defect.
+- **State:** confirmed in both Tamil primary-state captures; the sampled English and Sinhala selectors remain materially readable.
+- **Affected path:** Management → Reports selector at 1366×768 in Tamil.
+- **Evidence:**
+  - `ReportViewer.init_ui()` bounds the selector sidebar to 260–340 px, while `_create_nav_button()`, `_rebuild_sidebar()`, and `_populate_sidebar()` provide no adaptive treatment for long translated report names (`cbpos/ui/views/reports/report_viewer.py`).
+  - Several Tamil names terminate at the selector's right edge in both themes rather than wrapping or otherwise remaining fully discoverable.
+  - The affected manifest cells are `management_reports/{dark,light}/ta` in `../evidence/screenshot_manifest.json`.
+  - A GitHub issue-title/body search found adjacent report translation/layout work (#286, #584, and #649) but no exact issue for report-picker label clipping.
+- **Wrong behavior:** Tamil users cannot read the complete names of multiple reports before choosing one.
+
+### Smallest repair acceptance criteria
+
+1. Every report name is fully discoverable in English, Sinhala, and Tamil at 1366×768 without hard clipping.
+2. The selector remains bounded enough to leave the report workspace usable; the repair may wrap labels or use another existing accessible disclosure pattern, but must not rely on an unexplained trailing ellipsis.
+3. Keyboard navigation, selected-state visibility, and category grouping remain unchanged.
+4. A focused Qt regression exercises all translated report names within the release viewport; final natural text flow remains a human visual-review gate.

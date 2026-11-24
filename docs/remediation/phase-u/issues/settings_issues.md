@@ -3,6 +3,47 @@
 > **Audit status:** Settings shell, System update entry point, Hardware page, and Admin Tools update/hardware paths traced against product code `69fd64a`.
 > **Evidence limits:** no physical printer, drawer, scanner, or Windows execution was performed.
 
+<!-- task-2-surface-baseline:start -->
+## Surface ownership baseline
+
+This screen group owns 17 visible/stale classification records and 1 nonvisual support records at product baseline `69fd64a`. The detailed concrete caller, navigation gate, construction lifetime, activation seam, and state status for each path are in `../UI_SURFACE_INVENTORY.md`. This section records audit scope only; it does not turn file length, shared use, or a stale candidate into a defect.
+
+- **Navigation roots (1)**
+  - `cbpos/ui/views/settings_view.py`
+- **Direct views (10)**
+  - `cbpos/ui/views/admin_tools_view.py`
+  - `cbpos/ui/views/payment_methods_view.py`
+  - `cbpos/ui/views/settings_pages/document.py`
+  - `cbpos/ui/views/settings_pages/features.py`
+  - `cbpos/ui/views/settings_pages/hardware.py`
+  - `cbpos/ui/views/settings_pages/network.py`
+  - `cbpos/ui/views/settings_pages/receipt.py`
+  - `cbpos/ui/views/settings_pages/sales_tax.py`
+  - `cbpos/ui/views/settings_pages/shop_info.py`
+  - `cbpos/ui/views/settings_pages/system.py`
+- **Modal surfaces (5)**
+  - `cbpos/ui/dialogs/guide_dialog.py`
+  - `cbpos/ui/dialogs/log_detail_dialog.py`
+  - `cbpos/ui/dialogs/payment_method_dialog.py`
+  - `cbpos/ui/dialogs/sync_pairing_dialog.py`
+  - `cbpos/ui/dialogs/update_dialog.py`
+- **Reusable controls (1)**
+  - `cbpos/ui/views/settings_pages/base.py`
+- **Workers/adapters (1)**
+  - `cbpos/ui/views/settings_pages/__init__.py`
+
+| Evidence dimension | Status after Task 2 |
+|---|---|
+| Runtime reachability and owner/caller | complete at `69fd64a` |
+| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
+| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Final Phase 10B delta | mandatory before approval |
+
+<!-- task-2-surface-baseline:end -->
+
+
 ## U0-SETTINGS-001 — A diagnostic timeout allows a second hardware test while the first still runs
 
 - **Risk:** R2 — important correctness and recovery defect.

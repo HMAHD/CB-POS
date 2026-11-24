@@ -3,6 +3,30 @@
 > **Audit status:** Purchasing responsibility, activation, data-loading, and GRN commit paths traced against product code `69fd64a`.
 > **Evidence limits:** complete supplier/GRN/payables journey states, screenshots, and measured SQLite/PostgreSQL latency remain pending.
 
+<!-- task-2-surface-baseline:start -->
+## Surface ownership baseline
+
+This screen group owns 4 visible/stale classification records and 0 nonvisual support records at product baseline `69fd64a`. The detailed concrete caller, navigation gate, construction lifetime, activation seam, and state status for each path are in `../UI_SURFACE_INVENTORY.md`. This section records audit scope only; it does not turn file length, shared use, or a stale candidate into a defect.
+
+- **Direct views (1)**
+  - `cbpos/ui/views/purchase_view.py`
+- **Modal surfaces (3)**
+  - `cbpos/ui/dialogs/grn_detail_dialog.py`
+  - `cbpos/ui/dialogs/supplier_dialog.py`
+  - `cbpos/ui/dialogs/supplier_payment_dialog.py`
+
+| Evidence dimension | Status after Task 2 |
+|---|---|
+| Runtime reachability and owner/caller | complete at `69fd64a` |
+| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
+| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Final Phase 10B delta | mandatory before approval |
+
+<!-- task-2-surface-baseline:end -->
+
+
 ## Responsibility trace
 
 `PurchaseView` is 2,038 lines because it currently owns four full screens inside one tab set:

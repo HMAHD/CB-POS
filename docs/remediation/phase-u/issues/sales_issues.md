@@ -3,6 +3,45 @@
 > **Audit status:** Sales responsibility map and checkout execution path traced against product code `69fd64a`.
 > **Evidence limits:** complete Sales journey/state screenshots and measured SQLite/PostgreSQL latency remain pending.
 
+<!-- task-2-surface-baseline:start -->
+## Surface ownership baseline
+
+This screen group owns 18 visible/stale classification records and 0 nonvisual support records at product baseline `69fd64a`. The detailed concrete caller, navigation gate, construction lifetime, activation seam, and state status for each path are in `../UI_SURFACE_INVENTORY.md`. This section records audit scope only; it does not turn file length, shared use, or a stale candidate into a defect.
+
+- **Direct views (1)**
+  - `cbpos/ui/views/sales_view.py`
+- **Embedded surfaces (2)**
+  - `cbpos/ui/widgets/action_panel.py`
+  - `cbpos/ui/widgets/order_bar.py`
+- **Modal surfaces (15)**
+  - `cbpos/ui/dialogs/advanced_search_dialog.py`
+  - `cbpos/ui/dialogs/autosave_recovery_dialog.py`
+  - `cbpos/ui/dialogs/bill_discount_dialog.py`
+  - `cbpos/ui/dialogs/cash_movement_dialog.py`
+  - `cbpos/ui/dialogs/discount_dialog.py`
+  - `cbpos/ui/dialogs/force_close_shift_dialog.py`
+  - `cbpos/ui/dialogs/payment_dialog.py`
+  - `cbpos/ui/dialogs/plan_covered_item_chooser_dialog.py`
+  - `cbpos/ui/dialogs/quantity_dialog.py`
+  - `cbpos/ui/dialogs/serial_entry_dialog.py`
+  - `cbpos/ui/dialogs/shift_closing_dialog.py`
+  - `cbpos/ui/dialogs/shift_management_dialog.py`
+  - `cbpos/ui/dialogs/shortcuts_help_dialog.py`
+  - `cbpos/ui/dialogs/stale_shifts_dialog.py`
+  - `cbpos/ui/dialogs/start_shift_dialog.py`
+
+| Evidence dimension | Status after Task 2 |
+|---|---|
+| Runtime reachability and owner/caller | complete at `69fd64a` |
+| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
+| Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
+| Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
+| Final Phase 10B delta | mandatory before approval |
+
+<!-- task-2-surface-baseline:end -->
+
+
 ## Responsibility trace
 
 `SalesView` is 2,530 lines, but the finding below comes from execution ownership—not file length. The class currently owns these distinct orchestration areas:

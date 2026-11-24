@@ -1,7 +1,7 @@
 # Phase U.0 — UI Architecture and Ownership Map
 
-> **Status:** provisional shell and owner-concern trace for #1041 against product code `69fd64a`.
-> **Scope of this pass:** top-level navigation, permission/lifecycle ownership, Help/About, update checks, and hardware diagnostics. The remaining feature journeys and the final Phase 10B delta are still pending.
+> **Status:** complete file-level reachability, owner, permission-exposure, and lifecycle classification for #1041 against product code `69fd64a`.
+> **Scope of this pass:** all 165 UI modules, the top-level and feature navigation roots, dialog callers, reusable/state surfaces, workers/adapters, language/theme callback ownership, and stale-candidate searches. Journey states, visual evidence, measured performance, retrospective mutation authorization, and the final Phase 10B delta remain pending.
 
 ## Verified top-level flow
 
@@ -173,16 +173,15 @@ The eventual repair should keep connection/schema/migration rules in the existin
 | Concern | Evidence-based status |
 |---|---|
 | Large view responsibilities | Sales and Purchasing clusters are mapped by job; synchronous database defects are confirmed. Extraction decisions remain blocked on journey/performance/test evidence. |
-| Scattered top-level ownership | Shell ownership is explicit: `MainWindow` switches top-level surfaces; Management is lazy; Settings is eager. Feature-level tracing remains pending. |
+| Scattered top-level ownership | Shell and file-level feature ownership/lifecycle are classified; Task 3 still maps responsibility clusters for the remaining oversized candidates. |
 | Help/About placement | Confirmed navigation gap: global support is only exposed through the Sales side menu; F1 is separate Sales context help. |
 | Update duplication | Multiple entry points, one shared controller/service; no duplicate deep implementation found. |
 | Hardware duplication | Two UI contexts, one service/worker/feedback stack; no duplicate device rules found. One Admin Tools timeout lifecycle defect found. |
 | UI-thread blocking | Update network/download and printer/drawer tests use QThreads. Network setup's PostgreSQL connection, schema, migration, and PIN operations run synchronously and are recorded as R2. Other paths remain pending. |
 
-## Remaining architecture trace
+## Remaining architecture work
 
-- Trace every dialog caller and mark unreachable/stale surfaces.
-- Map service and worker ownership for the remaining oversized responsibility candidates.
+- Map service and worker ownership for the remaining oversized responsibility candidates in Task 3.
 - Verify each feature journey’s service-level permission and mutation seam.
-- Measure construction, activation, query, and worker lifetime behavior; file length is not performance evidence.
-- Repeat this map against the exact final Phase 10B `main` SHA before owner approval.
+- Measure construction, activation, query, and worker lifetime behavior; file length and reachability are not performance evidence.
+- Repeat the complete map against the exact final Phase 10B `main` SHA before owner approval.

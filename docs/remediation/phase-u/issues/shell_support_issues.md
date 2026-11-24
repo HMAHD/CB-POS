@@ -1,7 +1,7 @@
 # Shell and Support Issues
 
-> **Audit status:** top-level Help/About and Sales F1 paths traced against product code `69fd64a`.
-> **Evidence limits:** no dark/light or trilingual screenshot pass yet.
+> **Audit status:** top-level Help/About, first-run setup, login, shift entry, logout, and Sales F1 paths traced against product code `69fd64a`.
+> **Evidence limits:** the live dark/English first-run surface is captured; the full dark/light and EN/SI/TA pass remains Task 5.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -59,6 +59,32 @@ This screen group owns 13 visible/stale classification records and 0 nonvisual s
 3. Sales F1 continues to open Sales shortcuts without first opening Settings or About.
 4. Existing `AboutDialog` actions and safe external-link handling are reused; no second About implementation is created.
 5. Dark/light and EN/SI/TA evidence at 1366×768 confirms the chosen placement and text expansion.
+
+## U0-SHELL-002 — First-run demo initialization and documented reseeding fail
+
+- **Risk:** R1 — release-blocking first-run failure.
+- **State:** confirmed twice against disposable SQLite databases at `69fd64a`; no product repair belongs on the U.0 branch.
+- **Affected paths:** first-run **Load Demo Data**, `DatabaseSetupService.create_demo_database()`, and the documented development reset command `uv run python scripts/seed.py`.
+- **Evidence:**
+  - `DatabaseSetupService.create_demo_database()` imports and calls `seed_data()` directly (`cbpos/core/services/database_setup_service.py:367-394`).
+  - On a fresh database, the official command exits 1 at `scripts/seed.py:176` with `UNIQUE constraint failed: feature_flags.name`.
+  - `seed_data()` adds every grocery preset flag as a pending `FeatureFlag`, then calls `session.get(FeatureFlag, flag_name)` before flushing. Overlapping names in `IMPLEMENTED_FEATURES` are therefore added a second time (`scripts/seed.py:165-176`).
+  - On the resulting populated demo database, the official reset command exits 1 at `scripts/seed.py:84` with `FOREIGN KEY constraint failed` while executing `DROP TABLE warranties`.
+  - SQLite foreign-key enforcement is enabled for every standalone connection (`cbpos/core/database.py:52-60`), while `seed_data()` starts reset with unrestricted `Base.metadata.drop_all()` (`scripts/seed.py:82-90`).
+  - The actual `main.py` first-run entrypoint rendered Setup Wizard step one correctly; the durable screenshot is `../evidence/setup_wizard_live.jpg`. The failure occurs in the data-initialization seam, not in initial rendering.
+- **Concrete scenario:** a new owner installs CB POS, completes the three setup pages, and chooses demo data to learn the product. Demo creation reaches the shared seed function and fails on duplicate feature flags, so first-run cannot complete through that advertised choice. A developer following the documented reset command against an existing demo database instead receives a foreign-key failure and can be left with a partially dropped schema.
+- **Wrong behavior:** one advertised first-run mode is unusable, and the documented recovery/reset path is not repeatable.
+- **Existing issue search:** no exact open or closed issue covers either failure. Closed #833 is related to setup safety but covers erroneous “setup needed” detection and destructive wiping, not these seed defects.
+
+### Smallest repair acceptance criteria
+
+1. `DatabaseSetupService.create_demo_database()` completes from a genuinely empty standalone database, applies the chosen admin PIN, stamps Alembic head, and produces exactly one row per feature flag.
+2. `uv run python scripts/seed.py` completes from no database and from a database created by the previous successful seed.
+3. Reset either completes atomically or fails before dropping any table; it never leaves a partially removed schema.
+4. Feature presets and `IMPLEMENTED_FEATURES` are merged by name before persistence rather than relying on reads of pending ORM rows.
+5. The populated reset handles the complete current foreign-key graph without weakening normal runtime foreign-key enforcement.
+6. A focused regression runs both fresh-create and repeat-reset against temporary SQLite files and verifies users, features, warranties, claims, Alembic head, and the configured admin PIN.
+7. Setup Wizard presents a translated actionable error and keeps the user in a recoverable state if database creation still fails for an external reason.
 
 ## Verified non-findings
 

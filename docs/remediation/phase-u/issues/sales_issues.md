@@ -1,7 +1,7 @@
 # Sales Issues
 
-> **Audit status:** Sales responsibility map and checkout execution path traced against product code `69fd64a`.
-> **Evidence limits:** complete Sales journey/state screenshots and measured SQLite/PostgreSQL latency remain pending.
+> **Audit status:** Sales responsibility map and checkout execution path traced against product code `69fd64a`; the 1366×768 keyboard/mouse journey completed with one shortcut finding.
+> **Evidence limits:** physical scanner, printer, and drawer behavior plus measured SQLite/PostgreSQL latency remain pending.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -83,3 +83,26 @@ This establishes natural responsibility clusters for later design. It does not p
 5. Existing autosave generation/invalidation, tax-invoice, proforma-conversion, loyalty, serial, warranty, receipt, and cash-drawer ordering invariants remain covered.
 6. A focused Qt regression replaces `TransactionService.process_sale` with a controllable wait, proves a Qt timer still fires, and asserts the service ran outside `threading.main_thread()` for both entry points.
 7. PostgreSQL contention behavior is not claimed until the integration environment runs.
+
+## U0-SALES-002 — Advertised Delete-to-Void does not fire from normal cashier focus
+
+- **Risk:** R2 — important keyboard-flow correctness defect.
+- **State:** confirmed in the real 1366×768 Sales widget with QTest keyboard delivery; visible mouse action parity confirmed.
+- **Affected path:** whole-bill Void from the normal cashier state where barcode/search owns focus.
+- **Evidence:**
+  - `SalesView.setup_shortcuts()` registers `QShortcut(Delete)` on the view and connects it to `void_bill()` (`cbpos/ui/views/sales_view.py:598-623`).
+  - The Sales workflow intentionally restores focus to `barcode_input` after operations, so that `QLineEdit` is the normal keyboard start state.
+  - With one selected cart row and barcode/search focused, Delete opened no modal and left the cart unchanged. The durable screenshot is `../evidence/j05_delete_shortcut_focus.png`; structured checkpoint 17 is in `../evidence/journey_audit.json`.
+  - Clicking `ActionPanel.btn_del` immediately opened the expected whole-bill confirmation; choosing the cancel/default path preserved the cart.
+  - Closed #218 is adjacent but not a resolution: it concerned cart context-menu keyboard access, and its accepted code deliberately leaves Delete globally owned by whole-bill Void.
+- **Concrete scenario:** a keyboard-first cashier scans an item, leaves focus in the search field as designed, and presses the displayed **Del / Void** shortcut. Qt routes Delete to text editing in the focused line edit, so no void confirmation appears. The cashier must reach for the mouse despite the advertised shortcut.
+- **Wrong behavior:** the destructive action itself remains permission-gated and available by mouse, but its documented keyboard path is unavailable from the screen's normal focus state.
+
+### Smallest repair acceptance criteria
+
+1. The advertised whole-bill keyboard action opens the existing permission/confirmation flow from the normal barcode/search focus when the cart is non-empty, or the UI adopts and advertises a non-conflicting keyboard sequence.
+2. Ordinary text correction in the search field remains possible; the repair must not turn every Delete used while editing query text into an accidental whole-bill action.
+3. Cancellation leaves cart, customer, autosave generation, and focus unchanged except for restoring normal search focus.
+4. Confirmation success still passes through `check_permission_with_override()` and the existing autosave invalidation/audit path.
+5. Cart context-menu line removal remains a separate explicit action; no focus-dependent key performs two different destructive operations.
+6. A focused Qt regression starts with a non-empty cart and `barcode_input` focused, sends the final advertised sequence, observes the confirmation, cancels it, and proves the cart remains intact.

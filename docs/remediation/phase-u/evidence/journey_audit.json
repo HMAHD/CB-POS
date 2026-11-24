@@ -1,0 +1,810 @@
+{
+  "product_baseline": "69fd64a",
+  "viewport": [
+    1366,
+    768
+  ],
+  "interaction_driver": "PyQt6 QTest against real MainWindow widgets",
+  "checkpoint_count": 50,
+  "records": [
+    {
+      "journey": "J01",
+      "checkpoint": "login-start",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "LoginView",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "PinInput",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "PIN field received initial focus at 1366x768.",
+      "contact_sheet_cell": 1
+    },
+    {
+      "journey": "J01",
+      "checkpoint": "invalid-pin",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "LoginView",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "PinInput",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Invalid PIN stayed on Login, showed inline error, and restored controls after worker completion.",
+      "contact_sheet_cell": 2
+    },
+    {
+      "journey": "J02",
+      "checkpoint": "cashier-login-start-shift",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "StartShiftDialog",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "The mandatory blind-count shift start rendered after PIN authentication and was accepted in the disposable audit DB.",
+      "contact_sheet_cell": 3
+    },
+    {
+      "journey": "J01",
+      "checkpoint": "cashier-login",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "PIN entered through PinInput; authenticated as cashier",
+      "contact_sheet_cell": 4
+    },
+    {
+      "journey": "J02",
+      "checkpoint": "start-shift",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "StartShiftDialog",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Mandatory first shift start rendered over Sales and accepted with a zero blind-count float in the disposable audit DB.",
+      "contact_sheet_cell": 5
+    },
+    {
+      "journey": "J02",
+      "checkpoint": "admin-login",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "On-screen numpad authenticated as admin",
+      "contact_sheet_cell": 6
+    },
+    {
+      "journey": "J02",
+      "checkpoint": "shift-management",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "ShiftManagementDialog",
+      "object_name": "ShiftManagementDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Current-shift X-read, cash movement actions, stale state, and End Shift entry were visible; dialog cancellation preserved the open shift.",
+      "contact_sheet_cell": 7
+    },
+    {
+      "journey": "J03",
+      "checkpoint": "barcode-quantity",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QuantityDialog",
+      "object_name": "QuantityDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Exact barcode match opened quantity entry with focus and default quantity 1; Enter/OK continued the add.",
+      "contact_sheet_cell": 8
+    },
+    {
+      "journey": "J03",
+      "checkpoint": "barcode-add",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Seeded barcode submitted through the visible search field; one cart row rendered with updated totals.",
+      "contact_sheet_cell": 9
+    },
+    {
+      "journey": "J03",
+      "checkpoint": "quantity-edit-keyboard",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QuantityDialog",
+      "object_name": "QuantityDialog",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "F4 opened quantity editing for the selected cart line; Escape/cancel left the line unchanged.",
+      "contact_sheet_cell": 10
+    },
+    {
+      "journey": "J03",
+      "checkpoint": "quantity-edit-mouse",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "QuantityDialog",
+      "object_name": "QuantityDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "The visible quantity action opened the same line editor as F4.",
+      "contact_sheet_cell": 11
+    },
+    {
+      "journey": "J04",
+      "checkpoint": "normal-payment",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "PaymentDialog",
+      "object_name": "PaymentDialog",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "F5 opened payment methods, tender entry, remaining balance, validation, and cancellation without changing the cart.",
+      "contact_sheet_cell": 12
+    },
+    {
+      "journey": "J04",
+      "checkpoint": "quick-pay-success",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "F12 finalized the seeded item as a cash sale and reset cart/customer state.",
+      "contact_sheet_cell": 13
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "barcode-quantity",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QuantityDialog",
+      "object_name": "QuantityDialog",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Second barcode add used the same quantity prompt and accepted its default quantity.",
+      "contact_sheet_cell": 14
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "autosave-recovery-dialog",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "AutosaveRecoveryDialog",
+      "object_name": "AutosaveRecoveryDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "An interrupted persisted bill rendered item count, value, saved time, Continue, and Discard choices.",
+      "contact_sheet_cell": 15
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "autosave-recovery-success",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Continue restored the interrupted seeded item and consumed the recovery record before normal sale work resumed.",
+      "contact_sheet_cell": 16
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "delete-shortcut-focused-search",
+      "mode": "keyboard",
+      "result": "finding",
+      "finding_id": "U0-SALES-002",
+      "widget": "SalesView",
+      "focus_widget": "QLineEdit",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "With the normal barcode/search focus and a selected cart row, the advertised Delete shortcut did not open whole-bill cancellation.",
+      "contact_sheet_cell": 17
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "cancel-void-mouse",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "QMessageBox",
+      "object_name": "",
+      "focus_widget": "ActionBtn",
+      "focus_object_name": "ActionGridBtn",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "The visible Void Sale action opened confirmation; the default/cancel path preserved the cart.",
+      "contact_sheet_cell": 18
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "hold-result-modal-1",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QMessageBox",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Held-bill confirmation rendered after persistence.",
+      "contact_sheet_cell": 19
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "hold-bill",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "F6 persisted the current cart as a held bill and reset the visible order.",
+      "contact_sheet_cell": 20
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "recall-result-modal-1",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QMessageBox",
+      "object_name": "",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Held-bill recall confirmation rendered after restoration.",
+      "contact_sheet_cell": 21
+    },
+    {
+      "journey": "J05",
+      "checkpoint": "recall-bill",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "F7 restored the most recent held cart into the visible order.",
+      "contact_sheet_cell": 22
+    },
+    {
+      "journey": "J06",
+      "checkpoint": "history",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "SaleHistoryDialog",
+      "object_name": "SaleHistoryDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Sale history rendered seeded rows and refund/reprint entry points.",
+      "contact_sheet_cell": 23
+    },
+    {
+      "journey": "J06",
+      "checkpoint": "reprint",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "ReceiptReprintDialog",
+      "object_name": "ReceiptReprintDialog",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "SaleHistorySearch",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Receipt search, date filters, result table, preview, and print action rendered.",
+      "contact_sheet_cell": 24
+    },
+    {
+      "journey": "J06",
+      "checkpoint": "refund",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "RefundDialog",
+      "object_name": "RefundDialog",
+      "focus_widget": "QPushButton",
+      "focus_object_name": "FilterChip",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Refund receipt lookup and validation surface rendered.",
+      "contact_sheet_cell": 25
+    },
+    {
+      "journey": "J07",
+      "checkpoint": "receive-payment",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "ReceivePaymentDialog",
+      "object_name": "ReceivePaymentDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Customer selector, outstanding balance, amount, method, reference, validation, and cancellation rendered.",
+      "contact_sheet_cell": 26
+    },
+    {
+      "journey": "J07",
+      "checkpoint": "credit-book",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "CreditBookView",
+      "object_name": "CreditBookView",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Credit Book loaded seeded customers, debt figures, search, and customer-ledger drill-down.",
+      "contact_sheet_cell": 27
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "inventory",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "InventoryView",
+      "object_name": "",
+      "focus_widget": "QScrollArea",
+      "focus_object_name": "SidebarNavScroll",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Inventory loaded seeded products, search, pagination, and mutation actions.",
+      "contact_sheet_cell": 28
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "product-editor",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "ProductEditor",
+      "object_name": "",
+      "focus_widget": "QPushButton",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Add Product opened the aggregate editor; cancellation made no database change.",
+      "contact_sheet_cell": 29
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "categories",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "CategoryManagerDialog",
+      "object_name": "CategoryManagerDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Category hierarchy manager opened and was cancelled.",
+      "contact_sheet_cell": 30
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "stock-adjustment",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "StockAdjustmentDialog",
+      "object_name": "StockAdjustmentDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Stock adjustment entry opened for the selected seeded product and was cancelled.",
+      "contact_sheet_cell": 31
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "import-dialog",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "CsvImportDialog",
+      "object_name": "CsvImportDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "CSV import opened its template, file-selection, mapping, preview, and cancellation workflow.",
+      "contact_sheet_cell": 32
+    },
+    {
+      "journey": "J08",
+      "checkpoint": "import-picker",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "QFileDialog",
+      "object_name": "QFileDialog",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Choose File opened the platform CSV picker; cancellation returned to the import workflow.",
+      "contact_sheet_cell": 33
+    },
+    {
+      "journey": "J09",
+      "checkpoint": "purchasing-tabs",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "PurchaseView",
+      "object_name": "",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Suppliers, New GRN, GRN History, and Payables activated in order: ['Suppliers', 'New GRN', 'GRN History', 'Payables'].",
+      "contact_sheet_cell": 34
+    },
+    {
+      "journey": "J09",
+      "checkpoint": "supplier-add",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "SupplierDialog",
+      "object_name": "SupplierDialog",
+      "focus_widget": "QPushButton",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Supplier creation form rendered and cancellation preserved seeded supplier data.",
+      "contact_sheet_cell": 35
+    },
+    {
+      "journey": "J10",
+      "checkpoint": "stock-count",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "StockTakeView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Stock Count loaded current count entry, variance, lifecycle actions, and history.",
+      "contact_sheet_cell": 36
+    },
+    {
+      "journey": "J10",
+      "checkpoint": "reorder",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "ReorderView",
+      "object_name": "",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Reorder loaded the seeded below-threshold decision surface and action state.",
+      "contact_sheet_cell": 37
+    },
+    {
+      "journey": "J11",
+      "checkpoint": "reports",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "ReportViewer",
+      "object_name": "ReportViewer",
+      "focus_widget": "QScrollArea",
+      "focus_object_name": "SidebarNavScroll",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Report catalogue and filter/results split pane rendered at the release viewport.",
+      "contact_sheet_cell": 38
+    },
+    {
+      "journey": "J14",
+      "checkpoint": "users",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "UserView",
+      "object_name": "",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Users and roles loaded for Admin with permission-managed actions.",
+      "contact_sheet_cell": 39
+    },
+    {
+      "journey": "J15",
+      "checkpoint": "warranty-board",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "WarrantyPoliciesView",
+      "object_name": "",
+      "focus_widget": "QScrollArea",
+      "focus_object_name": "SidebarNavScroll",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Warranty claim board loaded seeded claims, details, state actions, RMA, and artifacts.",
+      "contact_sheet_cell": 40
+    },
+    {
+      "journey": "J12",
+      "checkpoint": "data-safety",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "QScrollArea",
+      "object_name": "SettingsScrollArea",
+      "focus_widget": "QPushButton",
+      "focus_object_name": "SidebarEdgeToggle",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Backup, restore, export, and maintenance surface rendered with current database state.",
+      "contact_sheet_cell": 41
+    },
+    {
+      "journey": "J13",
+      "checkpoint": "hardware",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "HardwarePage",
+      "object_name": "",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Hardware printer, paper, drawer, and scale controls rendered.",
+      "contact_sheet_cell": 42
+    },
+    {
+      "journey": "J13",
+      "checkpoint": "network",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "NetworkPage",
+      "object_name": "",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Database mode, PostgreSQL setup, pairing, sync test, and terminal registry rendered.",
+      "contact_sheet_cell": 43
+    },
+    {
+      "journey": "J13",
+      "checkpoint": "admin-tools",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "QScrollArea",
+      "object_name": "SettingsScrollArea",
+      "focus_widget": "SidebarButton",
+      "focus_object_name": "SidebarButton",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Database, log, diagnostics, and update tools rendered.",
+      "contact_sheet_cell": 44
+    },
+    {
+      "journey": "J15",
+      "checkpoint": "warranty-lookup",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "WarrantyLookupDialog",
+      "object_name": "WarrantyLookupDialog",
+      "focus_widget": "QLineEdit",
+      "focus_object_name": "",
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Warranty lookup opened from the cashier shortcut with search, seeded result table, and claim-intake entry.",
+      "contact_sheet_cell": 45
+    },
+    {
+      "journey": "J16",
+      "checkpoint": "mouse-logout",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "LoginView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Sign Out ended the auth session and returned focus to PIN entry.",
+      "contact_sheet_cell": 46
+    },
+    {
+      "journey": "J16",
+      "checkpoint": "cashier-relogin",
+      "mode": "keyboard",
+      "result": "observed",
+      "widget": "SalesView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "PIN entered through PinInput; authenticated as cashier",
+      "contact_sheet_cell": 47
+    },
+    {
+      "journey": "J14",
+      "checkpoint": "cashier-navigation-gate",
+      "mode": "mouse",
+      "result": "observed",
+      "widget": "SideMenu",
+      "object_name": "POSSideMenu",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Cashier Management tile visible=True, Settings enabled=True.",
+      "contact_sheet_cell": 48
+    },
+    {
+      "journey": "J16",
+      "checkpoint": "session-expiry",
+      "mode": "system",
+      "result": "observed",
+      "widget": "LoginView",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Production watchdog expiry signal ended the session and restored PIN focus.",
+      "contact_sheet_cell": 49
+    },
+    {
+      "journey": "J12",
+      "checkpoint": "auto-backup-password-required",
+      "mode": "system",
+      "result": "observed",
+      "widget": "QMessageBox",
+      "object_name": "",
+      "focus_widget": null,
+      "focus_object_name": null,
+      "viewport": [
+        1366,
+        768
+      ],
+      "details": "Close-time auto-backup refused to create an unreadable archive because the seeded shop has no backup password.",
+      "contact_sheet_cell": 50
+    }
+  ]
+}

@@ -935,6 +935,10 @@ class AdminToolsView(QWidget):
 
     def _test_printer(self) -> None:
         """Test the receipt printer in a background thread."""
+        worker = self._printer_worker
+        if worker is not None and not sip.isdeleted(worker) and worker.isRunning():
+            return
+
         self.btn_test_printer.setEnabled(False)
         self.btn_test_printer.setText(_t("admin_tools.hw_printer_testing"))
         self.lbl_printer_status.setText("")
@@ -951,8 +955,7 @@ class AdminToolsView(QWidget):
         worker = self._printer_worker
         # The worker deletes itself via QThread.finished -> deleteLater (#632).
         if worker is not None and not sip.isdeleted(worker) and worker.isRunning():
-            self.btn_test_printer.setEnabled(True)
-            self.btn_test_printer.setText(_t("admin_tools.hw_btn_test_printer"))
+            self.btn_test_printer.setEnabled(False)
             set_hardware_test_status(self.lbl_printer_status, _t("admin_tools.hw_printer_timeout"), "warning-hint")
 
     def _on_printer_test_done(self, result: HardwareTestResult) -> None:
@@ -963,6 +966,10 @@ class AdminToolsView(QWidget):
 
     def _test_drawer(self) -> None:
         """Test the cash drawer in a background thread."""
+        worker = self._drawer_worker
+        if worker is not None and not sip.isdeleted(worker) and worker.isRunning():
+            return
+
         self.btn_test_drawer.setEnabled(False)
         self.btn_test_drawer.setText(_t("admin_tools.hw_drawer_testing"))
         self.lbl_drawer_status.setText("")
@@ -979,8 +986,7 @@ class AdminToolsView(QWidget):
         worker = self._drawer_worker
         # The worker deletes itself via QThread.finished -> deleteLater (#632).
         if worker is not None and not sip.isdeleted(worker) and worker.isRunning():
-            self.btn_test_drawer.setEnabled(True)
-            self.btn_test_drawer.setText(_t("admin_tools.hw_btn_open_drawer"))
+            self.btn_test_drawer.setEnabled(False)
             set_hardware_test_status(self.lbl_drawer_status, _t("admin_tools.hw_drawer_timeout"), "warning-hint")
 
     def _on_drawer_test_done(self, result: HardwareTestResult) -> None:

@@ -12,7 +12,7 @@
 | Journey audit | complete at provisional baseline | `JOURNEY_AUDIT.md` + `evidence/journey_audit.json` + contact sheet — 16/16 journeys have terminal status, 50 real-widget checkpoints at 1366×768, 229 focused UI tests passed, and absent hardware/OS/network boundaries remain explicitly blocked |
 | Dark/light + EN/SI/TA visual audit | complete at provisional baseline | `VISUAL_AUDIT.md` + `evidence/screenshot_manifest.json` + 150 stable-name PNGs — 25 surfaces × 6 combinations at 1366×768; 131 pass, 19 finding, 0 blocked, 0 pending; final Windows/display-scale walkthrough remains required |
 | Measured performance baseline | complete at provisional baseline | `PERFORMANCE_BASELINE.md` + `evidence/performance_baseline.json` — 41 rows with 1 warmup + 10 samples; construction, 12 Management first/repeat paths, query counts, report/worker lifetimes, safe-double stall models, and environment limits |
-| Existing audit + #963–#975 reconciliation | todo | — |
+| Existing audit + #963–#975 reconciliation | complete at provisional baseline | `ISSUE_RECONCILIATION.md` + updated `../UI_SYSTEM_AUDIT.md` and `../phases/phase-U-ui-system.md` — all 31 historical findings and 13 open issues appear exactly once with current evidence, root group, disposition, dependencies, acceptance criteria, and owner-decision need |
 | Retrospective integrity audit | todo | — |
 | Owner-approved implementation map | blocked | waits for complete evidence and final Phase 10B delta |
 
@@ -57,4 +57,11 @@ Fifteen evidence-backed findings are recorded. File length remains an inventory 
 
 ## Provisional issue reconciliation
 
-Issues #963–#975 remain open inputs. No item has been approved, rejected, expanded, or superseded yet.
+`ISSUE_RECONCILIATION.md` revalidates all 31 historical findings and all 13 open issues #963–#975 against product baseline `69fd64a`:
+
+- historical findings: 6 already-fixed, 16 merge, 5 retain, 2 split, 1 replace, and 1 reject;
+- existing issues: 7 retain, 3 split, and 3 replace;
+- the historical one-root-cause premise is replaced by eleven current root-cause groups;
+- `ready-for-agent` labels remain historical and do not authorize work under D42.
+
+These are evidence-backed proposals, not approved GitHub changes. No issue will be edited, closed, split, or created until Tasks 8–10, the final Phase 10B delta, and owner approval are complete.

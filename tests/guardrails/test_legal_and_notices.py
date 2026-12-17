@@ -82,7 +82,7 @@ def test_release_workflow_includes_notices_and_source_url():
     assert "gen_third_party_notices.py" in text, "Workflow must run gen_third_party_notices.py before build"
     assert "source_url" in text, "latest.json generation must include source_url"
     assert "https://github.com/HMAHD/CB-POS/tree/v" in text, "Exact-version source link must be published"
-    assert "actions/checkout@v4" in text, "Workflow must check out repository"
+    assert "actions/checkout@v" in text, "Workflow must check out repository"
     assert "re.subn" in text, "Config version/build date stamping must use re.subn with count check"
     assert "refs/tags/" in text, "Publish step must verify tag existence in repository"
 

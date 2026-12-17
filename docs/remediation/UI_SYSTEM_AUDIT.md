@@ -1,11 +1,12 @@
 # UI System Audit — Purchasing, Stock, Dashboard, Reports and Cross-Cutting Design
 
 **Date:** 2026-10-29 · **Source:** owner's screenshots and notes, traced to code on `main` @ `5a45f5b`.
-**Status:** historical pre-U.0 baseline. The owner decisions are locked as D16–D20 in `DECISIONS.md`; every finding still awaits U.0 revalidation and an evidence-backed disposition against the current baseline.
+**U.0 revalidation:** 2026-11-24 against `69fd64a` and delta-verified against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); detailed evidence, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and final map proposals are in `phase-u/ISSUE_RECONCILIATION.md`.
+**Status:** U.0 discovery and integrity audit complete at `e6bb35c`, awaiting owner approval of the final issue map (and merge of CI-green R1 PR `#1049`). D16–D20 remain locked; D37–D42 gate broad product work on owner approval.
 
-## The one root cause
+## The historical root-cause hypothesis
 
-CB POS has no **design system layer** between screens and Qt. Each screen builds its own tables, headers, filters, menus, dialogs and colours. So:
+The October audit attributed the screenshots to one missing **design system layer** between screens and Qt. Current evidence makes that premise historical rather than universal: QSS tokens, activation, table-column helpers, shared empty states, and the report registry/viewer now exist, while several screens still build one-off headers, filters, menus, dialogs, and colours. The original observations were:
 - the same thing looks different on every screen;
 - one fix doesn't fix anything else;
 - every new screen adds new variations.
@@ -127,4 +128,42 @@ Related open bugs that this rebuild should close: #950 (filter bar layout), #806
 
 ## Decisions (filled in from the owner's answers)
 
-_The owner's 2026-10-29 answers are recorded as D16–D20 in `DECISIONS.md`. U.0 must revalidate and disposition the findings; it must not reopen those locked decisions without new evidence and Stop & Ask._
+_The owner's 2026-10-29 answers are recorded as D16–D20 in `DECISIONS.md`. U.0 must not reopen those locked decisions without new evidence and Stop & Ask._
+
+## U.0 provisional reconciliation
+
+The exact current proof, dependencies, acceptance criteria, and owner-decision need for every row are in `phase-u/ISSUE_RECONCILIATION.md`. These dispositions are proposals only; they do not approve the implementation sequence.
+
+| Finding | Provisional disposition | Current target |
+|---|---|---|
+| A1 | already-fixed | #961 / PR #962 column-layout fix |
+| A2 | already-fixed | #961 / PR #962 hidden row header |
+| A3 | already-fixed | #961 / PR #962 hidden internal ID |
+| A4 | split | preserve fixed double-click; supplier-list search under split #963 |
+| A5 | merge | selection-aware supplier actions under split #963 |
+| B1 | merge | retained #965 and narrowed #968 |
+| B2 | already-fixed | #895 / PR #996 GRN date fix |
+| B3 | retain | #967 PO lifecycle and screen |
+| B4 | merge | #967 plus narrowed #968 under D17 |
+| C1 | merge | narrowed #964 and #970 |
+| C2 | merge | narrowed #964 and #970 |
+| C3 | already-fixed | commit `0aff6b37` stretched description column |
+| C4 | merge | #970 neutral totals |
+| C5 | merge | #965 and #969 |
+| C6 | merge | #965 and #969 |
+| C7 | merge | #965 and #969 |
+| C8 | retain | #969 payment truth and preview |
+| C9 | merge | #969 method-kind eligibility |
+| D1 | merge | #971 under D18 |
+| D2 | merge | #971 and #967 |
+| D3 | merge | #971 and #967 |
+| E1 | already-fixed | #959 / PR #960 activation contract |
+| E2 | merge | context-menu half of split #963 |
+| E3 | split | fixed QSS tokens plus classified #974 remainder |
+| E4 | reject | no recurring defect in the 150-cell Task 5 matrix; final-SHA visual delta remains |
+| E5 | merge | #966 shared filter contract |
+| F1 | retain | narrowed #972 semantic header actions |
+| F2 | retain | narrowed #972 readable clock |
+| F3 | retain | #973 background reload on range change |
+| F4 | merge | #966 readable shared calendar |
+| G | replace | replace #975 rebuild with current-architecture hardening (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |

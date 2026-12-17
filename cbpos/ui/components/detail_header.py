@@ -1,0 +1,193 @@
+"""Shared detail-page header component (back navigation, identity, KPI metrics, actions)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from cbpos.core.services.theme_service import ThemeService
+from cbpos.ui.resources.icons import Icons
+from cbpos.ui.utils.style_helpers import refresh_style
+
+ALLOWED_MEANINGS = frozenset({"neutral", "success", "danger", "warning"})
+
+
+@dataclass(frozen=True)
+class MetricSpec:
+    """Definition of one key metric shown inside ``DetailHeader``."""
+
+    key: str
+    label: str
+    value: str
+    meaning: str = "neutral"
+
+    def __post_init__(self) -> None:
+        if self.meaning not in ALLOWED_MEANINGS:
+            raise ValueError(f"Unsupported metric meaning {self.meaning!r}; expected one of {sorted(ALLOWED_MEANINGS)}")
+
+
+class DetailHeader(QFrame):
+    """Shared top block for entity detail pages (Back + identity + semantic KPIs + actions)."""
+
+    back_clicked = pyqtSignal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("DetailHeader")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(10)
+
+        # Navigation + optional badge + right-side actions
+        nav_row = QHBoxLayout()
+        nav_row.setContentsMargins(0, 0, 0, 0)
+        nav_row.setSpacing(8)
+
+        self._back_btn = QPushButton()
+        self._back_btn.setObjectName("DetailHeaderBackBtn")
+        self._back_btn.setProperty("class", "secondary")
+        self._back_btn.setIconSize(QSize(13, 13))
+        self._back_btn.clicked.connect(self.back_clicked.emit)
+        nav_row.addWidget(self._back_btn)
+
+        nav_row.addStretch(1)
+
+        self._badge_label = QLabel()
+        self._badge_label.setObjectName("DetailHeaderBadge")
+        self._badge_label.setVisible(False)
+        nav_row.addWidget(self._badge_label)
+
+        self._actions_layout = QHBoxLayout()
+        self._actions_layout.setContentsMargins(0, 0, 0, 0)
+        self._actions_layout.setSpacing(8)
+        nav_row.addLayout(self._actions_layout)
+
+        root.addLayout(nav_row)
+
+        # Primary identity
+        self._title_label = QLabel()
+        self._title_label.setObjectName("DetailHeaderTitle")
+        self._title_label.setWordWrap(True)
+        root.addWidget(self._title_label)
+
+        self._subtitle_label = QLabel()
+        self._subtitle_label.setObjectName("DetailHeaderSubtitle")
+        self._subtitle_label.setWordWrap(True)
+        self._subtitle_label.setVisible(False)
+        root.addWidget(self._subtitle_label)
+
+        # Metrics row (populated via set_metrics)
+        self._metrics_container = QWidget()
+        self._metrics_container.setObjectName("DetailHeaderMetrics")
+        self._metrics_layout = QHBoxLayout(self._metrics_container)
+        self._metrics_layout.setContentsMargins(0, 4, 0, 0)
+        self._metrics_layout.setSpacing(12)
+        self._metrics_container.setVisible(False)
+        root.addWidget(self._metrics_container)
+
+        self._metric_widgets: dict[str, tuple[QLabel, QLabel]] = {}
+
+        self._refresh_back_icon()
+        ThemeService.register_theme_callback(self._on_theme_changed, owner=self)
+
+    def set_back_text(self, text: str) -> None:
+        """Set translated Back button text."""
+        self._back_btn.setText(text)
+
+    def set_title(self, title: str) -> None:
+        """Set the detail entity primary title."""
+        self._title_label.setText(title)
+
+    def set_subtitle(self, subtitle: str) -> None:
+        """Set or hide the detail entity subtitle / metadata line."""
+        self._subtitle_label.setText(subtitle)
+        self._subtitle_label.setVisible(bool(subtitle))
+
+    def set_badge(self, text: str) -> None:
+        """Set or hide the optional top-right section badge."""
+        self._badge_label.setText(text)
+        self._badge_label.setVisible(bool(text))
+
+    def add_action(self, widget: QWidget) -> None:
+        """Append an action control on the right side of the header bar."""
+        self._actions_layout.addWidget(widget)
+
+    def clear_actions(self) -> None:
+        """Remove all action controls from the header bar."""
+        while self._actions_layout.count():
+            item = self._actions_layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+
+    def action_count(self) -> int:
+        """Return the number of mounted action controls."""
+        return self._actions_layout.count()
+
+    def set_metrics(self, specs: Sequence[MetricSpec]) -> None:
+        """Replace the metrics strip with ``specs``."""
+        self._metric_widgets.clear()
+        while self._metrics_layout.count():
+            item = self._metrics_layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+
+        for spec in specs:
+            card = QFrame()
+            card.setObjectName("DetailHeaderMetric")
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(12, 8, 12, 8)
+            card_layout.setSpacing(2)
+
+            lbl_title = QLabel(spec.label)
+            lbl_title.setObjectName("DetailHeaderMetricLabel")
+            card_layout.addWidget(lbl_title)
+
+            lbl_val = QLabel(spec.value)
+            lbl_val.setObjectName("DetailHeaderMetricValue")
+            lbl_val.setProperty("metric_key", spec.key)
+            lbl_val.setProperty("meaning", spec.meaning)
+            lbl_val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            refresh_style(lbl_val)
+            card_layout.addWidget(lbl_val)
+
+            self._metrics_layout.addWidget(card)
+            self._metric_widgets[spec.key] = (lbl_title, lbl_val)
+
+        if specs:
+            self._metrics_layout.addStretch(1)
+        self._metrics_container.setVisible(bool(specs))
+
+    def update_metric(
+        self,
+        key: str,
+        value: str,
+        *,
+        meaning: str | None = None,
+        label: str | None = None,
+    ) -> None:
+        """Update one metric card in place without rebuilding the strip."""
+        if key not in self._metric_widgets:
+            raise KeyError(f"Unknown metric key: {key!r}")
+        lbl_title, lbl_val = self._metric_widgets[key]
+        if label is not None:
+            lbl_title.setText(label)
+        lbl_val.setText(value)
+        if meaning is not None:
+            if meaning not in ALLOWED_MEANINGS:
+                raise ValueError(f"Unsupported metric meaning {meaning!r}; expected one of {sorted(ALLOWED_MEANINGS)}")
+            lbl_val.setProperty("meaning", meaning)
+            refresh_style(lbl_val)
+
+    def _refresh_back_icon(self) -> None:
+        self._back_btn.setIcon(Icons.get("fa5s.arrow-left", ThemeService.get_icon_color()))
+
+    def _on_theme_changed(self) -> None:
+        self._refresh_back_icon()

@@ -63,6 +63,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import STATUS_MEANING_ROLE, StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -783,7 +784,7 @@ class PurchaseView(QWidget, Activatable):
                     break
 
         # Payables tab
-        self.payables_title_label.setText(_t("purchase.payables_title"))
+        self.payables_header.set_title(_t("purchase.payables_title"))
         self.payable_search.setPlaceholderText(_t("purchase.payable_search_placeholder"))
         self.btn_payable_back.setText(_t("purchase.payables_back"))
         self.btn_open_payable_supplier.setText(_t("purchase.btn_open_payable_supplier"))
@@ -1632,12 +1633,8 @@ class PurchaseView(QWidget, Activatable):
         page_layout.setSpacing(12)
 
         # Header
-        header_row = QHBoxLayout()
-        self.payables_title_label = QLabel()
-        self.payables_title_label.setObjectName("PayablePageTitle")
-        header_row.addWidget(self.payables_title_label)
-        header_row.addStretch()
-        page_layout.addLayout(header_row)
+        self.payables_header = PageHeader()
+        page_layout.addWidget(self.payables_header)
 
         # Search
         self.payable_search = QLineEdit()

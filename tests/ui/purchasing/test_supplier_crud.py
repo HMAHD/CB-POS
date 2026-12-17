@@ -279,3 +279,27 @@ class TestSupplierSearchAndSelectionState:
 
         assert captured["supplier"] is not None
         assert captured["supplier"].id == second.id
+
+    def test_issue_1050_supplier_context_menu_has_icons_and_triggers_actions(self, view, db_session, monkeypatch):
+        from PyQt6.QtWidgets import QMenu
+
+        from cbpos.core.services.supplier_service import SupplierService
+
+        SupplierService.create_supplier(company_name="Context Target")
+        view.refresh_suppliers()
+        pos = view.supplier_table.visualRect(view.supplier_table.model().index(0, 1)).center()
+
+        captured = {}
+
+        def fake_exec(menu_self, *args, **kwargs):
+            captured["menu"] = menu_self
+            return None
+
+        monkeypatch.setattr(QMenu, "exec", fake_exec)
+        view._show_supplier_context_menu(pos)
+
+        actions = captured["menu"].actions()
+        assert len(actions) == 2
+        assert all(not act.icon().isNull() for act in actions)
+        assert actions[0].text() == view.btn_edit_supplier.text()
+        assert actions[1].text() == view.btn_deactivate_supplier.text()

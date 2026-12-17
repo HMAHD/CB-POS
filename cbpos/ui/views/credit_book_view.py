@@ -2,7 +2,7 @@ import logging
 from decimal import Decimal
 
 from PyQt6.QtCore import QDate, QSize, Qt
-from PyQt6.QtGui import QAction, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PyQt6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QDateEdit,
     QFrame,
@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -28,6 +27,7 @@ from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.formatters import format_currency, format_date, format_datetime, format_number, money_header
 from cbpos.i18n import _t, register_language_callback, t_or
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.constants import BAR_MARGIN_H, BAR_MARGIN_V
 from cbpos.ui.dialogs.customer_editor import CustomerEditor
 from cbpos.ui.resources.icons import Icons
@@ -642,25 +642,33 @@ class CreditBookView(QWidget, Activatable):
         if not customer:
             return
 
-        menu = QMenu(self)
-        open_action = QAction(_t("credit_book.btn_open_customer_ledger"), menu)
-        open_action.triggered.connect(self._open_selected_customer)
-        menu.addAction(open_action)
-
-        pay_action = QAction(_t("credit_book.btn_receive_payment"), menu)
-        pay_action.setEnabled((customer.current_debt or 0) > 0)
-        pay_action.triggered.connect(self.receive_payment)
-        menu.addAction(pay_action)
-
-        edit_action = QAction(_t("credit_book.btn_edit_customer"), menu)
-        edit_action.triggered.connect(self.edit_customer)
-        menu.addAction(edit_action)
-
-        if ConfigService.get("enable_loyalty"):
-            points_action = QAction(_t("credit_book.btn_adjust_points"), menu)
-            points_action.triggered.connect(lambda: self.adjust_loyalty_points(customer))
-            menu.addAction(points_action)
-
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("credit_book.btn_open_customer_ledger"),
+                    icon=Icons.CREDIT_BOOK,
+                    callback=self._open_selected_customer,
+                ),
+                MenuAction(
+                    label=_t("credit_book.btn_receive_payment"),
+                    icon=Icons.PAY,
+                    enabled=(customer.current_debt or 0) > 0,
+                    callback=self.receive_payment,
+                ),
+                MenuAction(
+                    label=_t("credit_book.btn_edit_customer"),
+                    icon=Icons.EDIT,
+                    callback=self.edit_customer,
+                ),
+                MenuAction(
+                    label=_t("credit_book.btn_adjust_points"),
+                    icon=Icons.POINTS,
+                    visible=bool(ConfigService.get("enable_loyalty")),
+                    callback=lambda: self.adjust_loyalty_points(customer),
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.customer_table.viewport().mapToGlobal(pos))
 
     def _go_back(self) -> None:

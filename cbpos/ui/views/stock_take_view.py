@@ -24,7 +24,6 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
     QPushButton,
     QStyledItemDelegate,
@@ -52,6 +51,7 @@ from cbpos.core.utils.formatters import (
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.constants import (
     BAR_GROUP_SPACING,
     BAR_MARGIN_V,
@@ -1176,14 +1176,30 @@ class StockTakeView(QWidget, Activatable):
         self.history_table.selectRow(row)
         stock_count_id = self._history_ids[row]
 
-        menu = QMenu(self)
-        open_action = menu.addAction(_t("stock_take.hist_btn_open"))
-        open_action.triggered.connect(lambda: self.open_history_report(stock_count_id))
-        if self._history_row_status(row) == DocumentStatus.DRAFT:
-            resume_action = menu.addAction(_t("stock_take.context_resume"))
-            resume_action.triggered.connect(lambda: self.resume_draft_count(stock_count_id))
-            discard_action = menu.addAction(_t("stock_take.context_discard_draft"))
-            discard_action.triggered.connect(lambda: self.discard_draft_count(stock_count_id))
+        is_draft = self._history_row_status(row) == DocumentStatus.DRAFT
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("stock_take.hist_btn_open"),
+                    icon=Icons.DOCUMENTS,
+                    callback=lambda: self.open_history_report(stock_count_id),
+                ),
+                MenuAction(
+                    label=_t("stock_take.context_resume"),
+                    icon=Icons.EDIT,
+                    visible=is_draft,
+                    callback=lambda: self.resume_draft_count(stock_count_id),
+                ),
+                MenuAction(
+                    label=_t("stock_take.context_discard_draft"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    visible=is_draft,
+                    callback=lambda: self.discard_draft_count(stock_count_id),
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.history_table.viewport().mapToGlobal(position))
 
     def resume_draft_count(self, stock_count_id: int) -> None:

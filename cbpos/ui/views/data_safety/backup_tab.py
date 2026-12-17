@@ -8,7 +8,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMenu,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -21,6 +20,7 @@ from cbpos.core.services.backup_service import BackupService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.utils.formatters import format_relative_time
 from cbpos.i18n import _t
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.dialogs.backup_password_dialog import BackupPasswordDialog, ensure_backup_password
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.style_helpers import set_status_class
@@ -406,11 +406,22 @@ class BackupTabWidget(QWidget):
             return
         self.backup_table.selectRow(row)
 
-        menu = QMenu(self)
-        restore_action = menu.addAction(_t("data_safety.btn_restore_row"))
-        restore_action.triggered.connect(lambda: self._restore_from_row(row))
-        delete_action = menu.addAction(_t("data_safety.btn_delete_backup"))
-        delete_action.triggered.connect(lambda: self._delete_backup_row(row))
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("data_safety.btn_restore_row"),
+                    icon=Icons.RECALL,
+                    callback=lambda: self._restore_from_row(row),
+                ),
+                MenuAction(
+                    label=_t("data_safety.btn_delete_backup"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    callback=lambda: self._delete_backup_row(row),
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.backup_table.viewport().mapToGlobal(position))
 
     def _delete_backup_row(self, row: int) -> None:

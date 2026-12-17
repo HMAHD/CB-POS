@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -31,6 +30,7 @@ from cbpos.core.utils.formatters import NO_VALUE, format_date, format_number, mo
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.dialogs.bulk_price_adjust_dialog import BulkPriceAdjustDialog
 from cbpos.ui.dialogs.price_list_dialog import PriceListDialog
 from cbpos.ui.dialogs.set_item_price_dialog import SetItemPriceDialog
@@ -662,11 +662,18 @@ class PriceListView(QWidget, Activatable):
         if self._list_price(row) is None:
             return
 
-        menu = QMenu(self)
-        action_remove = menu.addAction(_t("pricelist.context_remove_override"))
-        chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen == action_remove:
-            self._remove_item_override(row)
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("pricelist.context_remove_override"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    callback=lambda: self._remove_item_override(row),
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.table.viewport().mapToGlobal(position))
 
     def _remove_item_override(self, row: int) -> None:
         if catalog_is_read_only() or not self.current_list:

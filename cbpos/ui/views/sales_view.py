@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from PyQt6.QtCore import QDateTime, QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QBrush, QColor, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtGui import QBrush, QColor, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -46,6 +45,7 @@ from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.escpos_driver import printer_not_configured_message, receipt_printer_configured
 from cbpos.infrastructure.system_tools import open_native_calculator
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.constants import CART_TABLE_ROW_HEIGHT
 from cbpos.ui.dialogs.advanced_search_dialog import AdvancedSearchDialog
 from cbpos.ui.dialogs.customer_quick_add import CustomerQuickAddDialog
@@ -1267,20 +1267,29 @@ class SalesView(QWidget):
 
     def show_customer_menu(self, pos):
         """Show the customer button's context menu (quick add, view details, clear)."""
-        menu = QMenu(self)
-
-        quick_add = QAction(_t("customer_menu.quick_add_new"), self)
-        quick_add.triggered.connect(self.quick_add_customer)
-        menu.addAction(quick_add)
-
-        if self.customer:
-            details = QAction(_t("customer_menu.view_details"), self)
-            menu.addAction(details)
-
-            clear = QAction(_t("customer_menu.clear_customer"), self)
-            clear.triggered.connect(self.clear_customer)
-            menu.addAction(clear)
-
+        has_customer = bool(self.customer)
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("customer_menu.quick_add_new"),
+                    icon=Icons.ADD,
+                    callback=self.quick_add_customer,
+                ),
+                MenuAction(
+                    label=_t("customer_menu.view_details"),
+                    icon=Icons.CUSTOMER,
+                    visible=has_customer,
+                ),
+                MenuAction(
+                    label=_t("customer_menu.clear_customer"),
+                    icon=Icons.CANCEL,
+                    danger=True,
+                    visible=has_customer,
+                    callback=self.clear_customer,
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.btn_cust.mapToGlobal(pos))
 
     def quick_add_customer(self):
@@ -1670,51 +1679,50 @@ class SalesView(QWidget):
             return
         self.cart_table.selectRow(row)
 
-        menu = QMenu(self)
-        icon_color = "#FFFFFF" if self._is_dark_theme() else "#212529"
-
-        add_note_action = QAction(Icons.get(Icons.NOTE, icon_color), _t("cart.context_add_note"), self)
-        add_note_action.triggered.connect(self.add_line_note)
-        menu.addAction(add_note_action)
-
-        # F4 is a real, already-existing global QShortcut for this exact
-        # handler (see setup_shortcuts). Shown as a text hint via "\t" rather
-        # than action.setShortcut("F4"): a second, separate F4 registration
-        # on the same window risks Qt treating the key as ambiguous and
-        # firing neither one, silently breaking the shortcut that already
-        # works -- not something to risk without being able to verify it.
-        change_qty_action = QAction(Icons.get(Icons.QTY, icon_color), _t("cart.context_change_qty") + "\tF4", self)
-        change_qty_action.triggered.connect(self.change_line_quantity)
-        menu.addAction(change_qty_action)
-
-        discount_action = QAction(Icons.get(Icons.PERCENT, icon_color), _t("cart.context_line_discount"), self)
-        discount_action.triggered.connect(self.apply_line_discount)
-        menu.addAction(discount_action)
-
-        price_action = QAction(Icons.get(Icons.EDIT, icon_color), _t("cart.context_change_price"), self)
-        price_action.triggered.connect(self.change_line_price)
-        menu.addAction(price_action)
-
         row = self.cart_table.rowAt(position.y())
-        if 0 <= row < len(self.cart_service.items):
-            item_prod = self.cart_service.items[row]["product"]
-            if getattr(item_prod, "serial_mode", None) in ("REQUIRED", "OPTIONAL"):
-                serials_action = QAction(
-                    Icons.get("fa5s.barcode", icon_color),
-                    _t("cart.context_edit_serials", default="&Edit Serial / IMEI Numbers"),
-                    self,
-                )
-                serials_action.triggered.connect(self.edit_line_serials)
-                menu.addAction(serials_action)
-
-        # Deliberately no Delete-key shortcut here: Delete is already bound
-        # globally to void_bill() (voiding the *entire* sale) -- binding it
-        # here too would make one keypress do two different destructive
-        # things depending on focus, which is worse than no shortcut at all.
-        remove_action = QAction(Icons.get(Icons.DELETE, "#FF4136"), _t("cart.context_remove_item"), self)
-        remove_action.triggered.connect(self.remove_line_item)
-        menu.addAction(remove_action)
-
+        show_serials = 0 <= row < len(self.cart_service.items) and getattr(
+            self.cart_service.items[row]["product"], "serial_mode", None
+        ) in ("REQUIRED", "OPTIONAL")
+        # F4 is a real, already-existing global QShortcut for change_line_quantity (see
+        # setup_shortcuts); shown via "\t" hint rather than action.setShortcut("F4") so Qt
+        # never treats F4 as ambiguous. Delete is bound globally to void_bill().
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("cart.context_add_note"),
+                    icon=Icons.NOTE,
+                    callback=self.add_line_note,
+                ),
+                MenuAction(
+                    label=_t("cart.context_change_qty") + "\tF4",
+                    icon=Icons.QTY,
+                    callback=self.change_line_quantity,
+                ),
+                MenuAction(
+                    label=_t("cart.context_line_discount"),
+                    icon=Icons.PERCENT,
+                    callback=self.apply_line_discount,
+                ),
+                MenuAction(
+                    label=_t("cart.context_change_price"),
+                    icon=Icons.EDIT,
+                    callback=self.change_line_price,
+                ),
+                MenuAction(
+                    label=_t("cart.context_edit_serials", default="&Edit Serial / IMEI Numbers"),
+                    icon=Icons.SEARCH_BARCODE,
+                    visible=show_serials,
+                    callback=self.edit_line_serials,
+                ),
+                MenuAction(
+                    label=_t("cart.context_remove_item"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    callback=self.remove_line_item,
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.cart_table.viewport().mapToGlobal(position))
 
     def _is_dark_theme(self) -> bool:

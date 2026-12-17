@@ -55,6 +55,7 @@ from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.constants import BAR_GROUP_SPACING, BAR_ITEM_SPACING, BAR_MARGIN_V
 from cbpos.ui.dialogs.grn_detail_dialog import GRNDetailDialog
 from cbpos.ui.dialogs.supplier_dialog import SupplierDialog
@@ -416,6 +417,8 @@ class PurchaseView(QWidget, Activatable):
             },
         )
         self.supplier_table.doubleClicked.connect(self.edit_supplier)
+        self.supplier_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.supplier_table.customContextMenuRequested.connect(self._show_supplier_context_menu)
         layout.addWidget(self.supplier_table)
 
         self.empty_supplier_label = EmptyStateWidget(Icons.CUSTOMERS, self.supplier_table.viewport())
@@ -847,6 +850,37 @@ class PurchaseView(QWidget, Activatable):
         if purchase:
             dialog = GRNDetailDialog(purchase.id, self)
             dialog.exec()
+
+    def _show_supplier_context_menu(self, position) -> None:
+        """Show right-click actions for the supplier row under the cursor (#963, #1050)."""
+        index = self.supplier_table.indexAt(position)
+        if not index.isValid():
+            return
+        self.supplier_table.selectRow(index.row())
+        if self._selected_supplier() is None:
+            return
+        is_ro = catalog_is_read_only() or (
+            hasattr(self, "supplier_read_only_banner") and not self.supplier_read_only_banner.isHidden()
+        )
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("purchase.btn_edit_supplier"),
+                    icon=Icons.EDIT,
+                    enabled=not is_ro,
+                    callback=self.edit_supplier,
+                ),
+                MenuAction(
+                    label=_t("purchase.btn_deactivate_supplier"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    enabled=not is_ro,
+                    callback=self.deactivate_supplier,
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.supplier_table.viewport().mapToGlobal(position))
 
     def _apply_supplier_filter(self) -> None:
         """Filter loaded suppliers in-memory without querying the database (#963)."""

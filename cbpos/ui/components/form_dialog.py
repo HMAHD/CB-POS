@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QLabel,
     QPlainTextEdit,
+    QSizePolicy,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -114,6 +115,14 @@ class FormDialog(QDialog):
         col = QVBoxLayout(container)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(4)
+        policy = widget.sizePolicy()
+        if not isinstance(widget, QAbstractButton) and policy.horizontalPolicy() in (
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Minimum,
+            QSizePolicy.Policy.MinimumExpanding,
+        ):
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+            widget.setSizePolicy(policy)
         col.addWidget(widget)
 
         if hint:

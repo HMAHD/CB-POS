@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QDialog, QLabel, QLineEdit, QPlainTextEdit, QTextEdit
+from PyQt6.QtWidgets import QComboBox, QDialog, QLabel, QLineEdit, QPlainTextEdit, QTextEdit
 
 from cbpos.i18n import _t, get_language, set_language
 from cbpos.ui.components.form_dialog import FormDialog
@@ -44,8 +44,16 @@ class TestFormDialog:
         assert heading.objectName() == "FormSectionHeading"
 
         inp_amount = QLineEdit()
+        inp_method = QComboBox()
+        inp_method.addItems(["Cash", "Bank Transfer"])
         dlg.add_field("amount", "Amount", inp_amount, required=True, hint="Enter positive amount")
+        dlg.add_field("method", "Method", inp_method)
         assert dlg.field_widget("amount") is inp_amount
+
+        dlg.resize(560, dlg.sizeHint().height())
+        dlg.show()
+        qapp.processEvents()
+        assert inp_method.width() == inp_amount.width()
 
         with pytest.raises(ValueError, match="Duplicate"):
             dlg.add_field("amount", "Amount Again", QLineEdit())

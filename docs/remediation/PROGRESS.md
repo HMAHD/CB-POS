@@ -224,13 +224,13 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 |---|---|---|---|---|---|---|
 | #942 | Shop-type presets at first run (Grocery, Pharmacy, Hardware, Clothing, Phone,… | — | 10B.0 | done | #1032 | 6478505 · Database-backed FeatureFlags service, 8-preset matrix (D34), setup wizard step, features settings page, idempotent category/unit seeding (D35), LAN catalog sync 1.6, UI gate screenshots |
 | #932 | Power-cut safety: autosave the in-progress bill and restore it on restart | — | 10B.1 | done | #1034 | bdc96ec · D36 · CartAutosaveService, atomic CAS update & insert retry, monotonic generation registry, clean session shutdown, PostgreSQL tests, UI gate screenshots |
-| #926 | Expiry dates and batches, with per-batch MRP (pharmacy, grocery, bakery) | — | 10B.4 | pr-open | #1039 | `c650aad` · D42–D53, ADR 0003 · ProductBatch, FEFO engine, per-batch MRP baseline, BatchPicker, Cart/Checkout integration, per-batch stock take, dashboard expiring tile, LAN sync 1.7, 32 new tests, all CI checks green |
-| #930 | Supplier returns with debit note (pairs with expiry/batch) | — | 10B.5 | todo | | owner cost-basis/design decision required before implementation |
+| #926 | Expiry dates and batches, with per-batch MRP (pharmacy, grocery, bakery) | — | 10B.4 | done | #1039 | `d6879a4` (`d6879a42969a9aba0469819f6d3d08da266c25c7`) · D42–D53, ADR 0003 · ProductBatch, FEFO engine, per-batch MRP baseline, BatchPicker, Cart/Checkout/Warranty/Sync/A4-Invoice integration, per-batch stock take, dashboard expiring tile, LAN sync 1.7, 36 screenshots, invariant coverage, post-merge main CI `50091380060` green |
+| #930 | Supplier returns with debit note (pairs with expiry/batch) | — | 10B.5 | parked | — | D54 (2026-12-14): deferred past Phase U & real-shop validation; proposal preserved in #943; #930 closed |
 | #931 | Price board: fast daily price editing for items flagged "price changes often" | — | 10B.2 | done | #1035 | 967a5b3 · D39/D40 · Product.price_changes_often flag, PriceBoardService batch update with OCC rollback, F11 PriceBoardDialog, label print integration |
-| #933 | Serial/IMEI capture (phone and electronics shops), linked to the warranty epic | — | 10B decision | todo | | owner must close as delivered by #823 or authorize inbound GRN serial inventory |
-| #936 | Size/colour variants and exchange (clothing) | — | 10B.6 | todo | | owner grill and atomic MVP decision required before implementation |
+| #933 | Serial/IMEI capture (phone and electronics shops), linked to the warranty epic | — | 10B decision | done | — | D54 (2026-12-14): closed as delivered for current scope via #823 + `PHONE_ELECTRONICS` preset (#942); inbound GRN serial inventory parked in #943 |
+| #936 | Size/colour variants and exchange (clothing) | — | 10B.6 | parked | — | D54 (2026-12-14): deferred past Phase U & real-shop validation; proposal preserved in #943; #936 closed |
 | #937 | Unit conversion: buy by box, sell by piece; ft/m/sqft for hardware | — | 10B.3 | done | #1037 | `69fd64a` · D41 · Purchase-unit GRN intake, exact base stock/AVCO and supplier totals, immutable snapshots, PostgreSQL/migration coverage; post-merge main CI `44994304427` green |
-| #941 | Deposits and empties (gas cylinders, bottles) | — | 10B.7 | todo | | owner build-or-park decision required; current recommendation is park |
+| #941 | Deposits and empties (gas cylinders, bottles) | — | 10B.7 | parked | — | D54 (2026-12-14): parked pending real-shop evidence; proposal preserved in #943; #941 closed |
 
 ### Phase 10C — [spec](phases/phase-10c-comms-finance-onboarding.md)
 
@@ -325,16 +325,18 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Handoff
 
-Phase 10B.0–10B.3 are merged and verified closed:
-- #942 presets and feature flags: PR #1032 (`6478505`).
-- #932 power-cut autosave: PR #1034 (`bdc96ec`).
-- #931 Price Board: PR #1035 (`967a5b3`).
-- #937 purchase-unit conversion: PR #1037, merge `69fd64a`; post-merge main CI run `44994304427` passed all jobs.
+Phase 10B.0–10B.4 and all remaining Phase 10B dispositions are complete and verified on `main`:
+- `#942` presets and feature flags: PR `#1032` (`6478505`), verified closed.
+- `#932` power-cut autosave: PR `#1034` (`bdc96ec`), verified closed.
+- `#931` Price Board: PR `#1035` (`967a5b3`), verified closed.
+- `#937` purchase-unit conversion: PR `#1037` (`69fd64a`), post-merge `main` CI run `44994304427` green, verified closed.
+- `#926` expiry dates and batches with per-batch MRP: PR `#1039` merged via regular merge commit `d6879a42969a9aba0469819f6d3d08da266c25c7`, verified `CLOSED`.
+  - Post-merge `main` CI run [`50091380060`](https://github.com/HMAHD/CB-POS/actions/runs/50091380060): `Code Quality & Linting` (`success`), `PostgreSQL Tests` (`success`), `Unit Tests` (`success`).
+  - Post-merge `main` Documentation run [`50091380059`](https://github.com/HMAHD/CB-POS/actions/runs/50091380059): `success`.
+- `#1043` (`U0-SETTINGS-001` hardware test timeout fix): PR `#1048` merged via regular merge commit `ad021bca4a13fddf8a3cfe27c38440f6833b9632`; post-merge `main` CI [`49355101248`](https://github.com/HMAHD/CB-POS/actions/runs/49355101248) and Docs [`49355101243`](https://github.com/HMAHD/CB-POS/actions/runs/49355101243) green; issue remains `OPEN` with `ready-for-human` pending physical printer/cash-drawer verification.
+- D54 remaining 10B dispositions (`2026-12-14`): `#930`, `#933`, `#936`, `#941` verified `CLOSED`; `#943` updated with parked proposals (and inbound GRN serial inventory for `#933`).
 
-Phase U record restoration is starting under D37–D42; U.0 has not started yet:
-- Restore `PHASE_U_DISCOVERY_BRIEF.md`, the discovery-first Phase U spec, D37–D38, and the keyboard-first/mouse-friendly instruction through the docs-only branch `docs/phase-u-record`.
-- After this record merges, create one Phase U parent epic and one U.0 issue, then mark U.0 in progress.
-- U.0 is documentation/evidence work only. Do not refactor UI or expand #963–#975 before the Phase 10B exit/final-SHA delta re-baseline, retrospective integrity audit, and owner-approved evidence map are complete.
-- Baseline provisional discovery against `main` at `69fd64a`; the final implementation gate uses the exact final Phase 10B `main` SHA and green post-merge CI.
-- Gemini may continue #926, #930, #933, #936, or #941 only after that issue’s owner gate passes and its D-number is recorded. The local convenience playbook is `/Users/akash/Documents/CB-POS_PHASE_10B_PHASE_U_GEMINI_PLAYBOOK.md`; it is non-normative, and the reviewed repository documents remain the source of truth. Phase 10C remains deferred.
+Next stage is Phase U Stage 2 (on `docs/phase-u-u0`, draft PR `#1042`, issue `#1041`, parent `#1040`):
+- Fix R1 `U0-SHELL-002` in a separate focused branch and PR before owner approval.
+- Delta-rebaseline U.0 discovery from provisional baseline `69fd64a` against the final Phase 10B `main` SHA, complete `docs/remediation/phase-u/RETROSPECTIVE_INTEGRITY_AUDIT.md`, reconcile all evidence and dispositions across the Phase U doc set, and present the deduplicated issue map for explicit owner approval before any broad Phase U product-code implementation or `#963`–`#975` edits/closures. Phase 10C remains deferred.
 

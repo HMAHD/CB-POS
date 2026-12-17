@@ -1138,6 +1138,7 @@
     "all_suppliers": "All Suppliers",
     "all_statuses": "All Statuses",
     "search_supplier_placeholder": "Type to search...",
+    "search_suppliers_list_placeholder": "Search suppliers by name, contact, phone, or TIN...",
     "status_completed": "Completed",
     "status_draft": "Draft",
     "status_void": "Void",

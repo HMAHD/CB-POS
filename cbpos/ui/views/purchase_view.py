@@ -40,6 +40,7 @@ from cbpos.core.services.purchase_order_service import PurchaseOrderService
 from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
 from cbpos.core.services.supplier_payable_service import SupplierPayableService
 from cbpos.core.services.supplier_service import SupplierService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import (
@@ -59,6 +60,7 @@ from cbpos.ui.dialogs.grn_detail_dialog import GRNDetailDialog
 from cbpos.ui.dialogs.supplier_dialog import SupplierDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import STATUS_MEANING_ROLE, StatusPillDelegate, set_status_pill
@@ -326,6 +328,7 @@ class PurchaseView(QWidget, Activatable):
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        ThemeService.register_theme_callback(self._update_supplier_search_icon, owner=self)
         self.refresh_suppliers()
         self.load_products_for_completer()
 
@@ -358,7 +361,10 @@ class PurchaseView(QWidget, Activatable):
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
     def setup_supplier_tab(self):
-        """Build the Suppliers tab: toolbar and supplier table."""
+        """Build the Suppliers tab: search input, toolbar, and supplier table."""
+        self.suppliers = getattr(self, "suppliers", [])
+        self._filtered_suppliers: list = []
+
         layout = QVBoxLayout(self.supplier_tab)
 
         self.supplier_read_only_banner = ReadOnlyBanner()
@@ -366,6 +372,19 @@ class PurchaseView(QWidget, Activatable):
 
         # Toolbar
         toolbar = QHBoxLayout()
+        self.supplier_search_input = QLineEdit()
+        self.supplier_search_input.setClearButtonEnabled(True)
+        self.supplier_search_input.setMinimumWidth(240)
+        self.supplier_search_input.setMaximumWidth(360)
+        icon_color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
+        self._supplier_search_action = self.supplier_search_input.addAction(
+            Icons.get(Icons.SEARCH, icon_color),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
+        self.supplier_search_input.textChanged.connect(self._apply_supplier_filter)
+        toolbar.addWidget(self.supplier_search_input)
+        toolbar.addStretch()
+
         self.btn_add_supplier = QPushButton()
         self.btn_add_supplier.setProperty("class", "primary")
         self.btn_add_supplier.clicked.connect(self.add_supplier)
@@ -380,7 +399,6 @@ class PurchaseView(QWidget, Activatable):
         toolbar.addWidget(self.btn_edit_supplier)
         toolbar.addWidget(self.btn_deactivate_supplier)
         toolbar.addWidget(self.btn_refresh_suppliers)
-        toolbar.addStretch()
         layout.addLayout(toolbar)
 
         # Table
@@ -402,6 +420,23 @@ class PurchaseView(QWidget, Activatable):
 
         self.empty_supplier_label = EmptyStateWidget(Icons.CUSTOMERS, self.supplier_table.viewport())
         self.empty_supplier_label.setVisible(False)
+        self._update_supplier_action_state()
+
+    def _update_supplier_search_icon(self) -> None:
+        """Refresh the supplier search leading icon colour for the active theme."""
+        if not hasattr(self, "_supplier_search_action"):
+            return
+        icon_color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
+        self._supplier_search_action.setIcon(Icons.get(Icons.SEARCH, icon_color))
+
+    def _update_supplier_action_state(self) -> None:
+        """Enable supplier row actions only when writable and a supplier row is selected (#963)."""
+        is_ro = catalog_is_read_only() or (
+            hasattr(self, "supplier_read_only_banner") and not self.supplier_read_only_banner.isHidden()
+        )
+        has_sel = self._selected_supplier() is not None if hasattr(self, "supplier_table") else False
+        self.btn_edit_supplier.setEnabled(not is_ro and has_sel)
+        self.btn_deactivate_supplier.setEnabled(not is_ro and has_sel)
 
     def _update_supplier_read_only_state(self) -> None:
         """Update supplier action buttons and tooltip based on terminal catalog read-only state."""
@@ -409,12 +444,11 @@ class PurchaseView(QWidget, Activatable):
             return
         is_ro = self.supplier_read_only_banner.refresh_visibility()
         self.btn_add_supplier.setEnabled(not is_ro)
-        self.btn_edit_supplier.setEnabled(not is_ro)
-        self.btn_deactivate_supplier.setEnabled(not is_ro)
         tip = _t("catalog.read_only_tooltip") if is_ro else ""
         self.btn_add_supplier.setToolTip(tip)
         self.btn_edit_supplier.setToolTip(tip)
         self.btn_deactivate_supplier.setToolTip(tip)
+        self._update_supplier_action_state()
 
     def setup_grn_tab(self):
         """Build the New GRN tab: header form, product search, line items grid, and commit footer."""
@@ -640,6 +674,8 @@ class PurchaseView(QWidget, Activatable):
         self.empty_grn_label.set_subtitle(_t("purchase.empty_grn_items_subtitle"))
 
         # Supplier tab
+        if hasattr(self, "supplier_search_input"):
+            self.supplier_search_input.setPlaceholderText(_t("purchase.search_suppliers_list_placeholder"))
         if hasattr(self, "supplier_read_only_banner"):
             self.supplier_read_only_banner.retranslate_ui()
         self._update_supplier_read_only_state()
@@ -812,13 +848,36 @@ class PurchaseView(QWidget, Activatable):
             dialog = GRNDetailDialog(purchase.id, self)
             dialog.exec()
 
+    def _apply_supplier_filter(self) -> None:
+        """Filter loaded suppliers in-memory without querying the database (#963)."""
+        query = self.supplier_search_input.text().strip().lower() if hasattr(self, "supplier_search_input") else ""
+        if not query:
+            self._filtered_suppliers = list(self.suppliers)
+        else:
+            self._filtered_suppliers = [
+                s
+                for s in self.suppliers
+                if query in (s.company_name or "").lower()
+                or query in (s.contact_person or "").lower()
+                or query in (s.phone or "").lower()
+                or query in (s.tax_number or "").lower()
+            ]
+        self.supplier_table.setModel(SupplierTableModel(self._filtered_suppliers))
+        self.supplier_table.setColumnHidden(0, True)  # internal id; reset by every setModel
+        sel_model = self.supplier_table.selectionModel()
+        if sel_model is not None:
+            sel_model.selectionChanged.connect(self._update_supplier_action_state)
+        if hasattr(self, "empty_supplier_label"):
+            is_empty = not self._filtered_suppliers
+            self.empty_supplier_label.setVisible(is_empty)
+            if is_empty:
+                self.empty_supplier_label.resize(self.supplier_table.viewport().size())
+        self._update_supplier_action_state()
+
     def refresh_suppliers(self):
         """Reload suppliers and refresh the supplier table, GRN combo, history filter combo, and payables list."""
         self.suppliers = SupplierService.get_all_suppliers()
-        self.supplier_table.setModel(SupplierTableModel(self.suppliers))
-        self.supplier_table.setColumnHidden(0, True)  # internal id; reset by every setModel
-        if hasattr(self, "empty_supplier_label"):
-            self.empty_supplier_label.setVisible(not self.suppliers)
+        self._apply_supplier_filter()
         names = [s.company_name for s in self.suppliers]
 
         # Update GRN Combo
@@ -874,10 +933,23 @@ class PurchaseView(QWidget, Activatable):
 
     def _selected_supplier(self):
         """Return the Supplier for the currently selected supplier_table row, or None."""
-        row = self.supplier_table.currentIndex().row()
-        if row < 0 or row >= len(self.suppliers):
+        sel_model = self.supplier_table.selectionModel()
+        if sel_model is not None:
+            selected_rows = sel_model.selectedRows()
+            if selected_rows:
+                row = selected_rows[0].row()
+                if 0 <= row < len(self._filtered_suppliers):
+                    return self._filtered_suppliers[row]
+            current = self.supplier_table.currentIndex()
+            if current.isValid() and sel_model.isSelected(current):
+                row = current.row()
+                if 0 <= row < len(self._filtered_suppliers):
+                    return self._filtered_suppliers[row]
             return None
-        return self.suppliers[row]
+        row = self.supplier_table.currentIndex().row()
+        if row < 0 or row >= len(self._filtered_suppliers):
+            return None
+        return self._filtered_suppliers[row]
 
     def edit_supplier(self):
         """Open the Edit Supplier dialog for the selected row and persist changes on accept (#523)."""

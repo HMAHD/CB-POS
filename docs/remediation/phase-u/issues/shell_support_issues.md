@@ -1,7 +1,7 @@
 # Shell and Support Issues
 
-> **Audit status:** top-level Help/About, first-run, login/logout, visual matrix, and local construction baseline traced against product code `69fd64a`.
-> **Evidence limits:** Windows installed/frozen startup, cold imports, antivirus/filesystem effects, and final Phase 10B delta remain pending.
+> **Audit status:** top-level Help/About, first-run, login/logout, visual matrix, and local construction baseline traced against `69fd64a` with final Phase 10B delta verified against `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`).
+> **Evidence limits:** Windows installed/frozen startup, cold imports, and antivirus/filesystem effects remain unverified. Pending owner merge of CI-green PR `#1049` (`fix/phase-u-demo-seed-reset`, `77257f3`).
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -30,11 +30,11 @@ This screen group owns 13 visible/stale classification records and 0 nonvisual s
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | measured locally: `MainWindow` 2495.992 ms median; eager Settings 1077.372 ms; `U0-SHELL-003` recorded |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 journey audit complete for represented shell states; environment boundaries remain blocked |
 | Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; `U0-SHELL-002` fixed in CI-green PR `#1049`) |
 
 <!-- task-2-surface-baseline:end -->
 
@@ -62,8 +62,8 @@ This screen group owns 13 visible/stale classification records and 0 nonvisual s
 
 ## U0-SHELL-002 — First-run demo initialization and documented reseeding fail
 
-- **Risk:** R1 — release-blocking first-run failure.
-- **State:** confirmed twice against disposable SQLite databases at `69fd64a`; no product repair belongs on the U.0 branch.
+- **Risk:** R1 — release-blocking first-run failure *(fixed in CI-green PR `#1049`, awaiting owner merge approval)*.
+- **State:** confirmed twice against disposable SQLite databases at `69fd64a` and still reproducible on `e6bb35c`. Root-cause fix and failing-first regression tests (`tests/domain/test_database_setup_service.py`) are isolated on branch `fix/phase-u-demo-seed-reset` (`77257f3`, **PR `#1049`**, all 3 CI jobs green: `Code Quality & Linting`, `PostgreSQL Tests`, `Unit Tests`); awaiting owner merge approval before Phase U implementation starts.
 - **Affected paths:** first-run **Load Demo Data**, `DatabaseSetupService.create_demo_database()`, and the documented development reset command `uv run python scripts/seed.py`.
 - **Evidence:**
   - `DatabaseSetupService.create_demo_database()` imports and calls `seed_data()` directly (`cbpos/core/services/database_setup_service.py:367-394`).

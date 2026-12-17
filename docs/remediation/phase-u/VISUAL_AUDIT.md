@@ -1,7 +1,7 @@
 # Phase U Visual Audit
 
-> **Status:** complete for the provisional product baseline `69fd64a`. Final Phase 10B delta remains mandatory before any implementation-map approval.
-> **Scope:** deterministic primary states for 25 reachable top-level, Management, and Settings surfaces at 1366×768 in dark/light themes and English/Sinhala/Tamil.
+> **Status:** 150-cell matrix complete at provisional baseline `69fd64a`, with final Phase 10B delta verified against `e6bb35c` (`d6879a4`, PR `#1039`).
+> **Scope:** deterministic primary states for 25 reachable top-level, Management, and Settings surfaces at 1366×768 in dark/light themes and English/Sinhala/Tamil, plus the 36-PNG `#926` Phase 10B.4 screenshot gate set.
 > **Result:** 150/150 readable PNGs reviewed: 131 pass, 19 finding, 0 blocked, 0 pending review.
 
 ## Evidence contract
@@ -167,3 +167,12 @@ PASS: 150 reviewed screenshots
 ```
 
 The capture command intentionally recreates rows as `pending-review`; any regenerated baseline must be manually reviewed again before `--check` can pass.
+
+## Final-SHA Delta (`69fd64a` -> `e6bb35c`)
+
+- **Unchanged 150-cell baseline:** All five visual/i18n findings recorded in the 25×6 matrix (`U0-SALES-003`, `U0-INVENTORY-001`, `U0-REPORTS-001`, `U0-WARRANTY-001`, `U0-SETTINGS-003`) remain unchanged on `e6bb35c`.
+- **Phase 10B.4 `#926` visual gate delta (`PR #1039`, `d6879a4`):** Reviewed 36 dark/light × EN/SI/TA PNGs (`docs/remediation/screenshots/p10b_b4_*.png`) covering the Dashboard expiring-batches tile, `ExpiringBatchesDialog`, `BatchPickerModal`, `ProductEditor` batch tracking, `StockAdjustmentDialog` batch selector, and `PurchaseView` New GRN batch/expiry columns (`batch_picker.py` and `expiring_batches_dialog.py` are the two new modal modules added since `69fd64a`):
+  - `ManagerOverrideDialog` moved its expired-batch inline warning styling out to `#LblOverrideWarning` in `dark.qss` and `light.qss` (`inline_stylesheet_calls: 0`, `hex_literals: 0`).
+  - `BatchPickerModal`, `ExpiringBatchesDialog`, `PurchaseView`, `ProductEditor`, `StockAdjustmentDialog`, and `DashboardView` contribute to the updated static inventory totals at `e6bb35c` (`523` hex literals across `100` files; `58` inline `setStyleSheet()` calls across `16` files under the strict-xfail guardrail tracked in `#956` / `#974`).
+  - Two minor visual observations on the `#926` New GRN table feed existing Phase U candidates rather than introducing new findings: Tamil light-mode 10-column GRN triggers horizontal scroll (`purchasing_issues.md` / narrowed `#968`), and the light-theme remove-line icon remains low contrast (`purchasing_issues.md` / `#974`).
+- **Environment limits:** Windows display scaling, frozen resource/font packaging, physical printer output, and multi-machine presentation remain unverified.

@@ -1,6 +1,6 @@
 # Phase U Performance Baseline
 
-> **Status:** complete for the provisional product baseline `69fd64a` in the local SQLite/offscreen environment.
+> **Status:** complete at provisional product baseline `69fd64a`, with final Phase 10B delta verified against `e6bb35c` (`d6879a4`, PR `#1039`) and `ad021bc` (PR `#1048`) in the local SQLite/offscreen environment.
 > **Scope:** construction, first/repeat activation, SQL statement counts, event-loop stall shape, report generation, worker lifetime, and repeated reload behavior.
 > **Result:** 41 ordered evidence rows, each with one warmup plus 10 measured repetitions. No product-code performance budget is introduced by this audit.
 
@@ -174,3 +174,10 @@ QT_QPA_PLATFORM=offscreen uv run python -m pytest \
 ```
 
 The runner is observational. It does not move product work to threads, alter timeouts, contact external services, or mutate production behavior.
+
+## Final-SHA Delta (`69fd64a` -> `e6bb35c`)
+
+- **Worker & timeout fix (`U0-SETTINGS-001`):** `PR #1048` (`ad021bc`) resolved the Admin Tools timeout worker-overlap path while preserving `PrinterTestWorker` / `DrawerTestWorker` background execution (`tests/ui/shell/test_worker_rerun.py` passes on `e6bb35c`).
+- **Batch UI additions (`#926`, `d6879a4`):** `DashboardView` (`994` lines, still under 1,000) added unparented `_ExpiringBatchesWorker` under `_BackgroundJobs` so the expiring-batches badge queries off the UI thread. `SalesView` (`U0-SALES-001`) and `PurchaseView` (`U0-PURCHASE-001`) gained batch/expiry UI fields but retained their unchanged synchronous payment/Quick Pay and tab-load/GRN-commit call seams.
+- **Unchanged performance baselines:** `U0-SHELL-003` (`MainWindow` / eager `SettingsView` construction), `U0-DOCUMENTS-001` (`DocumentBrowserService` N+1 / duplicate init load), `U0-SHARED-001` (current-tab click reload), `U0-SALES-001`, `U0-PURCHASE-001`, and `U0-SETTINGS-002` remain unchanged at `e6bb35c`.
+- **Deterministic measurement CI fix:** `scripts/measure_phase_u_ui.py` (`measure_event_loop`) was hardened using deterministic condition-based waiting (`_wait_for_timestamps`) rather than lowering assertions or inflating sleeps, eliminating the parallel-CI flake in `tests/ui/shell/test_phase_u_measurement_tools.py` (10 consecutive runs passed + parallel suite passed).

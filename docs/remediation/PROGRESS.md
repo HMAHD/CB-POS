@@ -258,7 +258,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 | # | Title | Owner | Item | Status | PR | Notes |
 |---|---|---|---|---|---|---|
-| #1041 | Discovery, integrity audit, and final re-baselining | Claude | U.0 | in-progress | #1042 (draft) | parent #1040; provisional product-code baseline `69fd64a`, record baseline `504df7f`; mechanical inventory plus shell/Help/update/hardware ownership trace recorded; R2=4, R3=1; Phase 10B exit/final-SHA deltas and owner approval still required |
+| #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | review-ready (owner approval gate) | #1042 (draft) | parent #1040; final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); 167 UI modules / 209 classes inventoried; `RETROSPECTIVE_INTEGRITY_AUDIT.md` complete; R1 `U0-SHELL-002` fixed in CI-green PR `#1049` (`77257f3`); `U0-SETTINGS-001` merged in PR `#1048`; awaiting owner approval before `#963`–`#975` edits |
 | #963 | DataTable + ContextMenu builder | Claude | UF-1 | todo | | provisional; needs U.0 reconciliation |
 | #964 | PageHeader + DetailHeader | Claude | UF-2 | todo | | provisional; needs U.0 reconciliation |
 | #965 | FormDialog | Claude | UF-3 | todo | | provisional; needs U.0 reconciliation |
@@ -341,7 +341,7 @@ Phase 10B.0–10B.4 and all remaining Phase 10B dispositions are complete and ve
 - `#1043` (`U0-SETTINGS-001` hardware test timeout fix): PR `#1048` merged via regular merge commit `ad021bca4a13fddf8a3cfe27c38440f6833b9632`; post-merge `main` CI [`49355101248`](https://github.com/HMAHD/CB-POS/actions/runs/49355101248) and Docs [`49355101243`](https://github.com/HMAHD/CB-POS/actions/runs/49355101243) green; issue remains `OPEN` with `ready-for-human` pending physical printer/cash-drawer verification.
 - D54 remaining 10B dispositions (`2026-12-14`): `#930`, `#933`, `#936`, `#941` verified `CLOSED`; `#943` updated with parked proposals (and inbound GRN serial inventory for `#933`).
 
-Phase U.0 discovery (`docs/phase-u-u0`, draft PR `#1042`, issue `#1041`, parent `#1040`) is completing its final-SHA delta and retrospective integrity audit against final Phase 10B `main` SHA `e6bb35c786fdfa89269031c6804b4a40b1843229` (final product merge `d6879a42969a9aba0469819f6d3d08da266c25c7`):
-- R1 `U0-SHELL-002` fix isolated in PR `#1049` (`fix/phase-u-demo-seed-reset`, `77257f3`), awaiting owner merge approval.
-- Do not refactor UI or expand `#963`–`#975` before the final Phase 10B re-baseline, retrospective integrity audit, and owner-approved evidence map are approved. Phase 10C remains deferred.
+Phase U.0 discovery (`docs/phase-u-u0`, draft PR `#1042`, issue `#1041`, parent `#1040`) has completed its final-SHA delta and `RETROSPECTIVE_INTEGRITY_AUDIT.md` against final Phase 10B `main` SHA `e6bb35c786fdfa89269031c6804b4a40b1843229` (`CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042) & `Documentation` [`50094102298`](https://github.com/HMAHD/CB-POS/actions/runs/50094102298) `success`; final product merge `d6879a42969a9aba0469819f6d3d08da266c25c7`):
+- R1 `U0-SHELL-002` fix (`77257f3`) isolated in CI-green open PR `#1049` (`fix/phase-u-demo-seed-reset`), awaiting owner merge approval.
+- U.0 discovery gate + final deduplicated issue map in `docs/remediation/phase-u/ISSUE_RECONCILIATION.md` ready for explicit owner approval before merging PR `#1042`, updating GitHub `#963`–`#975`, or starting Phase U product implementation. Phase 10C remains deferred.
 

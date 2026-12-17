@@ -1,8 +1,8 @@
 # UI System Audit — Purchasing, Stock, Dashboard, Reports and Cross-Cutting Design
 
 **Date:** 2026-10-29 · **Source:** owner's screenshots and notes, traced to code on `main` @ `5a45f5b`.
-**U.0 revalidation:** 2026-11-24 against product baseline `69fd64a`; detailed evidence and provisional dispositions are in `phase-u/ISSUE_RECONCILIATION.md`.
-**Status:** historical baseline reconciled, not implementation-approved. D16–D20 remain locked; D37–D42 require the final Phase 10B SHA/green CI, both final-SHA deltas, no surviving R1, and owner approval before product work.
+**U.0 revalidation:** 2026-11-24 against `69fd64a` and delta-verified against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); detailed evidence, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and final map proposals are in `phase-u/ISSUE_RECONCILIATION.md`.
+**Status:** U.0 discovery and integrity audit complete at `e6bb35c`, awaiting owner approval of the final issue map (and merge of CI-green R1 PR `#1049`). D16–D20 remain locked; D37–D42 gate broad product work on owner approval.
 
 ## The historical root-cause hypothesis
 
@@ -166,4 +166,4 @@ The exact current proof, dependencies, acceptance criteria, and owner-decision n
 | F2 | retain | narrowed #972 readable clock |
 | F3 | retain | #973 background reload on range change |
 | F4 | merge | #966 readable shared calendar |
-| G | replace | replace #975 rebuild with current-architecture hardening after Task 8 |
+| G | replace | replace #975 rebuild with current-architecture hardening (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |

@@ -1,7 +1,7 @@
 # Purchasing Issues
 
-> **Audit status:** Purchasing responsibility, activation, journey, visual states, local SQLite timing/query counts, and GRN synchronous-call shape traced against product code `69fd64a`.
-> **Evidence limits:** actual GRN commit latency, PostgreSQL contention, and larger-history scaling remain pending.
+> **Audit status:** Purchasing responsibility, activation, journey, visual states, local SQLite timing/query counts, and GRN synchronous-call shape traced against `69fd64a` with final Phase 10B delta verified against `e6bb35c` (`d6879a4`, PR `#1039`).
+> **Evidence limits:** actual GRN commit latency, PostgreSQL contention, and larger-history scaling remain unverified.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
@@ -18,11 +18,11 @@ This screen group owns 4 visible/stale classification records and 0 nonvisual su
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | measured locally: first entry 166.679 ms / 6 queries; repeat activation 6.042 ms / 2 queries; GRN commit uses a safe-double stall model |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 supplier/GRN/payables journey passed in the local widget environment |
 | Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; `#926` GRN batch columns noted) |
 
 <!-- task-2-surface-baseline:end -->
 
@@ -30,7 +30,7 @@ The uniform Task 3 contract in `../UI_ARCHITECTURE_MAP.md` adds Purchasing-owned
 
 ## Responsibility trace
 
-`PurchaseView` is 2,038 lines because it currently owns four full screens inside one tab set:
+`PurchaseView` grew from 2,038 to 2,270 lines at `e6bb35c` (`#926` batch/expiry GRN columns) and currently owns four full screens inside one tab set. Phase 10B.4 `#926` screenshot review also recorded Tamil light-mode 10-column GRN horizontal scrolling (feeding narrowed `#968`) and low light-theme remove-line icon contrast (feeding `#974`). Retrospective integrity audit confirms `PurchaseService.receive_goods()` atomicity and confirms `SupplierPayableService.record_payment()` (`cbpos/core/services/supplier_payable_service.py:23-70`) still rejects `amount > supplier.current_payable` and lacks `payment_date` (`#969`):
 
 | Area | Responsibilities | Representative lines |
 |---|---|---|

@@ -1,7 +1,7 @@
 # Phase U.0 — UI Architecture and Ownership Map
 
-> **Status:** complete file-level reachability, owner, permission-exposure, and lifecycle classification for #1041 against product code `69fd64a`.
-> **Scope of this pass:** all 165 UI modules, the top-level and feature navigation roots, dialog callers, reusable/state surfaces, workers/adapters, language/theme callback ownership, and stale-candidate searches. Journey states, visual evidence, measured performance, retrospective mutation authorization, and the final Phase 10B delta remain pending.
+> **Status:** final Phase 10B delta complete for #1041 against final `main` `e6bb35c` (product merge `d6879a4`, PR `#1039`; hardware timeout fix `ad021bc`, PR `#1048`; provisional baseline `69fd64a`).
+> **Scope:** all 167 UI modules (delta `+2` modals, `+1` dashboard worker, `9` modified UI files), navigation roots, dialog callers, reusable/state surfaces, workers/adapters, language/theme callback ownership, and stale-candidate rechecks.
 
 ## Verified top-level flow
 
@@ -34,7 +34,7 @@ main.py
 | `SettingsView` | Eagerly by `MainWindow` | Side-menu entry appears if at least one settings page is allowed; individual pages use `SETTINGS_PAGE_PERMISSIONS` | All pages are eager. Config pages load once during construction and after explicit discard; no Settings-wide `activate()` dispatch exists |
 | Modal dialogs | Their initiating view/dialog | The caller owns the permission gate unless the called service also enforces one | Normally constructed per use and destroyed after `exec()` returns |
 
-The visibility maps are centralized in `cbpos/core/constants/permissions.py:189-221` and evaluated by `PermissionService.management_tabs()` / `settings_pages()` (`cbpos/core/services/permission_service.py:90-122`). This is navigation exposure, not proof that every mutation has its own service-level permission check; that is audited per journey.
+The visibility maps are centralized in `cbpos/core/constants/permissions.py` and evaluated by `PermissionService.management_tabs()` / `settings_pages()` (`cbpos/core/services/permission_service.py:89-122`). Service-boundary mutation enforcement is audited separately in `RETROSPECTIVE_INTEGRITY_AUDIT.md`.
 
 ### Management destinations
 
@@ -79,9 +79,9 @@ Settings keeps edits across page switches and saves all seven config pages toget
 
 ## Sales responsibility cluster
 
-The largest view is not treated as defective because it has 2,530 lines. Method/caller tracing shows that it currently coordinates ten distinct areas: screen/layout lifecycle; barcode/scale/search input; cart rendering; autosave/recovery; customer state; checkout and post-sale completion; held bills/session exit/multi-order state; cart mutations/discounts/serials; operational dialog launchers; and printer/cash-drawer feedback. The detailed line-to-seam map is in `issues/sales_issues.md`.
+The largest view is not treated as defective because it has 2,639 lines (up from 2,530 lines after `#926` `BatchPickerModal` and expired-batch override integration). Method/caller tracing shows that it currently coordinates ten distinct areas: screen/layout lifecycle; barcode/scale/search input; cart rendering; autosave/recovery; customer state; checkout and post-sale completion; held bills/session exit/multi-order state; cart mutations/discounts/serials/batches; operational dialog launchers; and printer/cash-drawer feedback. The detailed line-to-seam map is in `issues/sales_issues.md`.
 
-Most business rules already sit behind core services, so arbitrary file splitting would only add shallow pass-through modules. One execution defect is confirmed: normal payment and Quick Pay call the database-writing `TransactionService.process_sale()` synchronously from Qt handlers. This is R2 `U0-SALES-001`. U.0 still needs complete Sales state/journey and measured performance evidence before proposing which orchestration clusters, if any, should be extracted.
+Most business rules already sit behind core services, so arbitrary file splitting would only add shallow pass-through modules. One execution defect remains confirmed: normal payment and Quick Pay call the database-writing `TransactionService.process_sale()` synchronously from Qt handlers (`U0-SALES-001`, R2).
 
 ## Purchasing responsibility cluster
 
@@ -156,9 +156,7 @@ result
 
 **Disposition of the duplication concern:** two diagnostic surfaces are confirmed, but printer/drawer probing rules and result mapping are already shared. Admin Tools also contains scanner timing diagnostics, which Settings Hardware does not. Consolidation, if approved, should remove redundant entry points or UI orchestration rather than replace the service/worker seams.
 
-One concrete lifecycle defect was found in Admin Tools: after its 15-second presentation timeout it re-enables the printer/drawer test button without stopping the still-running worker. A second click can therefore start a concurrent operation against the same device. Evidence and acceptance criteria are in `issues/settings_issues.md`.
-
-Physical printer, drawer, scanner, and Windows behavior remain unverified in this pass.
+**PR `#1048` (`ad021bc`) resolved the Admin Tools timeout lifecycle defect (`U0-SETTINGS-001`):** after its 15-second presentation timeout, Admin Tools keeps the printer/drawer action disabled until the still-running `QThread` emits its terminal signal and correlates attempts by token, preventing overlapping device operations against the same hardware. Physical printer, drawer, scanner, and Windows behavior remain unverified (`#1043` stays open with `ready-for-human`).
 
 ## Network setup seam
 
@@ -177,7 +175,7 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 | Contract facet | Evidence |
 |---|---|
-| Entry points / clusters | `InventoryView.open_add_dialog()` and `open_edit_dialog()` construct one modal. It coordinates general identity, inventory/pricing/unit/serial settings, bundle composition, image selection, warranty policy/preview, the aggregate save, and explicit stock/cost adjustment actions (`product_editor.py:65-141`, `143-860`, `892-1287`). |
+| Entry point / clusters | `InventoryView.open_add_dialog()` and `open_edit_dialog()` construct one modal. It coordinates general identity, inventory/pricing/unit/serial/batch settings, bundle composition, image selection, warranty policy/preview, the aggregate save, and explicit stock/cost adjustment actions (`product_editor.py` grew from 1,287 to 1,333 lines for `#926`). |
 | Owned state | One refreshed `product`, optimistic `loaded_version`, image path, category/supplier collections, and cross-tab widgets. Item type, weighted state, feature flags, and selected policies enable or constrain fields in other tabs. |
 | Service / worker dependencies | `InventoryService` owns create/update/concurrency, stock and cost; category, supplier, unit, warranty, auth/permission, config, and feature services supply choices and gates. No worker seam exists; constructor loaders and save run synchronously. |
 | Representative test surfaces | `test_auto_generate_barcodes.py`, `test_product_editor_price_fields.py`, `test_product_editor_inventory_responsive.py`, `test_warranty_ui.py`, `test_feature_gating_ui.py`, `test_unit_conversion_ui.py`, plus inventory-service concurrency/cost domain tests. |
@@ -192,13 +190,13 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 | Contract facet | Evidence |
 |---|---|
-| Entry points / clusters | Eager Settings destination with four orchestration groups: update check/header; database info, integrity, catalog reload and path actions; error-log filter/page/detail/export/clear; printer/drawer/scanner diagnostics (`admin_tools_view.py:85-149`, `153-694`, `698-1116`). |
-| Owned state | Current log result/page selection, database/status labels, scanner keystroke buffer/timing, and printer/drawer/integrity/catalog worker references plus timeout presentation state. `showEvent()` refreshes database, logs, and saved printer configuration. |
+| Entry points / clusters | Eager Settings destination with four orchestration groups: update check/header; database info, integrity, catalog reload and path actions; error-log filter/page/detail/export/clear; printer/drawer/scanner diagnostics (`admin_tools_view.py` 1,122 lines after PR `#1048`). |
+| Owned state | Current log result/page selection, database/status labels, scanner keystroke buffer/timing, and printer/drawer/integrity/catalog worker references plus per-attempt timeout/token state. `showEvent()` refreshes database, logs, and saved printer configuration. |
 | Service / worker dependencies | `ConfigService`, `ErrorLogService`, `MaintenanceService`, `HardwareTestService`; shared integrity/catalog/printer/drawer workers; shared update controller and hardware feedback mapper. |
 | Representative test surfaces | `test_admin_tools_integrity_check_button.py`, `test_admin_tools_reload_catalog.py`, `test_admin_tools_improvements.py`, `test_admin_tools_hardware_config_hint.py`, `test_hardware_test_feedback.py`, `test_worker_rerun.py`, and trilingual/table-format tests. |
 | Shared mutable state | Tab-local state is mostly independent, but worker references, buttons, status labels, and timeout callbacks jointly define each operation’s single in-flight lifecycle. Refresh-on-show reads saved—not unsaved Hardware-page—configuration. |
 | Natural seams | Database diagnostics, log browser, and hardware diagnostics are separate tab presenters; update checking already delegates to the shared controller. |
-| Do not split | Preserve one terminal-result owner per worker attempt; do not duplicate hardware probing/feedback or update logic. A timeout must not release the action while the originating worker is still live (`U0-SETTINGS-001`). |
+| Do not split | Preserve one terminal-result owner per worker attempt (enforced by PR `#1048` fix for `U0-SETTINGS-001`); do not duplicate hardware probing/feedback or update logic. |
 
 <!-- task-3-cluster:cbpos/ui/views/admin_tools_view.py:end -->
 
@@ -237,7 +235,7 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 | Contract facet | Evidence |
 |---|---|
-| Entry points / clusters | Lazy Management destination with supplier management, GRN composition/PO prefill/receipt, GRN history, supplier payables, and feature/activation orchestration (`purchase_view.py:320-2038`; detailed line map in `issues/purchasing_issues.md`). |
+| Entry points / clusters | Lazy Management destination with supplier management, GRN composition/PO prefill/receipt (including `#926` batch/expiry columns), GRN history, supplier payables, and feature/activation orchestration (`purchase_view.py` grew from 2,038 to 2,270 lines; detailed line map in `issues/purchasing_issues.md`). |
 | Owned state | Current user; supplier/history/payable models and selections; editable GRN rows, supplier/reference/date, linked PO, totals and unit-conversion column schema; active payable supplier/date range. |
 | Service / worker dependencies | Supplier, product, inventory, purchase-order, purchase, and supplier-payable services plus permission override and dialogs. Database-backed loads and `PurchaseService.receive_goods()` currently have no worker boundary (`U0-PURCHASE-001`). |
 | Representative test surfaces | Supplier CRUD/read-only, GRN integrity/discrepancy/product search/history, payable range/negative balances, reorder→GRN prefill, unit conversion, permission override and empty-state tests. |
@@ -252,7 +250,7 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 | Contract facet | Evidence |
 |---|---|
-| Entry points / clusters | Eager primary POS view owning screen/layout lifecycle; barcode/scale/search; cart rendering and mutation; autosave/recovery; customer state; checkout/finalization; held bills/session/multi-order state; operational dialogs; print/cash-drawer feedback (`sales_view.py:89-2530`; detailed line map in `issues/sales_issues.md`). |
+| Entry points / clusters | Eager primary POS view owning screen/layout lifecycle; barcode/scale/search; cart rendering and mutation; autosave/recovery; customer state; checkout/finalization; held bills/session/multi-order state; operational dialogs (including `#926` `BatchPickerModal` and expired-batch override); print/cash-drawer feedback (`sales_view.py` grew from 2,530 to 2,639 lines; detailed line map in `issues/sales_issues.md`). |
 | Owned state | User/session, `CartService` cart and selected customer, search mode/input, autosave generation/timers/worker/retry state, current order, undo state, and in-flight checkout/dialog/feedback coordination. |
 | Service / worker dependencies | Cart, autosave, customer, product, payment, transaction, tax, shift, suspended-bill, receipt/print/peripheral, serial/warranty and feature/config services; autocomplete/autosave workers and global print signals. |
 | Representative test surfaces | Checkout/Quick Pay/error tests; autosave/recovery/concurrency/lifecycle; barcode/scale/search/focus; cart mutation/permission/serial/discount; customer-state, printer/drawer, price-board, shift, layout, trilingual and theme tests. |
@@ -282,7 +280,7 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 | Contract facet | Evidence |
 |---|---|
-| Entry points / clusters | Lazy Management destination with item model/count editor; new-count product/category/barcode entry; draft/finalize/approve/void lifecycle; variance totals; history/open/resume/discard/context actions; translation/theme repaint (`stock_take_view.py:85-316`, `319-1226`). |
+| Entry points / clusters | Lazy Management destination with item model/count editor; new-count product/category/barcode/batch entry; draft/finalize/approve/void lifecycle; variance totals; history/open/resume/discard/context actions; translation/theme repaint (`stock_take_view.py` 1,226 lines after `#926`). |
 | Owned state | `current_stock_count`, actor, item model/edit focus, category/note inputs, `_net_meaning`, selected tab/history row, and visible totals/action state. |
 | Service / worker dependencies | `StockCountService`, product/category services, format/theme helpers and report dialog. Operations are synchronous; domain service owns draft/finalize/apply/void transitions and stock movements. |
 | Representative test surfaces | Counted editor and scan-to-count keyboard flow; history actions/resume/discard; reset after void/approve; draft messaging; variance totals; empty states; table/status/translation/formatting tests. Domain stock-invariant tests cover conservation. |
@@ -322,19 +320,23 @@ The inventory has ten files at or above 1,000 lines. The tables below classify r
 
 <!-- task-3-cluster:cbpos/ui/workers.py:end -->
 
+## Final-SHA Delta (`69fd64a` -> `e6bb35c`)
+
+- **PR `#1048` (`ad021bc`):** `AdminToolsView` (`1,122` lines) now retains per-attempt tokens and keeps printer/drawer test actions disabled while the originating `QThread` is live (`U0-SETTINGS-001` fixed; physical hardware still unverified).
+- **PR `#1039` (`d6879a4`, `#926`):** added two thin modals (`BatchPickerModal` in `cbpos/ui/dialogs/batch_picker.py` owned by `SalesView`; `ExpiringBatchesDialog` in `cbpos/ui/dialogs/expiring_batches_dialog.py` owned by `DashboardView`), added unparented `_ExpiringBatchesWorker` (`start_background_job` lifetime in `DashboardView`, now `994` lines — still `< 1,000`), moved `ManagerOverrideDialog` expired-batch warning styling to QSS `#LblOverrideWarning`, and extended `ProductEditor`, `StockAdjustmentDialog`, `PurchaseView`, `SalesView`, and `StockTakeView` with `BatchService` delegation. None added direct SQLAlchemy session logic in UI views.
+
 ## Current seam assessment
 
 | Concern | Evidence-based status |
 |---|---|
-| Large view responsibilities | All ten ≥1,000-line candidates have uniform responsibility-cluster contracts grounded in state/dependency/test evidence. Extraction decisions remain blocked on journey and measured-performance evidence. |
-| Scattered top-level ownership | Shell and all file-level ownership/lifecycle are classified; oversized responsibility clusters now include natural seams and do-not-split constraints. |
-| Help/About placement | Confirmed navigation gap: global support is only exposed through the Sales side menu; F1 is separate Sales context help. |
+| Large view responsibilities | All ten ≥1,000-line candidates (`DashboardView` remains `994` lines) have uniform responsibility-cluster contracts grounded in state/dependency/test evidence. Extraction decisions are constrained by `ISSUE_RECONCILIATION.md`. |
+| Scattered top-level ownership | Shell and all 167 module ownership/lifecycle rows are classified. |
+| Help/About placement | Confirmed navigation gap (`U0-SHELL-001`, R3): global support is only exposed through the Sales side menu; F1 is separate Sales context help. |
 | Update duplication | Multiple entry points, one shared controller/service; no duplicate deep implementation found. |
-| Hardware duplication | Two UI contexts, one service/worker/feedback stack; no duplicate device rules found. One Admin Tools timeout lifecycle defect found. |
-| UI-thread blocking | Update network/download and printer/drawer tests use QThreads. Network setup's PostgreSQL connection, schema, migration, and PIN operations run synchronously and are recorded as R2. Other paths remain pending. |
+| Hardware duplication | Two UI contexts, one service/worker/feedback stack; no duplicate device rules found. PR `#1048` fixed `U0-SETTINGS-001`; physical device verification remains open on `#1043`. |
+| UI-thread blocking | Update network/download and printer/drawer tests use QThreads. Remaining confirmed blocking seams are Network setup (`U0-SETTINGS-002`), Sales checkout/Quick Pay (`U0-SALES-001`), and Purchasing loads/GRN commit (`U0-PURCHASE-001`). |
 
-## Remaining architecture work
+## Completion status
 
-- Verify each feature journey’s service-level permission and mutation seam.
-- Measure construction, activation, query, and worker lifetime behavior; file length and reachability are not performance evidence.
-- Repeat the complete map against the exact final Phase 10B `main` SHA before owner approval.
+- Service-level mutation permission and invariant tracing is recorded in `RETROSPECTIVE_INTEGRITY_AUDIT.md`.
+- Final-SHA delta against `e6bb35c` (`d6879a4`) is complete, pending only owner approval of the final issue map (and merge approval for open PR `#1049` fixing `U0-SHELL-002`).

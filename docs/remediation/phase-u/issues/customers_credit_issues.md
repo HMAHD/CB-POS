@@ -22,11 +22,11 @@ This screen group owns 8 visible/stale classification records and 0 nonvisual su
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
 | Dark/light and EN/SI/TA at 1366×768 | pending Task 5 |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; legacy service permission guard R3 noted) |
 
 <!-- task-2-surface-baseline:end -->
 
@@ -34,7 +34,7 @@ This screen group owns 8 visible/stale classification records and 0 nonvisual su
 
 `CreditBookView` has customer-list, selected-customer header/actions, date-range ledger/reconciliation, and mutation/dialog-launcher clusters. They share `selected_customer` and the distinction between full customer balance and visible-range totals; any later extraction must keep credit mutations and authoritative balances in `CustomerCreditService`. Representative context-menu/open, loyalty, date-range/hint, empty-state, translation and formatting tests are mapped in `../UI_ARCHITECTURE_MAP.md`.
 
-No repeated root-cause defect is asserted from this boundary alone; Task 4 journey evidence and Tasks 8-10 ledger/permission review remain required.
+No repeated root-cause defect is asserted from this boundary alone; ledger/permission integrity is recorded in `../RETROSPECTIVE_INTEGRITY_AUDIT.md`.
 
 ## Evidence-backed findings
 

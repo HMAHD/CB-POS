@@ -1,6 +1,6 @@
 # Settings Issues
 
-> **Audit status:** Settings shell, System update entry point, Hardware/Admin Tools paths, and dark/light EN/SI/TA primary-state matrix traced against product code `69fd64a`.
+> **Audit status:** Settings shell, System update entry point, Hardware/Admin Tools paths, and dark/light EN/SI/TA primary-state matrix traced against `69fd64a` with final Phase 10B delta verified against `e6bb35c` (`ad021bc`, PR `#1048`).
 > **Evidence limits:** no physical printer, drawer, scanner, Windows execution, or PostgreSQL/multi-machine run was performed.
 
 <!-- task-2-surface-baseline:start -->
@@ -35,11 +35,11 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
 | Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 4 receipt-preview cells record `U0-SETTINGS-003` |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; `U0-SETTINGS-001` merged in PR `#1048`) |
 
 <!-- task-2-surface-baseline:end -->
 
@@ -52,8 +52,8 @@ This screen group owns 17 visible/stale classification records and 1 nonvisual s
 
 ## U0-SETTINGS-001 — A diagnostic timeout allows a second hardware test while the first still runs
 
-- **Risk:** R2 — important correctness and recovery defect.
-- **State:** confirmed by code trace; actual worker lifecycles completed under 10 ms service doubles, but the 15-second overlap path and physical drivers remain unverified before repair.
+- **Risk:** R2 — important correctness and recovery defect *(merged on `main` via PR `#1048` at `ad021bc`; `#1043` stays `OPEN` with `ready-for-human` for hardware verification)*.
+- **State:** fixed on `main` by PR `#1048` (`ad021bc4a13fddf8a3cfe27c38440f6833b9632`, `tests/ui/shell/test_worker_rerun.py` green at `e6bb35c`); `#1043` keeps `ready-for-human` until physical printer/cash-drawer verification on Windows.
 - **Affected paths:** Admin Tools test printer and test cash drawer.
 - **Evidence:**
   - Each click creates and starts a new unparented `PrinterTestWorker` or `DrawerTestWorker` and stores only the newest worker reference (`cbpos/ui/views/admin_tools_view.py:936-947`, `964-975`).

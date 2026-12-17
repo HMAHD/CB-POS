@@ -1,7 +1,7 @@
 # Phase U.0: Keyboard and Mouse Journey Audit
 
-> **Status:** complete at provisional product baseline `69fd64a` for #1041.
-> **Scope:** documentation and evidence only. No product-code repair is included.
+> **Status:** complete at provisional product baseline `69fd64a` with final Phase 10B delta verified at `e6bb35c` (`d6879a4`, PR `#1039`) and `ad021bc` (PR `#1048`) for #1041.
+> **Scope:** documentation and evidence only. No product-code repair is included on this branch.
 > **Interaction model:** keyboard-first and mouse-friendly. Touch-only behavior is outside Phase U scope.
 > **Terminal-state rule:** each required journey is `passed`, `finding`, or `blocked — <specific evidence needed>`. A blocked physical boundary is not treated as application success.
 
@@ -74,7 +74,7 @@ Contact-sheet cells refer to [evidence/journey_contact_sheet.jpg](evidence/journ
 | Initial/focus order | Login PIN, Setup Shop Name, Sales barcode/search, and modal default controls are recorded in the JSON and cells 1, 3, 8, 12, and 15. |
 | Validation/error | Invalid PIN (cell 2), setup seed failure (U0-SHELL-002), payment/import/refund controls, and missing backup password (cell 50). |
 | Loading/empty | Quick Pay cart reset (cell 13), stock/reorder/report empty states (cells 36–38), plus focused worker and empty-state tests. |
-| Permission-denied/exposure | Cashier side-menu gate (cell 48) plus `test_screen_access_by_permission.py`. Mutation authorization remains part of Tasks 8–10. |
+| Permission-denied/exposure | Cashier side-menu gate (cell 48) plus `test_screen_access_by_permission.py`. Service-boundary mutation authorization is recorded in `RETROSPECTIVE_INTEGRITY_AUDIT.md`. |
 | Cancellation | Payment, Void, History/Reprint/Refund, product/category/adjustment/import, supplier, warranty, and native file-picker cancellation paths. |
 | Success | Login/shift start, cart add/edit, Quick Pay, autosave restore, hold/recall, logout, and watchdog expiry. |
 | Re-entry/reload | Cashier re-login, Management/Settings activation, Credit Book, held-bill recall, and autosave restore. |
@@ -112,3 +112,10 @@ QT_QPA_PLATFORM=offscreen uv run python -m pytest -q -n auto <28 focused UI file
 ```
 
 The warnings were 42 Alembic path-separator deprecations and one Python SQLite datetime-adapter deprecation. They did not change the focused test result and are not converted into UI findings here.
+
+## Final-SHA Delta (`69fd64a` -> `e6bb35c`)
+
+- **J01 (`U0-SHELL-002`):** Confirmed still reproducible on `main` `e6bb35c`. The root fix (`scripts/seed.py` feature-flag merge + SQLite FK reset guard) and regression tests (`tests/domain/test_database_setup_service.py`) are isolated on branch `fix/phase-u-demo-seed-reset` (`77257f3`, open PR `#1049`, awaiting owner merge approval).
+- **Admin Tools hardware diagnostics (`U0-SETTINGS-001`):** Fixed in PR `#1048` (`ad021bc`). Timeout no longer re-enables overlapping printer/drawer workers while the originating `QThread` is live; verified on `e6bb35c` by `tests/ui/shell/test_worker_rerun.py`. Physical printer/drawer hardware verification remains open on `#1043` (`ready-for-human`).
+- **Batch & Expiry UI journeys (`#926`, PR `#1039` `d6879a4`):** Added POS conflicting-MRP / expired-batch picker modal (`BatchPickerModal`), manager override dialog warning (`ManagerOverrideDialog`), GRN batch/expiry entry (`PurchaseView`), batch stock adjustments (`StockAdjustmentDialog`), per-batch stock takes (`StockTakeView`), product batch tracking toggle (`ProductEditor`), and Dashboard expiring-batches tile & modal (`ExpiringBatchesDialog` / `_ExpiringBatchesWorker`). Exercised by `tests/ui/test_batch_ui.py` at `e6bb35c`.
+- **Unchanged journeys:** J02–J16 (`U0-SALES-002` Delete-to-Void blocked from focused barcode/search input) and service/DB mutation authorization boundaries (recorded in `RETROSPECTIVE_INTEGRITY_AUDIT.md`) remain unchanged on `e6bb35c`. Physical scanner/printer/drawer/scale, Windows OS delivery, and PostgreSQL deployment remain unverified.

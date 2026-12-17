@@ -1,12 +1,12 @@
 # Sales Issues
 
-> **Audit status:** Sales responsibility map, checkout execution path, 1366×768 keyboard/mouse journey, and dark/light EN/SI/TA primary-state matrix completed against product code `69fd64a`.
-> **Evidence limits:** physical scanner, printer, and drawer behavior plus measured SQLite/PostgreSQL latency remain pending.
+> **Audit status:** Sales responsibility map, checkout execution path, 1366×768 keyboard/mouse journey, and dark/light EN/SI/TA primary-state matrix completed against `69fd64a` with final Phase 10B delta verified against `e6bb35c` (`d6879a4`, PR `#1039`).
+> **Evidence limits:** physical scanner, printer, and drawer behavior plus measured SQLite/PostgreSQL latency remain unverified.
 
 <!-- task-2-surface-baseline:start -->
 ## Surface ownership baseline
 
-This screen group owns 18 visible/stale classification records and 0 nonvisual support records at product baseline `69fd64a`. The detailed concrete caller, navigation gate, construction lifetime, activation seam, and state status for each path are in `../UI_SURFACE_INVENTORY.md`. This section records audit scope only; it does not turn file length, shared use, or a stale candidate into a defect.
+This screen group owns 19 visible/stale classification records and 0 nonvisual support records at final Phase 10B `e6bb35c` (`+1` modal `cbpos/ui/dialogs/batch_picker.py` added by `#926` since `69fd64a`). The detailed concrete caller, navigation gate, construction lifetime, activation seam, and state status for each path are in `../UI_SURFACE_INVENTORY.md`. This section records audit scope only; it does not turn file length, shared use, or a stale candidate into a defect.
 
 - **Direct views (1)**
   - `cbpos/ui/views/sales_view.py`
@@ -16,6 +16,7 @@ This screen group owns 18 visible/stale classification records and 0 nonvisual s
 - **Modal surfaces (15)**
   - `cbpos/ui/dialogs/advanced_search_dialog.py`
   - `cbpos/ui/dialogs/autosave_recovery_dialog.py`
+  - `cbpos/ui/dialogs/batch_picker.py`
   - `cbpos/ui/dialogs/bill_discount_dialog.py`
   - `cbpos/ui/dialogs/cash_movement_dialog.py`
   - `cbpos/ui/dialogs/discount_dialog.py`
@@ -33,11 +34,11 @@ This screen group owns 18 visible/stale classification records and 0 nonvisual s
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | recorded; measured timing and worker lifetime remain pending Task 6 |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | pending journey audit in Task 4 unless a finding below already traces a subset |
 | Dark/light and EN/SI/TA at 1366×768 | complete for deterministic primary-state matrix; 3 light-theme cells record `U0-SALES-003` |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; `+1` `#926` `BatchPickerModal`) |
 
 <!-- task-2-surface-baseline:end -->
 
@@ -45,7 +46,7 @@ The uniform Task 3 contract in `../UI_ARCHITECTURE_MAP.md` adds Sales-owned muta
 
 ## Responsibility trace
 
-`SalesView` is 2,530 lines, but the finding below comes from execution ownership—not file length. The class currently owns these distinct orchestration areas:
+`SalesView` is 2,639 lines at `e6bb35c` (`2,530` at `69fd64a`, growing for `#926` `BatchPickerModal` and expired-batch override), but the finding below comes from execution ownership—not file length. The class currently owns these distinct orchestration areas:
 
 | Responsibility | Representative methods / lines | Existing deep seams |
 |---|---|---|

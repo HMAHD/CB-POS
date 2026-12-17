@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "baseline_sha": "69fd64a",
+  "baseline_sha": "e6bb35c",
   "root": "cbpos/ui",
   "summary": {
-    "python_files": 165,
-    "class_bearing_files": 143,
+    "python_files": 167,
+    "class_bearing_files": 145,
     "helper_only_files": 22,
-    "top_level_classes": 206,
+    "top_level_classes": 209,
     "roles": {
-      "dialog": 75,
+      "dialog": 77,
       "reusable-widget": 27,
       "settings-page": 10,
       "shared-component": 2,
@@ -17,7 +17,7 @@
       "view": 31
     },
     "class_bearing_roles": {
-      "dialog": 74,
+      "dialog": 76,
       "reusable-widget": 25,
       "settings-page": 10,
       "shared-component": 1,
@@ -211,6 +211,22 @@
       ],
       "core_service_imports": [
         "config_service"
+      ],
+      "direct_database_import": false,
+      "worker_classes": [],
+      "inline_stylesheet_calls": 0,
+      "hex_literals": 1
+    },
+    {
+      "path": "cbpos/ui/dialogs/batch_picker.py",
+      "role": "dialog",
+      "line_count": 225,
+      "classes": [
+        "BatchPickerModal"
+      ],
+      "core_service_imports": [
+        "batch_service",
+        "product_service"
       ],
       "direct_database_import": false,
       "worker_classes": [],
@@ -444,6 +460,23 @@
       "hex_literals": 0
     },
     {
+      "path": "cbpos/ui/dialogs/expiring_batches_dialog.py",
+      "role": "dialog",
+      "line_count": 223,
+      "classes": [
+        "ExpiringBatchesDialog"
+      ],
+      "core_service_imports": [
+        "batch_service",
+        "feature_flags",
+        "product_service"
+      ],
+      "direct_database_import": false,
+      "worker_classes": [],
+      "inline_stylesheet_calls": 0,
+      "hex_literals": 1
+    },
+    {
       "path": "cbpos/ui/dialogs/force_close_shift_dialog.py",
       "role": "dialog",
       "line_count": 166,
@@ -537,7 +570,7 @@
     {
       "path": "cbpos/ui/dialogs/manager_override_dialog.py",
       "role": "dialog",
-      "line_count": 125,
+      "line_count": 136,
       "classes": [
         "ManagerOverrideDialog"
       ],
@@ -653,7 +686,7 @@
     {
       "path": "cbpos/ui/dialogs/product_editor.py",
       "role": "dialog",
-      "line_count": 1287,
+      "line_count": 1333,
       "classes": [
         "ProductEditor"
       ],
@@ -671,7 +704,7 @@
       "direct_database_import": false,
       "worker_classes": [],
       "inline_stylesheet_calls": 0,
-      "hex_literals": 4
+      "hex_literals": 5
     },
     {
       "path": "cbpos/ui/dialogs/profile_dialog.py",
@@ -1003,11 +1036,12 @@
     {
       "path": "cbpos/ui/dialogs/stock_adjustment_dialog.py",
       "role": "dialog",
-      "line_count": 222,
+      "line_count": 272,
       "classes": [
         "StockAdjustmentDialog"
       ],
       "core_service_imports": [
+        "batch_service",
         "config_service",
         "inventory_service"
       ],
@@ -1501,7 +1535,7 @@
     {
       "path": "cbpos/ui/views/admin_tools_view.py",
       "role": "view",
-      "line_count": 1116,
+      "line_count": 1122,
       "classes": [
         "AdminToolsView"
       ],
@@ -1536,17 +1570,20 @@
     {
       "path": "cbpos/ui/views/dashboard_view.py",
       "role": "view",
-      "line_count": 877,
+      "line_count": 994,
       "classes": [
         "_DashboardWheelForwarder",
         "_YearlyWorker",
         "_PeriodicWorker",
         "_WarrantyTileWorker",
+        "_ExpiringBatchesWorker",
         "DashboardView"
       ],
       "core_service_imports": [
+        "batch_service",
         "config_service",
         "dashboard_service",
+        "feature_flags",
         "tax_service",
         "warranty_claim_service"
       ],
@@ -1554,10 +1591,11 @@
       "worker_classes": [
         "_YearlyWorker",
         "_PeriodicWorker",
-        "_WarrantyTileWorker"
+        "_WarrantyTileWorker",
+        "_ExpiringBatchesWorker"
       ],
       "inline_stylesheet_calls": 0,
-      "hex_literals": 6
+      "hex_literals": 9
     },
     {
       "path": "cbpos/ui/views/data_safety/__init__.py",
@@ -1827,7 +1865,7 @@
     {
       "path": "cbpos/ui/views/purchase_view.py",
       "role": "view",
-      "line_count": 2038,
+      "line_count": 2270,
       "classes": [
         "SupplierTableModel",
         "PurchaseHistoryModel",
@@ -1836,6 +1874,7 @@
       ],
       "core_service_imports": [
         "auth_service",
+        "batch_service",
         "feature_flags",
         "inventory_service",
         "product_service",
@@ -1847,7 +1886,7 @@
       "direct_database_import": false,
       "worker_classes": [],
       "inline_stylesheet_calls": 0,
-      "hex_literals": 14
+      "hex_literals": 19
     },
     {
       "path": "cbpos/ui/views/reorder_view.py",
@@ -1918,12 +1957,13 @@
     {
       "path": "cbpos/ui/views/sales_view.py",
       "role": "view",
-      "line_count": 2530,
+      "line_count": 2639,
       "classes": [
         "SalesView"
       ],
       "core_service_imports": [
         "auth_service",
+        "batch_service",
         "cart_audit_service",
         "cart_autosave_service",
         "cart_service",
@@ -1997,7 +2037,7 @@
     {
       "path": "cbpos/ui/views/settings_pages/features.py",
       "role": "settings-page",
-      "line_count": 171,
+      "line_count": 173,
       "classes": [
         "FeaturesPage"
       ],
@@ -2131,7 +2171,7 @@
     {
       "path": "cbpos/ui/views/stock_take_view.py",
       "role": "view",
-      "line_count": 1219,
+      "line_count": 1226,
       "classes": [
         "StockCountItemModel",
         "CountedDelegate",

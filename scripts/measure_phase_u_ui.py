@@ -153,15 +153,27 @@ def measure_event_loop(
     timer = QTimer()
     timer.setInterval(heartbeat_ms)
     timer.timeout.connect(lambda: timestamps.append(clock()))
-    observation_window_ms = max(heartbeat_ms * 3, 20)
+    max_wait_ms = max(heartbeat_ms * 50, 1000)
+
+    def _wait_for_timestamps(target_count: int) -> None:
+        wait_started = clock()
+        step_ms = min(heartbeat_ms, 5)
+        while len(timestamps) < target_count and ((clock() - wait_started) * 1000) < max_wait_ms:
+            app.processEvents()
+            QTest.qWait(step_ms)
+
     timer.start()
-    QTest.qWait(observation_window_ms)
-    started = clock()
     try:
-        action()
+        # Ensure at least one heartbeat tick fires before running action()
+        _wait_for_timestamps(2)
+        started = clock()
+        try:
+            action()
+        finally:
+            finished = clock()
+        # Ensure at least one additional heartbeat tick fires after action()
+        _wait_for_timestamps(len(timestamps) + 1)
     finally:
-        finished = clock()
-        QTest.qWait(observation_window_ms)
         timer.stop()
         app.processEvents()
 

@@ -1,9 +1,9 @@
 # Phase U — UI System: Discovery, Shared Foundations, and Screen Migration
 
 > **Agent:** before anything else, read `docs/remediation/RELEASE_PLAN.md` Part 0 (especially §0.7, the UI gate), `docs/remediation/PHASE_U_DISCOVERY_BRIEF.md`, `docs/remediation/UI_SYSTEM_AUDIT.md`, and decisions D16–D20 plus D37–D42 in `DECISIONS.md`.
-> **Status:** evidence-derived provisional proposal at product baseline `69fd64a`. Task 7 reconciled every historical finding and issue #963–#975 in `../phase-u/ISSUE_RECONCILIATION.md`; the UF/UM text below is candidate context, not approved scope or sequence.
+> **Status:** U.0 discovery and integrity audit complete against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`), awaiting explicit owner approval of `../phase-u/ISSUE_RECONCILIATION.md` (and merge of CI-green R1 PR `#1049`). The UF/UM items below remain candidate context until that approval updates GitHub.
 > **Ownership:** Claude starts every Phase U track under D37. D37 supersedes D19's split; D42 explicitly amends D37(3) so Gemini may continue Phase U from the execution playbook if Claude usage is unavailable, under the same gates.
-> **Discovery gate:** do not start UF or UM implementation until the Phase 10B exit gate and final-SHA re-baseline are recorded, U.0 reconciliation plus Tasks 8–10 are complete, every surviving release/data-integrity blocker is resolved, and the owner approves the final deduplicated map. The provisional dispositions below may still change after those deltas.
+> **Discovery gate:** Phase 10B exit gate (`e6bb35c`, `CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042)), final-SHA discovery delta, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and R1 fix (`PR #1049`) are complete; owner approval of the deduplicated map (and PR `#1049` merge) is required before Phase U product-code implementation.
 > **Interaction model:** keyboard-first and mouse-friendly. Touch-specific optimization is outside current Phase U scope unless separately approved (D38).
 
 ## Goal
@@ -235,7 +235,7 @@ After final U.0 approval, each retained item must use the approved shared seams,
 | UM-6 | #972 | split | Retain semantic header actions/readable clock; reject broad E4 unless final-SHA evidence reproduces it |
 | UM-7 | #973 | retain | Reload through the existing background worker on a valid date change |
 | UM-8 | #974 | split | Separate semantic UI literals from justified printed/painted/data colours before migration |
-| UM-9 | #975 | replace | Harden the existing registry/viewer/workers for Decimal, i18n, totals, export, and Tamil layout gaps; do not rebuild working architecture |
+| UM-9 | #975 | replace | Harden the existing registry/viewer/workers for Decimal, i18n, totals, export, and Tamil layout gaps (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |
 
 ## Exit gate
 

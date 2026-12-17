@@ -28,11 +28,11 @@ This screen group owns 12 visible/stale classification records and 0 nonvisual s
 | Evidence dimension | Status after Task 2 |
 |---|---|
 | Runtime reachability and owner/caller | complete at `69fd64a` |
-| Navigation permission exposure | recorded; service mutation authorization remains pending Tasks 8-10 |
+| Navigation permission exposure | recorded; service mutation authorization audited in `../RETROSPECTIVE_INTEGRITY_AUDIT.md` |
 | Construction lifetime and activation/reload seam | measured locally: first entry 209.141 ms / 124 queries; repeat 53.266 ms / 62 queries; `U0-DOCUMENTS-001` recorded |
 | Loading, empty, validation, error, denied, cancel, success, re-entry | Task 4 history/refund journey evidence recorded; physical printing remains blocked |
 | Dark/light and EN/SI/TA at 1366×768 | Task 5 primary-state matrix complete |
-| Final Phase 10B delta | mandatory before approval |
+| Final Phase 10B delta | complete at `e6bb35c` (`RETROSPECTIVE_INTEGRITY_AUDIT.md` recorded; UI void permission caller verified) |
 
 <!-- task-2-surface-baseline:end -->
 

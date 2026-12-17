@@ -60,10 +60,24 @@ def hash_pin(pin: str) -> str:
     return bcrypt.hashpw(pin.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
+def _reset_schema(target_engine) -> None:
+    """Drop and recreate all ORM tables safely, handling SQLite cyclic foreign keys."""
+    if target_engine.dialect.name == "sqlite":
+        with target_engine.connect() as conn:
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            try:
+                Base.metadata.drop_all(bind=conn)
+                conn.commit()
+            finally:
+                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    else:
+        Base.metadata.drop_all(target_engine)
+    Base.metadata.create_all(target_engine)
+
+
 def seed_data(engine=None):
     if engine is not None:
-        Base.metadata.drop_all(engine)
-        Base.metadata.create_all(engine)
+        _reset_schema(engine)
         from sqlalchemy.orm import sessionmaker
 
         _SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
@@ -81,8 +95,7 @@ def seed_data(engine=None):
     else:
         db = Database()
         # Drop all tables to ensure clean slate for new schema
-        Base.metadata.drop_all(db.engine)
-        Base.metadata.create_all(db.engine)
+        _reset_schema(db.engine)
         # Stamp alembic_version at head — tables above were created directly
         # from the current models, bypassing migrations, so future
         # `alembic upgrade head` calls must not try to re-create them.
@@ -164,15 +177,11 @@ def seed_data(engine=None):
 
         # For the demo database, seed grocery preset flags and enable all implemented features
         # so demo warranties, credit book entries, cheques and serial tracking are active (#942).
-        preset_flags = PRESET_MATRIX.get(ShopTypes.GROCERY, {})
-        for name, enabled in preset_flags.items():
-            session.add(FeatureFlag(name=name, enabled=enabled, updated_by=admin.id))
+        merged_flags = dict(PRESET_MATRIX.get(ShopTypes.GROCERY, {}))
         for flag_name in IMPLEMENTED_FEATURES:
-            flag = session.get(FeatureFlag, flag_name)
-            if flag:
-                flag.enabled = True
-            else:
-                session.add(FeatureFlag(name=flag_name, enabled=True, updated_by=admin.id))
+            merged_flags[flag_name] = True
+        for flag_name, enabled in merged_flags.items():
+            session.add(FeatureFlag(name=flag_name, enabled=enabled, updated_by=admin.id))
         session.flush()
 
         # =============================================================

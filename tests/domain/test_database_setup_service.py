@@ -199,3 +199,99 @@ def test_issue_791_demo_db_uses_given_admin_pin(tmp_path, monkeypatch):
     assert AuthService.verify_pin("482913") is not None
     assert AuthService.verify_pin("482913").username == "admin"
     assert AuthService.verify_pin("1234") is None
+
+
+def _make_real_sqlite_db(db_file):
+    """Build a Database-like wrapper matching real standalone settings (FKs ON, autoflush=False)."""
+    from sqlalchemy import event
+    from sqlalchemy.orm import sessionmaker
+
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+
+    @event.listens_for(eng, "connect")
+    def _set_pragmas(dbapi_conn, _conn_record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+    session_local = sessionmaker(bind=eng, autocommit=False, autoflush=False, expire_on_commit=False)
+
+    class RealStandaloneDB:
+        engine = eng
+
+        @contextmanager
+        def get_session(self):
+            sess = session_local()
+            try:
+                yield sess
+                sess.commit()
+            except Exception:
+                sess.rollback()
+                raise
+            finally:
+                sess.close()
+
+    return eng, RealStandaloneDB()
+
+
+def test_u0_shell_002_create_demo_database_fresh_succeeds(tmp_path, monkeypatch):
+    """Fresh demo database creation succeeds with autoflush=False and SQLite FKs ON (U0-SHELL-002)."""
+    from cbpos.core.models import FeatureFlag, Product, ProductBatch, User, Warranty, WarrantyClaim
+
+    db_file = tmp_path / "demo_fresh.db"
+    eng, real_db = _make_real_sqlite_db(db_file)
+    try:
+        monkeypatch.setattr("cbpos.core.services.database_setup_service.Database", lambda: real_db)
+        monkeypatch.setattr("cbpos.core.services.auth_service.Database", lambda: real_db)
+        monkeypatch.setattr("scripts.seed.Database", lambda: real_db)
+        monkeypatch.setattr("cbpos.config.Config.DATA_DIR", tmp_path)
+        monkeypatch.setattr(DatabaseSetupService, "stamp_alembic_head", lambda: None)
+
+        DatabaseSetupService.create_demo_database(admin_pin="9999")
+
+        assert AuthService.verify_pin("9999") is not None
+        assert AuthService.verify_pin("9999").username == "admin"
+        with real_db.get_session() as sess:
+            assert sess.query(User).count() >= 3
+            assert sess.query(FeatureFlag).count() > 0
+            assert sess.query(Product).count() > 0
+            assert sess.query(Warranty).count() > 0
+            assert sess.query(WarrantyClaim).count() > 0
+            assert sess.query(ProductBatch).count() >= 0
+    finally:
+        eng.dispose()
+
+
+def test_u0_shell_002_seed_data_repeat_reset_succeeds(tmp_path, monkeypatch):
+    """Repeat seed_data() reset drops and recreates schema cleanly with SQLite PRAGMA foreign_keys=ON (U0-SHELL-002)."""
+    from cbpos.core.models import FeatureFlag, User, Warranty, WarrantyClaim
+    from scripts.seed import seed_data
+
+    db_file = tmp_path / "demo_repeat.db"
+    eng, real_db = _make_real_sqlite_db(db_file)
+    try:
+        monkeypatch.setattr("cbpos.core.services.database_setup_service.Database", lambda: real_db)
+        monkeypatch.setattr("cbpos.core.services.auth_service.Database", lambda: real_db)
+        monkeypatch.setattr("scripts.seed.Database", lambda: real_db)
+        monkeypatch.setattr("cbpos.config.Config.DATA_DIR", tmp_path)
+        monkeypatch.setattr(DatabaseSetupService, "stamp_alembic_head", lambda: None)
+
+        seed_data()
+        with real_db.get_session() as sess:
+            first_users = sess.query(User).count()
+            first_flags = sess.query(FeatureFlag).count()
+            first_warranties = sess.query(Warranty).count()
+            first_claims = sess.query(WarrantyClaim).count()
+        assert first_warranties > 0 and first_claims > 0
+
+        # Repeat reset must not fail on DROP TABLE warranties with FOREIGN KEY constraint failed
+        seed_data()
+        with real_db.get_session() as sess:
+            assert sess.query(User).count() == first_users
+            assert sess.query(FeatureFlag).count() == first_flags
+            assert sess.query(Warranty).count() == first_warranties
+            assert sess.query(WarrantyClaim).count() == first_claims
+            fk_state = sess.execute(text("PRAGMA foreign_keys")).scalar()
+            assert fk_state == 1
+    finally:
+        eng.dispose()

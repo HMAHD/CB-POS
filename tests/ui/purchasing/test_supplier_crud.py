@@ -27,6 +27,9 @@ def view(qapp, db_session):
     v = PurchaseView()
     v.set_user(admin)
     yield v
+    v.close()
+    v.deleteLater()
+    qapp.processEvents()
     AuthService._current_user = None
 
 

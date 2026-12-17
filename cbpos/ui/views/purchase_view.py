@@ -156,13 +156,23 @@ class SupplierTableModel(QAbstractTableModel):
     """Table model for the supplier list table."""
 
     def __init__(self, suppliers):
-        """Store the suppliers to display."""
+        """Store suppliers and snapshot display scalars to avoid detached ORM reads on repaint."""
         super().__init__()
-        self.suppliers = suppliers
+        self.suppliers = suppliers or []
+        self._rows = [
+            (
+                str(s.id),
+                s.company_name,
+                s.contact_person,
+                s.phone,
+                s.tax_number,
+            )
+            for s in self.suppliers
+        ]
 
     def rowCount(self, parent=None):
         """Return the number of suppliers."""
-        return len(self.suppliers)
+        return len(self._rows)
 
     def columnCount(self, parent=None):
         """Return the fixed column count (5)."""
@@ -171,17 +181,9 @@ class SupplierTableModel(QAbstractTableModel):
     def data(self, index, role):
         """Return display text for the given supplier cell."""
         if role == Qt.ItemDataRole.DisplayRole:
-            supplier = self.suppliers[index.row()]
-            if index.column() == 0:
-                return str(supplier.id)
-            if index.column() == 1:
-                return supplier.company_name
-            if index.column() == 2:
-                return supplier.contact_person
-            if index.column() == 3:
-                return supplier.phone
-            if index.column() == 4:
-                return supplier.tax_number
+            row = self._rows[index.row()]
+            if 0 <= index.column() < len(row):
+                return row[index.column()]
         elif role == Qt.ItemDataRole.TextAlignmentRole:
             if index.column() == 0:
                 return NUMERIC_ALIGNMENT

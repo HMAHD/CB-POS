@@ -169,6 +169,9 @@ def test_purchase_view_supplier_tab_read_only_in_terminal_mode(db_session, monke
         assert view.btn_edit_supplier.isEnabled() is True
         assert view.btn_deactivate_supplier.isEnabled() is True
     finally:
+        from PyQt6.QtWidgets import QApplication
+
         ConfigService.set("terminal_mode", "standalone")
         view.close()
         view.deleteLater()
+        QApplication.processEvents()

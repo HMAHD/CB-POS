@@ -1101,7 +1101,7 @@
     "all_suppliers": "எல்லா வழங்குநர்களும்",
     "all_statuses": "எல்லா நிலைகளும்",
     "search_supplier_placeholder": "டைப் பண்ணி தேடுங்க...",
-    "search_suppliers_list_placeholder": "பெயர், தொலைபேசி அல்லது TIN எண் மூலம் வழங்குநரைத் தேடுங்க...",
+    "search_suppliers_list_placeholder": "வழங்குநர், தொலைபேசி, TIN தேடுங்க...",
     "status_completed": "நிறைவு",
     "status_draft": "வரைவு",
     "status_void": "ரத்து",

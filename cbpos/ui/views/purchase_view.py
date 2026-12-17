@@ -375,16 +375,14 @@ class PurchaseView(QWidget, Activatable):
         toolbar = QHBoxLayout()
         self.supplier_search_input = QLineEdit()
         self.supplier_search_input.setClearButtonEnabled(True)
-        self.supplier_search_input.setMinimumWidth(240)
-        self.supplier_search_input.setMaximumWidth(360)
+        self.supplier_search_input.setMinimumWidth(260)
         icon_color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
         self._supplier_search_action = self.supplier_search_input.addAction(
             Icons.get(Icons.SEARCH, icon_color),
             QLineEdit.ActionPosition.LeadingPosition,
         )
         self.supplier_search_input.textChanged.connect(self._apply_supplier_filter)
-        toolbar.addWidget(self.supplier_search_input)
-        toolbar.addStretch()
+        toolbar.addWidget(self.supplier_search_input, 1)
 
         self.btn_add_supplier = QPushButton()
         self.btn_add_supplier.setProperty("class", "primary")

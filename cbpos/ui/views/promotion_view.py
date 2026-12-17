@@ -7,7 +7,6 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
-    QMenu,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -23,6 +22,7 @@ from cbpos.core.utils.formatters import format_datetime, format_discount, format
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.dialogs.promotion_dialog import PromotionDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS
@@ -235,19 +235,30 @@ class PromotionView(QWidget, Activatable):
         row = item.row()
         promotion = self.promotions[row]
 
-        menu = QMenu(self)
-        action_edit = menu.addAction(_t("promotion.context_edit"))
         toggle_label = _t("promotion.context_deactivate") if promotion.is_active else _t("promotion.context_activate")
-        action_toggle = menu.addAction(toggle_label)
-        action_delete = menu.addAction(_t("promotion.context_delete"))
-
-        chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen == action_edit:
-            self._edit_promotion_row(row)
-        elif chosen == action_toggle:
-            self._toggle_promotion_active(row)
-        elif chosen == action_delete:
-            self._delete_promotion_row(row)
+        toggle_icon = Icons.WARNING if promotion.is_active else Icons.SUCCESS
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("promotion.context_edit"),
+                    icon=Icons.EDIT,
+                    callback=lambda: self._edit_promotion_row(row),
+                ),
+                MenuAction(
+                    label=toggle_label,
+                    icon=toggle_icon,
+                    callback=lambda: self._toggle_promotion_active(row),
+                ),
+                MenuAction(
+                    label=_t("promotion.context_delete"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    callback=lambda: self._delete_promotion_row(row),
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.table.viewport().mapToGlobal(position))
 
     def edit_promotion(self, index) -> None:
         """Open the edit dialog for the double-clicked table row."""

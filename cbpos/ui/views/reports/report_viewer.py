@@ -8,7 +8,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -26,6 +25,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.export_service import ExportService
 from cbpos.core.services.tax_service import TaxService
 from cbpos.i18n import _t, register_language_callback
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.views.reports.filter_widget import FilterWidget
 from cbpos.ui.views.reports.pandas_model import PandasModel
@@ -385,11 +385,19 @@ class ReportViewer(QWidget):
         """Show context menu on a sidebar report button to toggle its favorite status (#542)."""
         fav_ids = self._get_favorite_ids()
         is_fav = report_id in fav_ids
-        menu = QMenu(self)
         action_text = _t("reports.favorite_remove") if is_fav else _t("reports.favorite_add")
-        action_icon = Icons.get(Icons.STAR_OUTLINE if is_fav else Icons.STAR_FILLED, "#F59E0B")
-        action = menu.addAction(action_icon, action_text)
-        action.triggered.connect(lambda: self._toggle_favorite_by_id(report_id))
+        action_icon = Icons.STAR_OUTLINE if is_fav else Icons.STAR_FILLED
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=action_text,
+                    icon=action_icon,
+                    color_token="WARNING",
+                    callback=lambda: self._toggle_favorite_by_id(report_id),
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(button.mapToGlobal(pos))
 
     def _rebuild_sidebar(self) -> None:

@@ -1101,6 +1101,7 @@
     "all_suppliers": "සියලුම සැපයුම්කරුවෝ",
     "all_statuses": "සියලුම තත්ත්ව",
     "search_supplier_placeholder": "ටයිප් කරලා සොයන්න...",
+    "search_suppliers_list_placeholder": "සැපයුම්කරු, දුරකථන හෝ TIN සොයන්න...",
     "status_completed": "සම්පූර්ණයි",
     "status_draft": "කටු සටහන",
     "status_void": "අවලංගු",

@@ -17,6 +17,7 @@ from cbpos.core.services.inventory_service import InventoryService
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.dialogs.product_editor import ProductEditor
 from cbpos.ui.dialogs.stock_adjustment_dialog import StockAdjustmentDialog
 from cbpos.ui.resources.icons import Icons
@@ -382,26 +383,35 @@ class InventoryView(QWidget, Activatable):
 
     def open_context_menu(self, position):
         """Show the right-click context menu with stock adjustment and history actions."""
-        from PyQt6.QtWidgets import QMenu
-
         from cbpos.ui.dialogs.stock_history_dialog import StockHistoryDialog
 
         index = self.table.indexAt(position)
         if not index.isValid():
             return
 
-        menu = QMenu()
-        adjust_action = menu.addAction(_t("inventory.context_adjust_stock"))
-        history_action = menu.addAction(_t("inventory.context_stock_history"))
+        row = index.row()
 
-        action = menu.exec(self.table.viewport().mapToGlobal(position))
-
-        if action == adjust_action:
-            self._open_adjustment_for_row(index.row())
-        elif action == history_action:
-            product = self.model.products[index.row()]
+        def _open_history() -> None:
+            product = self.model.products[row]
             dialog = StockHistoryDialog(product, parent=self)
             dialog.exec()
+
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("inventory.context_adjust_stock"),
+                    icon=Icons.EDIT,
+                    callback=lambda: self._open_adjustment_for_row(row),
+                ),
+                MenuAction(
+                    label=_t("inventory.context_stock_history"),
+                    icon=Icons.HISTORY,
+                    callback=_open_history,
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.table.viewport().mapToGlobal(position))
 
     def open_stock_adjustment(self):
         """Open stock adjustment dialog for the currently selected product row."""

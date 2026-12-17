@@ -141,8 +141,13 @@ def test_payment_methods_view_read_only_in_terminal_mode(db_session, monkeypatch
 
 def test_purchase_view_supplier_tab_read_only_in_terminal_mode(db_session, monkeypatch):
     """PurchaseView supplier tab shows read-only banner and disables supplier edits on a till."""
+    from cbpos.core.services.supplier_service import SupplierService
+
+    SupplierService.create_supplier(company_name="ReadOnly Test Supplier")
     ConfigService.set("terminal_mode", "terminal")
     view = PurchaseView()
+    view.refresh_suppliers()
+    view.supplier_table.selectRow(0)
     view.show()
     try:
         assert view.supplier_read_only_banner.isHidden() is False
@@ -151,14 +156,22 @@ def test_purchase_view_supplier_tab_read_only_in_terminal_mode(db_session, monke
         assert view.btn_deactivate_supplier.isEnabled() is False
         assert view.btn_add_supplier.toolTip() == _t("catalog.read_only_tooltip")
 
-        # Switch to standalone
+        # Switch to standalone: without selection, Edit/Deactivate stay disabled (#963);
+        # selecting a row re-enables them.
         ConfigService.set("terminal_mode", "standalone")
         view.on_activated()
         assert view.supplier_read_only_banner.isHidden() is True
         assert view.btn_add_supplier.isEnabled() is True
+        assert view.btn_edit_supplier.isEnabled() is False
+        assert view.btn_deactivate_supplier.isEnabled() is False
+
+        view.supplier_table.selectRow(0)
         assert view.btn_edit_supplier.isEnabled() is True
         assert view.btn_deactivate_supplier.isEnabled() is True
     finally:
+        from PyQt6.QtWidgets import QApplication
+
         ConfigService.set("terminal_mode", "standalone")
         view.close()
         view.deleteLater()
+        QApplication.processEvents()

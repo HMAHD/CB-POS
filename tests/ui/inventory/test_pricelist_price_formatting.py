@@ -9,6 +9,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+from PyQt6.QtWidgets import QMenu
 
 from cbpos.core.models import Product
 from cbpos.core.utils.formatters import get_currency_symbol
@@ -84,9 +85,9 @@ def test_no_override_shows_a_right_aligned_dash_and_no_context_menu(setup):
     assert cell.text() == "—"
     assert cell.textAlignment() == pricelist_view_module.NUMERIC_ALIGNMENT
     position = view.table.visualItemRect(view.table.item(plain, 1)).center()
-    with patch.object(pricelist_view_module, "QMenu") as menu_cls:
+    with patch.object(QMenu, "exec") as menu_exec:
         view._show_item_context_menu(position)
-    menu_cls.assert_not_called()
+    menu_exec.assert_not_called()
 
 
 def test_editing_after_formatting_round_trips_to_the_service(setup):

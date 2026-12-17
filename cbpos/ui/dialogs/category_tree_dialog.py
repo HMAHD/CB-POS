@@ -1,14 +1,13 @@
 import logging
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QBrush, QColor
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
     QColorDialog,
     QDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QMenu,
     QMessageBox,
     QPushButton,
     QTreeWidget,
@@ -19,6 +18,8 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.category_service import CategoryService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t
+from cbpos.ui.components.context_menu import MenuAction, build_menu
+from cbpos.ui.resources.icons import Icons
 
 logger = logging.getLogger(__name__)
 
@@ -127,26 +128,33 @@ class CategoryTreeDialog(QDialog):
         if not item:
             return
 
-        menu = QMenu(self)
-
-        action_add_sub = QAction(_t("category_tree.add_subcategory"), self)
-        action_add_sub.triggered.connect(lambda: self.add_subcategory(item))
-        menu.addAction(action_add_sub)
-
-        action_edit = QAction(_t("common.edit"), self)
-        action_edit.triggered.connect(lambda: self.edit_category(item))
-        menu.addAction(action_edit)
-
-        action_change_color = QAction(_t("category_tree.change_color"), self)
-        action_change_color.triggered.connect(lambda: self.change_category_color(item))
-        menu.addAction(action_change_color)
-
-        menu.addSeparator()
-
-        action_delete = QAction(_t("common.delete"), self)
-        action_delete.triggered.connect(lambda: self.delete_category(item))
-        menu.addAction(action_delete)
-
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("category_tree.add_subcategory"),
+                    icon=Icons.ADD,
+                    callback=lambda: self.add_subcategory(item),
+                ),
+                MenuAction(
+                    label=_t("common.edit"),
+                    icon=Icons.EDIT,
+                    callback=lambda: self.edit_category(item),
+                ),
+                MenuAction(
+                    label=_t("category_tree.change_color"),
+                    icon="fa5s.palette",
+                    callback=lambda: self.change_category_color(item),
+                ),
+                MenuAction(
+                    label=_t("common.delete"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    separator_before=True,
+                    callback=lambda: self.delete_category(item),
+                ),
+            ],
+            parent=self,
+        )
         menu.exec(self.tree.viewport().mapToGlobal(position))
 
     def add_root_category(self):

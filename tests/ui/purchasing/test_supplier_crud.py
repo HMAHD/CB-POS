@@ -27,6 +27,9 @@ def view(qapp, db_session):
     v = PurchaseView()
     v.set_user(admin)
     yield v
+    v.close()
+    v.deleteLater()
+    qapp.processEvents()
     AuthService._current_user = None
 
 
@@ -178,3 +181,128 @@ class TestDeactivateSupplier:
         view.deactivate_supplier()
 
         assert "Also Deactivated" not in [s.company_name for s in view.suppliers]
+
+
+class TestSupplierSearchAndSelectionState:
+    """#963: in-memory supplier search and selection-aware toolbar actions."""
+
+    def test_issue_963_edit_and_deactivate_follow_row_selection(self, view, db_session):
+        from cbpos.core.services.supplier_service import SupplierService
+
+        SupplierService.create_supplier(company_name="Alpha Supplies")
+        view.refresh_suppliers()
+
+        assert view.btn_add_supplier.isEnabled() is True
+        assert view.btn_edit_supplier.isEnabled() is False
+        assert view.btn_deactivate_supplier.isEnabled() is False
+
+        view.supplier_table.selectRow(0)
+        assert view.btn_edit_supplier.isEnabled() is True
+        assert view.btn_deactivate_supplier.isEnabled() is True
+
+        view.supplier_table.clearSelection()
+        view.supplier_table.setCurrentIndex(QModelIndex())
+        assert view.btn_edit_supplier.isEnabled() is False
+        assert view.btn_deactivate_supplier.isEnabled() is False
+
+    def test_issue_963_search_filters_in_memory_without_extra_db_queries(self, view, db_session, monkeypatch):
+        from PyQt6.QtWidgets import QHeaderView
+
+        from cbpos.core.services.supplier_service import SupplierService
+
+        SupplierService.create_supplier(
+            company_name="Ceylon Tea Co",
+            contact_person="Kamal Perera",
+            phone="0771234567",
+            tax_number="TIN-101",
+        )
+        SupplierService.create_supplier(
+            company_name="Lanka Hardware",
+            contact_person="Nimal Silva",
+            phone="0719876543",
+            tax_number="TIN-202",
+        )
+        view.refresh_suppliers()
+
+        fetch_calls = []
+        monkeypatch.setattr(
+            SupplierService,
+            "get_all_suppliers",
+            lambda *a, **k: fetch_calls.append(1) or [],
+        )
+
+        # Match on company, contact, phone, and tax number without querying DB
+        view.supplier_search_input.setText("kamal")
+        assert view.supplier_table.model().rowCount() == 1
+        assert view.supplier_table.model().index(0, 1).data() == "Ceylon Tea Co"
+        assert view.supplier_table.isColumnHidden(0) is True
+        assert view.supplier_table.horizontalHeader().sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
+        assert fetch_calls == []
+
+        view.supplier_search_input.setText("071987")
+        assert view.supplier_table.model().rowCount() == 1
+        assert view.supplier_table.model().index(0, 1).data() == "Lanka Hardware"
+
+        view.supplier_search_input.setText("TIN-101")
+        assert view.supplier_table.model().rowCount() == 1
+        assert view.supplier_table.model().index(0, 1).data() == "Ceylon Tea Co"
+
+        view.supplier_search_input.setText("no-such-supplier")
+        assert view.supplier_table.model().rowCount() == 0
+        assert view.empty_supplier_label.isHidden() is False
+        assert view.btn_edit_supplier.isEnabled() is False
+        assert view.btn_deactivate_supplier.isEnabled() is False
+
+        view.supplier_search_input.clear()
+        assert view.supplier_table.model().rowCount() == 2
+        assert view.empty_supplier_label.isHidden() is True
+        assert fetch_calls == []
+
+    def test_issue_963_edit_and_deactivate_target_filtered_row(self, view, db_session, monkeypatch):
+        from cbpos.core.services.supplier_service import SupplierService
+
+        SupplierService.create_supplier(company_name="AAA First")
+        second = SupplierService.create_supplier(company_name="ZZZ Filtered Target")
+        view.refresh_suppliers()
+
+        view.supplier_search_input.setText("filtered target")
+        assert view.supplier_table.model().rowCount() == 1
+        view.supplier_table.selectRow(0)
+
+        captured = {}
+
+        def fake_dialog_cls(parent, supplier=None):
+            captured["supplier"] = supplier
+            dlg = SupplierDialog(parent, supplier=supplier)
+            dlg.exec = lambda: False
+            return dlg
+
+        monkeypatch.setattr("cbpos.ui.views.purchase_view.SupplierDialog", fake_dialog_cls)
+        view.edit_supplier()
+
+        assert captured["supplier"] is not None
+        assert captured["supplier"].id == second.id
+
+    def test_issue_1050_supplier_context_menu_has_icons_and_triggers_actions(self, view, db_session, monkeypatch):
+        from PyQt6.QtWidgets import QMenu
+
+        from cbpos.core.services.supplier_service import SupplierService
+
+        SupplierService.create_supplier(company_name="Context Target")
+        view.refresh_suppliers()
+        pos = view.supplier_table.visualRect(view.supplier_table.model().index(0, 1)).center()
+
+        captured = {}
+
+        def fake_exec(menu_self, *args, **kwargs):
+            captured["menu"] = menu_self
+            return None
+
+        monkeypatch.setattr(QMenu, "exec", fake_exec)
+        view._show_supplier_context_menu(pos)
+
+        actions = captured["menu"].actions()
+        assert len(actions) == 2
+        assert all(not act.icon().isNull() for act in actions)
+        assert actions[0].text() == view.btn_edit_supplier.text()
+        assert actions[1].text() == view.btn_deactivate_supplier.text()

@@ -12,6 +12,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+from PyQt6.QtWidgets import QMenu
 
 from cbpos.core.models import Product
 from cbpos.i18n import _t
@@ -211,10 +212,10 @@ class TestRemoveOverrideContextMenu:
         row = self._load_row_for(view, product)
         assert view.table.item(row, 3).text() == "\u2014"
 
-        with patch.object(pricelist_view_module, "QMenu") as mock_menu_cls:
+        with patch.object(QMenu, "exec") as mock_menu_exec:
             view._show_item_context_menu(view.table.visualItemRect(view.table.item(row, 0)).center())
 
-        mock_menu_cls.assert_not_called()
+        mock_menu_exec.assert_not_called()
 
     def test_context_menu_offers_remove_override_for_a_row_with_one(self, db_session):
         product = _make_product(db_session, "HasOverride")
@@ -227,15 +228,20 @@ class TestRemoveOverrideContextMenu:
         row = self._load_row_for(view, product)
         position = view.table.visualItemRect(view.table.item(row, 0)).center()
 
-        sentinel_action = object()
-        fake_menu = MagicMock()
-        fake_menu.addAction.return_value = sentinel_action
-        fake_menu.exec.return_value = sentinel_action
+        captured = {}
+
+        def fake_exec(menu_self, *args, **kwargs):
+            captured["menu"] = menu_self
+            return None
 
         with (
-            patch.object(pricelist_view_module, "QMenu", return_value=fake_menu),
+            patch.object(QMenu, "exec", fake_exec),
             patch.object(view, "_remove_item_override") as mock_remove,
         ):
             view._show_item_context_menu(position)
+            actions = captured["menu"].actions()
+            assert len(actions) == 1
+            assert not actions[0].icon().isNull()
+            actions[0].trigger()
 
         mock_remove.assert_called_once_with(row)

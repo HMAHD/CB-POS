@@ -26,6 +26,7 @@ from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.proforma_service import ProformaService
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t
+from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.layout_helpers import protect_vertical_sizing
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
@@ -308,22 +309,31 @@ class ProformaDialog(QDialog):
         if self.items_table.rowCount() == 0:
             return
 
-        from PyQt6.QtWidgets import QMenu
-
-        menu = QMenu(self)
-        edit_qty = menu.addAction(_t("proforma.change_qty"))
-        remove = menu.addAction(_t("common.remove"))
-
-        action = menu.exec(self.items_table.viewport().mapToGlobal(position))
         row = self.items_table.currentRow()
         if row < 0:
             return
 
-        if action == edit_qty:
-            self.edit_item_qty(row)
-        elif action == remove:
+        def _remove_row() -> None:
             del self.items[row]
             self.refresh_table()
+
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("proforma.change_qty"),
+                    icon=Icons.QTY,
+                    callback=lambda: self.edit_item_qty(row),
+                ),
+                MenuAction(
+                    label=_t("common.remove"),
+                    icon=Icons.DELETE,
+                    danger=True,
+                    callback=_remove_row,
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.items_table.viewport().mapToGlobal(position))
 
     def edit_item_qty(self, row: int) -> None:
         """Edit quantity of an item via input dialog."""

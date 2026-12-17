@@ -18,14 +18,18 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | 7 | written |
 | 8 | written |
 | 9 | written |
-| 10A | written |
+| 10A | done |
 | 10B | written |
 | 10C | written |
 | U | written |
 
 ## Current position
 
-- Phase: 9 · Batch: 9.2 · Branch: feat/p9-b2-per-unit-warranty · PR: #1022 (pr-open) · Last session: 2026-11-12
+<<<<<<< HEAD
+- Phase: U · Batch: U.0 discovery and re-baselining (#1041) · Branch: docs/phase-u-u0 · PR: #1042 (draft) · Last session: 2026-11-22
+=======
+- Phase: 10B · Batch: 10B.4 · Branch: feat/p10b-b4-expiry-batches · PR: #1039 · Last session: 2026-11-22
+>>>>>>> origin/main
 
 ## Issues
 
@@ -137,7 +141,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #896 | Committing a GRN has no permission check (purchase.create_grn is defined but … | medium | 5.1 | done | #998 | 8e4ed10 · Enforce purchase.create_grn on GRN commit, add suppliers.manage and migration |
 | #809 | Settings encryption key is derived from hostname when missing (predictable) | medium | 5.2 | done | #999 | e8d78e6 · Random Fernet key, DPAPI/raw protection at rest, atomic legacy migration, unwrap quarantine |
 | #898 | Excel export writes text cells starting with "=" as live formulas (CSV/formul… | medium | 5.2 | done | #999 | e8d78e6 · Prevent formula injection via XLSX_WRITER_OPTIONS and csv_safe escaping |
-| #911 | Reprint prints voided sales and credit notes as ordinary "Cash Receipt" dupli… | low | 5.3 | done | #1000 | d9bf172 · ReceiptReprintService, sales.reprint permission & migration, refund document receipt truth, part-refunded note, void disable & tooltip (⚠️ Windows print pending) |
+| #911 | Reprint prints voided sales and credit notes as ordinary "Cash Receipt" dupli… | low | 5.3 | blocked (ready-for-human) | #1000 | d9bf172 · ReceiptReprintService, sales.reprint permission & migration, refund document receipt truth, part-refunded note, void disable & tooltip (⚠️ Windows print pending) |
 | #917 | PIN login runs one bcrypt check per active user on the UI thread, freezing th… | low | 5.4 | done | #1001 | e83346c · PinCheckWorker off UI thread for login/override/profile, disable UI with checking label, generation counter, no duplicate runs |
 | #918 | Three places use the segfault-prone `destroyed` pattern that CLAUDE.md forbid… | low | 5.4 | done | #1001 | e83346c · Eliminated destroyed.connect outside destroy_hooks, call_on_destroyed with ID dict in ModalDimmerManager, AST guardrails |
 
@@ -188,51 +192,53 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #808 | Update check: cannot be disabled, min_version ignored, release changelog alwa… | medium | 8.1 | done | #1015, #1016 | 2de4530, c116d3b · auto_update_check setting on System tab 5, packaging Version comparison for min_version required dialog, changelog_section.py and release workflow, plain text changelog |
 | #881 | Exports to USB / another drive refused ("Export path outside allowed director… | medium | 8.1 | done | #1015, #1016 | 37f4601, c116d3b · ensure_writable_target helper in cbpos/core/utils/paths.py, parent existence/W_OK check, format_export_error translated notice |
 | #882 | Auto-report email resent every minute while a send is in progress or failing | medium | 8.1 | done | #1015, #1016 | cd523ee, c116d3b, 2f565b2 · AutoReportWorker off UI thread, 15m stuck recovery, 2^n*5m backoff capped at 6h, max 5 daily failures, Management notice for admin, receiver QueuedConnection, email callback delegation |
-| #814 | Tax invoice compliance features listed in CHANGELOG are missing (serial forma… | high | 8.2 | done | #1017 | d09688f, 0702157 · research note, 814 design, TaxInvoice / TaxInvoiceLine / TaxCreditNote models & migration, TaxInvoiceService serial generator YYMMM_QQQQ_XXXXX, ReportLab TaxInvoicePDFBuilder ORIGINAL/COPY ONLY, BuyerDetailsDialog, PaymentDialog & HistoryView integration |
+| #814 | Tax invoice compliance features listed in CHANGELOG are missing (serial forma… | high | 8.2 | blocked (ready-for-human) | #1017 | d09688f, 0702157 · research note, 814 design, TaxInvoice / TaxInvoiceLine / TaxCreditNote models & migration, TaxInvoiceService serial generator YYMMM_QQQQ_XXXXX, ReportLab TaxInvoicePDFBuilder ORIGINAL/COPY ONLY, BuyerDetailsDialog, PaymentDialog & HistoryView integration; final statutory/owner verification pending |
 | #816 | Add About dialog and help/report-issue links (CB POS website branding) | low | 8.3 | done | #1018 | 482f4e0, b2f6de6 · AboutDialog, SideMenu Help tile, links.py safe URL opener, QUrl validation, trilingual support, TextViewerDialog, focus chain & Esc close |
 | #817 | Add EULA, privacy notice and third-party licence notices before public release | high | 8.3 | in-progress (ready-for-human) | #1018 | 251a37e, 395e647 · Decision D27 (GPLv3), LICENSE, PRIVACY.md, THIRD_PARTY_NOTICES.txt generator with complete shipped texts, release workflow tag & count check, legal research note; open pending final lawyer/owner review |
 | #818 | Fix documentation drift found in the pre-release audit | medium | 8.4 | done | #1020 | Aligned documentation drift across README, CLAUDE.md, TAX.md, PROJECT_OVERVIEW.md, Roadmap.md, CHANGELOG.md, SECURITY.md, PRODUCT.md, CONTEXT.md, create_installer.py, shortcuts dialog, and CBPOS_FACTS.md |
-| #819 | Product labels: English-only names, fake barcode in preview, no label size se… | low | 8.4 | done (ready-for-human: ⚠️ Verify on Windows) | #1020 | d5d3e5c, 8839ead · LabelOptions/LabelLayout models, python-barcode real CODE128/EAN13, ProductService.display_name for si/ta/bilingual, missing local name fallback warning, 50x30/40x25/58mm/custom presets & validation, live preview panel; physical print verification pending on Windows hardware |
+| #819 | Product labels: English-only names, fake barcode in preview, no label size se… | low | 8.4 | blocked (ready-for-human) | #1020 | d5d3e5c, 8839ead · LabelOptions/LabelLayout models, python-barcode real CODE128/EAN13, ProductService.display_name for si/ta/bilingual, missing local name fallback warning, 50x30/40x25/58mm/custom presets & validation, live preview panel; physical print verification pending on Windows hardware |
 
 ### Phase 9 — [spec](phases/phase-09-warranty.md)
 
 | # | Title | Sev | Batch | Status | PR | Notes |
 |---|---|---|---|---|---|---|
 | #821 | Warranty W1: Warranty policies and assignment to products and categories | — | 9.1 | done | #1021 | d787378 · Decisions D28/D29; WarrantyPolicy model, migration, WarrantyService, product/category assignment, feature gating, UI dialogs & views |
-| #822 | Warranty W2: Register a warranty per sold unit and cascade on void or refund | — | 9.2 | pr-open | #1022 | Decision D30; Warranty model, migration, per-unit registration at checkout, whole-unit guard, void/refund cascades, LAN sync 1.4 |
-| #823 | Warranty W3: Optional serial/IMEI capture at checkout | — | 9.3 | todo | | |
-| #824 | Warranty W4: Print the warranty on the receipt, the A4 invoice and a standalo… | — | 9.3 | todo | | |
-| #825 | Warranty W5: Warranty lookup by receipt, serial, phone or customer | — | 9.4 | todo | | |
-| #826 | Warranty W6: Warranty claims: intake, inspection, resolution and collection | — | 9.4 | todo | | |
-| #827 | Warranty W7: Claim replacement and refund with correct stock movements | — | 9.5 | todo | | |
-| #828 | Warranty W8: Supplier and manufacturer RMA tracking | — | 9.5 | todo | | |
-| #829 | Warranty W9: Extended warranty sold as a paid add-on | — | 9.6 | todo | | |
-| #830 | Warranty W10: Warranty reports, dashboard alerts and expiry reminders | — | 9.6 | todo | | |
+| #822 | Warranty W2: Register a warranty per sold unit and cascade on void or refund | — | 9.2 | done | #1022 | 62498f3 · Decision D30; Warranty model, migration, per-unit registration at checkout, whole-unit guard, void/refund cascades, LAN sync 1.4 |
+| #823 | Warranty W3: Optional serial/IMEI capture at checkout | — | 9.3 | done | #1023 | 0aedb47, 03ed8de · Serial/IMEI capture at checkout, IMEI Luhn validator, cart serial bookkeeping, held bill persistence, checkout guard, serial-aware partial refunds, SerialEntryDialog |
+| #824 | Warranty W4: Print the warranty on the receipt, the A4 invoice and a standalo… | — | 9.3 | blocked (ready-for-human) | #1023 | 0aedb47, 03ed8de · Sales receipt warranty blocks & terms, A4 invoice warranty lines, standalone thermal cards (58/80mm) with cut, A5/A4 PDF cards, reprint workflows, audit logging; pending physical printer & statutory text verification |
+| #825 | Warranty W5: Warranty lookup by receipt, serial, phone or customer | — | 9.4 | done | #1026 | ae95ea2 · WarrantyDTO, WarrantyService.search, calculate_effective_status, update_warranty_admin with audit logging, WarrantyLookupDialog, WarrantyCorrectionDialog, F9 shortcut |
+| #826 | Warranty W6: Warranty claims: intake, inspection, resolution and collection | — | 9.4 | done | #1026 | e6e9e9b · WarrantyClaim & WarrantyClaimEvent models, migration, WarrantyClaimService state machine, replacement warranty creation, refund/void claim guards, WarrantyClaimReceiptBuilder thermal slips, WarrantyClaimIntakeDialog, WarrantyClaimResolveDialog, WarrantyClaimsBoardView, sync protocol 1.5 |
+| #827 | Warranty W7: Claim replacement and refund with correct stock movements | — | 9.5 | done | #1027 | 1bce4ea · MovementType.WARRANTY stock deduction, atomic replacement with fresh/remaining term, refund claim integration with stock neutralization and audit logging, SQLite/PostgreSQL migration |
+| #828 | Warranty W8: Supplier and manufacturer RMA tracking | — | 9.5 | done | #1027 | 096e049 · Supplier RMA state machine (SENT_TO_SUPPLIER, SUPPLIER_RETURNED), SupplierPayableService.record_credit_note_in_session, FIFO aging credit_types, supplier coverage estimator, privacy-compliant RMA thermal dispatch & vector PDF waybill, WarrantySupplierDispatchDialog, WarrantySupplierReceiveDialog, WarrantySupplierOutcomeDialog, claims board RMA integration & overdue supplier filter |
+| #829 | Warranty W9: Extended warranty sold as a paid add-on | — | 9.6 | done | #1028 | 496e5a5 · Product.is_warranty_plan/plan_policy_id, stable cart line IDs, atomic base+extended creation, void/refund cascade, receipt/card builders, PlanCoveredItemChooserDialog |
+| #830 | Warranty W10: Warranty reports, dashboard alerts and expiry reminders | — | 9.6 | done | #1028 | 7c225ef · Active/Expiring/Claims/Product-Supplier/Cost reports, dual permissions seam, clickable Management dashboard tile, SchedulerService alerts & reminders, translations, seed update |
 
 ### Phase 10A — [spec](phases/phase-10a-packaging-printing.md)
 
 | # | Title | Sev | Batch | Status | PR | Notes |
 |---|---|---|---|---|---|---|
-| #815 | Installer: 32-bit install mode (Program Files (x86)), unsigned binaries, no p… | medium | 10A.? | todo | | |
-| #923 | Slim the font bundle from 6.4 MB to 1.9 MB (drop italics, subset Noto Sans to… | — | 10A.? | todo | | |
-| #924 | A4 invoice: real vector Sinhala/Tamil text via ReportLab shaping (uharfbuzz) … | — | 10A.? | todo | | |
-| #925 | Receipt font choice: short tested list (Clear/Noto default, Compact/Yaldevi) … | — | 10A.? | todo | | |
+| #815 | Installer: 32-bit install mode (Program Files (x86)), unsigned binaries, no p… | medium | 10A.3 | done | #1031 | 710b438 · 64-bit installer mode (x64compatible), GetInstallDir Pascal script bridging HKLM32 upgrades, legacy uninstaller cleanup, data safety guardrails |
+| #923 | Slim the font bundle from 6.4 MB to 1.9 MB (drop italics, subset Noto Sans to… | — | 10A.1 | done | #1029 | 88f829a · slim Noto Sans Latin subsets with --name-IDs='*', delete unused italics (6.11 MB -> 1.83 MB), tests, 60 UI gate screenshots |
+| #924 | A4 invoice: real vector Sinhala/Tamil text via ReportLab shaping (uharfbuzz) … | — | 10A.1 | done | #1029 | 88f829a · vector Indic PDF generation via ReportLab shaping=1, unified make_shaped_paragraph across commercial/tax/warranty/RMA builders, sample PDFs, changelog |
+| #925 | Receipt font choice: short tested list (Clear/Noto default, Compact/Yaldevi) … | — | 10A.2 | done | #1030 | f6a7f2d · tested receipt font choices, Yaldevi variable font bundling, ReceiptFontService, live preview raster, test print, font benchmark |
 
 ### Phase 10B — [spec](phases/phase-10b-shop-workflows.md)
 
 | # | Title | Sev | Batch | Status | PR | Notes |
 |---|---|---|---|---|---|---|
-| #942 | Shop-type presets at first run (Grocery, Pharmacy, Hardware, Clothing, Phone,… | — | 10B.0 | todo | | |
-| #926 | Expiry dates and batches, with per-batch MRP (pharmacy, grocery, bakery) | — | 10B.? | todo | | |
-| #930 | Supplier returns with debit note (pairs with expiry/batch) | — | 10B.? | todo | | |
-| #931 | Price board: fast daily price editing for items flagged "price changes often" | — | 10B.? | todo | | |
-| #932 | Power-cut safety: autosave the in-progress bill and restore it on restart | — | 10B.? | todo | | |
-| #933 | Serial/IMEI capture (phone and electronics shops), linked to the warranty epic | — | 10B.? | todo | | |
-| #936 | Size/colour variants and exchange (clothing) | — | 10B.? | todo | | |
-| #937 | Unit conversion: buy by box, sell by piece; ft/m/sqft for hardware | — | 10B.? | todo | | |
-| #941 | Deposits and empties (gas cylinders, bottles) | — | 10B.? | todo | | |
+| #942 | Shop-type presets at first run (Grocery, Pharmacy, Hardware, Clothing, Phone,… | — | 10B.0 | done | #1032 | 6478505 · Database-backed FeatureFlags service, 8-preset matrix (D34), setup wizard step, features settings page, idempotent category/unit seeding (D35), LAN catalog sync 1.6, UI gate screenshots |
+| #932 | Power-cut safety: autosave the in-progress bill and restore it on restart | — | 10B.1 | done | #1034 | bdc96ec · D36 · CartAutosaveService, atomic CAS update & insert retry, monotonic generation registry, clean session shutdown, PostgreSQL tests, UI gate screenshots |
+| #926 | Expiry dates and batches, with per-batch MRP (pharmacy, grocery, bakery) | — | 10B.4 | done | #1039 | `d6879a4` (`d6879a42969a9aba0469819f6d3d08da266c25c7`) · D42–D53, ADR 0003 · ProductBatch, FEFO engine, per-batch MRP baseline, BatchPicker, Cart/Checkout/Warranty/Sync/A4-Invoice integration, per-batch stock take, dashboard expiring tile, LAN sync 1.7, 36 screenshots, invariant coverage, post-merge main CI `50091380060` green |
+| #930 | Supplier returns with debit note (pairs with expiry/batch) | — | 10B.5 | parked | — | D54 (2026-12-14): deferred past Phase U & real-shop validation; proposal preserved in #943; #930 closed |
+| #931 | Price board: fast daily price editing for items flagged "price changes often" | — | 10B.2 | done | #1035 | 967a5b3 · D39/D40 · Product.price_changes_often flag, PriceBoardService batch update with OCC rollback, F11 PriceBoardDialog, label print integration |
+| #933 | Serial/IMEI capture (phone and electronics shops), linked to the warranty epic | — | 10B decision | done | — | D54 (2026-12-14): closed as delivered for current scope via #823 + `PHONE_ELECTRONICS` preset (#942); inbound GRN serial inventory parked in #943 |
+| #936 | Size/colour variants and exchange (clothing) | — | 10B.6 | parked | — | D54 (2026-12-14): deferred past Phase U & real-shop validation; proposal preserved in #943; #936 closed |
+| #937 | Unit conversion: buy by box, sell by piece; ft/m/sqft for hardware | — | 10B.3 | done | #1037 | `69fd64a` · D41 · Purchase-unit GRN intake, exact base stock/AVCO and supplier totals, immutable snapshots, PostgreSQL/migration coverage; post-merge main CI `44994304427` green |
+| #941 | Deposits and empties (gas cylinders, bottles) | — | 10B.7 | parked | — | D54 (2026-12-14): parked pending real-shop evidence; proposal preserved in #943; #941 closed |
 
 ### Phase 10C — [spec](phases/phase-10c-comms-finance-onboarding.md)
+
+> Deferred to a later release under D37/D42. A remaining Phase 10B issue may continue in parallel with provisional U.0 only after its own owner gate passes and the decision is recorded; D42 does not authorize feature scope. Do not start Phase 10C.
 
 | # | Title | Sev | Batch | Status | PR | Notes |
 |---|---|---|---|---|---|---|
@@ -246,23 +252,26 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #940 | Owner-only anomaly report: voids, deletions after print, no-sale drawer opens… | — | 10C.? | todo | | |
 | #943 | Parked ideas and do-not-build list (market research reference) | — | 10C.? | todo | | |
 
-### Phase U — [spec](phases/phase-U-ui-system.md)
+### Phase U — [spec](phases/phase-U-ui-system.md) · [discovery brief](PHASE_U_DISCOVERY_BRIEF.md)
+
+> D37–D42: U.0 discovery and owner approval of the deduplicated issue map are required before implementation. Claude starts Phase U; Gemini may continue from the execution playbook if Claude usage is unavailable. #963–#975 are provisional inputs, not an approved queue.
 
 | # | Title | Owner | Item | Status | PR | Notes |
 |---|---|---|---|---|---|---|
-| #963 | DataTable + ContextMenu builder | Claude | UF-1 | todo | | needs — |
-| #964 | PageHeader + DetailHeader | Claude | UF-2 | todo | | needs — |
-| #965 | FormDialog | Claude | UF-3 | todo | | needs — |
-| #966 | FilterBar + DateRangeFilter | Claude | UF-4 | todo | | needs — |
-| #967 | Purchase Orders screen + Purchasing tabs | Gemini | UM-1 | todo | | needs UF-1, UF-3 |
-| #968 | New GRN focused form | Gemini | UM-2 | todo | | needs UF-3 |
-| #969 | Supplier payment dialog | Gemini | UM-3 | todo | | needs UF-3 |
-| #970 | Payables list + ledger | Gemini | UM-4 | todo | | needs UF-1, UF-2 |
-| #971 | Stock Control section | Gemini | UM-5 | todo | | needs UF-1 |
-| #972 | Management header bar | Gemini | UM-6 | todo | | needs — |
-| #973 | Dashboard date filter | Gemini | UM-7 | todo | | needs UF-4 |
-| #974 | Colours out of Python UI code (+#956) | Gemini | UM-8 | todo | | needs — |
-| #975 | Reports rebuild (supersedes #950) | Gemini | UM-9 | todo | | needs UF-1, UF-4 |
+| #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | review-ready (owner approval gate) | #1042 (draft) | parent #1040; final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); 167 UI modules / 209 classes inventoried; `RETROSPECTIVE_INTEGRITY_AUDIT.md` complete; R1 `U0-SHELL-002` fixed in CI-green PR `#1049` (`77257f3`); `U0-SETTINGS-001` merged in PR `#1048`; awaiting owner approval before `#963`–`#975` edits |
+| #963 | DataTable + ContextMenu builder | Claude | UF-1 | todo | | provisional; needs U.0 reconciliation |
+| #964 | PageHeader + DetailHeader | Claude | UF-2 | todo | | provisional; needs U.0 reconciliation |
+| #965 | FormDialog | Claude | UF-3 | todo | | provisional; needs U.0 reconciliation |
+| #966 | FilterBar + DateRangeFilter | Claude | UF-4 | todo | | provisional; needs U.0 reconciliation |
+| #967 | Purchase Orders screen + Purchasing tabs | Claude | UM-1 | todo | | provisional; currently needs UF-1, UF-3 |
+| #968 | New GRN focused form | Claude | UM-2 | todo | | provisional; currently needs UF-3 |
+| #969 | Supplier payment dialog | Claude | UM-3 | todo | | provisional; currently needs UF-3 |
+| #970 | Payables list + ledger | Claude | UM-4 | todo | | provisional; currently needs UF-1, UF-2 |
+| #971 | Stock Control section | Claude | UM-5 | todo | | provisional; currently needs UF-1 |
+| #972 | Management header bar | Claude | UM-6 | todo | | provisional |
+| #973 | Dashboard date filter | Claude | UM-7 | todo | | provisional; currently needs UF-4 |
+| #974 | Colours out of Python UI code (+#956) | Claude | UM-8 | todo | | provisional |
+| #975 | Reports rebuild (supersedes #950) | Claude | UM-9 | todo | | provisional; currently needs UF-1, UF-4 |
 
 ### Tracking epics
 
@@ -271,6 +280,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #832 | Pre-release audit: fixes required before the first public build | all audit children (#791–#819, #831) and #922 closed |
 | #922 | Pre-release bug hunt: 89 verified defects (2026-10-21) | all of #833–#921 closed |
 | #820 | EPIC: Product warranty and repairs (policies, per-unit warranties, cla | #821–#830 closed |
+| #1040 | EPIC: Phase U — UI/UX and UI architecture | #1041 and the owner-approved post-U.0 implementation map reach their approved dispositions |
 | #944 | EPIC: Feature & printing backlog (researched, not scheduled) | its children closed or explicitly parked in #943 |
 
 ## Open questions (Stop & Ask, §0.5)
@@ -298,6 +308,14 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 | Key | File(s) | Why unsure |
 |---|---|---|
+| `presets.categories.*` (28 seeded category names in SI & TA per D35) | `cbpos/core/services/presets.py` | Draft Sinhala/Tamil retail category names require native merchant review |
+| `presets.shop_type.*` (8 shop types and descriptions) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil preset titles and subtitles require native merchant review |
+| `features.*` (feature flag names and 1-line explanations) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil feature flag descriptions require native review |
+| `autosave.*` (power-cut recovery dialog title, header, body, prompts) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil power-cut recovery texts require native merchant review |
+| `price_board.*` (daily price board dialog titles, column headers, actions, empty states) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil daily price board texts require native merchant review |
+| `product_editor.purchase_*`, `purchase.grn_header_*`, `purchase.conversion_mode_changed_*` (unit conversion fields, table headers, reload prompts) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil purchase-unit conversion strings require native review |
+| `batch_picker.*`, `expiring_batches.*`, `product_editor.tracks_batches*`, `stock_adjust.*batch*`, `dashboard.expiring_batches*`, `purchase.grn_header_batch*`, `manager_override.expired_batch_warning`, `errors.batch_*`, `features.*.batches`, `features.*.expiry_dates` (#926 batch & expiry) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil batch/expiry workflows, FEFO picker, expired override warnings, and expiring-batches strings require native pharmacy/grocery review |
+
 
 ## ⚠️ Verify on Windows
 
@@ -308,11 +326,22 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #878 | Physical print-and-scan check of CODE128 receipt invoice barcode on 58 mm and 80 mm thermal printers | pending |
 | #877 | Physical 58 mm thermal receipt print of wrapped Sinhala and Tamil lines (shop address, item names) | pending |
 | #819 | Physical print of product labels on 50x30 mm, 40x25 mm, 58 mm receipt paper with Sinhala/Tamil text and real barcode scanning | pending |
+| #824 | Physical print check of 58mm/80mm thermal warranty cards with cut and A4 PDF warranty certificates | pending |
 
 ## Handoff
-Batch 9.1 merged in PR #1021 (d7873780e3a1407df1d3c877f10ced718b9cb4ae).
-Phase 9 Batch 9.2 implemented on branch `feat/p9-b2-per-unit-warranty`:
-- Implemented #822 (Warranty W2: Register a warranty per sold unit and cascade on void or refund) with Decision D30 adherence, technical design note (`docs/remediation/designs/822-per-unit-warranty.md`), EGM Goldfish review approval, Alembic migration (`f2a3b4c5d6e7`), `Warranty` model, whole-unit guard, void/refund cascades, LAN sync protocol 1.4, and full test suite passing.
-- PR is open for review. Do not merge until human review.
-- #817 and #819 release gates remain active blockers for public distribution.
+
+Phase 10B.0–10B.4 and all remaining Phase 10B dispositions are complete and verified on `main`:
+- `#942` presets and feature flags: PR `#1032` (`6478505`), verified closed.
+- `#932` power-cut autosave: PR `#1034` (`bdc96ec`), verified closed.
+- `#931` Price Board: PR `#1035` (`967a5b3`), verified closed.
+- `#937` purchase-unit conversion: PR `#1037` (`69fd64a`), post-merge `main` CI run `44994304427` green, verified closed.
+- `#926` expiry dates and batches with per-batch MRP: PR `#1039` merged via regular merge commit `d6879a42969a9aba0469819f6d3d08da266c25c7`, verified `CLOSED`.
+  - Post-merge `main` CI run [`50091380060`](https://github.com/HMAHD/CB-POS/actions/runs/50091380060): `Code Quality & Linting` (`success`), `PostgreSQL Tests` (`success`), `Unit Tests` (`success`).
+  - Post-merge `main` Documentation run [`50091380059`](https://github.com/HMAHD/CB-POS/actions/runs/50091380059): `success`.
+- `#1043` (`U0-SETTINGS-001` hardware test timeout fix): PR `#1048` merged via regular merge commit `ad021bca4a13fddf8a3cfe27c38440f6833b9632`; post-merge `main` CI [`49355101248`](https://github.com/HMAHD/CB-POS/actions/runs/49355101248) and Docs [`49355101243`](https://github.com/HMAHD/CB-POS/actions/runs/49355101243) green; issue remains `OPEN` with `ready-for-human` pending physical printer/cash-drawer verification.
+- D54 remaining 10B dispositions (`2026-12-14`): `#930`, `#933`, `#936`, `#941` verified `CLOSED`; `#943` updated with parked proposals (and inbound GRN serial inventory for `#933`).
+
+Phase U.0 discovery (`docs/phase-u-u0`, draft PR `#1042`, issue `#1041`, parent `#1040`) has completed its final-SHA delta and `RETROSPECTIVE_INTEGRITY_AUDIT.md` against final Phase 10B `main` SHA `e6bb35c786fdfa89269031c6804b4a40b1843229` (`CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042) & `Documentation` [`50094102298`](https://github.com/HMAHD/CB-POS/actions/runs/50094102298) `success`; final product merge `d6879a42969a9aba0469819f6d3d08da266c25c7`):
+- R1 `U0-SHELL-002` fix (`77257f3`) isolated in CI-green open PR `#1049` (`fix/phase-u-demo-seed-reset`), awaiting owner merge approval.
+- U.0 discovery gate + final deduplicated issue map in `docs/remediation/phase-u/ISSUE_RECONCILIATION.md` ready for explicit owner approval before merging PR `#1042`, updating GitHub `#963`–`#975`, or starting Phase U product implementation. Phase 10C remains deferred.
 

@@ -469,3 +469,62 @@ def test_issue_artifact_failure_does_not_consume_original(test_db, tmp_path):
     test_db.refresh(inv)
     assert inv.print_count == 0
     assert inv.original_printed_at is None
+
+
+def test_issue_926_tax_invoice_includes_batch_and_expiry(test_db):
+    """Statutory TaxInvoice snapshot includes batch number and expiry date (D49)."""
+    from cbpos.core.models import ProductBatch
+
+    user = test_db.query(User).filter_by(username="tax_user").first()
+    prod = Product(
+        barcode="TAX-BATCH-01",
+        name_en="Insulin Vial",
+        price=Decimal("1180.00"),
+        cost=Decimal("800.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    test_db.add(prod)
+    test_db.flush()
+
+    batch = ProductBatch(
+        product_id=prod.id,
+        batch_no="INS-2028",
+        expiry_date=datetime(2028, 6, 30).date(),
+        qty_on_hand=Decimal("10.000"),
+        mrp=Decimal("1180.00"),
+    )
+    test_db.add(batch)
+    test_db.flush()
+
+    sale = Sale(
+        document_number="INV-TAX-BATCH-001",
+        date=datetime.now(UTC),
+        tax_vat=Decimal("180.00"),
+        tax_sscl=Decimal("0.00"),
+        total_amount=Decimal("1180.00"),
+        net_revenue=Decimal("1000.00"),
+        status=DocumentStatus.COMPLETED,
+        payment_method="CASH",
+        user_id=user.id,
+    )
+    test_db.add(sale)
+    test_db.flush()
+    test_db.add(
+        SaleItem(
+            sale_id=sale.id,
+            product_id=prod.id,
+            qty=Decimal("1.000"),
+            unit_price=Decimal("1180.00"),
+            original_price=Decimal("1180.00"),
+            subtotal=Decimal("1180.00"),
+            batch_id=batch.id,
+        )
+    )
+    test_db.commit()
+
+    buyer = {"name": "Med Care", "address": "Colombo 07", "tin": "123456789"}
+    inv = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, user.id)
+    assert len(inv.lines) == 1
+    assert "INS-2028" in inv.lines[0].product_name_snapshot
+    assert "2028-06-30" in inv.lines[0].product_name_snapshot

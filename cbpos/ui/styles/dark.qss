@@ -3576,6 +3576,39 @@ QTableWidget#LabelQueueTable::item:focus {
     padding-bottom: 0px;
 }
 
+/* ── Price Board Dialog (#931) ── */
+QDialog#PriceBoardDialog {
+    background-color: {{SURFACE_0}};
+}
+
+QTableWidget#PriceBoardTable {
+    font-size: 14px;
+}
+
+QTableWidget#PriceBoardTable::item {
+    padding: 8px;
+}
+
+QTableWidget#PriceBoardTable::item:focus {
+    padding-top: 0px;
+    padding-bottom: 0px;
+}
+
+QLineEdit#PriceBoardSearch {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+QLineEdit#PriceBoardPriceEditor {
+    font-size: 14px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{ACCENT}};
+    border-radius: 4px;
+    padding: 2px 6px;
+}
+
 /* ── Label Preview Dialog ── */
 QDialog#LabelPreviewDialog {
     background-color: {{SURFACE_0}};
@@ -5224,6 +5257,54 @@ QPushButton#ModeSetPtsBtn:checked {
     color: {{ACCENT_HOVER}};
     font-weight: bold;
 }
+
+/* Setup Wizard Shop Type Tiles (#942) */
+QToolButton#ShopTypeTile {
+    background-color: {{SURFACE_2}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QToolButton#ShopTypeTile:hover {
+    border-color: {{ACCENT}};
+    background-color: {{SURFACE_3}};
+}
+
+QToolButton#ShopTypeTile:checked {
+    border: 2px solid {{ACCENT}};
+    background-color: {{ACCENT_BG}};
+    color: {{TEXT}};
+    font-weight: bold;
+}
+
+/* Settings Features Page (#942) */
+QFrame#FeatureCard {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+    padding: 14px;
+}
+
+/* Autosave Recovery Dialog (#932) */
+QFrame#AutosaveRecoveryCard {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+    padding: 14px;
+}
+
+/* Manager Override Warning (#926) */
+QLabel#LblOverrideWarning {
+    color: {{DANGER}};
+    font-size: 13px;
+    font-weight: bold;
+    margin-bottom: 8px;
+}
+
 
 
 

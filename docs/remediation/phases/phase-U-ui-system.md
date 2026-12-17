@@ -1,10 +1,10 @@
-# Phase U — UI System: Shared Components and Screen Migration
+# Phase U — UI System: Discovery, Shared Foundations, and Screen Migration
 
-> **Agent:** before anything else, read `docs/remediation/RELEASE_PLAN.md` Part 0 (especially §0.7, the UI gate), `docs/remediation/UI_SYSTEM_AUDIT.md`, and decisions D16–D20 in `DECISIONS.md`.
-> **Two tracks.**
-> - **Foundation (UF-x)** is built by Claude (D19). Don't start a foundation item.
-> - **Migration (UM-x)** is yours. Each one lists the foundation items it needs. **Don't start a migration until its foundation items are merged.** Check that the component exists in `cbpos/ui/components/`; if it doesn't, tell the human.
-> Verified against `main` @ `393d377` on 2026-10-29.
+> **Agent:** before anything else, read `docs/remediation/RELEASE_PLAN.md` Part 0 (especially §0.7, the UI gate), `docs/remediation/PHASE_U_DISCOVERY_BRIEF.md`, `docs/remediation/UI_SYSTEM_AUDIT.md`, and decisions D16–D20 plus D37–D42 in `DECISIONS.md`.
+> **Status:** U.0 discovery and integrity audit complete against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`), awaiting explicit owner approval of `../phase-u/ISSUE_RECONCILIATION.md` (and merge of CI-green R1 PR `#1049`). The UF/UM items below remain candidate context until that approval updates GitHub.
+> **Ownership:** Claude starts every Phase U track under D37. D37 supersedes D19's split; D42 explicitly amends D37(3) so Gemini may continue Phase U from the execution playbook if Claude usage is unavailable, under the same gates.
+> **Discovery gate:** Phase 10B exit gate (`e6bb35c`, `CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042)), final-SHA discovery delta, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and R1 fix (`PR #1049`) are complete; owner approval of the deduplicated map (and PR `#1049` merge) is required before Phase U product-code implementation.
+> **Interaction model:** keyboard-first and mouse-friendly. Touch-specific optimization is outside current Phase U scope unless separately approved (D38).
 
 ## Goal
 
@@ -40,7 +40,17 @@ Every screen is built from the same few components. A change to one component, o
 
 ---
 
-## Track 1 — Foundation (Claude)
+## U.0 — Discovery and re-baselining (must run first)
+
+Follow `docs/remediation/PHASE_U_DISCOVERY_BRIEF.md`. Inventory every UI surface, map ownership and dependencies, audit complete keyboard and mouse journeys, inspect both themes and all three languages, measure representative performance, and verify every existing finding against post-#937 `main`. Before U.0 completes, pass every checkbox in the Phase 10B exit gate, record its final `main` SHA and green post-merge CI, repeat both the discovery re-baseline and retrospective integrity-audit delta against that SHA, and resolve every surviving release or data-integrity blocker recorded in `docs/remediation/phase-u/RETROSPECTIVE_INTEGRITY_AUDIT.md`.
+
+U.0 ends with an owner-approved, deduplicated issue map derived from that evidence. The UF/UM items below may be retained, expanded, replaced, deferred, or rejected; retained work is regrouped into however many implementation batches the evidence supports.
+
+---
+
+## Track 1 — Foundation candidates
+
+> **Not approved:** Task 7 proposes splitting #963, narrowing #964, retaining #965/#966, and classifying #974. The detailed candidates below preserve the historical design intent; `ISSUE_RECONCILIATION.md` controls their current provisional disposition.
 
 ### UF-1 — DataTable and ContextMenu builder
 
@@ -83,9 +93,11 @@ Every screen is built from the same few components. A change to one component, o
 
 ---
 
-## Track 2 — Migration (Gemini)
+## Track 2 — Migration candidates
 
-Each item: read the linked audit rows, use the named components, and pass the UI gate. Sizes: S < 1 day, M 1–3 days, L > 3 days.
+> **Not approved:** the historical UM numbering is retained only for traceability. Task 7 retains #967/#969–#971/#973, narrows #968/#972, splits #974, and replaces #975; the final map may regroup or renumber every item.
+
+After final U.0 approval, each retained item must use the approved shared seams, satisfy its dependencies, and pass the UI gate. Historical sizes remain estimates: S < 1 day, M 1–3 days, L > 3 days.
 
 ### UM-1 — Purchasing tabs and a Purchase Orders screen
 
@@ -205,28 +217,31 @@ Each item: read the linked audit rows, use the named components, and pass the UI
 
 ---
 
-## Issue map
+## Provisional issue map
 
-| Item | Issue | Owner | Needs |
+> This is the Task 7 proposal, not approved scope. Existing issue numbers are preserved for reconciliation only; their current `ready-for-agent` labels do not override D42. Full evidence, dependencies, acceptance criteria, and owner-decision needs are in `../phase-u/ISSUE_RECONCILIATION.md`.
+
+| Historical item | Issue | Task 7 disposition | Evidence-derived proposal |
 |---|---|---|---|
-| UF-1 | #963 | Claude | — |
-| UF-2 | #964 | Claude | — |
-| UF-3 | #965 | Claude | — |
-| UF-4 | #966 | Claude | — |
-| UM-1 | #967 | Gemini | UF-1, UF-3 |
-| UM-2 | #968 | Gemini | UF-3 |
-| UM-3 | #969 | Gemini | UF-3 |
-| UM-4 | #970 | Gemini | UF-1, UF-2 |
-| UM-5 | #971 | Gemini | UF-1 |
-| UM-6 | #972 | Gemini | — |
-| UM-7 | #973 | Gemini | UF-4 |
-| UM-8 | #974 | Gemini | — |
-| UM-9 | #975 | Gemini | UF-1, UF-4 |
+| UF-1 | #963 | split | Suppliers search/selection state and context-menu declaration/guardrail become separate bounded repairs; no mandatory all-table wrapper |
+| UF-2 | #964 | replace | Reuse existing PageHeader; add only the proven shared detail-header seam and remove payable one-offs |
+| UF-3 | #965 | retain | Shared form/footer/keyboard contract, with Supplier Payment as the pilot |
+| UF-4 | #966 | retain | Extend existing DateRangePicker and add a shared filter-state seam without duplicating date widgets |
+| UM-1 | #967 | retain | D17 Purchase Orders lifecycle and connected receive-to-GRN workflow |
+| UM-2 | #968 | replace | Narrow to focused GRN action/layout; preserve the already-fixed calendar and one receive service |
+| UM-3 | #969 | retain | Payment date, after-balance/overpay truth, method-aware reference, and kind-based filtering |
+| UM-4 | #970 | retain | Shared Payables list/detail headers and neutral totals; preserve the already-fixed description stretch |
+| UM-5 | #971 | retain | D18 Stock Control destination and one PO per supplier through #967 |
+| UM-6 | #972 | split | Retain semantic header actions/readable clock; reject broad E4 unless final-SHA evidence reproduces it |
+| UM-7 | #973 | retain | Reload through the existing background worker on a valid date change |
+| UM-8 | #974 | split | Separate semantic UI literals from justified printed/painted/data colours before migration |
+| UM-9 | #975 | replace | Harden the existing registry/viewer/workers for Decimal, i18n, totals, export, and Tamil layout gaps (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |
 
 ## Exit gate
 
-- [ ] All UF and UM items merged and closed with closing comments (§0.10).
+- [ ] Phase 10B exit, final `main` SHA/green CI, U.0 delta re-baseline, retrospective integrity audit, and owner approval are recorded.
+- [ ] Every item in the owner-approved post-U.0 map has reached its approved disposition; this provisional map and gate were rewritten to match that map when approval was recorded.
 - [ ] Guardrails green: colour tokens (QSS and Python), menus with icons, views implement `on_activated`.
 - [ ] Remove the strict-xfail markers for #950 and #956.
 - [ ] Screenshots of every migrated screen in both themes plus si/ta attached to its PR.
-- [ ] `UI_SYSTEM_AUDIT.md` updated: each finding marked fixed with its PR number.
+- [ ] `UI_SYSTEM_AUDIT.md` updated: every finding records its approved disposition and, when fixed, its PR number.

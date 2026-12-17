@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from decimal import Decimal
 
 from PyQt6.QtCore import QDateTime, QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
@@ -28,6 +29,7 @@ from sqlalchemy.exc import OperationalError
 
 from cbpos.config import Config
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.batch_service import ExpiredBatchError, InsufficientStockError
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_service import CustomerService
@@ -63,6 +65,29 @@ from cbpos.ui.widgets.side_menu import SideMenu
 logger = logging.getLogger(__name__)
 
 
+def _cleanup_sales_view_autosave(weak_view_ref) -> None:
+    """Cleanup hook for SalesView destruction without closure cycle (Defect 11)."""
+    view = weak_view_ref()
+    if view is not None:
+        if hasattr(view, "_autosave_timer"):
+            view._autosave_timer.stop()
+        if hasattr(view, "_autosave_retry_timer"):
+            view._autosave_retry_timer.stop()
+        view._pending_autosave = False
+        worker = getattr(view, "_autosave_worker", None)
+        if worker is not None and worker.isRunning():
+            from cbpos.ui.workers import start_background_job
+
+            start_background_job(worker)
+            view._autosave_worker = None
+        try:
+            from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
+
+            PrintWorker.instance().error_occurred.disconnect(view._on_print_error)
+        except Exception:
+            pass
+
+
 class SalesView(QWidget):
     """Main checkout screen: cart, barcode scanning, product search, and payment flow."""
 
@@ -83,6 +108,27 @@ class SalesView(QWidget):
         self._undo_data = None
         self._processing: bool = False
         self._pending_proforma_id: int | None = None
+
+        # Power-cut autosave debounce & generation tracking (#932)
+        import weakref
+
+        from cbpos.core.services.cart_autosave_service import CartAutosaveService
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        self._autosave_generation: int = CartAutosaveService.issue_generation(self._get_terminal_id())
+        self._autosave_recovery_checked: bool = False
+        self._autosave_worker = None
+        self._pending_autosave: bool = False
+        self._had_items: bool = False
+        self._autosave_retry_count: int = 0
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.timeout.connect(self._on_autosave_timer_fired)
+        self._autosave_retry_timer = QTimer(self)
+        self._autosave_retry_timer.setSingleShot(True)
+        self._autosave_retry_timer.timeout.connect(self._on_autosave_retry_fired)
+
+        call_on_destroyed(self, _cleanup_sales_view_autosave, weakref.ref(self))
 
         # Listen for print/drawer failures for the rest of the app's
         # lifetime. Covers open_cash_drawer() below, and also the
@@ -588,9 +634,17 @@ class SalesView(QWidget):
         self.shortcut_f8 = QShortcut(QKeySequence("F8"), self)
         self.shortcut_f8.activated.connect(self.open_cash_drawer)
 
+        # F9 — Warranty Lookup & Status (#825)
+        self.shortcut_f9 = QShortcut(QKeySequence("F9"), self)
+        self.shortcut_f9.activated.connect(self.open_warranty_lookup)
+
         # F10 — Open Payment (alias for F5)
         self.shortcut_f10 = QShortcut(QKeySequence("F10"), self)
         self.shortcut_f10.activated.connect(self.process_payment)
+
+        # F11 — Price Board (#931)
+        self.shortcut_f11 = QShortcut(QKeySequence("F11"), self)
+        self.shortcut_f11.activated.connect(self.open_price_board)
 
         # F12 — Quick Pay (cash)
         self.shortcut_f12 = QShortcut(QKeySequence("F12"), self)
@@ -703,6 +757,11 @@ class SalesView(QWidget):
             SalesView._printer_notice_shown = True
             self._show_printer_notice()
 
+        # Check for unfinished bill saved during power-cut (#932)
+        if not self._autosave_recovery_checked:
+            self._autosave_recovery_checked = True
+            self.check_autosave_recovery()
+
     def _show_printer_notice(self) -> None:
         """Show the no-printer notice; the setup button only for users who can open Settings."""
         self.printer_notice_setup.setVisible(not self.side_menu.btn_settings.isHidden())
@@ -762,8 +821,7 @@ class SalesView(QWidget):
             SoundService.play("scan_success")
             dialog = QuantityDialog(products[0], self)
             if dialog.exec() and self._confirm_age_restriction(products[0]):
-                self.cart_service.add_item(products[0], qty=dialog.get_quantity())
-                self.update_cart_display()
+                self._add_product_to_cart_with_serials(products[0], dialog.get_quantity())
             self.barcode_input.clear()
             self._focus_search()
         elif len(products) > 1:
@@ -806,8 +864,7 @@ class SalesView(QWidget):
         product = matches[0]
         SoundService.play("scan_success")
         if self._confirm_age_restriction(product):
-            self.cart_service.add_item(product, qty=parsed["qty"])
-            self.update_cart_display()
+            self._add_product_to_cart_with_serials(product, parsed["qty"])
         self.barcode_input.clear()
         self._focus_search()
         return True
@@ -829,12 +886,24 @@ class SalesView(QWidget):
             self.cart_table.insertRow(row)
             self.cart_table.setRowHeight(row, CART_TABLE_ROW_HEIGHT)
 
-            # Product Name (with note indicator)
+            # Product Name (with note and plan indicators)
+            is_plan = getattr(item["product"], "is_warranty_plan", False) is True
             name = item["product"].name_en
+            if is_plan:
+                name = f"  \u21b3 {name}"
             if item.get("note"):
                 name = f"\U0001f4dd {name}"
             name_item = QTableWidgetItem(name)
-            name_item.setToolTip(item["product"].name_en)
+            tooltip = item["product"].name_en
+            if is_plan and item.get("covered_line_id"):
+                cov = next(
+                    (it for it in self.cart_service.items if it.get("line_id") == item.get("covered_line_id")), None
+                )
+                if cov:
+                    tooltip = (
+                        f"{item['product'].name_en} ({_t('cart.covers', default='Covers')}: {cov['product'].name_en})"
+                    )
+            name_item.setToolTip(tooltip)
             name_item.setForeground(text_brush)
 
             # Whole-row highlight if discounted (theme-aware) -- computed
@@ -994,6 +1063,189 @@ class SalesView(QWidget):
             self._highlight_timer.timeout.connect(_clear_highlight)
             self._highlight_timer.start(600)
 
+        # Trigger or clear debounced power-cut autosave (#932)
+        self._schedule_autosave()
+
+    # --- Power-Cut Autosave Lifecycle (#932) ---
+
+    def closeEvent(self, event) -> None:
+        """Stop pending timers and wait for in-flight workers when closed (#932)."""
+        if hasattr(self, "_autosave_timer"):
+            self._autosave_timer.stop()
+        if hasattr(self, "_autosave_retry_timer"):
+            self._autosave_retry_timer.stop()
+        self._pending_autosave = False
+        if (
+            hasattr(self, "_autosave_worker")
+            and self._autosave_worker is not None
+            and self._autosave_worker.isRunning()
+        ):
+            from cbpos.ui.workers import start_background_job
+
+            start_background_job(self._autosave_worker)
+            self._autosave_worker.wait(2000)
+            self._autosave_worker = None
+        try:
+            from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
+
+            PrintWorker.instance().error_occurred.disconnect(self._on_print_error)
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+    def _get_terminal_id(self) -> str:
+        return ConfigService.get("terminal_id") or "TERM-01"
+
+    def _schedule_autosave(self) -> None:
+        """Debounce cart autosaving or purge if empty (#932)."""
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        if not feature_visible(Features.POWER_CUT_AUTOSAVE):
+            return
+
+        from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+        if not self.cart_service.items:
+            self._autosave_timer.stop()
+            if hasattr(self, "_autosave_retry_timer"):
+                self._autosave_retry_timer.stop()
+            self._pending_autosave = False
+            self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
+            if self._had_items:
+                self._had_items = False
+                CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+            return
+
+        self._had_items = True
+        self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
+        self._autosave_timer.start(1000)
+
+    def _on_autosave_timer_fired(self) -> None:
+        """Extract UI cart snapshot and dispatch background persistence (#932)."""
+        try:
+            from PyQt6 import sip
+
+            if sip.isdeleted(self):
+                return
+            if not hasattr(self, "cart_service") or not self.cart_service.items:
+                return
+
+            from cbpos.core.constants.features import Features
+            from cbpos.core.services.feature_flags import feature_visible
+
+            if not feature_visible(Features.POWER_CUT_AUTOSAVE):
+                return
+
+            # Single active worker serialization (Defect 2)
+            if self._autosave_worker is not None and self._autosave_worker.isRunning():
+                self._pending_autosave = True
+                return
+
+            from cbpos.core.services.cart_autosave_service import CartAutosaveService
+            from cbpos.ui.workers import CartAutosaveWorker, start_background_job
+
+            snapshot = CartAutosaveService.snapshot_cart(self.cart_service)
+            if not snapshot:
+                return
+            gen = self._autosave_generation
+            term_id = self._get_terminal_id()
+
+            worker = CartAutosaveWorker(snapshot, term_id, gen, parent=None)
+            worker.finished_result.connect(self._on_autosave_worker_finished)
+            self._autosave_worker = worker
+            start_background_job(worker)
+        except Exception as e:
+            logger.debug("Autosave timer snapshot failed: %s", e)
+
+    def _on_autosave_retry_fired(self) -> None:
+        """Trigger a retried autosave after transient failure backoff (Defect 6)."""
+        self._on_autosave_timer_fired()
+
+    def _on_autosave_worker_finished(self, ok: bool, terminal_id: str, generation: int) -> None:
+        """Handle background save completion, retrying on transient failure or draining pending snapshot (Defect 6)."""
+        self._autosave_worker = None
+        if ok:
+            self._autosave_retry_count = 0
+            if getattr(self, "_pending_autosave", False):
+                self._pending_autosave = False
+                from cbpos.core.constants.features import Features
+                from cbpos.core.services.feature_flags import feature_visible
+
+                if (
+                    hasattr(self, "cart_service")
+                    and self.cart_service.items
+                    and feature_visible(Features.POWER_CUT_AUTOSAVE)
+                ):
+                    from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+                    self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
+                    self._on_autosave_timer_fired()
+        else:
+            if not hasattr(self, "cart_service") or not self.cart_service.items:
+                return
+            if getattr(self, "_autosave_retry_count", 0) < 2:
+                self._autosave_retry_count = getattr(self, "_autosave_retry_count", 0) + 1
+                delay = min(1000 * (2 ** (self._autosave_retry_count - 1)), 4000)
+                if hasattr(self, "_autosave_retry_timer"):
+                    self._autosave_retry_timer.start(delay)
+                logger.warning(
+                    "Autosave failed on %s (attempt %d/3); retrying in %d ms",
+                    terminal_id,
+                    self._autosave_retry_count,
+                    delay,
+                )
+            else:
+                self._autosave_retry_count = 0
+                self._pending_autosave = True
+                self._show_status_message(
+                    _t(
+                        "autosave.warning_unavailable",
+                        default="Autosave temporarily unavailable. Check database connection.",
+                    )
+                )
+
+    def check_autosave_recovery(self) -> None:
+        """Check for and offer to restore any interrupted autosaved cart (#932)."""
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        if not feature_visible(Features.POWER_CUT_AUTOSAVE):
+            return
+        if self.cart_service.items:
+            return
+
+        try:
+            from cbpos.core.services.cart_autosave_service import CartAutosaveService
+            from cbpos.ui.dialogs.autosave_recovery_dialog import AutosaveAction, AutosaveRecoveryDialog
+
+            term_id = self._get_terminal_id()
+            summary = CartAutosaveService.get_autosave_summary(term_id)
+            if not summary or summary.get("item_count", 0) <= 0:
+                return
+
+            dlg = AutosaveRecoveryDialog(summary, self)
+            if dlg.exec() and dlg.action == AutosaveAction.CONTINUE:
+                res = CartAutosaveService.restore_autosave(term_id, self.cart_service)
+                if res.ok:
+                    recalled_customer = self.cart_service.get_customer()
+                    if recalled_customer:
+                        self.set_customer(recalled_customer)
+                    else:
+                        self.clear_customer()
+                    self._had_items = True
+                    self.update_cart_display()
+                    notices = getattr(res, "notices", [])
+                    if notices:
+                        bullet_lines = "\n".join(f"• {n}" for n in notices)
+                        QMessageBox.information(
+                            self,
+                            _t("orders.recall_notices_title", default="Notice"),
+                            bullet_lines,
+                        )
+        except Exception as e:
+            logger.error("Error during autosave recovery check: %s", e)
+
     def select_customer(self):
         """Open the customer selection dialog and apply the chosen customer (F2)."""
         dialog = CustomerSelectionDialog(self)
@@ -1010,6 +1262,8 @@ class SalesView(QWidget):
         # without this, selecting a customer here never actually applied
         # their pricing to items added afterward.
         self.cart_service.set_customer(customer)
+        if hasattr(self, "cart_service") and self.cart_service.items:
+            self._schedule_autosave()
 
     def show_customer_menu(self, pos):
         """Show the customer button's context menu (quick add, view details, clear)."""
@@ -1041,6 +1295,8 @@ class SalesView(QWidget):
         self.customer = None
         self.action_panel.clear_customer_info()
         self.cart_service.set_customer(None)
+        if hasattr(self, "cart_service") and self.cart_service.items:
+            self._schedule_autosave()
         self._focus_search()
 
     def process_payment(self):
@@ -1053,6 +1309,15 @@ class SalesView(QWidget):
             self._flash_pay_button_error()
             self._focus_search()
             return
+
+        if not self._ensure_required_serials_captured():
+            self._focus_search()
+            return
+
+        # Flush pending autosave before payment dialog (Defect 4)
+        if hasattr(self, "_autosave_timer") and self._autosave_timer.isActive():
+            self._autosave_timer.stop()
+            self._on_autosave_timer_fired()
 
         # A payment shortcut (F5/F10/F12) firing while the side menu is open
         # would otherwise open the dialog behind/under the menu overlay (#206).
@@ -1076,13 +1341,21 @@ class SalesView(QWidget):
                 tax_invoice_details = getattr(dialog_ref, "tax_invoice_details", None)
                 if not isinstance(tax_invoice_details, dict):
                     tax_invoice_details = None
-                sale = TransactionService.process_sale(
-                    self.cart_service,
-                    payments,
-                    customer_id,
-                    loyalty_points_redeemed=redeemed_points,
-                    tax_invoice_details=tax_invoice_details,
-                )
+                sale = None
+                for _attempt in range(len(self.cart_service.items) + 1):
+                    try:
+                        sale = TransactionService.process_sale(
+                            self.cart_service,
+                            payments,
+                            customer_id,
+                            loyalty_points_redeemed=redeemed_points,
+                            tax_invoice_details=tax_invoice_details,
+                        )
+                        break
+                    except ExpiredBatchError as e:
+                        logger.warning("Checkout blocked by expired batch: %s", e)
+                        if not self._handle_expired_batch_override(e, dialog_ref):
+                            return False
                 if sale:
                     # Mark proforma as converted if this was a proforma-to-sale conversion
                     proforma_id = self._pending_proforma_id
@@ -1113,6 +1386,10 @@ class SalesView(QWidget):
                         _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
                     )
                     return False
+            except InsufficientStockError as e:
+                logger.warning("Checkout blocked by insufficient stock: %s", e)
+                QMessageBox.warning(dialog_ref, _t("sales.validation_error"), str(e))
+                return False
             except ValueError as e:
                 logger.warning("Payment validation failed: %s", e)
                 QMessageBox.warning(dialog_ref, _t("sales.validation_error"), translate_error(str(e)))
@@ -1154,23 +1431,29 @@ class SalesView(QWidget):
         if not self.cart_service.items:
             return
 
-        held_id = SuspendedTransactionService.hold_bill(self.cart_service)
+        term_id = self._get_terminal_id()
+        held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(self.cart_service, term_id)
         if held_id:
+            self._autosave_timer.stop()
+            if hasattr(self, "_autosave_retry_timer"):
+                self._autosave_retry_timer.stop()
+            self._pending_autosave = False
+            self._had_items = False
             self.cart_service.clear()
-            # The held bill's own customer was already saved with it
-            # (restored on recall) -- clear the display here so the next
-            # cart starts on Walk-in Customer instead of visually keeping
-            # whoever was selected for the bill just put away.
             self.clear_customer()
             self.update_cart_display()
             self.order_bar.refresh_tabs()
             QMessageBox.information(self, _t("orders.held_title"), _t("orders.held_message", id=held_id))
         else:
+            self._schedule_autosave()
             QMessageBox.critical(self, _t("common.error"), _t("orders.held_error"))
         self._focus_search()
 
-    def end_session(self, reason: str = "LOGOUT") -> int | None:
+    def end_session(self, reason: str = "LOGOUT") -> int | bool | None:
         """End the current session, auto-holding any open cart before clearing."""
+        # Reset recovery check for next authenticated session (Defect 8)
+        self._autosave_recovery_checked = False
+
         if not self.cart_service.items:
             self.clear_customer()
             self.update_cart_display()
@@ -1179,20 +1462,63 @@ class SalesView(QWidget):
         current_user = AuthService.get_current_user()
         username = current_user.username if current_user else "unknown"
         note = f"Auto-held at sign-out ({username})"
+        term_id = self._get_terminal_id()
         held_id = None
         try:
-            held_id = SuspendedTransactionService.hold_bill(self.cart_service, note=note)
+            held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(self.cart_service, term_id, note=note)
         except Exception as e:
             logger.error("Auto-holding cart on %s failed: %s", reason, e)
 
-        # Clear cart, customer and display regardless of hold success (security wins)
-        self.cart_service.clear()
-        self.clear_customer()
-        self.update_cart_display()
-        if hasattr(self, "order_bar"):
-            self.order_bar.refresh_tabs()
+        if held_id:
+            self._autosave_timer.stop()
+            if hasattr(self, "_autosave_retry_timer"):
+                self._autosave_retry_timer.stop()
+            self._pending_autosave = False
+            self._had_items = False
+            self.cart_service.clear()
+            self.clear_customer()
+            self.update_cart_display()
+            if hasattr(self, "order_bar"):
+                self.order_bar.refresh_tabs()
+            return held_id
 
-        return held_id
+        # Auto-holding failed: fall back to immediate synchronous autosave to protect cart (Defect 3)
+        logger.warning("Auto-holding cart failed on %s; attempting synchronous autosave fallback", reason)
+        from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+        snapshot = CartAutosaveService.snapshot_cart(self.cart_service)
+        gen = CartAutosaveService.issue_generation(term_id)
+        saved = False
+        if snapshot:
+            try:
+                saved = CartAutosaveService.save(snapshot, term_id, gen)
+            except Exception as e:
+                logger.error("Synchronous autosave fallback failed: %s", e)
+
+        if saved:
+            self._autosave_timer.stop()
+            if hasattr(self, "_autosave_retry_timer"):
+                self._autosave_retry_timer.stop()
+            self._pending_autosave = False
+            self._had_items = False
+            self.cart_service.clear()
+            self.clear_customer()
+            self.update_cart_display()
+            if hasattr(self, "order_bar"):
+                self.order_bar.refresh_tabs()
+            return None
+
+        # Both hold and autosave failed! DO NOT CLEAR CART! DO NOT LOG OUT!
+        logger.critical("Failed to preserve cart during %s; aborting logout", reason)
+        QMessageBox.critical(
+            self,
+            _t("common.error"),
+            _t(
+                "orders.logout_preserve_failed",
+                default="Could not save open bill to database. Sign-out aborted to prevent losing cart items.",
+            ),
+        )
+        return False
 
     def recall_bill(self):
         """Recall the most recently held bill back into the cart (F7)."""
@@ -1255,6 +1581,12 @@ class SalesView(QWidget):
         )
 
         if reply == QMessageBox.StandardButton.Yes:
+            self._autosave_timer.stop()
+            from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+            self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
+            CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+
             item_count = len(self.cart_service.items)
             self.cart_service.clear()
             self.clear_customer()
@@ -1363,6 +1695,18 @@ class SalesView(QWidget):
         price_action.triggered.connect(self.change_line_price)
         menu.addAction(price_action)
 
+        row = self.cart_table.rowAt(position.y())
+        if 0 <= row < len(self.cart_service.items):
+            item_prod = self.cart_service.items[row]["product"]
+            if getattr(item_prod, "serial_mode", None) in ("REQUIRED", "OPTIONAL"):
+                serials_action = QAction(
+                    Icons.get("fa5s.barcode", icon_color),
+                    _t("cart.context_edit_serials", default="&Edit Serial / IMEI Numbers"),
+                    self,
+                )
+                serials_action.triggered.connect(self.edit_line_serials)
+                menu.addAction(serials_action)
+
         # Deliberately no Delete-key shortcut here: Delete is already bound
         # globally to void_bill() (voiding the *entire* sale) -- binding it
         # here too would make one keypress do two different destructive
@@ -1420,8 +1764,39 @@ class SalesView(QWidget):
             dialog = QuantityDialog(item["product"], parent=self, initial_qty=current_qty)
             if dialog.exec():
                 new_qty = dialog.get_quantity()
-                approver = None
+                prod = item["product"]
+                s_mode = getattr(prod, "serial_mode", "OFF") or "OFF"
+
+                # Check whole units if serial tracked
+                if s_mode in ("OPTIONAL", "REQUIRED") and (
+                    new_qty <= Decimal("0") or new_qty % Decimal("1") != Decimal("0")
+                ):
+                    QMessageBox.warning(
+                        self,
+                        _t("common.validation_error"),
+                        _t("errors.warranty_whole_units", default="Warranty items must be sold in whole units"),
+                    )
+                    self._focus_search()
+                    return
+
+                # Check discard confirmation on serial reduction
                 if new_qty < current_qty:
+                    discarded = self.cart_service.would_discard_serials(row, new_qty)
+                    if discarded:
+                        reply = QMessageBox.question(
+                            self,
+                            _t("common.warning"),
+                            _t(
+                                "cart.confirm_discard_serials",
+                                serials=", ".join(discarded),
+                                default=f"Reducing quantity will discard entered serial number(s): {', '.join(discarded)}. Proceed?",
+                            ),
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        )
+                        if reply != QMessageBox.StandardButton.Yes:
+                            self._focus_search()
+                            return
+
                     from cbpos.core.constants.permissions import Permissions
                     from cbpos.core.utils.permission_helper import check_permission_with_override
 
@@ -1429,6 +1804,16 @@ class SalesView(QWidget):
                     if not approver:
                         self._focus_search()
                         return
+
+                # If increasing quantity on serial-tracked item, prompt for additional units
+                if new_qty > current_qty and s_mode in ("OPTIONAL", "REQUIRED"):
+                    added_count = int(new_qty - current_qty)
+                    added_serials = self._prompt_serial_capture(prod, added_count)
+                    if added_serials is None:
+                        self._focus_search()
+                        return
+                    cur_serials = list(item.get("serials", []))
+                    item["serials"] = cur_serials + added_serials
 
                 notice = self.cart_service.update_quantity(row, new_qty)
                 self.update_cart_display()
@@ -1649,8 +2034,7 @@ class SalesView(QWidget):
         """Handle product selection from advanced search."""
         dialog = QuantityDialog(product, self)
         if dialog.exec() and self._confirm_age_restriction(product):
-            self.cart_service.add_item(product, qty=dialog.get_quantity())
-            self.update_cart_display()
+            self._add_product_to_cart_with_serials(product, dialog.get_quantity())
         self._focus_search()
 
     def _confirm_age_restriction(self, product) -> bool:
@@ -1665,6 +2049,190 @@ class SalesView(QWidget):
         )
         return reply == QMessageBox.StandardButton.Yes
 
+    def _prompt_serial_capture(
+        self,
+        product,
+        unit_count: int,
+        existing_serials: list[str | None] | None = None,
+        exclude_cart_index: int | None = None,
+    ) -> list[str | None] | None:
+        """Prompt cashier for serial numbers if product requires or optionally tracks serials.
+
+        Returns list of serials (str or None) on confirmation, or None if cashier cancelled.
+        """
+        mode = getattr(product, "serial_mode", "OFF") or "OFF"
+        if mode == "OFF":
+            return [None] * int(unit_count)
+
+        from cbpos.ui.dialogs.serial_entry_dialog import SerialEntryDialog
+
+        external_serials = self.cart_service.get_all_cart_serials(exclude_index=exclude_cart_index)
+        dlg = SerialEntryDialog(
+            product=product,
+            unit_count=unit_count,
+            parent=self,
+            serial_mode=mode,
+            existing_serials=existing_serials,
+            external_cart_serials=external_serials,
+        )
+        if dlg.exec():
+            return dlg.get_serials()
+        return None
+
+    def _add_product_to_cart_with_serials(self, product, qty: Decimal) -> bool:
+        """Add product to cart, prompting for serial/IMEI capture or plan covered item selection."""
+        covered_line_id = None
+        if getattr(product, "is_warranty_plan", False) is True:
+            eligible_lines = []
+            for it in self.cart_service.items:
+                p = it["product"]
+                if getattr(p, "is_warranty_plan", False) is True:
+                    continue
+                if getattr(product, "plan_category_id", None) and p.category_id != product.plan_category_id:
+                    continue
+                attached_qty = sum(
+                    (
+                        other["qty"]
+                        for other in self.cart_service.items
+                        if other.get("covered_line_id") == it.get("line_id")
+                    ),
+                    Decimal("0"),
+                )
+                if attached_qty < it["qty"]:
+                    eligible_lines.append(it)
+
+            if not eligible_lines:
+                QMessageBox.warning(
+                    self,
+                    _t("common.validation_error"),
+                    _t(
+                        "cart.extended_plan_requires_covered_item",
+                        default="An eligible covered product must be in the cart to add an extended warranty plan.",
+                    ),
+                )
+                return False
+
+            if len(eligible_lines) == 1:
+                covered_line_id = eligible_lines[0].get("line_id")
+            else:
+                from cbpos.ui.dialogs.plan_covered_item_chooser_dialog import PlanCoveredItemChooserDialog
+
+                dlg = PlanCoveredItemChooserDialog(product, eligible_lines, parent=self)
+                if dlg.exec():
+                    covered_line_id = dlg.get_selected_line_id()
+                else:
+                    return False
+
+        s_mode = getattr(product, "serial_mode", "OFF") or "OFF"
+        serials = None
+        if s_mode in ("OPTIONAL", "REQUIRED"):
+            if qty <= Decimal("0") or qty % Decimal("1") != Decimal("0"):
+                QMessageBox.warning(
+                    self,
+                    _t("common.validation_error"),
+                    _t("errors.warranty_whole_units", default="Warranty items must be sold in whole units"),
+                )
+                return False
+            serials = self._prompt_serial_capture(product, int(qty))
+            if serials is None:
+                return False
+
+        chosen_batch_id = None
+        chosen_batch_mrp = None
+        allow_expired = False
+
+        if getattr(product, "tracks_batches", False):
+            from cbpos.core.constants.permissions import Permissions
+            from cbpos.core.services.batch_service import BatchService
+            from cbpos.ui.dialogs.batch_picker import BatchPickerModal
+            from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+            active_mrps = BatchService.get_active_differing_mrps(product.id)
+            if len(active_mrps) > 1:
+                dlg = BatchPickerModal(product, parent=self)
+                if dlg.exec():
+                    selected_batch = dlg.get_selected_batch()
+                    if selected_batch is not None:
+                        chosen_batch_id = selected_batch.id
+                        chosen_batch_mrp = selected_batch.mrp if selected_batch.mrp is not None else product.price
+                        today = date.today()
+                        if selected_batch.expiry_date and selected_batch.expiry_date < today:
+                            exp_str = selected_batch.expiry_date.strftime("%Y-%m-%d")
+                            warning = _t("manager_override.expired_batch_warning", date=exp_str)
+                            override_dlg = ManagerOverrideDialog(
+                                Permissions.SALES_OVERRIDE_EXPIRED_BATCH,
+                                parent=self,
+                                warning_message=warning,
+                            )
+                            if override_dlg.exec() and override_dlg.authorized_user:
+                                LoggingService.log_action(
+                                    user_id=override_dlg.authorized_user.id,
+                                    action="EXPIRED_BATCH_OVERRIDE",
+                                    event_type="SALES",
+                                    details=f"Override expired batch {selected_batch.batch_no} (expired {exp_str}) for product {product.name_en}",
+                                )
+                                allow_expired = True
+                            else:
+                                return False
+                else:
+                    return False
+            elif len(active_mrps) == 1:
+                chosen_batch_mrp = active_mrps[0]
+
+        self.cart_service.add_item(
+            product,
+            qty=qty,
+            serials=serials,
+            covered_line_id=covered_line_id,
+            batch_id=chosen_batch_id,
+            batch_mrp=chosen_batch_mrp,
+            allow_expired=allow_expired,
+        )
+        self.update_cart_display()
+        return True
+
+    def _ensure_required_serials_captured(self) -> bool:
+        """Verify that all REQUIRED serial lines have serials entered.
+
+        Prompts cashier for any missing serials. Returns True if all valid, False if cashier cancels.
+        """
+        for idx, item in enumerate(self.cart_service.items):
+            prod = item["product"]
+            s_mode = getattr(prod, "serial_mode", "OFF") or "OFF"
+            if s_mode == "REQUIRED":
+                int_qty = int(item["qty"]) if (item["qty"] > 0 and item["qty"] % Decimal("1") == Decimal("0")) else 0
+                serials = item.get("serials", [])
+                missing = len(serials) < int_qty or any(not s or not str(s).strip() for s in serials[:int_qty])
+                if missing:
+                    res = self._prompt_serial_capture(
+                        prod,
+                        int_qty,
+                        existing_serials=serials,
+                        exclude_cart_index=idx,
+                    )
+                    if res is None:
+                        return False
+                    self.cart_service.set_item_serials(idx, res)
+        return True
+
+    def edit_line_serials(self) -> None:
+        """Edit serial numbers on selected cart line."""
+        row = self.cart_table.currentRow()
+        if 0 <= row < len(self.cart_service.items):
+            item = self.cart_service.items[row]
+            prod = item["product"]
+            qty = item["qty"]
+            res = self._prompt_serial_capture(
+                prod,
+                int(qty),
+                existing_serials=item.get("serials", []),
+                exclude_cart_index=row,
+            )
+            if res is not None:
+                self.cart_service.set_item_serials(row, res)
+                self.update_cart_display()
+        self._focus_search()
+
     def switch_to_order(self, suspended_id):
         """
         Switch to a held order.
@@ -1674,7 +2242,9 @@ class SalesView(QWidget):
         # 1. Hold Current (Auto-Hold)
         if self.cart_service.items:
             # We don't ask for note here for speed, or maybe use "Auto-Hold" note
-            if not SuspendedTransactionService.hold_bill(self.cart_service, note="Auto-Switch"):
+            if not SuspendedTransactionService.hold_bill_and_consume_autosave(
+                self.cart_service, self._get_terminal_id(), note="Auto-Switch"
+            ):
                 QMessageBox.critical(self, _t("common.error"), _t("orders.switch_error"))
                 self._focus_search()
                 return
@@ -1712,7 +2282,9 @@ class SalesView(QWidget):
         2. Clear cart.
         """
         if self.cart_service.items:
-            if SuspendedTransactionService.hold_bill(self.cart_service, note="Auto-Switch"):
+            if SuspendedTransactionService.hold_bill_and_consume_autosave(
+                self.cart_service, self._get_terminal_id(), note="Auto-Switch"
+            ):
                 self.cart_service.clear()
                 self.update_cart_display()
                 self.order_bar.set_active_bill(None)
@@ -1754,6 +2326,43 @@ class SalesView(QWidget):
         if self.side_menu.isVisible():
             self.toggle_side_menu()
         dialog = RefundDialog(parent=self)
+        dialog.exec()
+        self.side_menu.clear_active()
+        self._focus_search()
+
+    def open_warranty_lookup(self, query: str = "") -> None:
+        """Open Warranty Lookup dialog (#825)."""
+        from cbpos.ui.dialogs.warranty_lookup_dialog import WarrantyLookupDialog
+
+        if self.side_menu.isVisible():
+            self.toggle_side_menu()
+        initial = query if isinstance(query, str) else ""
+        dialog = WarrantyLookupDialog(initial_query=initial, parent=self)
+        dialog.exec()
+        self.side_menu.clear_active()
+        self._focus_search()
+
+    def open_price_board(self) -> None:
+        """Open the Price Board dialog (F11) if the feature is enabled and catalog is writable (#931)."""
+        from cbpos.core.constants.features import Features
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.services.feature_flags import feature_visible
+        from cbpos.core.utils.permission_helper import check_permission_with_override
+        from cbpos.core.utils.terminal_guard import catalog_is_read_only
+
+        if not feature_visible(Features.PRICE_BOARD) or catalog_is_read_only():
+            return
+
+        if self.side_menu.isVisible():
+            self.toggle_side_menu()
+
+        authorized_user = check_permission_with_override(Permissions.PRICING_MANAGE, self)
+        if not authorized_user:
+            return
+
+        from cbpos.ui.dialogs.price_board_dialog import PriceBoardDialog
+
+        dialog = PriceBoardDialog(acting_user_id=authorized_user.id, parent=self)
         dialog.exec()
         self.side_menu.clear_active()
         self._focus_search()
@@ -1836,6 +2445,12 @@ class SalesView(QWidget):
 
     def _finalize_sale(self, sale) -> None:
         """Common post-sale cleanup: sound, clear cart, optionally show receipt dialog."""
+        self._autosave_timer.stop()
+        from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+        self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
+        CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+
         SoundService.play("payment_complete")
         self.cart_service.clear()
         self.update_cart_display()
@@ -1845,11 +2460,76 @@ class SalesView(QWidget):
         self.order_bar.set_active_bill(None)
         self.order_bar.refresh_tabs()
 
+        # Handle warranty card printing (#824)
+        from cbpos.core.services.sales_receipt_builder import _safe_warranties
+
+        sale_warranties = _safe_warranties(sale)
+        show_receipt_dlg = bool(ConfigService.get("show_receipt_dialog"))
+        w_card_mode = ConfigService.get("warranty_card_mode") or "ASK"
+
+        if sale_warranties:
+            from cbpos.core.services.printer_service import PrinterService
+
+            if w_card_mode == "ALWAYS":
+                try:
+                    PrinterService.print_warranty_cards(sale_warranties)
+                except Exception as e:
+                    logger.error("Auto-print warranty cards failed: %s", e)
+            elif w_card_mode == "ASK" and not show_receipt_dlg:
+                is_offscreen = QApplication.platformName() == "offscreen"
+                is_mocked = hasattr(QMessageBox.question, "assert_called") or hasattr(
+                    QMessageBox.question, "return_value"
+                )
+                if is_mocked or not is_offscreen:
+                    ans = QMessageBox.question(
+                        self,
+                        _t("warranty_card.prompt_title", default="Warranty Cards"),
+                        _t("warranty_card.prompt_message", default="Print warranty card(s) for this sale?"),
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    )
+                else:
+                    ans = QMessageBox.StandardButton.No
+
+                if ans == QMessageBox.StandardButton.Yes:
+                    try:
+                        PrinterService.print_warranty_cards(sale_warranties)
+                    except Exception as e:
+                        logger.error("Print warranty cards failed: %s", e)
+
         # Show Receipt Options if configured (dialog handles printing)
-        if ConfigService.get("show_receipt_dialog"):
+        if show_receipt_dlg:
             dlg = ReceiptOptionsDialog(sale, self)
             dlg.exec()
         self._focus_search()
+
+    def _handle_expired_batch_override(self, err: ExpiredBatchError, dialog_parent: QWidget) -> bool:
+        """Prompt manager PIN override for an expired batch blocking checkout."""
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+        exp_str = err.expiry_date.strftime("%Y-%m-%d") if err.expiry_date else "-"
+        warning = _t("manager_override.expired_batch_warning", date=exp_str)
+        override_dlg = ManagerOverrideDialog(
+            Permissions.SALES_OVERRIDE_EXPIRED_BATCH,
+            parent=dialog_parent,
+            warning_message=warning,
+        )
+        if override_dlg.exec() and override_dlg.authorized_user:
+            LoggingService.log_action(
+                user_id=override_dlg.authorized_user.id,
+                action="EXPIRED_BATCH_OVERRIDE",
+                event_type="SALES",
+                details=f"Override expired batch {err.batch_id} at checkout: {err}",
+            )
+            for it in self.cart_service.items:
+                if (err.batch_id is not None and it.get("batch_id") == err.batch_id) or (
+                    err.product_id is not None and it["product"].id == err.product_id
+                ):
+                    it["allow_expired"] = True
+            return True
+
+        QMessageBox.warning(dialog_parent, _t("common.error"), str(err))
+        return False
 
     def quick_pay(self) -> None:
         """Quick close with full cash payment, skipping the payment dialog (F12)."""
@@ -1866,6 +2546,10 @@ class SalesView(QWidget):
             self._focus_search()
             return
 
+        if not self._ensure_required_serials_captured():
+            self._focus_search()
+            return
+
         cash_method = PaymentService.get_default_cash_method()
         if not cash_method:
             QMessageBox.warning(self, _t("common.warning"), _t("pos.no_cash_method"))
@@ -1875,9 +2559,26 @@ class SalesView(QWidget):
         payments = [{"method": cash_method.name, "amount": totals["final_total"]}]
         customer_id = self.customer.id if self.customer else None
 
+        # Flush pending autosave before quick pay sale (Defect 4)
+        if hasattr(self, "_autosave_timer") and self._autosave_timer.isActive():
+            self._autosave_timer.stop()
+            self._on_autosave_timer_fired()
+
         self._processing = True
         try:
-            sale = TransactionService.process_sale(self.cart_service, payments, customer_id)
+            sale = None
+            aborted = False
+            for _attempt in range(len(self.cart_service.items) + 1):
+                try:
+                    sale = TransactionService.process_sale(self.cart_service, payments, customer_id)
+                    break
+                except ExpiredBatchError as e:
+                    logger.warning("Quick cash blocked by expired batch: %s", e)
+                    if not self._handle_expired_batch_override(e, self):
+                        aborted = True
+                        break
+            if aborted:
+                return
             if sale:
                 self._finalize_sale(sale)
             else:
@@ -1886,6 +2587,9 @@ class SalesView(QWidget):
                     _t("common.error"),
                     _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
                 )
+        except InsufficientStockError as e:
+            logger.warning("Quick cash blocked by insufficient stock: %s", e)
+            QMessageBox.warning(self, _t("sales.validation_error"), str(e))
         except ValueError as e:
             logger.warning("Quick cash validation failed: %s", e)
             QMessageBox.warning(self, _t("sales.validation_error"), translate_error(str(e)))

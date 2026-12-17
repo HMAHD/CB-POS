@@ -307,6 +307,7 @@ class TaxInvoiceService:
                 session.query(Sale)
                 .options(
                     joinedload(Sale.items).joinedload(SaleItem.product),
+                    joinedload(Sale.items).joinedload(SaleItem.batch),
                     joinedload(Sale.payments),
                 )
                 .filter_by(id=sale_id)
@@ -433,6 +434,16 @@ class TaxInvoiceService:
                 p_name = getattr(product, "name_en", None) or getattr(product, "name", None) or ""
             if not p_name:
                 p_name = f"Item {item.product_id}"
+
+            batch_obj = getattr(item, "batch", None) if getattr(item, "batch_id", None) else None
+            if batch_obj is not None:
+                b_parts = []
+                if getattr(batch_obj, "batch_no", None):
+                    b_parts.append(f"Batch: {batch_obj.batch_no}")
+                if getattr(batch_obj, "expiry_date", None):
+                    b_parts.append(f"Exp: {batch_obj.expiry_date.strftime('%Y-%m-%d')}")
+                if b_parts:
+                    p_name = f"{p_name} ({', '.join(b_parts)})"[:255]
 
             sku = getattr(product, "sku", None) if product else None
 
@@ -600,9 +611,14 @@ class TaxInvoiceService:
 
         db = Database()
         with db.get_session() as session:
+            from cbpos.core.models import Sale
+
             inv = (
                 session.query(TaxInvoice)
-                .options(joinedload(TaxInvoice.lines))
+                .options(
+                    joinedload(TaxInvoice.lines),
+                    joinedload(TaxInvoice.sale).joinedload(Sale.warranties),
+                )
                 .filter_by(id=invoice_id)
                 .with_for_update()
                 .first()

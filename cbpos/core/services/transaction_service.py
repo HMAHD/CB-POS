@@ -28,6 +28,7 @@ from cbpos.core.models import (
     VoidReason,
 )
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.batch_service import BatchService
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_credit_service import CustomerCreditService
@@ -144,20 +145,23 @@ class TransactionService:
         Raises:
             ValueError: If a product or component is missing, or stock is short.
         """
-        if ConfigService.get("allow_negative_stock"):
-            return
-
         parent_ids = [item["product"].id for item in cart_items]
         child_ids = [c.child_product_id for comps in composite_map.values() for c in comps]
 
-        # Fetch ALL involved Products (Parents + Children) in one query
+        # Fetch ALL involved Products (Parents + Children) in deterministic ascending order
+        # BEFORE checking allow_negative_stock so Product -> ProductBatch lock ordering matches PurchaseService.
+        sorted_pids = sorted(set(parent_ids) | set(child_ids))
         all_products = (
             session.query(Product)
-            .filter(Product.id.in_(set(parent_ids) | set(child_ids)))
-            .with_for_update()  # Lock rows for stock check
+            .filter(Product.id.in_(sorted_pids))
+            .order_by(Product.id.asc())
+            .with_for_update()  # Lock rows for stock check in ascending order
             .all()
         )
         product_map = {p.id: p for p in all_products}
+
+        if ConfigService.get("allow_negative_stock"):
+            return
 
         for item in cart_items:
             product_id = item["product"].id
@@ -283,6 +287,7 @@ class TransactionService:
         movement_type: str,
         document_id: int,
         user_id: int,
+        batch_id: int | None = None,
     ) -> None:
         """Record one line's stock movement, exploding a composite into its components.
 
@@ -298,9 +303,13 @@ class TransactionService:
             movement_type: StockMovement type -- "SALE", "VOID" or "RETURN".
             document_id: The sale/refund/voided document the movement belongs to.
             user_id: User the movement is recorded against.
+            batch_id: Optional batch ID for batch-tracked products (#926).
         """
         components = composite_map.get(product_id, [])
         if not components:
+            if batch_id is None:
+                batch_id = BatchService.resolve_fallback_batch_id(product_id, session)
+
             StockService.record_movement(
                 product_id=product_id,
                 qty_change=qty_change,
@@ -308,10 +317,25 @@ class TransactionService:
                 document_id=document_id,
                 user_id=user_id,
                 session=session,
+                batch_id=batch_id,
             )
             return
 
         for comp in components:
+            child_batch_id = None
+            child_prod = session.get(Product, comp.child_product_id)
+            if child_prod and getattr(child_prod, "tracks_batches", False):
+                from cbpos.core.models import ProductBatch
+
+                fallback_b = (
+                    session.query(ProductBatch)
+                    .filter(ProductBatch.product_id == comp.child_product_id, ProductBatch.is_active.is_(True))
+                    .order_by(ProductBatch.received_at.desc(), ProductBatch.id.desc())
+                    .first()
+                )
+                if fallback_b is not None:
+                    child_batch_id = fallback_b.id
+
             StockService.record_movement(
                 product_id=comp.child_product_id,
                 qty_change=comp.qty * qty_change,
@@ -319,6 +343,7 @@ class TransactionService:
                 document_id=document_id,
                 user_id=user_id,
                 session=session,
+                batch_id=child_batch_id,
             )
 
     @staticmethod
@@ -441,6 +466,8 @@ class TransactionService:
     ) -> list[SaleItem]:
         """Add a SaleItem per cart line and take its stock out (components for a composite).
 
+        Handles batch tracking, FEFO splitting, and per-batch deduction (#926).
+
         Args:
             session: The open session the sale is being written in.
             sale: The flushed sale (id and cashier set).
@@ -450,7 +477,10 @@ class TransactionService:
         Returns:
             list[SaleItem]: The created sale items.
         """
+        from cbpos.core.services.batch_service import BatchService
+
         written_items: list[SaleItem] = []
+        line_map: dict[str, SaleItem] = {}
         for item in cart_items:
             product = item["product"]
             qty = item["qty"]
@@ -459,26 +489,187 @@ class TransactionService:
             unit_cost = round_money(cost) if cost is not None else Decimal("0.00")
             vat_exempt = bool(item.get("vat_exempt", item.get("tax_exempt", False)))
             sscl_exempt = bool(item.get("sscl_exempt", False))
+            explicit_batch_id = item.get("batch_id")
+            allow_expired = item.get("allow_expired", False)
+            serials = item.get("serials", [])
+            cov_line_id = item.get("covered_line_id")
 
-            sale_item = SaleItem(
-                sale=sale,
-                sale_id=sale.id,
-                product_id=product.id,
-                qty=qty,
-                unit_price=item["unit_price"],
-                original_price=item["original_price"],
-                subtotal=item["total"],
-                vat_exempt=vat_exempt,
-                sscl_exempt=sscl_exempt,
-                unit_cost=unit_cost,
-                notes=item.get("note") or None,
-            )
-            # In-memory warranties initialization to avoid N+1 query
-            sale_item.warranties = []
-            session.add(sale_item)
-            written_items.append(sale_item)
+            if explicit_batch_id is not None:
+                # Explicit batch chosen by cashier (via BatchPicker)
+                batch = BatchService.validate_batch_allocation(
+                    product.id, explicit_batch_id, qty, allow_expired=allow_expired, session=session
+                )
+                sale_item = SaleItem(
+                    sale=sale,
+                    sale_id=sale.id,
+                    product_id=product.id,
+                    qty=qty,
+                    unit_price=item["unit_price"],
+                    original_price=item["original_price"],
+                    discount_type=item.get("discount_type", "NONE"),
+                    discount_value=item.get("discount_value", Decimal("0.00")),
+                    is_manual_price=item.get("is_manual_price", False),
+                    subtotal=item["total"],
+                    vat_exempt=vat_exempt,
+                    sscl_exempt=sscl_exempt,
+                    unit_cost=unit_cost,
+                    notes=item.get("note") or None,
+                    batch_id=batch.id,
+                )
+                sale_item.warranties = []
+                sale_item._cart_serials = serials
+                sale_item._covered_line_id = cov_line_id
+                line_id = item.get("line_id")
+                if line_id:
+                    line_map[line_id] = sale_item
+                session.add(sale_item)
+                written_items.append(sale_item)
+                TransactionService._move_stock(
+                    session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id, batch_id=batch.id
+                )
+            elif getattr(product, "tracks_batches", False):
+                # Automated FEFO allocation
+                allow_neg = bool(ConfigService.get("allow_negative_stock"))
+                allocations = BatchService.allocate_fefo_stock(
+                    product.id,
+                    qty,
+                    allow_negative_stock=allow_neg,
+                    allow_expired=bool(item.get("allow_expired", False)),
+                    session=session,
+                )
+                if len(allocations) <= 1:
+                    alloc_batch_id = allocations[0][0].id if allocations else None
+                    sale_item = SaleItem(
+                        sale=sale,
+                        sale_id=sale.id,
+                        product_id=product.id,
+                        qty=qty,
+                        unit_price=item["unit_price"],
+                        original_price=item["original_price"],
+                        discount_type=item.get("discount_type", "NONE"),
+                        discount_value=item.get("discount_value", Decimal("0.00")),
+                        is_manual_price=item.get("is_manual_price", False),
+                        subtotal=item["total"],
+                        vat_exempt=vat_exempt,
+                        sscl_exempt=sscl_exempt,
+                        unit_cost=unit_cost,
+                        notes=item.get("note") or None,
+                        batch_id=alloc_batch_id,
+                    )
+                    sale_item.warranties = []
+                    sale_item._cart_serials = serials
+                    sale_item._covered_line_id = cov_line_id
+                    line_id = item.get("line_id")
+                    if line_id:
+                        line_map[line_id] = sale_item
+                    session.add(sale_item)
+                    written_items.append(sale_item)
+                    TransactionService._move_stock(
+                        session,
+                        composite_map,
+                        product.id,
+                        -qty,
+                        "SALE",
+                        sale.id,
+                        sale.user_id,
+                        batch_id=alloc_batch_id,
+                    )
+                else:
+                    # Line split across batches
+                    orig_subtotal = item["total"]
+                    accum_subtotal = Decimal("0.00")
+                    disc_type = item.get("discount_type", "NONE")
+                    disc_val = item.get("discount_value", Decimal("0.00"))
+                    accum_disc = Decimal("0.00")
+                    serial_offset = 0
 
-            TransactionService._move_stock(session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id)
+                    for idx_alloc, (alloc_b, alloc_q) in enumerate(allocations):
+                        if idx_alloc == len(allocations) - 1:
+                            line_subtotal = orig_subtotal - accum_subtotal
+                            line_disc_val = (disc_val - accum_disc) if disc_type == "FIXED" else disc_val
+                        else:
+                            ratio = alloc_q / qty
+                            line_subtotal = round_money(orig_subtotal * ratio)
+                            accum_subtotal += line_subtotal
+                            if disc_type == "FIXED":
+                                line_disc_val = round_money(disc_val * ratio)
+                                accum_disc += line_disc_val
+                            else:
+                                line_disc_val = disc_val
+
+                        split_item = SaleItem(
+                            sale=sale,
+                            sale_id=sale.id,
+                            product_id=product.id,
+                            qty=alloc_q,
+                            unit_price=item["unit_price"],
+                            original_price=item["original_price"],
+                            discount_type=disc_type,
+                            discount_value=line_disc_val,
+                            is_manual_price=item.get("is_manual_price", False),
+                            subtotal=line_subtotal,
+                            vat_exempt=vat_exempt,
+                            sscl_exempt=sscl_exempt,
+                            unit_cost=unit_cost,
+                            notes=item.get("note") or None,
+                            batch_id=alloc_b.id,
+                        )
+                        split_item.warranties = []
+                        int_q = int(alloc_q)
+                        split_item._cart_serials = serials[serial_offset : serial_offset + int_q] if serials else []
+                        serial_offset += int_q
+                        split_item._covered_line_id = cov_line_id
+                        session.add(split_item)
+                        written_items.append(split_item)
+                        TransactionService._move_stock(
+                            session,
+                            composite_map,
+                            product.id,
+                            -alloc_q,
+                            "SALE",
+                            sale.id,
+                            sale.user_id,
+                            batch_id=alloc_b.id,
+                        )
+                    line_id = item.get("line_id")
+                    if line_id and written_items:
+                        line_map[line_id] = written_items[-len(allocations)]
+            else:
+                sale_item = SaleItem(
+                    sale=sale,
+                    sale_id=sale.id,
+                    product_id=product.id,
+                    qty=qty,
+                    unit_price=item["unit_price"],
+                    original_price=item["original_price"],
+                    discount_type=item.get("discount_type", "NONE"),
+                    discount_value=item.get("discount_value", Decimal("0.00")),
+                    is_manual_price=item.get("is_manual_price", False),
+                    subtotal=item["total"],
+                    vat_exempt=vat_exempt,
+                    sscl_exempt=sscl_exempt,
+                    unit_cost=unit_cost,
+                    notes=item.get("note") or None,
+                    batch_id=None,
+                )
+                sale_item.warranties = []
+                sale_item._cart_serials = serials
+                sale_item._covered_line_id = cov_line_id
+                line_id = item.get("line_id")
+                if line_id:
+                    line_map[line_id] = sale_item
+                session.add(sale_item)
+                written_items.append(sale_item)
+                TransactionService._move_stock(
+                    session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id, batch_id=None
+                )
+
+        # Wire covered_item relationships
+        for sale_item in written_items:
+            cov_id = getattr(sale_item, "_covered_line_id", None)
+            if cov_id and cov_id in line_map:
+                sale_item.covered_item = line_map[cov_id]
+
         return written_items
 
     @staticmethod
@@ -496,9 +687,11 @@ class TransactionService:
         """
         _ = sale.customer
         _ = sale.user
+        _ = sale.warranties
         for item in sale.items:
             _ = item.product
             _ = item.warranties
+            _ = item.batch
 
     @staticmethod
     def _normalise_payments(
@@ -619,23 +812,59 @@ class TransactionService:
             )
             TransactionService._check_stock(session, cart_items, composite_map)
 
-            # Batched warranty policy resolution and whole-unit validation (#822)
+            # Batched warranty policy resolution, whole-unit and serial validation (#822, #823)
             from cbpos.core.services.warranty_service import WarrantyService
 
             policy_map: dict[int, Any] = {}
             if WarrantyService.is_enabled(session=session):
                 cart_pids = [item["product"].id for item in cart_items]
                 policy_map = WarrantyService.resolve_policies_for_products(session, cart_pids)
+                all_entered_serials: set[str] = set()
+
                 for item in cart_items:
-                    p_id = item["product"].id
-                    if policy_map.get(p_id) is not None:
-                        qty = item["qty"]
+                    prod = item["product"]
+                    p_id = prod.id
+                    has_policy = policy_map.get(p_id) is not None
+                    s_mode = getattr(prod, "serial_mode", "OFF") or "OFF"
+                    qty = item["qty"]
+
+                    if has_policy or s_mode in ("OPTIONAL", "REQUIRED"):
                         if qty <= Decimal("0") or qty % Decimal("1") != Decimal("0"):
                             from cbpos.i18n import _t
 
                             raise ValueError(
                                 _t("errors.warranty_whole_units", default="Warranty items must be sold in whole units")
                             )
+
+                    if s_mode == "REQUIRED":
+                        int_qty = int(qty)
+                        serials = item.get("serials", [])
+                        if len(serials) < int_qty or any(not s or not str(s).strip() for s in serials[:int_qty]):
+                            from cbpos.i18n import _t
+
+                            raise ValueError(
+                                _t(
+                                    "errors.serial_required",
+                                    name=getattr(prod, "name_en", ""),
+                                    default=f"Serial/IMEI number is required for '{getattr(prod, 'name_en', '')}'",
+                                )
+                            )
+
+                    # Validate cart-wide uniqueness of entered serials
+                    for s in item.get("serials", []):
+                        if s and str(s).strip():
+                            clean_s = str(s).strip().upper()
+                            if clean_s in all_entered_serials:
+                                from cbpos.i18n import _t
+
+                                raise ValueError(
+                                    _t(
+                                        "errors.duplicate_serial_in_cart",
+                                        serial=clean_s,
+                                        default=f"Duplicate serial number '{clean_s}' in cart",
+                                    )
+                                )
+                            all_entered_serials.add(clean_s)
 
             current_user = AuthService.get_current_user()
             if not current_user:
@@ -675,13 +904,23 @@ class TransactionService:
             written_items = TransactionService._write_sale_lines(session, sale, cart_items, composite_map)
             session.flush()
 
-            # 4a. Register per-unit warranties for covered lines (#822)
-            if WarrantyService.is_enabled(session=session) and policy_map:
-                items_with_policies = [
-                    (si, policy_map[si.product_id]) for si in written_items if policy_map.get(si.product_id) is not None
+            # 4a. Register per-unit warranties for covered lines (#822, #823, #829)
+            if WarrantyService.is_enabled(session=session):
+                plan_sale_items = [
+                    si for si in written_items if (getattr(si.product, "is_warranty_plan", False) is True)
                 ]
-                if items_with_policies:
-                    WarrantyService.register_for_sale_in_session(session, sale, items_with_policies)
+                items_with_policies_and_serials = [
+                    (si, policy_map[si.product_id], getattr(si, "_cart_serials", []))
+                    for si in written_items
+                    if policy_map.get(si.product_id) is not None
+                ]
+                if items_with_policies_and_serials or plan_sale_items:
+                    WarrantyService.register_for_sale_in_session(
+                        session,
+                        sale,
+                        items_with_policies_and_serials,
+                        plan_sale_items=plan_sale_items,
+                    )
 
             # 4b. Loyalty redemption deduction (ADR-0002)
             if sale.loyalty_points_redeemed > 0:
@@ -700,6 +939,11 @@ class TransactionService:
                     buyer_details=tax_invoice_details,
                     user_id=cashier_id,
                 )
+
+            # 4e. Atomically purge autosaved cart for this terminal (#932)
+            from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+            CartAutosaveService.delete_autosave_in_session(session, terminal_id)
 
             # 5. Eager-load relationships before session closes (prevents DetachedInstanceError)
             TransactionService._load_receipt_relations(sale)
@@ -780,7 +1024,14 @@ class TransactionService:
                 # Reverse Stock via StockService
                 for item in sale.items:
                     TransactionService._move_stock(
-                        session, composite_map, item.product_id, item.qty, "VOID", sale.id, user_id
+                        session,
+                        composite_map,
+                        item.product_id,
+                        item.qty,
+                        "VOID",
+                        sale.id,
+                        user_id,
+                        batch_id=item.batch_id,
                     )
 
                 # Give back any credit this sale put on the customer's book,

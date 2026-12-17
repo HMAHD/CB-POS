@@ -45,6 +45,8 @@ from cbpos.core.models import (
     SupplierLedgerEntry,
     SupplierPayment,
     Warranty,
+    WarrantyClaim,
+    WarrantyClaimEvent,
 )
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.sync_change_tracking import SKIP_CHANGE_TRACKING
@@ -87,6 +89,7 @@ _FLAT_PUSH_TABLES: tuple[tuple[str, type], ...] = (
 _PUSHED_CHILDREN: dict[type, tuple[str, ...]] = {
     Sale: ("items", "payments"),
     Purchase: ("items",),
+    WarrantyClaim: ("events",),
 }
 
 
@@ -196,9 +199,12 @@ def _fingerprint(obj: Any) -> str:
     row = model_to_dict(obj)
     row.pop("synced", None)
     for relationship in _PUSHED_CHILDREN.get(type(obj), ()):
-        row[relationship] = sorted(
-            (model_to_dict(child) for child in getattr(obj, relationship)), key=lambda c: c.get("id") or 0
-        )
+        children = []
+        for child in getattr(obj, relationship):
+            c_dict = model_to_dict(child)
+            c_dict.pop("synced", None)
+            children.append(c_dict)
+        row[relationship] = sorted(children, key=lambda c: c.get("id") or 0)
     return sync_json_dumps(row)
 
 
@@ -787,6 +793,34 @@ class SyncClient(QThread):
                 payload["purchases"] = purchases
                 payload["purchase_items"] = p_items
 
+            # Find unsynced warranty claims (with events)
+            unsynced_claims = session.query(WarrantyClaim).filter_by(synced=False).all()
+            if unsynced_claims:
+                c_docs = []
+                claims = []
+                c_events = []
+                for claim in unsynced_claims:
+                    c_docs.append(self._document_row(claim))
+                    claims.append(model_to_dict(claim))
+                    for evt in claim.events:
+                        c_events.append(model_to_dict(evt))
+                        fingerprints[("warranty_claim_events", evt.id)] = _fingerprint(evt)
+                    fingerprints[("warranty_claims", claim.id)] = _fingerprint(claim)
+                payload.setdefault("documents", []).extend(c_docs)
+                payload["warranty_claims"] = claims
+                if c_events:
+                    payload["warranty_claim_events"] = c_events
+
+            # Any remaining unsynced warranty claim events whose claim was already synced
+            unsynced_events = session.query(WarrantyClaimEvent).filter_by(synced=False).all()
+            if unsynced_events:
+                existing_evts = payload.setdefault("warranty_claim_events", [])
+                existing_evt_ids = {e["id"] for e in existing_evts}
+                for evt in unsynced_events:
+                    if evt.id not in existing_evt_ids:
+                        existing_evts.append(model_to_dict(evt))
+                        fingerprints[("warranty_claim_events", evt.id)] = _fingerprint(evt)
+
             for table_name, model_class in _FLAT_PUSH_TABLES:
                 query = session.query(model_class).filter_by(synced=False)
                 if table_name == "audit_logs":
@@ -921,6 +955,7 @@ class SyncClient(QThread):
         held_back = 0
         has_errors = False
         roles_modified = False
+        flags_modified = False
         try:
             with db.get_session() as session:
                 session.info[SKIP_CHANGE_TRACKING] = True
@@ -947,6 +982,8 @@ class SyncClient(QThread):
                                     with session.begin_nested():
                                         session.delete(row)
                                         session.flush()
+                                        if table_name == "feature_flags":
+                                            flags_modified = True
                                 except Exception as e:
                                     logger.warning(
                                         "Full replace: could not hard-delete %s[%s]: %s",
@@ -981,6 +1018,8 @@ class SyncClient(QThread):
                             with session.begin_nested():
                                 session.delete(row)
                                 session.flush()
+                                if table_name == "feature_flags":
+                                    flags_modified = True
                         except Exception as e:
                             logger.warning(
                                 "Could not hard-delete %s[%s] (referenced by local sales): %s",
@@ -1026,6 +1065,8 @@ class SyncClient(QThread):
                         perm_codes = None
                         if table_name == "roles":
                             perm_codes = record_data.get("permission_codes")
+                        if table_name == "feature_flags":
+                            flags_modified = True
                         if version_key:
                             record_data.pop(version_key, None)
                         try:
@@ -1061,11 +1102,43 @@ class SyncClient(QThread):
                     ):
                         _set_local_balance(session, balance, owner_id, main_value)
 
+                if (
+                    flags_modified
+                    and "feature_flags" in existing_tables
+                    and "suspended_transactions" in existing_tables
+                ):
+                    from cbpos.core.constants.features import Features
+                    from cbpos.core.models import FeatureFlag
+                    from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+                    flag_row = (
+                        session.query(FeatureFlag).filter(FeatureFlag.name == Features.POWER_CUT_AUTOSAVE).first()
+                    )
+                    # When power_cut_autosave is disabled centrally or deleted, tombstone all local autosaves (Defect 5)
+                    if not flag_row or not flag_row.enabled:
+                        CartAutosaveService.delete_all_autosaves_in_session(session)
+
         except Exception as e:
             logger.error("Error applying catalog update: %s", e)
             self._error_code = "catalog_apply_failed"
             self._set_state(self.STATE_ERROR)
             return -1
+
+        # Transaction committed! Invalidate feature flags and emit roles_changed
+        # regardless of errors on individual records or held-back items (P1 Defect 3).
+        if flags_modified:
+            try:
+                from cbpos.core.services.feature_flags import FeatureFlags
+
+                FeatureFlags.invalidate_cache()
+            except Exception as ex:
+                logger.debug("Failed to invalidate feature flags cache: %s", ex)
+
+        if roles_modified:
+            try:
+                self.roles_changed.emit()
+            except Exception as ex:
+                logger.debug("Failed to emit roles_changed: %s", ex)
 
         if held_back or has_errors:
             if has_errors:
@@ -1076,8 +1149,6 @@ class SyncClient(QThread):
                 logger.info("Held back %d pulled customer(s) until this till's new customers are pushed", held_back)
         else:
             self._last_catalog_sync = server_timestamp
-            if roles_modified:
-                self.roles_changed.emit()
         logger.info("Pulled %d catalog records", records_applied)
         return records_applied
 

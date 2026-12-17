@@ -245,6 +245,12 @@ class RefundDialog(QDialog):
         give_back_box.addWidget(self.btn_change_tender)
         preview_layout.addLayout(give_back_box)
 
+        self.lbl_plan_suggestion = QLabel()
+        self.lbl_plan_suggestion.setProperty("class", "info-note")
+        self.lbl_plan_suggestion.setWordWrap(True)
+        self.lbl_plan_suggestion.hide()
+        preview_layout.addWidget(self.lbl_plan_suggestion)
+
         layout.addWidget(self.preview_group)
 
         # 6. Overall Reason Input
@@ -486,6 +492,34 @@ class RefundDialog(QDialog):
         if not self.found_sale:
             return
 
+        # Check for unselected linked extended plans to suggest
+        suggested_plans = []
+        for i, sb in enumerate(self._spinboxes):
+            if sb is not None and sb.value() > 0:
+                line = self._refundable_lines[i]
+                for j, other in enumerate(self._refundable_lines):
+                    if getattr(other, "covered_item_id", None) == line.sale_item_id and other.remaining_qty > Decimal(
+                        "0"
+                    ):
+                        other_sb = self._spinboxes[j]
+                        if other_sb is not None and other_sb.value() == 0:
+                            suggested_plans.append(
+                                f"{other.product_name} ({_t('cart.covers', default='covers')} {line.product_name})"
+                            )
+
+        if hasattr(self, "lbl_plan_suggestion"):
+            if suggested_plans:
+                self.lbl_plan_suggestion.setText(
+                    _t(
+                        "refund.suggest_plan_refund",
+                        plans=", ".join(suggested_plans),
+                        default=f"Note: Linked extended warranty plan available: {', '.join(suggested_plans)}. Adjust its return quantity if you wish to include it.",
+                    )
+                )
+                self.lbl_plan_suggestion.show()
+            else:
+                self.lbl_plan_suggestion.hide()
+
         requests = self._collect_requests()
         if not requests:
             self._current_preview = None
@@ -593,6 +627,36 @@ class RefundDialog(QDialog):
         if not requests:
             QMessageBox.warning(self, _t("common.warning"), _t("refund.fully_refunded"))
             return
+
+        # Check if any requested lines require serial selection (#823, #824)
+        from cbpos.core.services.warranty_service import WarrantyService
+        from cbpos.ui.dialogs.serial_refund_selection_dialog import SerialRefundSelectionDialog
+
+        for req in requests:
+            active_serials = WarrantyService.get_active_serials_for_sale_item(req.sale_item_id)
+            if active_serials:
+                int_qty = int(req.qty)
+                if int_qty >= len(active_serials):
+                    req.selected_serials = list(active_serials[:int_qty])
+                else:
+                    # Partial refund of serialized units -> prompt cashier to choose
+                    prod_name = ""
+                    for itm in getattr(self.found_sale, "items", []):
+                        if itm.id == req.sale_item_id and itm.product:
+                            from cbpos.core.services.product_service import ProductService
+
+                            prod_name = ProductService.display_name(itm.product)
+                            break
+
+                    dlg = SerialRefundSelectionDialog(
+                        product_name=prod_name or _t("common.item"),
+                        active_serials=active_serials,
+                        required_count=int_qty,
+                        parent=self,
+                    )
+                    if dlg.exec() != QDialog.DialogCode.Accepted:
+                        return
+                    req.selected_serials = dlg.get_selected_serials()
 
         # Confirmation question
         doc_number = self.found_sale.document_number

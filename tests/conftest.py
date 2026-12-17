@@ -92,6 +92,48 @@ def _restore_app_wide_qt_state(request):
     ThemeService.current_theme = theme
 
 
+@pytest.fixture(autouse=True)
+def _restore_config_service_settings():
+    """Ensure ConfigService memory and disk state never leak across tests (#821, #825, #826)."""
+    from cbpos.core.services.config_service import ConfigService
+
+    if not ConfigService._settings:
+        ConfigService.load()
+
+    saved_settings = ConfigService._settings.copy()
+    saved_frozen = ConfigService._frozen
+    saved_undecryptable = set(ConfigService._undecryptable_keys)
+    saved_recovery = ConfigService._recovery_reason
+    saved_corrupt = ConfigService._corrupt_filename
+    saved_rename_failed = ConfigService._rename_failed
+    saved_defaults_failure = ConfigService._loaded_from_defaults_after_failure
+    saved_file = ConfigService.SETTINGS_FILE
+
+    yield
+
+    mutated = (
+        ConfigService._settings != saved_settings
+        or ConfigService._frozen != saved_frozen
+        or ConfigService._undecryptable_keys != saved_undecryptable
+        or saved_file != ConfigService.SETTINGS_FILE
+    )
+
+    ConfigService._settings = saved_settings
+    ConfigService._frozen = saved_frozen
+    ConfigService._undecryptable_keys = saved_undecryptable
+    ConfigService._recovery_reason = saved_recovery
+    ConfigService._corrupt_filename = saved_corrupt
+    ConfigService._rename_failed = saved_rename_failed
+    ConfigService._loaded_from_defaults_after_failure = saved_defaults_failure
+    ConfigService.SETTINGS_FILE = saved_file
+
+    if mutated and not saved_frozen:
+        try:
+            ConfigService.save()
+        except Exception:
+            pass
+
+
 @pytest.fixture(scope="session")
 def test_engine():
     """
@@ -100,6 +142,9 @@ def test_engine():
     # Reset Database singleton to ensure it uses our config
     Database._instance = None
     db = Database()
+
+    # Ensure all models are loaded before creating tables
+    import cbpos.core.models  # noqa: F401
 
     # Create tables
     Base.metadata.create_all(bind=db.engine)
@@ -136,16 +181,21 @@ def _autocomplete_preload_runs_inline():
     test_dashboard_periodic_date_bounds.py.
     """
     from cbpos.core.services.scheduler_service import AutoReportWorker
-    from cbpos.ui.views.dashboard_view import _PeriodicWorker, _YearlyWorker
-    from cbpos.ui.workers import AutocompleteLoadWorker, LabelProductLoaderWorker, SyncTestWorker
+    from cbpos.ui.dialogs.price_board_dialog import PriceBoardLoaderWorker, PriceBoardSaveWorker
+    from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
+    from cbpos.ui.workers import AutocompleteLoadWorker, CartAutosaveWorker, LabelProductLoaderWorker, SyncTestWorker
 
     inline_workers = (
         AutocompleteLoadWorker,
         _YearlyWorker,
         _PeriodicWorker,
+        _WarrantyTileWorker,
         SyncTestWorker,
         AutoReportWorker,
         LabelProductLoaderWorker,
+        CartAutosaveWorker,
+        PriceBoardLoaderWorker,
+        PriceBoardSaveWorker,
     )
     for worker_cls in inline_workers:
         worker_cls.start = worker_cls.run
@@ -277,10 +327,10 @@ def _collect_garbage_after_each_test(request):
 
 
 def _drain_qt_after_test() -> None:
-    """Break widget reference cycles, stop PrintWorker, and wait out running QThreads."""
+    """Break widget reference cycles, stop active timers, stop PrintWorker, and wait out running QThreads."""
     gc.collect()
 
-    from PyQt6.QtCore import QThread
+    from PyQt6.QtCore import QThread, QTimer
 
     from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 
@@ -288,7 +338,9 @@ def _drain_qt_after_test() -> None:
 
     for obj in gc.get_objects():
         try:
-            if isinstance(obj, QThread) and obj.isRunning():
+            if isinstance(obj, QTimer) and obj.isActive():
+                obj.stop()
+            elif isinstance(obj, QThread) and obj.isRunning():
                 obj.wait(2000)
         except RuntimeError:
             # The Python wrapper is still gc-tracked but its underlying

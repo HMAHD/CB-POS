@@ -157,11 +157,12 @@ class DatabaseSetupService:
                         raise DatabaseUnavailableError("unreadable", str(e)) from e
 
     @classmethod
-    def create_empty_database(cls, admin_pin: str | None = None) -> None:
+    def create_empty_database(cls, admin_pin: str | None = None, shop_type: str | None = None) -> None:
         """Create tables with only the minimum data needed to log in.
 
         Creates: permissions, roles (Admin/Manager/Cashier), default admin
-        user (with admin_pin or 1234), void reasons, payment methods, and units.
+        user (with admin_pin or 1234), void reasons, payment methods, units,
+        warranty templates, and applies the selected shop-type preset (#942).
         """
         import cbpos.core.models  # noqa: F401 — ensure all models are imported
 
@@ -227,6 +228,7 @@ class DatabaseSetupService:
             cashier_role.permissions.append(perm_map[Permissions.CASH_OPEN_DRAWER])
             cashier_role.permissions.append(perm_map[Permissions.SALES_REPRINT])
             cashier_role.permissions.append(perm_map[Permissions.WARRANTY_VIEW])
+            cashier_role.permissions.append(perm_map[Permissions.WARRANTY_CLAIM_CREATE])
 
             session.add_all([admin_role, manager_role, cashier_role])
             session.flush()
@@ -328,8 +330,34 @@ class DatabaseSetupService:
                     is_active=False,
                     is_template=True,
                 ),
+                WarrantyPolicy(
+                    name="1 year extended warranty",
+                    name_si="වසර 1ක දීර්ඝ කළ වගකීම",
+                    name_ta="1 வருட நீட்டிக்கப்பட்ட உத்தரவாதம்",
+                    warranty_type="EXTENDED",
+                    duration=1,
+                    duration_unit="YEARS",
+                    remedy="REPAIR_OR_REPLACE",
+                    extended_starts="AFTER_BASE",
+                    provider_name=None,
+                    supplier_cover_months=0,
+                    is_active=False,
+                    is_template=True,
+                ),
             ]
             session.add_all(templates)
+            session.flush()
+
+            # 8. Shop-type preset application (#942, Decision D34/D35)
+            from cbpos.core.constants.features import ShopTypes
+            from cbpos.core.services.feature_flags import FeatureFlags
+
+            effective_shop_type = shop_type or ShopTypes.OTHER
+            FeatureFlags.apply_preset(
+                effective_shop_type,
+                acting_user_id=admin.id,
+                session=session,
+            )
 
         # Stamp the alembic version so future migrations apply correctly
         cls.stamp_alembic_head()

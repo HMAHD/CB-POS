@@ -112,7 +112,12 @@ class InventoryService:
         warr_actor_id = None
         override = data.get("warranty_override")
         policy_id = data.get("warranty_policy_id")
-        if (override is not None and override != "INHERIT") or policy_id is not None:
+        serial_mode = data.get("serial_mode")
+        if (
+            (override is not None and override != "INHERIT")
+            or policy_id is not None
+            or (serial_mode is not None and str(serial_mode).upper() != "OFF")
+        ):
             from cbpos.core.services.warranty_service import WarrantyService
 
             warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT)
@@ -121,6 +126,8 @@ class InventoryService:
                 policy_id=policy_id,
                 is_weighted=bool(data.get("is_weighted")),
                 session=session,
+                serial_mode=serial_mode,
+                category_id=data.get("category_id"),
             )
 
         product = Product(**data)
@@ -137,6 +144,7 @@ class InventoryService:
                         "product_id": product.id,
                         "override": product.warranty_override,
                         "policy_id": product.warranty_policy_id,
+                        "serial_mode": product.serial_mode,
                     }
                 ),
             )
@@ -156,12 +164,21 @@ class InventoryService:
                 curr = AuthService.get_current_user()
                 uid = curr.id if curr else 1
 
+            batch_id = None
+            if getattr(product, "tracks_batches", False):
+                from cbpos.core.services.batch_service import BatchService
+
+                opening_batch = BatchService.create_synthetic_opening_batch(product, session=session)
+                if opening_batch:
+                    batch_id = opening_batch.id
+
             StockService.record_movement(
                 product_id=product.id,
                 qty_change=opening_stock,
                 movement_type=MovementType.OPENING,
                 user_id=uid,
                 session=session,
+                batch_id=batch_id,
             )
 
         # Handle composite items
@@ -204,16 +221,20 @@ class InventoryService:
             warr_actor_id = None
             override_in_data = "warranty_override" in data
             policy_in_data = "warranty_policy_id" in data
+            serial_in_data = "serial_mode" in data
             new_override = data.get("warranty_override") if override_in_data else product.warranty_override
             new_policy_id = data.get("warranty_policy_id") if policy_in_data else product.warranty_policy_id
+            new_serial_mode = data.get("serial_mode") if serial_in_data else product.serial_mode
 
             override_changed = override_in_data and new_override != product.warranty_override
             policy_changed = policy_in_data and new_policy_id != product.warranty_policy_id
+            serial_changed = serial_in_data and new_serial_mode != product.serial_mode
 
-            if override_changed or policy_changed:
+            if override_changed or policy_changed or serial_changed:
                 effective_override = new_override or "INHERIT"
                 effective_policy_id = new_policy_id
                 effective_weighted = data.get("is_weighted", product.is_weighted)
+                effective_category_id = data.get("category_id", product.category_id)
 
                 from cbpos.core.services.warranty_service import WarrantyService
 
@@ -224,6 +245,8 @@ class InventoryService:
                     is_weighted=bool(effective_weighted),
                     existing_policy_id=product.warranty_policy_id,
                     session=session,
+                    serial_mode=new_serial_mode,
+                    category_id=effective_category_id,
                 )
 
             if data.get("price") is not None:
@@ -233,9 +256,16 @@ class InventoryService:
             # Extract composite items data if present
             components_data = data.pop("components", None)
 
+            tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
+
             for key, value in data.items():
                 if hasattr(product, key):
                     setattr(product, key, value)
+
+            if tracks_batches_enabled:
+                from cbpos.core.services.batch_service import BatchService
+
+                BatchService.create_synthetic_opening_batch(product, session=session)
 
             if components_data is not None:
                 # Clear existing components
@@ -262,6 +292,7 @@ class InventoryService:
                             "product_id": product.id,
                             "override": product.warranty_override,
                             "policy_id": product.warranty_policy_id,
+                            "serial_mode": product.serial_mode,
                         }
                     ),
                 )
@@ -335,8 +366,9 @@ class InventoryService:
         reason: str,
         user_id: int,
         note: str | None = None,
+        batch_id: int | None = None,
     ) -> StockMovement:
-        """Adjust stock quantity via StockService and record in InventoryLog & AuditLog (#794).
+        """Adjust stock quantity via StockService and record in InventoryLog & AuditLog (#794, #926).
 
         Args:
             product_id: The product to adjust.
@@ -344,6 +376,7 @@ class InventoryService:
             reason: Reason code (DAMAGED, EXPIRED, THEFT, FOUND, CORRECTION, OTHER).
             user_id: ID of the user performing the adjustment.
             note: Optional note (mandatory when reason is OTHER).
+            batch_id: Optional ID of the specific ProductBatch being adjusted (#926).
 
         Returns:
             The created StockMovement.
@@ -377,13 +410,17 @@ class InventoryService:
             if product.is_service:
                 raise ValueError("Cannot adjust stock for service products")
 
-            # 3. Record movement via StockService (updates product.stock_qty and enforces negative stock)
+            if getattr(product, "tracks_batches", False) and batch_id is None:
+                raise ValueError(f"Batch selection required for batch-tracked product '{product.name_en}'")
+
+            # 3. Record movement via StockService (updates product.stock_qty, batch.qty_on_hand and enforces negative stock)
             movement = StockService.record_movement(
                 product_id=product.id,
                 qty_change=qty_change,
                 movement_type=MovementType.ADJUSTMENT,
                 user_id=user_id,
                 session=session,
+                batch_id=batch_id,
             )
 
             # 4. Record InventoryLog
@@ -394,6 +431,7 @@ class InventoryService:
                 new_qty=product.stock_qty,
                 reason=log_reason,
                 user_id=user_id,
+                batch_id=batch_id,
             )
             session.add(inv_log)
 

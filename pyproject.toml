@@ -41,9 +41,11 @@ dev = [
     "shibuya>=2026.7.12",
     "sphinx-version-warning>=1.1.2",
     "sphinx-contributors>=0.3.0",
+    "fonttools>=4.50.0",
 ]
 build = [
     "pyinstaller>=6.22.3",
+    "fonttools>=4.50.0",
 ]
 
 [tool.uv]
@@ -144,6 +146,7 @@ line-ending = "auto"
 # test from its folder. Fast loop: pytest -m "domain or guardrails" -n auto
 testpaths = ["tests"]
 addopts = "--strict-markers"
+faulthandler_timeout = 60
 markers = [
     "domain: service behaviour through public interfaces on an in-memory DB (fast, every commit)",
     "guardrails: codebase-wide static rules (fast, every commit)",

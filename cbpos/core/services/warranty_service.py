@@ -19,6 +19,7 @@ from cbpos.core.database import Database
 from cbpos.core.models import (
     AuditLog,
     Category,
+    Customer,
     Product,
     Role,
     Sale,
@@ -30,6 +31,7 @@ from cbpos.core.models import (
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.permission_service import PermissionService
+from cbpos.core.services.warranty_dto import WarrantyDTO
 from cbpos.core.utils.terminal_guard import require_catalog_writable
 
 logger = logging.getLogger(__name__)
@@ -71,23 +73,31 @@ class WarrantyService:
                 user_id = curr.id
 
         if user_id is None:
-            raise PermissionError(f"Permission denied: {perm_code} required (no authenticated actor)")
+            raise PermissionError(
+                f"permission_denied: Permission denied: {perm_code} required (no authenticated actor)"
+            )
 
         if session is not None:
             user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
             if not user or not PermissionService.user_has_permission(user, perm_code):
-                raise PermissionError(f"Permission denied: {perm_code} required")
+                raise PermissionError(f"permission_denied: Permission denied: {perm_code} required")
         else:
             db = Database()
             with db.get_session() as s:
                 user = s.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
                 if not user or not PermissionService.user_has_permission(user, perm_code):
-                    raise PermissionError(f"Permission denied: {perm_code} required")
+                    raise PermissionError(f"permission_denied: Permission denied: {perm_code} required")
         return user_id
 
     @classmethod
     def is_enabled(cls, session: Session | None = None) -> bool:
-        """Return True if warranty functionality is enabled via config or active/user policies."""
+        """Return True if warranty functionality is enabled via feature flags, config or active/user policies."""
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import FeatureFlags
+
+        if FeatureFlags.is_on(Features.WARRANTY):
+            return True
+
         cfg = ConfigService.get("warranty_enabled")
         if cfg is True or str(cfg).lower() in ("true", "1", "yes"):
             return True
@@ -207,7 +217,7 @@ class WarrantyService:
         needed_category_ids = set()
 
         for p in products:
-            if p.is_weighted:
+            if p.is_weighted or (getattr(p, "is_warranty_plan", False) is True):
                 continue
             override = p.warranty_override or "INHERIT"
             if override == "NONE":
@@ -238,7 +248,7 @@ class WarrantyService:
         result: dict[int, WarrantyPolicy | None] = {}
         for pid in unique_ids:
             p = prod_map.get(pid)
-            if not p or p.is_weighted:
+            if not p or p.is_weighted or (getattr(p, "is_warranty_plan", False) is True):
                 result[pid] = None
                 continue
 
@@ -279,21 +289,26 @@ class WarrantyService:
         cls,
         session: Session,
         sale: Sale,
-        sale_items_with_policies: list[tuple[SaleItem, WarrantyPolicy]],
+        sale_items_with_policies: list[
+            tuple[SaleItem, WarrantyPolicy] | tuple[SaleItem, WarrantyPolicy, list[str | None]]
+        ],
         receipt_lang: str | None = None,
+        item_serials: dict[int, list[str | None]] | None = None,
+        plan_sale_items: list[SaleItem] | None = None,
     ) -> list[Warranty]:
         """Create per-unit Warranty rows for sold lines in the current session.
 
         - Validates that qty is an exact integer.
         - Generates codes: <sale.document_number>-01..NN across all warranty units of the sale.
         - Sets unit_index per line (1..int(qty)).
+        - Assigns serial_number per unit in order if provided.
         - Computes start_date = sale.date.date(), end_date = compute_end_date(...).
         - Snapshots terms/exclusions in receipt language (falling back to English).
         - Snapshots customer name and phone.
         - In-memory collection attachment on sale_item.warranties and sale.warranties.
         - Emits an atomic WARRANTY audit log entry.
         """
-        if not sale_items_with_policies:
+        if not sale_items_with_policies and not plan_sale_items:
             return []
 
         # Resolve receipt language
@@ -319,7 +334,18 @@ class WarrantyService:
         created_warranties = []
         global_seq = 0
 
-        for sale_item, policy in sale_items_with_policies:
+        for entry in sale_items_with_policies:
+            if len(entry) == 3:
+                sale_item, policy, line_serials = entry
+            else:
+                sale_item, policy = entry
+                line_serials = None
+
+            if line_serials is None and item_serials and sale_item.id in item_serials:
+                line_serials = item_serials[sale_item.id]
+            if line_serials is None:
+                line_serials = getattr(sale_item, "_serials", None) or getattr(sale_item, "serials", None) or []
+
             qty = sale_item.qty
             if qty <= Decimal("0") or qty % Decimal("1") != Decimal("0"):
                 from cbpos.i18n import _t
@@ -340,6 +366,12 @@ class WarrantyService:
                 global_seq += 1
                 code = f"{sale.document_number}-{global_seq:02d}"
 
+                sn = None
+                if line_serials and unit_idx <= len(line_serials):
+                    raw_sn = line_serials[unit_idx - 1]
+                    if raw_sn and str(raw_sn).strip():
+                        sn = str(raw_sn).strip().upper()
+
                 warranty = Warranty(
                     code=code,
                     unit_index=unit_idx,
@@ -350,6 +382,7 @@ class WarrantyService:
                     policy_id=policy.id,
                     customer_name_snapshot=customer_name,
                     customer_phone_snapshot=customer_phone,
+                    serial_number=sn,
                     warranty_type=policy.warranty_type,
                     duration=policy.duration,
                     duration_unit=policy.duration_unit,
@@ -374,6 +407,107 @@ class WarrantyService:
                     sale_item.warranties = []
                 sale_item.warranties.extend(line_warranties)
 
+        # Flush session so created base warranties receive their IDs
+        if created_warranties:
+            session.flush()
+
+        # Map base warranties by (sale_item_id, unit_index) for chaining
+        base_w_map = {(w.sale_item_id, w.unit_index): w for w in created_warranties if w.warranty_type != "EXTENDED"}
+
+        # Process extended warranty plans
+        if plan_sale_items:
+            for plan_item in plan_sale_items:
+                covered_item = plan_item.covered_item
+                if not covered_item and plan_item.covered_item_id:
+                    covered_item = session.get(SaleItem, plan_item.covered_item_id)
+                if not covered_item:
+                    raise ValueError(f"Plan sale item {plan_item.id} has no covered sale item")
+
+                qty = plan_item.qty
+                if qty <= Decimal("0") or qty % Decimal("1") != Decimal("0"):
+                    from cbpos.i18n import _t
+
+                    raise ValueError(
+                        _t("errors.warranty_whole_units", default="Warranty items must be sold in whole units")
+                    )
+
+                unit_count = int(qty)
+                plan_prod = plan_item.product
+                plan_policy = plan_prod.plan_policy if plan_prod else None
+                if not plan_policy and plan_prod and plan_prod.plan_policy_id:
+                    plan_policy = session.get(WarrantyPolicy, plan_prod.plan_policy_id)
+                if not plan_policy or not plan_policy.is_active:
+                    raise ValueError("Active extended warranty policy required for plan product")
+
+                terms_snapshot = plan_policy.get_terms(lang)
+                exclusions_snapshot = plan_policy.get_exclusions(lang)
+
+                cov_serials = getattr(covered_item, "_serials", None) or getattr(covered_item, "serials", None) or []
+
+                plan_line_warranties = []
+                for unit_idx in range(1, unit_count + 1):
+                    global_seq += 1
+                    code = f"{sale.document_number}-{global_seq:02d}"
+
+                    base_w = base_w_map.get((covered_item.id, unit_idx))
+                    if base_w:
+                        covers_warranty_id = base_w.id
+                        sn = base_w.serial_number
+                        if getattr(plan_policy, "extended_starts", "AFTER_BASE") == "AFTER_BASE":
+                            plan_start = base_w.end_date + timedelta(days=1)
+                        else:
+                            plan_start = start_date
+                    else:
+                        covers_warranty_id = None
+                        sn = None
+                        if cov_serials and unit_idx <= len(cov_serials):
+                            raw_sn = cov_serials[unit_idx - 1]
+                            if raw_sn and str(raw_sn).strip():
+                                sn = str(raw_sn).strip().upper()
+                        plan_start = start_date
+
+                    plan_end = cls.compute_end_date(plan_start, plan_policy.duration, plan_policy.duration_unit)
+
+                    ext_warranty = Warranty(
+                        code=code,
+                        unit_index=unit_idx,
+                        sale_id=sale.id,
+                        sale_item_id=covered_item.id,
+                        plan_sale_item_id=plan_item.id,
+                        covers_warranty_id=covers_warranty_id,
+                        product_id=covered_item.product_id,
+                        customer_id=sale.customer_id,
+                        policy_id=plan_policy.id,
+                        customer_name_snapshot=customer_name,
+                        customer_phone_snapshot=customer_phone,
+                        serial_number=sn,
+                        warranty_type="EXTENDED",
+                        duration=plan_policy.duration,
+                        duration_unit=plan_policy.duration_unit,
+                        remedy=plan_policy.remedy,
+                        provider_name=plan_policy.provider_name,
+                        terms_text=terms_snapshot,
+                        exclusions_text=exclusions_snapshot,
+                        lang=lang,
+                        start_date=plan_start,
+                        end_date=plan_end,
+                        status="ACTIVE",
+                        terminal_id=sale.terminal_id,
+                        synced=False,
+                    )
+                    session.add(ext_warranty)
+                    plan_line_warranties.append(ext_warranty)
+                    created_warranties.append(ext_warranty)
+
+                if hasattr(plan_item, "warranties"):
+                    if plan_item.warranties is None:
+                        plan_item.warranties = []
+                    plan_item.warranties.extend(plan_line_warranties)
+                if hasattr(covered_item, "warranties"):
+                    if covered_item.warranties is None:
+                        covered_item.warranties = []
+                    covered_item.warranties.extend(plan_line_warranties)
+
         # In-memory attachment on sale as well
         if hasattr(sale, "warranties"):
             if sale.warranties is None:
@@ -394,6 +528,34 @@ class WarrantyService:
         return created_warranties
 
     @classmethod
+    def find_active_warranties_by_serials(
+        cls,
+        product_id: int,
+        serials: list[str],
+        session: Session | None = None,
+    ) -> dict[str, str]:
+        """Find active warranties for a product with matching serials.
+
+        Returns mapping of {serial_number: sale_document_number} for advisory warnings.
+        """
+        clean_serials = [str(s).strip().upper() for s in serials if s and str(s).strip()]
+        if not clean_serials:
+            return {}
+
+        with _session_scope(session) as s:
+            stmt = (
+                select(Warranty.serial_number, Sale.document_number)
+                .join(Sale, Sale.id == Warranty.sale_id)
+                .where(
+                    Warranty.product_id == product_id,
+                    Warranty.serial_number.in_(clean_serials),
+                    Warranty.status == "ACTIVE",
+                )
+            )
+            rows = s.execute(stmt).all()
+            return {r[0]: (r[1] or str(r[0])) for r in rows if r[0]}
+
+    @classmethod
     def void_sale_warranties_in_session(
         cls,
         session: Session,
@@ -401,6 +563,20 @@ class WarrantyService:
         actor_id: int,
     ) -> int:
         """Atomically transition all ACTIVE warranties for sale_id to VOID."""
+        from cbpos.core.models.warranty_claim import WarrantyClaim
+
+        # Guard: Fail closed if any warranty on the voided sale has an active claim (#826)
+        active_claims_count = session.scalar(
+            select(func.count(WarrantyClaim.id))
+            .join(Warranty, WarrantyClaim.warranty_id == Warranty.id)
+            .where(
+                Warranty.sale_id == sale_id,
+                WarrantyClaim.claim_status.not_in(["COLLECTED", "REJECTED", "VOID", "CANCELLED"]),
+            )
+        )
+        if active_claims_count:
+            raise ValueError("cannot_void_sale_with_open_claim")
+
         stmt = (
             select(Warranty)
             .where(
@@ -429,27 +605,102 @@ class WarrantyService:
         return len(active_warranties)
 
     @classmethod
+    def get_active_serials_for_sale_item(cls, sale_item_id: int, session: Session | None = None) -> list[str]:
+        """Return list of active serial numbers for a given sale item (#823, #824)."""
+
+        def _get(s: Session) -> list[str]:
+            stmt = (
+                select(Warranty.serial_number)
+                .where(
+                    Warranty.sale_item_id == sale_item_id,
+                    Warranty.status == "ACTIVE",
+                    Warranty.serial_number.is_not(None),
+                )
+                .order_by(Warranty.unit_index.asc())
+            )
+            return [str(sn).strip().upper() for sn in s.scalars(stmt).all() if sn and str(sn).strip()]
+
+        if session is not None:
+            return _get(session)
+        db = Database()
+        with db.get_session() as s:
+            return _get(s)
+
+    @classmethod
     def cancel_units_for_refund_in_session(
         cls,
         session: Session,
         refund_sale: Sale,
         refund_lines: list[tuple[int, Decimal]],  # (sale_item_id, qty)
         actor_id: int,
+        selected_serials: dict[int, list[str]] | None = None,
+        claim_id: int | None = None,
     ) -> list[Warranty]:
-        """Cancel ACTIVE warranties per refunded line item (highest unit_index first)."""
+        """Cancel ACTIVE warranties per refunded line item.
+
+        If selected_serials is provided for a line, cancels exactly those matching active
+        warranties. Otherwise cancels highest unit_index first.
+        """
+        from cbpos.core.models.warranty_claim import WarrantyClaimEvent
+
         cancelled_warranties = []
         now = datetime.now()
+
+        def _check_and_cancel(target_w: Warranty) -> None:
+            active_claims = [
+                c
+                for c in (target_w.claims or [])
+                if c.claim_status not in ("COLLECTED", "REJECTED", "VOID", "CANCELLED")
+            ]
+            if active_claims:
+                matching_claim = next((c for c in active_claims if c.id == claim_id), None)
+                if matching_claim is not None and matching_claim.resolution == "REFUNDED":
+                    from_status = matching_claim.claim_status
+                    matching_claim.claim_status = "COLLECTED"
+                    matching_claim.collected_at = now
+                    matching_claim.resolution_notes = (
+                        (matching_claim.resolution_notes or "")
+                        + f" Refund issued in credit note {refund_sale.document_number}"
+                    ).strip()
+                    matching_claim.synced = False
+                    session.add(
+                        WarrantyClaimEvent(
+                            claim_id=matching_claim.id,
+                            from_status=from_status,
+                            to_status="COLLECTED",
+                            user_id=actor_id,
+                            event_time=now,
+                            notes=f"Refund issued in credit note {refund_sale.document_number}",
+                            synced=False,
+                        )
+                    )
+                else:
+                    raise ValueError("cannot_refund_unit_with_open_claim")
+
+            target_w.status = "CANCELLED"
+            target_w.cancelled_by_sale_id = refund_sale.id
+            target_w.last_modified = now
+            if target_w not in cancelled_warranties:
+                cancelled_warranties.append(target_w)
 
         for sale_item_id, qty in refund_lines:
             if qty <= Decimal("0"):
                 continue
 
-            # Check if this line item has any warranties at all
-            total_warranties = session.scalar(
-                select(func.count(Warranty.id)).where(Warranty.sale_item_id == sale_item_id)
-            )
-            if not total_warranties:
-                # Non-warranty line item, cleanly skip
+            # 1. Check if this is a plan sale item line
+            is_plan_line = (
+                session.scalar(select(func.count(Warranty.id)).where(Warranty.plan_sale_item_id == sale_item_id)) or 0
+            ) > 0
+
+            # 2. Check if this line item has base/covered warranties
+            total_warranties = 0
+            if not is_plan_line:
+                total_warranties = (
+                    session.scalar(select(func.count(Warranty.id)).where(Warranty.sale_item_id == sale_item_id)) or 0
+                )
+
+            if not is_plan_line and not total_warranties:
+                # Non-warranty line item (e.g. weighed produce), cleanly skip
                 continue
 
             if qty % Decimal("1") != Decimal("0"):
@@ -461,28 +712,107 @@ class WarrantyService:
 
             units_to_cancel = int(qty)
 
-            # Query active warranties with row locking, highest unit_index first
+            if is_plan_line:
+                already_cancelled = [w for w in cancelled_warranties if w.plan_sale_item_id == sale_item_id]
+                needed = units_to_cancel - len(already_cancelled)
+                if needed <= 0:
+                    continue
+
+                stmt = (
+                    select(Warranty)
+                    .where(
+                        Warranty.plan_sale_item_id == sale_item_id,
+                        Warranty.status == "ACTIVE",
+                    )
+                    .options(joinedload(Warranty.claims))
+                    .order_by(Warranty.unit_index.desc())
+                    .with_for_update()
+                )
+                active_units = list(session.scalars(stmt).unique().all())
+                if len(active_units) < needed:
+                    raise ValueError(
+                        f"insufficient_active_warranties: {len(active_units)} active warranties available for plan line {sale_item_id}, {needed} requested"
+                    )
+                for w in active_units[:needed]:
+                    _check_and_cancel(w)
+                continue
+
+            # Query active base warranties first
             stmt = (
                 select(Warranty)
                 .where(
                     Warranty.sale_item_id == sale_item_id,
                     Warranty.status == "ACTIVE",
+                    Warranty.plan_sale_item_id.is_(None),
                 )
+                .options(joinedload(Warranty.claims))
                 .order_by(Warranty.unit_index.desc())
                 .with_for_update()
             )
-            active_units = list(session.scalars(stmt).all())
+            active_units = list(session.scalars(stmt).unique().all())
+            if not active_units:
+                # Standalone extended warranties where covered item had no base policy
+                stmt_standalone = (
+                    select(Warranty)
+                    .where(
+                        Warranty.sale_item_id == sale_item_id,
+                        Warranty.status == "ACTIVE",
+                    )
+                    .options(joinedload(Warranty.claims))
+                    .order_by(Warranty.unit_index.desc())
+                    .with_for_update()
+                )
+                active_units = list(session.scalars(stmt_standalone).unique().all())
 
             if len(active_units) < units_to_cancel:
                 raise ValueError(
                     f"insufficient_active_warranties: {len(active_units)} active warranties available for line {sale_item_id}, {units_to_cancel} requested"
                 )
 
-            for w in active_units[:units_to_cancel]:
-                w.status = "CANCELLED"
-                w.cancelled_by_sale_id = refund_sale.id
-                w.last_modified = now
-                cancelled_warranties.append(w)
+            line_serials = (selected_serials or {}).get(sale_item_id)
+            if line_serials is not None:
+                clean_serials = [str(s).strip().upper() for s in line_serials if str(s).strip()]
+                if len(clean_serials) != units_to_cancel:
+                    raise ValueError(
+                        f"refund quantity mismatch: {len(clean_serials)} serials provided for {units_to_cancel} units"
+                    )
+                if len(set(clean_serials)) != len(clean_serials):
+                    raise ValueError("Duplicate serial numbers selected for refund")
+
+                active_by_sn = {
+                    (w.serial_number or "").strip().upper(): w
+                    for w in active_units
+                    if w.serial_number and str(w.serial_number).strip()
+                }
+
+                chosen_units = []
+                for sn in clean_serials:
+                    if sn not in active_by_sn:
+                        raise ValueError(f"Serial '{sn}' is not an active warranty for line {sale_item_id}")
+                    chosen_units.append(active_by_sn[sn])
+                to_cancel = chosen_units
+            else:
+                to_cancel = active_units[:units_to_cancel]
+
+            for w in to_cancel:
+                _check_and_cancel(w)
+
+                # Refunding base unit also cancels any linked extended warranty
+                linked_exts = list(
+                    session.scalars(
+                        select(Warranty)
+                        .where(
+                            Warranty.covers_warranty_id == w.id,
+                            Warranty.status == "ACTIVE",
+                        )
+                        .options(joinedload(Warranty.claims))
+                        .with_for_update()
+                    )
+                    .unique()
+                    .all()
+                )
+                for ext_w in linked_exts:
+                    _check_and_cancel(ext_w)
 
         if cancelled_warranties:
             session.add(
@@ -896,6 +1226,8 @@ class WarrantyService:
         is_weighted: bool = False,
         existing_policy_id: int | None = None,
         session: Session | None = None,
+        serial_mode: str | None = None,
+        category_id: int | None = None,
     ) -> None:
         """Validate product/category warranty assignment rules."""
         clean_override = (override or "INHERIT").strip().upper()
@@ -913,3 +1245,372 @@ class WarrantyService:
                 raise ValueError(f"Warranty policy {policy_id} not found")
             if not pol.is_active:
                 raise ValueError("Cannot assign inactive warranty policy")
+
+        # Serial mode validation and policy coupling (#823)
+        if serial_mode is not None:
+            clean_serial = str(serial_mode).strip().upper()
+            if clean_serial not in ("OFF", "OPTIONAL", "REQUIRED"):
+                raise ValueError(f"Invalid serial mode: {serial_mode}")
+            if is_weighted and clean_serial != "OFF":
+                raise ValueError("Weighted products cannot have serial tracking")
+            if clean_serial != "OFF":
+                if clean_override == "NONE":
+                    raise ValueError("Serial tracking requires an active warranty policy")
+                elif clean_override == "POLICY":
+                    if not policy_id:
+                        raise ValueError("Serial tracking requires an active warranty policy")
+                elif clean_override == "INHERIT":
+                    cat_pol = None
+                    if category_id:
+                        from cbpos.core.services.category_service import CategoryService
+
+                        cat = (
+                            session.get(Category, category_id) if session else CategoryService.get_category(category_id)
+                        )
+                        while cat:
+                            if cat.default_warranty_policy_id:
+                                cat_pol = (
+                                    session.get(WarrantyPolicy, cat.default_warranty_policy_id)
+                                    if session
+                                    else cls.get_policy(cat.default_warranty_policy_id)
+                                )
+                                break
+                            cat = cat.parent if cat.parent_id else None
+                    if not cat_pol or not cat_pol.is_active:
+                        raise ValueError("Serial tracking requires an active warranty policy")
+
+    @classmethod
+    def export_warranty_pdf(
+        cls,
+        sale_id: int,
+        destination_path: str,
+        user_id: int,
+        lang: str = "en",
+        session: Session | None = None,
+    ) -> str:
+        """Export standalone warranty certificate PDF for a sale and record an audit log entry (#824)."""
+        from cbpos.core.services.warranty_card_builder import WarrantyCardBuilder
+
+        with _session_scope(session) as s_db:
+            s = s_db.get(Sale, sale_id, options=[joinedload(Sale.warranties)])
+            warranties = list(s.warranties) if s and s.warranties else []
+            if not warranties:
+                raise ValueError("no_warranties")
+            out = WarrantyCardBuilder.build_pdf(warranties, destination_path, lang=lang)
+            s_db.add(
+                AuditLog(
+                    user_id=user_id,
+                    action="EXPORT_WARRANTY_PDF",
+                    event_type=WARRANTY_EVENT,
+                    details=f"Exported warranty PDF for sale {s.document_number} (ID {s.id}) to {destination_path}",
+                )
+            )
+            return out
+
+    @classmethod
+    def calculate_effective_status(
+        cls,
+        status: str,
+        end_date: date,
+        today: date | None = None,
+    ) -> tuple[str, int]:
+        """Calculate dynamic effective status and remaining days for a warranty (#825).
+
+        Returns:
+            (effective_status, days_remaining)
+        """
+        if today is None:
+            today = date.today()
+
+        if status != "ACTIVE":
+            return (status, 0)
+
+        days_left = (end_date - today).days
+        if days_left < 0:
+            return ("EXPIRED", days_left)
+        elif days_left <= 30:
+            return ("EXPIRING", days_left)
+        else:
+            return ("ACTIVE", days_left)
+
+    @classmethod
+    def _to_dto(
+        cls,
+        w: Warranty,
+        today: date | None = None,
+        session: Session | None = None,
+    ) -> WarrantyDTO:
+        """Convert a Warranty ORM model to a decoupled WarrantyDTO (#825)."""
+        eff_status, days_left = cls.calculate_effective_status(w.status, w.end_date, today=today)
+
+        prod_name = ""
+        if w.product:
+            prod_name = w.product.name_en or ""
+        elif w.product_id and session:
+            p = session.get(Product, w.product_id)
+            if p:
+                prod_name = p.name_en or ""
+
+        doc_num = ""
+        sold_dt = datetime.min
+        if w.sale:
+            doc_num = w.sale.document_number or ""
+            sold_dt = w.sale.date or datetime.min
+        elif w.sale_id and session:
+            s = session.get(Sale, w.sale_id)
+            if s:
+                doc_num = s.document_number or ""
+                sold_dt = s.date or datetime.min
+
+        cust_name = w.customer_name_snapshot
+        cust_phone = w.customer_phone_snapshot
+        if not cust_name and w.customer:
+            cust_name = w.customer.name
+        if not cust_phone and w.customer:
+            cust_phone = w.customer.phone
+
+        has_claim = False
+        claim_id = None
+        if hasattr(w, "claims") and w.claims:
+            active_c = next(
+                (c for c in w.claims if c.claim_status not in ("COLLECTED", "REJECTED", "VOID", "CANCELLED")),
+                None,
+            )
+            if active_c:
+                has_claim = True
+                claim_id = active_c.id
+
+        return WarrantyDTO(
+            id=w.id,
+            code=w.code,
+            serial_number=w.serial_number,
+            product_id=w.product_id,
+            product_name=prod_name,
+            customer_id=w.customer_id,
+            customer_name=cust_name,
+            customer_phone=cust_phone,
+            sale_id=w.sale_id,
+            sale_document_number=doc_num,
+            sold_date=sold_dt,
+            start_date=w.start_date,
+            end_date=w.end_date,
+            duration=w.duration,
+            duration_unit=w.duration_unit,
+            warranty_type=w.warranty_type,
+            remedy=w.remedy,
+            terms_snapshot=w.terms_text,
+            exclusions_snapshot=w.exclusions_text,
+            status=w.status,
+            effective_status=eff_status,
+            days_remaining=days_left,
+            has_active_claim=has_claim,
+            active_claim_id=claim_id,
+            covers_warranty_id=w.covers_warranty_id,
+            plan_sale_item_id=w.plan_sale_item_id,
+        )
+
+    @classmethod
+    def search(
+        cls,
+        query: str,
+        limit: int = 200,
+        today: date | None = None,
+        session: Session | None = None,
+    ) -> list[WarrantyDTO]:
+        """Search warranties across code, receipt number, serial/IMEI, customer phone, and name (#825).
+
+        Precedence:
+        1. Exact / case-insensitive warranty code
+        2. Receipt document number
+        3. Serial / IMEI (exact, or suffix if query length >= 6)
+        4. Customer phone (with +94/0 normalization)
+        5. Customer name substring
+        """
+        if not query or not query.strip():
+            return []
+
+        clean_q = query.strip()
+
+        def _execute(s: Session) -> list[WarrantyDTO]:
+            options = [
+                joinedload(Warranty.product),
+                joinedload(Warranty.sale),
+                joinedload(Warranty.customer),
+            ]
+
+            # Tier 1: Warranty Code
+            t1 = (
+                s.query(Warranty)
+                .options(*options)
+                .filter(Warranty.code.ilike(clean_q))
+                .order_by(Warranty.start_date.desc(), Warranty.id.asc())
+                .limit(limit)
+                .all()
+            )
+            if t1:
+                return [cls._to_dto(w, today=today, session=s) for w in t1]
+
+            # Tier 2: Receipt Document Number
+            t2 = (
+                s.query(Warranty)
+                .join(Sale, Warranty.sale_id == Sale.id)
+                .options(*options)
+                .filter(Sale.document_number.ilike(clean_q))
+                .order_by(Warranty.unit_index.asc(), Warranty.id.asc())
+                .limit(limit)
+                .all()
+            )
+            if t2:
+                return [cls._to_dto(w, today=today, session=s) for w in t2]
+
+            # Tier 3: Serial Number (exact or suffix if len >= 6)
+            from sqlalchemy import or_
+
+            serial_filters = [Warranty.serial_number.ilike(clean_q)]
+            if len(clean_q) >= 6:
+                serial_filters.append(Warranty.serial_number.ilike(f"%{clean_q}"))
+            t3 = (
+                s.query(Warranty)
+                .options(*options)
+                .filter(or_(*serial_filters))
+                .order_by(Warranty.start_date.desc(), Warranty.id.asc())
+                .limit(limit)
+                .all()
+            )
+            if t3:
+                return [cls._to_dto(w, today=today, session=s) for w in t3]
+
+            # Tier 4: Phone Normalization
+            digits = "".join(c for c in clean_q if c.isdigit())
+            if len(digits) >= 7:
+                variants = {digits}
+                if digits.startswith("94") and len(digits) >= 11:
+                    variants.add("0" + digits[2:])
+                    variants.add(digits[2:])
+                    variants.add("+94" + digits[2:])
+                elif digits.startswith("0") and len(digits) == 10:
+                    variants.add(digits[1:])
+                    variants.add("94" + digits[1:])
+                    variants.add("+94" + digits[1:])
+                elif len(digits) == 9 and not digits.startswith("0"):
+                    variants.add("0" + digits)
+                    variants.add("94" + digits)
+                    variants.add("+94" + digits)
+
+                phone_conds = []
+                for v in variants:
+                    phone_conds.append(Warranty.customer_phone_snapshot.ilike(f"%{v}%"))
+                    phone_conds.append(Customer.phone.ilike(f"%{v}%"))
+
+                t4 = (
+                    s.query(Warranty)
+                    .outerjoin(Customer, Warranty.customer_id == Customer.id)
+                    .options(*options)
+                    .filter(or_(*phone_conds))
+                    .order_by(Warranty.start_date.desc(), Warranty.id.asc())
+                    .limit(limit)
+                    .all()
+                )
+                if t4:
+                    return [cls._to_dto(w, today=today, session=s) for w in t4]
+
+            # Tier 5: Customer Name
+            t5 = (
+                s.query(Warranty)
+                .outerjoin(Customer, Warranty.customer_id == Customer.id)
+                .options(*options)
+                .filter(
+                    or_(
+                        Warranty.customer_name_snapshot.ilike(f"%{clean_q}%"),
+                        Customer.name.ilike(f"%{clean_q}%"),
+                    )
+                )
+                .order_by(Warranty.start_date.desc(), Warranty.id.asc())
+                .limit(limit)
+                .all()
+            )
+            if t5:
+                return [cls._to_dto(w, today=today, session=s) for w in t5]
+
+            return []
+
+        if session is not None:
+            return _execute(session)
+        else:
+            db = Database()
+            with db.get_session() as s:
+                return _execute(s)
+
+    @classmethod
+    def update_warranty_admin(
+        cls,
+        warranty_id: int,
+        user_id: int,
+        reason: str,
+        serial_number: str | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        session: Session | None = None,
+    ) -> WarrantyDTO:
+        """Admin correction of serial number and/or coverage dates with mandatory audit (#825)."""
+        if not reason or not reason.strip():
+            raise ValueError("reason_required")
+
+        clean_reason = reason.strip()
+
+        with _session_scope(session) as s:
+            user = s.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
+            if not user or not PermissionService.user_has_permission(user, Permissions.WARRANTY_EDIT):
+                raise PermissionError("permission_denied: warranty.edit required")
+
+            w = s.get(
+                Warranty,
+                warranty_id,
+                options=[
+                    joinedload(Warranty.product),
+                    joinedload(Warranty.sale),
+                    joinedload(Warranty.customer),
+                ],
+            )
+            if not w:
+                raise ValueError("warranty_not_found")
+
+            if w.status in ("VOID", "CANCELLED"):
+                raise ValueError(f"cannot_edit_{w.status.lower()}_warranty")
+
+            target_start = start_date if start_date is not None else w.start_date
+            target_end = end_date if end_date is not None else w.end_date
+
+            if target_start > target_end:
+                raise ValueError("invalid_date_range")
+
+            changes: list[str] = []
+
+            if serial_number is not None:
+                clean_sn = serial_number.strip() if serial_number.strip() else None
+                if clean_sn != w.serial_number:
+                    changes.append(f"serial: {w.serial_number} -> {clean_sn}")
+                    w.serial_number = clean_sn
+
+            if start_date is not None and start_date != w.start_date:
+                changes.append(f"start_date: {w.start_date} -> {start_date}")
+                w.start_date = start_date
+
+            if end_date is not None and end_date != w.end_date:
+                changes.append(f"end_date: {w.end_date} -> {end_date}")
+                w.end_date = end_date
+
+            sn_display = w.serial_number or "None"
+            s.add(
+                AuditLog(
+                    user_id=user_id,
+                    action="WARRANTY_CORRECTION",
+                    event_type=WARRANTY_EVENT,
+                    details=(
+                        f"Warranty {w.code} (ID {w.id}) corrected by user {user_id}. "
+                        f"Reason: {clean_reason}. Changes: {', '.join(changes)}. Serial: {sn_display}"
+                    ),
+                )
+            )
+            s.flush()
+            return cls._to_dto(w, session=s)

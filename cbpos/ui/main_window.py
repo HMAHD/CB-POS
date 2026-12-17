@@ -104,6 +104,8 @@ class MainWindow(QMainWindow):
         self.sales_view.side_menu.receive_payment_clicked.connect(self.sales_view.open_receive_payment)
         self.sales_view.side_menu.reprint_receipt_clicked.connect(self.sales_view.open_reprint_receipt)
         self.sales_view.side_menu.refund_clicked.connect(self.sales_view.open_refund)
+        if hasattr(self.sales_view.side_menu, "warranty_clicked") and hasattr(self.sales_view, "open_warranty_lookup"):
+            self.sales_view.side_menu.warranty_clicked.connect(self.sales_view.open_warranty_lookup)
         self.sales_view.side_menu.history_clicked.connect(self.sales_view.open_sale_history)
         self.sales_view.side_menu.shift_clicked.connect(self.sales_view.open_shift_management)
         self.sales_view.side_menu.help_clicked.connect(self.open_about_dialog)
@@ -253,7 +255,13 @@ class MainWindow(QMainWindow):
         # 2. Protect the cart
         held_id = None
         if hasattr(self, "sales_view") and hasattr(self.sales_view, "end_session"):
-            held_id = self.sales_view.end_session(reason=reason)
+            result = self.sales_view.end_session(reason=reason)
+            if result is False:
+                # Failed to preserve cart; abort logout to prevent loss of items
+                if hasattr(self, "watchdog") and hasattr(self.watchdog, "start_monitoring"):
+                    self.watchdog.start_monitoring()
+                return False
+            held_id = result if isinstance(result, int) else None
 
         if hasattr(self, "login_view"):
             if held_id and hasattr(self.login_view, "show_held_bill_notice"):
@@ -276,6 +284,7 @@ class MainWindow(QMainWindow):
             self.watchdog.stop_monitoring()
         if hasattr(self, "stack") and hasattr(self.stack, "setCurrentWidget") and hasattr(self, "login_view"):
             self.stack.setCurrentWidget(self.login_view)
+        return True
 
     def on_barcode_scanned(self, barcode):
         """Route a global scanner event to whichever view is currently active."""

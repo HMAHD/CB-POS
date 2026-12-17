@@ -48,6 +48,7 @@ class ConfigService:
         "receipt_header": "Welcome to Ceylon Byte",
         "receipt_footer": "Thank You! Come Again.",
         "receipt_logo_path": "",  # Path to logo image
+        "shop_type": "grocery",  # Default preset shop type (#942)
         "show_barcode": False,
         "show_tax_breakdown": False,
         "merge_items": False,  # Merge duplicate items on receipt
@@ -98,6 +99,9 @@ class ConfigService:
         "show_terminal_on_receipt": False,
         "show_qr_on_receipt": False,
         "receipt_qr_content": "",  # Shop WhatsApp/website URL for QR
+        "show_warranty_on_receipt": True,
+        "warranty_card_mode": "ASK",
+        "receipt_font_preset": "clear",
         # Network Database Configuration
         "db_mode": "standalone",  # standalone (SQLite) or network (PostgreSQL)
         "network_db_host": "localhost",

@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
@@ -33,6 +33,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.inventory_service import InventoryService
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.supplier_service import SupplierService
+from cbpos.core.services.unit_service import UnitService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import get_currency_symbol
 from cbpos.core.utils.validators import ProductValidator
@@ -303,7 +304,6 @@ class ProductEditor(QDialog):
         self.unit_combo = QComboBox()
         self.unit_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.unit_combo.addItem(_t("product_editor.no_unit"), None)
-        from cbpos.core.services.unit_service import UnitService
 
         for unit in UnitService.get_all():
             self.unit_combo.addItem(f"{unit.name} ({unit.abbreviation})", unit.id)
@@ -313,6 +313,59 @@ class ProductEditor(QDialog):
 
         card_supplier_unit.add_layout(sup_unit_layout)
         layout.addWidget(card_supplier_unit)
+
+        # Unit conversion (#937)
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        self._unit_conversion_visible = feature_visible(Features.UNIT_CONVERSION)
+        if self._unit_conversion_visible:
+            self.card_unit_conversion = FormCard()
+            conv_layout = QVBoxLayout()
+            conv_layout.setContentsMargins(0, 0, 0, 0)
+            conv_layout.setSpacing(8)
+
+            row_conv = QHBoxLayout()
+            row_conv.setSpacing(12)
+
+            col_p_unit = QVBoxLayout()
+            col_p_unit.setSpacing(4)
+            self.lbl_purchase_unit = QLabel(_t("product_editor.purchase_unit"))
+            self.lbl_purchase_unit.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self.purchase_unit_combo = QComboBox()
+            self.purchase_unit_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self.purchase_unit_combo.addItem(_t("product_editor.no_purchase_unit"), None)
+            for unit in UnitService.get_all():
+                self.purchase_unit_combo.addItem(f"{unit.name} ({unit.abbreviation})", unit.id)
+            col_p_unit.addWidget(self.lbl_purchase_unit)
+            col_p_unit.addWidget(self.purchase_unit_combo)
+            row_conv.addLayout(col_p_unit, 1)
+
+            col_factor = QVBoxLayout()
+            col_factor.setSpacing(4)
+            self.lbl_purchase_factor = QLabel(_t("product_editor.purchase_factor"))
+            self.lbl_purchase_factor.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self.purchase_factor_input = QLineEdit()
+            self.purchase_factor_input.setPlaceholderText("1.000")
+            factor_val = QDoubleValidator(0.001, 1000000.0, 3, self)
+            factor_val.setNotation(QDoubleValidator.Notation.StandardNotation)
+            self.purchase_factor_input.setValidator(factor_val)
+            col_factor.addWidget(self.lbl_purchase_factor)
+            col_factor.addWidget(self.purchase_factor_input)
+            row_conv.addLayout(col_factor, 1)
+
+            conv_layout.addLayout(row_conv)
+
+            self.lbl_conv_helper = QLabel()
+            self.lbl_conv_helper.setProperty("class", "muted")
+            conv_layout.addWidget(self.lbl_conv_helper)
+
+            self.card_unit_conversion.add_layout(conv_layout)
+            layout.addWidget(self.card_unit_conversion)
+
+            self.purchase_unit_combo.currentIndexChanged.connect(self._update_conversion_helper)
+            self.purchase_factor_input.textChanged.connect(self._update_conversion_helper)
+            self.unit_combo.currentIndexChanged.connect(self._update_conversion_helper)
 
         # Item type group — checkbox + inline hint with clear separation
         grp_type = QGroupBox(_t("product_editor.group_item_type"))
@@ -363,7 +416,22 @@ class ProductEditor(QDialog):
         row_price_change.addWidget(self.price_change_hint, 1, Qt.AlignmentFlag.AlignVCenter)
         type_layout.addLayout(row_price_change)
 
-        # 4. Age restricted
+        # 4. Price changes often (#931)
+        row_price_changes_often = QHBoxLayout()
+        row_price_changes_often.setSpacing(0)
+        self.price_changes_often_check = QCheckBox(_t("product_editor.price_changes_often"))
+        self.price_changes_often_check.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.price_changes_often_check.setChecked(False)
+        row_price_changes_often.addWidget(self.price_changes_often_check, 0, Qt.AlignmentFlag.AlignVCenter)
+        row_price_changes_often.addSpacing(20)
+        self.price_changes_often_hint = QLabel(_t("product_editor.price_changes_often_hint"))
+        self.price_changes_often_hint.setObjectName("ToggleHint")
+        self.price_changes_often_hint.setWordWrap(True)
+        self.price_changes_often_hint.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        row_price_changes_often.addWidget(self.price_changes_often_hint, 1, Qt.AlignmentFlag.AlignVCenter)
+        type_layout.addLayout(row_price_changes_often)
+
+        # 5. Age restricted
         row_age_restricted = QHBoxLayout()
         row_age_restricted.setSpacing(0)
         self.age_restricted_check = QCheckBox(_t("product_editor.age_restricted"))
@@ -376,6 +444,30 @@ class ProductEditor(QDialog):
         self.age_restricted_hint.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         row_age_restricted.addWidget(self.age_restricted_hint, 1, Qt.AlignmentFlag.AlignVCenter)
         type_layout.addLayout(row_age_restricted)
+
+        # 6. Batch / Expiry tracking (#926)
+        self._batches_visible = feature_visible(Features.BATCHES) or feature_visible(Features.EXPIRY_DATES)
+        if self._batches_visible:
+            row_tracks_batches = QHBoxLayout()
+            row_tracks_batches.setSpacing(0)
+            self.chk_tracks_batches = QCheckBox(_t("product_editor.tracks_batches", default="Track Batches & Expiry"))
+            self.chk_tracks_batches.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self.chk_tracks_batches.setChecked(False)
+            row_tracks_batches.addWidget(self.chk_tracks_batches, 0, Qt.AlignmentFlag.AlignVCenter)
+            row_tracks_batches.addSpacing(20)
+            self.tracks_batches_hint = QLabel(
+                _t(
+                    "product_editor.tracks_batches_hint",
+                    default="Track per-batch expiry dates, lot numbers, and MRPs for this product",
+                )
+            )
+            self.tracks_batches_hint.setObjectName("ToggleHint")
+            self.tracks_batches_hint.setWordWrap(True)
+            self.tracks_batches_hint.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            row_tracks_batches.addWidget(self.tracks_batches_hint, 1, Qt.AlignmentFlag.AlignVCenter)
+            type_layout.addLayout(row_tracks_batches)
+        else:
+            self.chk_tracks_batches = None
 
         layout.addWidget(grp_type)
         layout.addStretch(1)
@@ -473,6 +565,7 @@ class ProductEditor(QDialog):
 
         self.comp_barcode_input.clear()
         self.comp_barcode_input.setFocus()
+        self._update_batch_tracking_enabled()
 
     def _on_remove_component_clicked(self) -> None:
         """Handle component removal from sender button click without lambda closure."""
@@ -481,12 +574,24 @@ class ProductEditor(QDialog):
             for r in range(self.comp_table.rowCount()):
                 if self.comp_table.cellWidget(r, 3) is sender:
                     self.comp_table.removeRow(r)
+                    self._update_batch_tracking_enabled()
                     break
 
     def _remove_component(self, row: int) -> None:
         """Remove a component row by index."""
         if row < self.comp_table.rowCount():
             self.comp_table.removeRow(row)
+            self._update_batch_tracking_enabled()
+
+    def _update_batch_tracking_enabled(self) -> None:
+        """Disable batch tracking for composite products (#926)."""
+        if getattr(self, "chk_tracks_batches", None):
+            is_composite = self.comp_table.rowCount() > 0
+            if is_composite:
+                self.chk_tracks_batches.setChecked(False)
+                self.chk_tracks_batches.setEnabled(False)
+            else:
+                self.chk_tracks_batches.setEnabled(True)
 
     def setup_image_tab(self):
         """Build the Image tab: preview label and upload/clear buttons."""
@@ -570,6 +675,17 @@ class ProductEditor(QDialog):
         layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         layout.setContentsMargins(16, 16, 16, 16)
 
+        self.is_warranty_plan_check = QCheckBox(
+            _t("product_editor.is_warranty_plan", default="This product is an extended warranty plan")
+        )
+        layout.addRow("", self.is_warranty_plan_check)
+
+        self.plan_policy_combo = QComboBox()
+        self.plan_policy_combo.addItem(
+            _t("product_editor.warranty_select_plan_policy", default="Select extended warranty policy..."), None
+        )
+        layout.addRow(_t("product_editor.plan_policy", default="Extended Policy:"), self.plan_policy_combo)
+
         self.warranty_override_combo = QComboBox()
         self.warranty_override_combo.addItem(_t("product_editor.warranty_inherit"), "INHERIT")
         self.warranty_override_combo.addItem(_t("product_editor.warranty_none"), "NONE")
@@ -581,6 +697,21 @@ class ProductEditor(QDialog):
         self._load_warranty_policies()
         layout.addRow(_t("warranty.policies"), self.warranty_policy_combo)
 
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        self._serial_visible = feature_visible(Features.SERIAL_TRACKING)
+        self.serial_mode_combo = QComboBox()
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_off", default="Off"), "OFF")
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_optional", default="Optional"), "OPTIONAL")
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_required", default="Required"), "REQUIRED")
+        layout.addRow(
+            _t("product_editor.serial_mode", default="Ask for serial / IMEI number when selling"),
+            self.serial_mode_combo,
+        )
+        if not self._serial_visible:
+            layout.setRowVisible(self.serial_mode_combo, False)
+
         self.lbl_warranty_preview = QLabel()
         self.lbl_warranty_preview.setWordWrap(True)
         self.lbl_warranty_preview.setProperty("class", "muted")
@@ -589,16 +720,21 @@ class ProductEditor(QDialog):
         curr = AuthService.get_current_user()
         self._can_edit_warranty = bool(curr and PermissionService.user_has_permission(curr, Permissions.WARRANTY_EDIT))
 
+        self.is_warranty_plan_check.toggled.connect(self._on_warranty_plan_toggled)
+        self.plan_policy_combo.currentIndexChanged.connect(self._update_warranty_preview)
         self.warranty_override_combo.currentIndexChanged.connect(self._on_warranty_mode_changed)
         self.warranty_policy_combo.currentIndexChanged.connect(self._update_warranty_preview)
         self.category_combo.currentIndexChanged.connect(self._update_warranty_preview)
         self.weighted_check.toggled.connect(self._on_weighted_toggled_warranty)
 
         if not self._can_edit_warranty:
+            self.is_warranty_plan_check.setEnabled(False)
+            self.plan_policy_combo.setEnabled(False)
             self.warranty_override_combo.setEnabled(False)
             self.warranty_policy_combo.setEnabled(False)
             self._update_warranty_preview()
         else:
+            self._on_warranty_plan_toggled(self.is_warranty_plan_check.isChecked())
             self._on_warranty_mode_changed()
 
     def _load_warranty_policies(self):
@@ -606,7 +742,10 @@ class ProductEditor(QDialog):
 
         policies = WarrantyService.list_policies(include_inactive=False)
         for pol in policies:
-            self.warranty_policy_combo.addItem(pol.get_display_name(), pol.id)
+            if pol.warranty_type != "EXTENDED":
+                self.warranty_policy_combo.addItem(pol.get_display_name(), pol.id)
+            else:
+                self.plan_policy_combo.addItem(pol.get_display_name(), pol.id)
 
         # If product already assigned an inactive policy, load it so it is visible
         if self.product and getattr(self.product, "warranty_policy_id", None):
@@ -618,15 +757,57 @@ class ProductEditor(QDialog):
                         f"{inactive_pol.get_display_name()} ({_t('warranty.inactive')})",
                         inactive_pol.id,
                     )
+        if self.product and getattr(self.product, "plan_policy_id", None):
+            pl_id = self.product.plan_policy_id
+            if self.plan_policy_combo.findData(pl_id) < 0:
+                inactive_pol = WarrantyService.get_policy(pl_id)
+                if inactive_pol:
+                    self.plan_policy_combo.addItem(
+                        f"{inactive_pol.get_display_name()} ({_t('warranty.inactive')})",
+                        inactive_pol.id,
+                    )
+
+    def _on_warranty_plan_toggled(self, checked: bool):
+        if not getattr(self, "_can_edit_warranty", True):
+            self.is_warranty_plan_check.setEnabled(False)
+            self.plan_policy_combo.setEnabled(False)
+            return
+
+        self.plan_policy_combo.setEnabled(checked)
+        if checked:
+            self.service_check.setChecked(True)
+            self.service_check.setEnabled(False)
+            idx_none = self.warranty_override_combo.findData("NONE")
+            if idx_none >= 0:
+                self.warranty_override_combo.setCurrentIndex(idx_none)
+            self.warranty_override_combo.setEnabled(False)
+            self.warranty_policy_combo.setEnabled(False)
+            idx_off = self.serial_mode_combo.findData("OFF")
+            if idx_off >= 0:
+                self.serial_mode_combo.setCurrentIndex(idx_off)
+            self.serial_mode_combo.setEnabled(False)
+        else:
+            self.service_check.setEnabled(True)
+            self.warranty_override_combo.setEnabled(True)
+            self.serial_mode_combo.setEnabled(True)
+            self._on_warranty_mode_changed()
+        self._update_warranty_preview()
 
     def _on_warranty_mode_changed(self):
         if not getattr(self, "_can_edit_warranty", True):
             self.warranty_override_combo.setEnabled(False)
             self.warranty_policy_combo.setEnabled(False)
+            if hasattr(self, "serial_mode_combo"):
+                self.serial_mode_combo.setEnabled(False)
             self._update_warranty_preview()
             return
         mode = self.warranty_override_combo.currentData()
         self.warranty_policy_combo.setEnabled(mode == "POLICY")
+        if hasattr(self, "serial_mode_combo"):
+            # Serial tracking requires warranty coverage (not NONE) and not weighted
+            self.serial_mode_combo.setEnabled(mode != "NONE" and not self.weighted_check.isChecked())
+            if mode == "NONE":
+                self.serial_mode_combo.setCurrentIndex(self.serial_mode_combo.findData("OFF"))
         self._update_warranty_preview()
 
     def _on_weighted_toggled_warranty(self, checked: bool):
@@ -634,6 +815,10 @@ class ProductEditor(QDialog):
             if not getattr(self, "_can_edit_warranty", True) or checked:
                 self.warranty_override_combo.setEnabled(False)
                 self.warranty_policy_combo.setEnabled(False)
+                if hasattr(self, "serial_mode_combo"):
+                    self.serial_mode_combo.setEnabled(False)
+                    if checked:
+                        self.serial_mode_combo.setCurrentIndex(self.serial_mode_combo.findData("OFF"))
             else:
                 self.warranty_override_combo.setEnabled(True)
                 self._on_warranty_mode_changed()
@@ -641,6 +826,26 @@ class ProductEditor(QDialog):
 
     def _update_warranty_preview(self):
         if not hasattr(self, "lbl_warranty_preview"):
+            return
+
+        from cbpos.core.services.warranty_service import WarrantyService
+
+        if hasattr(self, "is_warranty_plan_check") and self.is_warranty_plan_check.isChecked():
+            plan_pol_id = self.plan_policy_combo.currentData()
+            if not plan_pol_id:
+                self.lbl_warranty_preview.setText(
+                    _t("product_editor.select_plan_policy_prompt", default="Select an active extended warranty policy.")
+                )
+            else:
+                pol = WarrantyService.get_policy(plan_pol_id)
+                if pol:
+                    unit_str = _t(f"warranty.unit_{pol.duration_unit.lower()}", default=pol.duration_unit.capitalize())
+                    start_str = (
+                        _t("warranty.starts_after_base", default="after base warranty")
+                        if pol.extended_starts == "AFTER_BASE"
+                        else _t("warranty.starts_from_sale", default="from sale date")
+                    )
+                    self.lbl_warranty_preview.setText(f"Extended plan adds {pol.duration} {unit_str} ({start_str}).")
             return
 
         if self.weighted_check.isChecked():
@@ -690,6 +895,37 @@ class ProductEditor(QDialog):
                 )
             )
 
+    def _update_conversion_helper(self) -> None:
+        """Update the plain-language factor hint (e.g. '1 Box = 10 Piece') (#937)."""
+        if not getattr(self, "_unit_conversion_visible", False):
+            return
+        p_unit_id = self.purchase_unit_combo.currentData()
+        base_unit_id = self.unit_combo.currentData()
+        if not p_unit_id:
+            self.lbl_conv_helper.setText("")
+            return
+
+        p_unit_text = self.purchase_unit_combo.currentText().split(" (")[0]
+        base_unit_text = (
+            self.unit_combo.currentText().split(" (")[0] if base_unit_id else _t("product_editor.base_unit")
+        )
+        factor_str = self.purchase_factor_input.text().strip() or "1"
+        try:
+            factor = Decimal(factor_str)
+            if factor > Decimal("0"):
+                self.lbl_conv_helper.setText(
+                    _t(
+                        "product_editor.conversion_formula",
+                        purchase_unit=p_unit_text,
+                        factor=f"{factor:g}",
+                        base_unit=base_unit_text,
+                    )
+                )
+            else:
+                self.lbl_conv_helper.setText(_t("product_editor.factor_must_be_positive"))
+        except (InvalidOperation, ValueError):
+            self.lbl_conv_helper.setText(_t("product_editor.invalid_factor"))
+
     def load_data(self):
         """Populate all tabs' fields, including bundle components, from the product being edited."""
         self.barcode_input.setText(self.product.barcode)
@@ -726,13 +962,36 @@ class ProductEditor(QDialog):
         self.weighted_check.setChecked(bool(self.product.is_weighted))
         self.service_check.setChecked(bool(self.product.is_service))
         self.price_change_allowed_check.setChecked(bool(self.product.price_change_allowed))
+        self.price_changes_often_check.setChecked(bool(getattr(self.product, "price_changes_often", False)))
         self.age_restricted_check.setChecked(bool(self.product.is_age_restricted))
+        if getattr(self, "chk_tracks_batches", None):
+            self.chk_tracks_batches.setChecked(bool(getattr(self.product, "tracks_batches", False)))
 
         # Load unit
         if self.product.unit_id:
             idx = self.unit_combo.findData(self.product.unit_id)
             if idx >= 0:
                 self.unit_combo.setCurrentIndex(idx)
+            else:
+                u = UnitService.get_by_id(self.product.unit_id)
+                if u:
+                    self.unit_combo.addItem(f"{u.name} ({u.abbreviation}) ({_t('common.inactive')})", u.id)
+                    self.unit_combo.setCurrentIndex(self.unit_combo.count() - 1)
+
+        # Load purchase unit and factor (#937)
+        if getattr(self, "_unit_conversion_visible", False):
+            if getattr(self.product, "purchase_unit_id", None):
+                idx = self.purchase_unit_combo.findData(self.product.purchase_unit_id)
+                if idx >= 0:
+                    self.purchase_unit_combo.setCurrentIndex(idx)
+                else:
+                    u = UnitService.get_by_id(self.product.purchase_unit_id)
+                    if u:
+                        self.purchase_unit_combo.addItem(f"{u.name} ({u.abbreviation}) ({_t('common.inactive')})", u.id)
+                        self.purchase_unit_combo.setCurrentIndex(self.purchase_unit_combo.count() - 1)
+            factor = getattr(self.product, "purchase_factor", Decimal("1.000"))
+            self.purchase_factor_input.setText(str(factor or Decimal("1.000")))
+            self._update_conversion_helper()
 
         # Load supplier
         if hasattr(self.product, "default_supplier_id") and self.product.default_supplier_id:
@@ -770,16 +1029,31 @@ class ProductEditor(QDialog):
                 remove_btn.clicked.connect(on_remove)
                 set_cell_widget(row, 3, remove_btn)
 
+        self._update_batch_tracking_enabled()
+
         # Load warranty
         if hasattr(self, "warranty_override_combo"):
-            idx = self.warranty_override_combo.findData(self.product.warranty_override or "INHERIT")
-            if idx >= 0:
-                self.warranty_override_combo.setCurrentIndex(idx)
-            if self.product.warranty_policy_id:
-                w_idx = self.warranty_policy_combo.findData(self.product.warranty_policy_id)
-                if w_idx >= 0:
-                    self.warranty_policy_combo.setCurrentIndex(w_idx)
-            self._on_warranty_mode_changed()
+            is_plan = bool(getattr(self.product, "is_warranty_plan", False))
+            if hasattr(self, "is_warranty_plan_check"):
+                self.is_warranty_plan_check.setChecked(is_plan)
+                if self.product.plan_policy_id:
+                    pl_idx = self.plan_policy_combo.findData(self.product.plan_policy_id)
+                    if pl_idx >= 0:
+                        self.plan_policy_combo.setCurrentIndex(pl_idx)
+                self._on_warranty_plan_toggled(is_plan)
+            if not is_plan:
+                idx = self.warranty_override_combo.findData(self.product.warranty_override or "INHERIT")
+                if idx >= 0:
+                    self.warranty_override_combo.setCurrentIndex(idx)
+                if self.product.warranty_policy_id:
+                    w_idx = self.warranty_policy_combo.findData(self.product.warranty_policy_id)
+                    if w_idx >= 0:
+                        self.warranty_policy_combo.setCurrentIndex(w_idx)
+                if hasattr(self, "serial_mode_combo"):
+                    s_idx = self.serial_mode_combo.findData(self.product.serial_mode or "OFF")
+                    if s_idx >= 0:
+                        self.serial_mode_combo.setCurrentIndex(s_idx)
+                self._on_warranty_mode_changed()
 
     def _parse_decimal(self, text: str, fallback: str = "0") -> Decimal:
         """Safely parse a QLineEdit value to Decimal."""
@@ -816,10 +1090,39 @@ class ProductEditor(QDialog):
             "is_weighted": self.weighted_check.isChecked(),
             "is_service": self.service_check.isChecked(),
             "price_change_allowed": self.price_change_allowed_check.isChecked(),
+            "price_changes_often": self.price_changes_often_check.isChecked(),
             "is_age_restricted": self.age_restricted_check.isChecked(),
+            "tracks_batches": (
+                self.chk_tracks_batches.isChecked()
+                if self.chk_tracks_batches is not None
+                else bool(getattr(self.product, "tracks_batches", False))
+            ),
             "image_path": self.current_image_path,
             "is_active": True,
         }
+
+        if getattr(self, "_unit_conversion_visible", False):
+            p_unit_id = self.purchase_unit_combo.currentData()
+            if p_unit_id is not None:
+                factor_str = self.purchase_factor_input.text().strip() or "1.000"
+                try:
+                    factor = Decimal(factor_str)
+                    if factor <= Decimal("0"):
+                        raise ValueError()
+                except (InvalidOperation, ValueError):
+                    QMessageBox.warning(
+                        self,
+                        _t("common.validation_error"),
+                        _t("product_editor.invalid_purchase_factor"),
+                    )
+                    self.tabs.setCurrentIndex(1)
+                    self.purchase_factor_input.setFocus()
+                    return
+                data["purchase_unit_id"] = p_unit_id
+                data["purchase_factor"] = factor
+            else:
+                data["purchase_unit_id"] = None
+                data["purchase_factor"] = Decimal("1.000")
 
         if not data["name_en"]:
             QMessageBox.warning(self, _t("common.validation_error"), _t("product_editor.name_required"))
@@ -875,23 +1178,68 @@ class ProductEditor(QDialog):
                     data["warranty_policy_id"] = None
                     data["serial_mode"] = "OFF"
             else:
-                override = self.warranty_override_combo.currentData() or "INHERIT"
-                policy_id = self.warranty_policy_combo.currentData() if override == "POLICY" else None
-                if data.get("is_weighted") and override == "POLICY":
-                    QMessageBox.warning(
-                        self, _t("common.validation_error"), _t("product_editor.warranty_weighted_hint")
-                    )
-                    self.tabs.setCurrentWidget(self.tab_warranty)
-                    return
-                if override == "POLICY" and not policy_id:
-                    QMessageBox.warning(
-                        self, _t("common.validation_error"), _t("product_editor.warranty_select_policy")
-                    )
-                    self.tabs.setCurrentWidget(self.tab_warranty)
-                    return
-                data["warranty_override"] = override
-                data["warranty_policy_id"] = policy_id
-                data["serial_mode"] = getattr(self.product, "serial_mode", "OFF") if self.product else "OFF"
+                is_plan = hasattr(self, "is_warranty_plan_check") and self.is_warranty_plan_check.isChecked()
+                if is_plan:
+                    plan_pol_id = self.plan_policy_combo.currentData()
+                    if not plan_pol_id:
+                        QMessageBox.warning(
+                            self,
+                            _t("common.validation_error"),
+                            _t("product_editor.warranty_select_plan_policy", default="Select extended warranty policy"),
+                        )
+                        self.tabs.setCurrentWidget(self.tab_warranty)
+                        return
+                    data["is_warranty_plan"] = True
+                    data["is_service"] = True
+                    data["plan_policy_id"] = plan_pol_id
+                    data["warranty_override"] = "NONE"
+                    data["warranty_policy_id"] = None
+                    data["serial_mode"] = "OFF"
+                else:
+                    data["is_warranty_plan"] = False
+                    data["plan_policy_id"] = None
+                    override = self.warranty_override_combo.currentData() or "INHERIT"
+                    policy_id = self.warranty_policy_combo.currentData() if override == "POLICY" else None
+                    if data.get("is_weighted") and override == "POLICY":
+                        QMessageBox.warning(
+                            self, _t("common.validation_error"), _t("product_editor.warranty_weighted_hint")
+                        )
+                        self.tabs.setCurrentWidget(self.tab_warranty)
+                        return
+                    if override == "POLICY" and not policy_id:
+                        QMessageBox.warning(
+                            self, _t("common.validation_error"), _t("product_editor.warranty_select_policy")
+                        )
+                        self.tabs.setCurrentWidget(self.tab_warranty)
+                        return
+                    serial_mode = self.serial_mode_combo.currentData() if hasattr(self, "serial_mode_combo") else "OFF"
+                    if not getattr(self, "_serial_visible", True):
+                        serial_mode = getattr(self.product, "serial_mode", "OFF") if self.product is not None else "OFF"
+                    if data.get("is_weighted") and serial_mode != "OFF":
+                        QMessageBox.warning(
+                            self,
+                            _t("common.validation_error"),
+                            _t(
+                                "errors.serial_weighted_disallowed",
+                                default="Weighted products cannot have serial tracking",
+                            ),
+                        )
+                        self.tabs.setCurrentWidget(self.tab_warranty)
+                        return
+                    if override == "NONE" and serial_mode != "OFF":
+                        QMessageBox.warning(
+                            self,
+                            _t("common.validation_error"),
+                            _t(
+                                "errors.serial_requires_warranty_policy",
+                                default="Serial tracking requires an active warranty policy",
+                            ),
+                        )
+                        self.tabs.setCurrentWidget(self.tab_warranty)
+                        return
+                    data["warranty_override"] = override
+                    data["warranty_policy_id"] = policy_id
+                    data["serial_mode"] = serial_mode
 
         curr_user = AuthService.get_current_user()
         curr_id = curr_user.id if curr_user else None

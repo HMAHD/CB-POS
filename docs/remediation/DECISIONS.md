@@ -88,10 +88,125 @@ Format: `D<n> — <date> — #<issue> — <decision>`. New decisions go at the b
 **D30 — 2026-11-12 — #822 — Inactive Policy Resolution at Checkout (W2).**
 For checkout and per-unit warranty registration in W2 (#822), resolving a product or category assignment to an inactive policy produces no new warranty coverage (`WarrantyService.resolve_coverage_for_sale` or registration issues no `Warranty` row). The inactive assignment remains visible and preserved on the product/category; it does not fall through to any category or parent policy (fail-closed against silent substitution), and W2 adds no cashier warning or manager override prompt.
 
+## 2026-11-19
 
+**D31 — 2026-11-19 — scope — Phase 10A packaging and printing development authorized ahead of public release gate.**
+The owner explicitly authorized internal development of Phase 10A (Packaging and Printing) prior to resolving the public-release human gates (legal review #817, label hardware verification #819, receipt hardware verifications #731/#877/#878/#911, and warranty card hardware verification #824). Development and testing proceed on internal pre-release builds; the public release gate has not passed.
 
+**D32 — 2026-11-19 — #925 — Receipt font choice and benchmark.**
+1. Ship Clear (Noto Sans default) and Compact (Yaldevi for Sinhala; retain Noto Sans Tamil for Tamil because Yaldevi is not a Tamil font).
+2. Offer Windows Nirmala UI only if it passes the same benchmark; otherwise keep it hidden rather than guessing.
+3. Never offer arbitrary system fonts. Persist selection safely with Clear as fallback.
 
+**D33 — 2026-11-19 — #815 — Installer 64-bit architecture and signing scope.**
+1. First public build remains unsigned, following D7.
+2. Publish clear SmartScreen instructions in user-facing installation documentation.
+3. Track paid code signing separately for later in a dedicated GitHub follow-up issue once a legal entity and signing budget exist.
+4. Do not ship a portable ZIP. The installer must install in 64-bit mode (`Program Files`), while upgrading existing 32-bit installations in place under `Program Files (x86)`.
 
+## 2026-11-20
 
+**D34 — 2026-11-20 — scope, #942 — Phase 10B shop workflows authorization and shop presets foundation.**
+1. Starting Phase 10B now authorizes internal development before unresolved public-release human gates; it does not declare the release gate passed.
+2. The documented seven-shop preset matrix in #942 is approved (Grocery, Pharmacy, Hardware, Clothing, Phone & Electronics, Bookshop, Bakery).
+3. `optional` cells in the matrix mean OFF initially but available later in Settings → Features.
+4. The wizard step "What kind of shop is this?" appears after Shop Information in the first-run Setup Wizard.
+5. "Other" enables no optional features and ensures the basic `pcs` unit exists.
+6. Before implementation, propose a minimal seeded-category matrix for owner approval via Stop & Ask.
 
+**D35 — 2026-11-20 — #942 — Seeded-category matrix and localized Category.name storage (Option A).**
+1. The proposed minimal category matrix for the 7 shop types (and empty list for Other) is approved. All seeded categories are top-level.
+2. Deduplication is normalized (case-insensitive, trimmed) and idempotent.
+3. Category.name is stored directly in the active setup-wizard language chosen by the merchant (EN/SI/TA), without adding name_si/name_ta schema columns.
+4. The 28 draft Sinhala and Tamil category names are added to the PROGRESS.md i18n review list for native review.
+
+**D36 — 2026-11-20 — #932 — Phase 10B.1 Power-cut autosave scope, preset enablement, and compatibility.**
+1. Build #932 now as Phase 10B.1.
+2. `power_cut_autosave` is ON in every shop preset in `PRESET_MATRIX`, including Other.
+3. A fresh database with no applied preset remains OFF.
+4. Upgraded/existing shops: do not reapply a whole preset because that could overwrite customized flags. If a shop already has configured feature flags, the migration / compatibility path safely ensures `power_cut_autosave` is enabled without resetting any user-configured flags.
+
+**D37 — 2026-11-20 — roadmap, Phase U — Phase sequencing and ownership.**
+1. Complete Phase 10B before Phase U. Defer Phase 10C to a later release.
+2. Run the risk-ranked retrospective integrity audit of completed remediation work before Phase U structural changes.
+3. Claude owns all Phase U discovery, architecture, implementation, review, and integration. This supersedes D19's Claude-foundation/Gemini-migration split for Phase U.
+4. Existing issues #963–#975 remain inputs, but none proceeds automatically: Phase U.0 must re-baseline and reconcile them against the final Phase 10B `main`.
+
+**D38 — 2026-11-20 — Phase U — Discovery gate and interaction model.**
+1. CB POS is keyboard-first and mouse-friendly. Touch-specific sizing, gestures, and interaction patterns are not current Phase U requirements unless separately approved later.
+2. Phase U begins with U.0 discovery: a complete surface inventory, UI architecture map, journey-based UX audit, dark/light and trilingual visual audit, measured performance baseline, and reconciliation of `UI_SYSTEM_AUDIT.md` plus issues #963–#975.
+3. U.0 must investigate the owner's six concerns: oversized view responsibilities; unfriendly workflows; scattered view/dialog ownership; opaque or mismatched text backgrounds; duplicated update/hardware checking; and moving Help/About from Sales navigation toward Settings while retaining keyboard-accessible contextual help.
+4. File length is a maintainability signal, not proof of slowness. Runtime claims require measurements, and extraction follows natural responsibility seams rather than an arbitrary line target.
+5. Before implementation issues are created or expanded, present an evidence-backed, deduplicated issue map for owner approval. The durable brief is `PHASE_U_DISCOVERY_BRIEF.md`.
+
+## 2026-11-21
+
+**D39 — 2026-11-21 — #931 — Phase 10B.2 Price Board scope, keyboard shortcut, and actions.**
+1. Internal/test-only implementation now; validation with 5–10 real shops remains mandatory before public release.
+2. F11 opens Price Board from Sales.
+3. Actions: Save and Save & Print Labels.
+
+**D40 — 2026-11-21 — #931 — Price Board language resolution.**
+Price Board is an operator-facing management dialog, so product names follow the current UI language (`get_language()`) with fallback to English, not customer-facing receipt language. An English UI displays English product names even when `receipt_language` is configured as Sinhala or Tamil.
+
+**D41 — 2026-11-21 — #937 — Purchase-unit conversion MVP scope.**
+1. Build and test #937 internally now; validation with 5–10 real shop owners remains mandatory before public release.
+2. MVP supports purchasing in one purchase unit and stocking/selling in the base unit only.
+3. Multi-unit selling and separate sale prices per unit are deferred.
+
+## 2026-11-22
+
+> [!NOTE]
+> Disambiguation: Two `D42` entries were recorded on 2026-11-22 for different scopes — `D42–D53` cover `#926` batch/expiry decisions, and the second `D42` covers the Phase U parallel-handoff amendment. Historical headings are preserved unchanged without renumbering; new decisions continue from `D54`.
+
+**D42 — 2026-11-22 — #926 — Batch tracking toggle and independent nullability.**
+Product batch tracking is controlled via a single per-product toggle `Product.tracks_batches: bool` (default False). In `ProductBatch`, `batch_no` and `expiry_date` are independently nullable in the database schema. Validation requires at least one of `batch_no` or `expiry_date` to be specified upon batch creation (supporting expiry-only bakery items, batch-only hardware items, and full pharmacy batches).
+
+**D43 — 2026-11-22 — #926 — Synthetic opening batch migration.**
+When `tracks_batches` is enabled for an existing product with `stock_qty != 0`, the service automatically generates a synthetic opening batch (`batch_no="OPENING"`, `expiry_date=None`, `qty_on_hand=stock_qty`, `cost=product.cost`, `mrp=product.price`, `is_active=True`). This guarantees the mathematical invariant `Σ batch.qty_on_hand == product.stock_qty` holds from the exact moment tracking is enabled without blocking the merchant or requiring an upfront inventory count, even if stock is negative under `allow_negative_stock = True`.
+
+**D44 — 2026-11-22 — #926 — Per-batch stock count (stock take).**
+Stock counts (stock take) for batch-tracked products are conducted per batch. The counting interface displays expected quantities grouped by batch (`batch_no`, `expiry_date`, `mrp`), records counted quantities per batch in `StockCountItem.batch_id`, and generates `StockMovement` rows capturing `batch_id`. Variance adjustments adjust specific batches directly so `Σ batch.qty_on_hand == Product.stock_qty` is preserved without arbitrary variance dumping.
+
+**D45 — 2026-11-22 — #926 — FEFO allocation, line splitting, and concurrency locking.**
+Automated allocation applies strict First-Expiry-First-Out (FEFO) sorting (`expiry_date ASC NULLS LAST`, `received_at ASC`, `id ASC`). In PostgreSQL network mode, candidate batches are locked using `SELECT ... FOR UPDATE` in deterministic order. If a requested quantity spans multiple batches, the sale splits into distinct `SaleItem` rows. When negative stock is permitted by shop settings and available batch stock is exhausted, the newest active batch absorbs the negative balance to maintain `Σ batch.qty_on_hand == product.stock_qty`.
+
+**D46 — 2026-11-22 — #926 — Cashier interaction, differing MRPs, and mid-sale expiry.**
+When active batches share identical MRPs, FEFO allocation is silent. When active batches carry differing MRPs, a lightweight `BatchPicker` dialog appears (defaulting to FEFO, displaying batch, expiry, MRP, and stock) enabling the cashier to match the shelf box. Lines with different MRPs are displayed as distinct cart lines. At checkout payment commit, `process_sale` re-validates expiry dates against current system date; if expired, checkout blocks until manager override or line removal.
+
+**D47 — 2026-11-22 — #926 — Manager override permission and audit for expired stock.**
+Selling an expired batch requires the `sales.override_expired_batch` permission (assigned by default to Admin and Manager roles). Encountering an expired batch presents `ManagerOverrideDialog` with regulatory warnings (NMRA/CAA compliance). On manager PIN authorization, an `AuditLog` row (`EXPIRED_BATCH_OVERRIDE`) records manager ID, cashier ID, product ID, batch number, and expiry date. If cancelled, the line or checkout remains blocked.
+
+**D48 — 2026-11-22 — #926 — Voids and refunds return to original batch.**
+Stock returned via sale void or customer refund returns strictly to the original `SaleItem.batch_id` via `StockMovement(type="RETURN"|"VOID", batch_id=...)`. Foreign key `RESTRICT` prevents deletion of referenced batches. If the batch was inactive (`is_active=False`) or at zero quantity, receiving returns reactivates it (`is_active=True`). Expired returned stock correctly appears as expired on hand.
+
+**D49 — 2026-11-22 — #926 — Per-batch MRP as line base price and tax/receipt truth.**
+When `ProductBatch.mrp` is defined, it establishes the line's `original_price` and default `unit_price`. Line discounts and promotions reduce from this MRP. Overriding prices above `batch.mrp` requires manager override (CAA compliance). Phase 6 tax calculations and `round_money` apply to the resulting line subtotal. Thermal receipts and A4 tax invoices print the batch number and expiration date alongside the item name.
+
+**D50 — 2026-11-22 — #926 — GRN interaction with unit conversion (#937).**
+On GRN entry, batch details (`batch_no`, `expiry_date` [MM/YY parsed to month end], and optional base `mrp`) are captured. `ProductBatch` stores stock and cost strictly in base units (`base_qty = purchase_qty * factor`, `base_unit_cost = purchase_unit_cost / factor`). If an identical `(product_id, batch_no, expiry_date, mrp)` lot exists, its `qty_on_hand` is incremented and `received_at` updated; otherwise a new batch is created. `PurchaseItem.batch_id` captures the immutable batch reference.
+
+**D51 — 2026-11-22 — #926 — Main-PC catalog ownership, LAN sync 1.7, and offline conflict handling.**
+Batches are catalog entities created and edited exclusively on the Main PC under `require_catalog_writable`. Batch definitions and active balances sync down to tills via LAN sync protocol 1.7. Deletions propagate via `sync_deletions` tombstones. Tills push sales referencing `batch_id`. If concurrent offline tills overdraft a batch, the Main PC absorbs the overdraft as a negative batch balance, records the stock movement, and writes a `BATCH_OVERDRAFT_SYNC_CONFLICT` audit log entry, never retroactively invalidating completed offline sales.
+
+**D52 — 2026-11-22 — #926 — Dashboard expiring list actions pending #930.**
+The Dashboard "Expiring in 30/60/90 Days" view provides two active remediation workflows: "Write-off / Mark Expired" (opening Phase 4 `StockAdjustmentDialog` with reason `EXPIRED` and preselected batch) and "Discount / Clearance" (opening quick price markdown). The "Return to Supplier" action is shown but disabled with an informative tooltip (`batches.supplier_return_available_soon`) pending Phase 10B.5 (#930 Supplier Returns).
+
+**D53 — 2026-11-22 — #926 — Alembic migration and recovery policy.**
+Database changes use a dedicated Alembic migration: creates `product_batches` table with `version_id` optimistic locking, check constraint `ck_product_batches_has_identity`, and indexes on `(product_id, is_active, expiry_date, received_at)`, adds `tracks_batches` (Boolean, server_default 0) to `products`, and adds nullable `batch_id` FKs (with `ondelete="RESTRICT"`) to `sale_items`, `stock_movements`, `purchase_items`, `stock_count_items`, and `inventory_logs`. Batch mode (`batch_alter_table`) is strictly enforced for SQLite compatibility. Standard recovery policy applies: automatic pre-upgrade backup; transaction rollback on failure; in production, restore from backup if rollback is required after data entry.
+
+**D42 — 2026-11-22 — roadmap, Phase U — Token-limited parallel handoff (amending D37(1) and D37(3)).**
+1. As an exception to D37(1), after #937 is merged and post-merge `main` CI is green, provisional Phase U.0 discovery may begin while Gemini completes remaining Phase 10B work whose issue-specific owner gate has passed and decision has been recorded. This concurrency exception does not approve any feature's scope. Phase U product-code implementation still waits for the Phase 10B exit gate.
+2. U.0 remains provisional until the Phase 10B exit gate has passed and discovery is delta-rebaselined against the recorded final Phase 10B `main` SHA with green post-merge CI.
+3. No Phase U product-code implementation starts until that final baseline exists, the risk-ranked retrospective integrity audit is complete with release/data-integrity blockers resolved, and the owner has approved the deduplicated issue map.
+4. Claude starts Phase U. As the exception to D37(3), Gemini may continue Phase U from the Phase 10B/Phase U execution playbook if Claude usage is unavailable; the same discovery, review, and integration gates still apply.
+
+## 2026-12-14
+
+**D54 — 2026-12-14 — #930, #933, #936, #941, #943 — Remaining Phase 10B issue dispositions (park/defer to unblock Phase U).**
+Approve Option A: dispose the four remaining Phase 10B issues so Phase U can proceed after completing PR #1039 (`#926`), PR #1048 (`#1043`), and every checkbox of the canonical Phase 10B exit gate:
+1. **#930 Supplier returns:** defer until after Phase U and real-shop validation. Preserve the research and design proposal in `#943` and close `#930` as parked for the current release scope. Also remove/hide any misleading "Return to Supplier — available soon (#930)" UI promise in `ExpiringBatchesDialog` (neutral copy or hidden control, keeping EN/SI/TA parity).
+2. **#933 Serial/IMEI:** sale-side serial capture and lookup are delivered by `#823`, and `ShopTypes.PHONE_ELECTRONICS` preset (`#942`) enables both `Features.WARRANTY` and `Features.SERIAL_TRACKING`. Close `#933` as delivered for the current release scope, and record inbound GRN serial inventory in `#943` as a separate parked idea.
+3. **#936 Size/colour variants and exchange:** defer until after Phase U and validation with real clothing shops. Preserve it in `#943` and close `#936` as parked for the current release scope.
+4. **#941 Deposits and empties:** park in `#943` and close `#941`. Do not build it without evidence from real shops.
 

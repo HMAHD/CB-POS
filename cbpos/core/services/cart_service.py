@@ -1,4 +1,5 @@
 import logging
+import uuid
 from decimal import Decimal
 from typing import Any
 
@@ -40,25 +41,68 @@ class CartService:
         """Return the customer currently attached to the cart, if any."""
         return self._customer
 
-    def add_item(self, product: Product, qty: Decimal = Decimal("1.000")):
-        """
-        Add a product to the cart.
-        If product exists, update quantity.
+    def add_item(
+        self,
+        product: Product,
+        qty: Decimal = Decimal("1.000"),
+        serials: list[str | None] | None = None,
+        covered_line_id: str | None = None,
+        line_id: str | None = None,
+        batch_id: int | None = None,
+        batch_mrp: Decimal | None = None,
+        allow_expired: bool = False,
+    ):
+        """Add a product to the cart.
+
+        If product exists (matching product_id, covered_line_id, and batch_id),
+        update quantity and append serial slots.
         """
         if qty <= Decimal("0"):
             raise ValueError("Quantity must be positive")
 
-        # Check if product already in cart
+        if covered_line_id is not None:
+            covered_item = next((it for it in self.items if it.get("line_id") == covered_line_id), None)
+            if not covered_item:
+                raise ValueError(
+                    _t(
+                        "cart.extended_plan_requires_covered_item",
+                        default="Extended warranty requires a covered item in the cart",
+                    )
+                )
+            existing_plan_qty = sum(it["qty"] for it in self.items if it.get("covered_line_id") == covered_line_id)
+            if existing_plan_qty + qty > covered_item["qty"]:
+                raise ValueError(
+                    _t(
+                        "cart.plan_qty_exceeds_covered",
+                        default="Plan quantity cannot exceed covered item quantity",
+                    )
+                )
+
+        int_qty = int(qty) if (qty > 0 and qty % Decimal("1") == Decimal("0")) else 0
+        new_slots = list(serials) if serials is not None else [None] * int_qty
+
+        # Check if product already in cart with matching covered_line_id and batch_id
         for idx, item in enumerate(self.items):
-            if item["product"].id == product.id:
+            if (
+                item["product"].id == product.id
+                and item.get("covered_line_id") == covered_line_id
+                and item.get("batch_id") == batch_id
+            ):
+                old_serials = list(item.get("serials", []))
+                item["serials"] = old_serials + new_slots
                 self.update_quantity(idx, item["qty"] + qty)
                 return
 
-        # Calculate price using Pricing Engine
-        pricing = PricingService.calculate_price(product, self._customer)
+        # Calculate price using Pricing Engine (passing optional batch_mrp)
+        if batch_mrp is not None:
+            pricing = PricingService.calculate_price(product, self._customer, batch_mrp=batch_mrp)
+        else:
+            pricing = PricingService.calculate_price(product, self._customer)
 
         flags = self._resolve_effective_flags(product)
         new_item = {
+            "line_id": line_id or str(uuid.uuid4()),
+            "covered_line_id": covered_line_id,
             "product": product,
             "qty": qty,
             "unit_price": pricing["final_price"],
@@ -76,6 +120,10 @@ class CartService:
             "sscl_exempt": flags["sscl_exempt"],
             "note": None,
             "override_approved_by": None,
+            "serials": new_slots,
+            "batch_id": batch_id,
+            "batch_mrp": batch_mrp,
+            "allow_expired": allow_expired,
         }
         self._recalculate_line(new_item)
         self.items.append(new_item)
@@ -94,8 +142,55 @@ class CartService:
         if new_qty <= Decimal("0"):
             raise ValueError("Quantity must be positive")
 
+        cov_id = item.get("covered_line_id")
+        if cov_id:
+            covered_item = next((it for it in self.items if it.get("line_id") == cov_id), None)
+            if covered_item:
+                other_plan_qty = sum(
+                    it["qty"] for i, it in enumerate(self.items) if i != index and it.get("covered_line_id") == cov_id
+                )
+                if other_plan_qty + new_qty > covered_item["qty"]:
+                    raise ValueError(
+                        _t(
+                            "cart.plan_qty_exceeds_covered",
+                            default="Plan quantity cannot exceed covered item quantity",
+                        )
+                    )
+
         item["qty"] = new_qty
         notice = None
+
+        line_id = item.get("line_id")
+        if line_id:
+            linked_plans = [it for it in self.items if it.get("covered_line_id") == line_id]
+            total_plan_qty = sum(it["qty"] for it in linked_plans)
+            if new_qty < total_plan_qty:
+                excess = total_plan_qty - new_qty
+                for p_item in reversed(linked_plans):
+                    if excess <= Decimal("0"):
+                        break
+                    if p_item["qty"] <= excess:
+                        excess -= p_item["qty"]
+                        p_item["qty"] = Decimal("0")
+                    else:
+                        p_item["qty"] -= excess
+                        excess = Decimal("0")
+                    self._recalculate_line(p_item)
+
+                self.items = [it for it in self.items if it["qty"] > Decimal("0")]
+                notice = _t(
+                    "cart.plan_qty_adjusted_for_covered",
+                    default="Extended warranty plan quantities adjusted to match covered item",
+                )
+
+        # Adjust serial slots to match integer quantity
+        new_int_qty = int(new_qty) if (new_qty > 0 and new_qty % Decimal("1") == Decimal("0")) else 0
+        cur_serials = list(item.get("serials", []))
+        if new_int_qty > len(cur_serials):
+            cur_serials.extend([None] * (new_int_qty - len(cur_serials)))
+            item["serials"] = cur_serials
+        elif new_int_qty < len(cur_serials):
+            item["serials"] = cur_serials[:new_int_qty]
 
         if item.get("discount_type") == "FIXED" and old_qty > Decimal("0"):
             old_discount = item["discount_value"]
@@ -114,10 +209,65 @@ class CartService:
         self._recalculate_line(item)
         return notice
 
+    def would_discard_serials(self, index: int, new_qty: Decimal) -> list[str]:
+        """Return non-empty serials that would be truncated if line index is reduced to new_qty."""
+        if not (0 <= index < len(self.items)):
+            return []
+        item = self.items[index]
+        cur_serials = item.get("serials", [])
+        target_len = int(new_qty) if (new_qty > 0 and new_qty % Decimal("1") == Decimal("0")) else 0
+        if target_len < len(cur_serials):
+            return [str(s).strip().upper() for s in cur_serials[target_len:] if s and str(s).strip()]
+        return []
+
+    def get_all_cart_serials(self, exclude_index: int | None = None) -> set[str]:
+        """Return set of all non-empty serials across all lines in the cart, optionally excluding one line."""
+        serials: set[str] = set()
+        for idx, item in enumerate(self.items):
+            if exclude_index is not None and idx == exclude_index:
+                continue
+            for s in item.get("serials", []):
+                if s and str(s).strip():
+                    serials.add(str(s).strip().upper())
+        return serials
+
+    def set_item_serials(self, index: int, serials: list[str | None]) -> None:
+        """Set normalized serial numbers on a cart line with cart-wide uniqueness validation."""
+        if not (0 <= index < len(self.items)):
+            raise IndexError("Cart item index out of range")
+
+        item = self.items[index]
+        normalized: list[str | None] = []
+        line_seen: set[str] = set()
+        external_serials = self.get_all_cart_serials(exclude_index=index)
+
+        for s in serials:
+            if s is None or not str(s).strip():
+                normalized.append(None)
+            else:
+                clean = str(s).strip().upper()
+                if clean in line_seen or clean in external_serials:
+                    raise ValueError(f"Duplicate serial number '{clean}' in cart")
+                line_seen.add(clean)
+                normalized.append(clean)
+
+        expected_len = (
+            int(item["qty"]) if (item["qty"] > 0 and item["qty"] % Decimal("1") == Decimal("0")) else len(serials)
+        )
+        if len(normalized) < expected_len:
+            normalized.extend([None] * (expected_len - len(normalized)))
+        elif len(normalized) > expected_len:
+            normalized = normalized[:expected_len]
+
+        item["serials"] = normalized
+
     def remove_item(self, index: int):
-        """Remove an item by its index in the list."""
+        """Remove an item by its index in the list, and remove any linked plan items."""
         if 0 <= index < len(self.items):
-            self.items.pop(index)
+            item = self.items.pop(index)
+            line_id = item.get("line_id")
+            if line_id:
+                self.items = [it for it in self.items if it.get("covered_line_id") != line_id]
 
     def clear(self):
         """Empty the cart."""
@@ -301,7 +451,7 @@ class CartService:
             # Only update price if not manually overridden
             if not item["is_manual_price"]:
                 product = item["product"]
-                pricing = PricingService.calculate_price(product, self._customer)
+                pricing = PricingService.calculate_price(product, self._customer, batch_mrp=item.get("batch_mrp"))
                 item["unit_price"] = pricing["final_price"]
                 item["original_price"] = pricing["original_price"]
                 item["applied_rule"] = pricing["applied_rule"]

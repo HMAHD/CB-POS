@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 # Sync Protocol Version — bump when envelope format changes.
 # Server and client must agree on the major version.
 # ---------------------------------------------------------------------------
-SYNC_PROTOCOL_VERSION = "1.4"
+SYNC_PROTOCOL_VERSION = "1.7"
 
 # ---------------------------------------------------------------------------
 # Default sync server port
@@ -56,15 +56,18 @@ CATALOG_TABLES = [
     "price_lists",
     "price_list_items",
     "products",
+    "product_batches",
     "promotions",
     "payment_methods",
     "composite_items",
+    "feature_flags",
 ]
 
 # Reverse FK dependency order for catalog deletions (children deleted before parents)
 CATALOG_DELETION_ORDER = [
     "composite_items",
     "price_list_items",
+    "product_batches",
     "products",
     "promotions",
     "payment_methods",
@@ -74,6 +77,7 @@ CATALOG_DELETION_ORDER = [
     "warranty_policies",
     "units",
     "void_reasons",
+    "feature_flags",
     "users",
     "roles",
     "permissions",
@@ -96,6 +100,8 @@ TRANSACTION_TABLES = [
     "sale_items",
     "sale_payments",
     "warranties",
+    "warranty_claims",
+    "warranty_claim_events",
     "purchases",
     "purchase_items",
     "stock_movements",
@@ -372,6 +378,7 @@ def get_table_model_map() -> dict[str, type[Base]]:
         CustomerLedgerEntry,
         CustomerPayment,
         Document,
+        FeatureFlag,
         InventoryLog,
         LoyaltyLedgerEntry,
         PaymentMethod,
@@ -379,6 +386,7 @@ def get_table_model_map() -> dict[str, type[Base]]:
         PriceList,
         PriceListItem,
         Product,
+        ProductBatch,
         Proforma,
         ProformaItem,
         Promotion,
@@ -402,6 +410,8 @@ def get_table_model_map() -> dict[str, type[Base]]:
         User,
         VoidReason,
         Warranty,
+        WarrantyClaim,
+        WarrantyClaimEvent,
         WarrantyPolicy,
     )
 
@@ -411,6 +421,8 @@ def get_table_model_map() -> dict[str, type[Base]]:
         "users": User,
         "warranty_policies": WarrantyPolicy,
         "warranties": Warranty,
+        "warranty_claims": WarrantyClaim,
+        "warranty_claim_events": WarrantyClaimEvent,
         "price_lists": PriceList,
         "price_list_items": PriceListItem,
         "promotions": Promotion,
@@ -418,11 +430,13 @@ def get_table_model_map() -> dict[str, type[Base]]:
         "units": Unit,
         "categories": Category,
         "products": Product,
+        "product_batches": ProductBatch,
         "customers": Customer,
         "customer_contacts": CustomerContact,
         "suppliers": Supplier,
         "composite_items": CompositeItem,
         "payment_methods": PaymentMethod,
+        "feature_flags": FeatureFlag,
         "documents": Document,
         "sales": Sale,
         "sale_items": SaleItem,

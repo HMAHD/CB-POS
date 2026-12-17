@@ -14,6 +14,7 @@ Handles:
 
 import logging
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -60,10 +61,13 @@ class RefundLineRequest:
     sale_item_id: int
     qty: Decimal
     reason: str | None = None
+    selected_serials: list[str] | None = None
 
     def __post_init__(self):
         if not isinstance(self.qty, Decimal):
             self.qty = Decimal(str(self.qty))
+        if self.selected_serials is not None:
+            self.selected_serials = [str(s).strip().upper() for s in self.selected_serials if str(s).strip()]
 
 
 @dataclass
@@ -80,6 +84,8 @@ class RefundableLine:
     subtotal: Decimal
     is_service: bool = False
     is_weighed: bool = False
+    covered_item_id: int | None = None
+    is_warranty_plan: bool = False
 
 
 @dataclass
@@ -131,6 +137,16 @@ class RefundResult:
     voucher: list[dict] | None = None
 
 
+@contextmanager
+def _session_scope(session: Session | None = None):
+    if session is not None:
+        yield session
+    else:
+        db = Database()
+        with db.get_session() as s:
+            yield s
+
+
 class RefundService:
     """Deep module managing the refund and return life cycle."""
 
@@ -169,6 +185,7 @@ class RefundService:
             )
             is_service = bool(product.is_service) if product else False
             is_weighed = bool(getattr(product, "is_weighted", False)) if product else False
+            is_plan = bool(getattr(product, "is_warranty_plan", False)) if product else False
 
             line_net = item.subtotal * alloc_factor
             unit_refund = (line_net / item.qty) if item.qty > Decimal("0") else Decimal("0.00")
@@ -189,6 +206,8 @@ class RefundService:
                     subtotal=item.subtotal,
                     is_service=is_service,
                     is_weighed=is_weighed,
+                    covered_item_id=item.covered_item_id,
+                    is_warranty_plan=is_plan,
                 )
             )
         return lines
@@ -547,10 +566,13 @@ class RefundService:
         tender_override: str | None = None,
         override_reason: str | None = None,
         peripherals: TransactionPeripherals | None = None,
+        selected_serials: dict[int, list[str]] | None = None,
+        claim_id: int | None = None,
+        session: Session | None = None,
     ) -> RefundResult:
         """Execute a refund transaction atomically."""
-        db = Database()
-        with db.get_session() as session:
+        caller_session = session is not None
+        with _session_scope(session) as session:
             # 1. Permission checks
             all_system_perms = set(Permissions.get_all())
             user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
@@ -642,6 +664,7 @@ class RefundService:
                     vat_exempt=orig_item.vat_exempt,
                     sscl_exempt=orig_item.sscl_exempt,
                     unit_cost=orig_item.unit_cost,
+                    batch_id=orig_item.batch_id,
                 )
                 session.add(refund_item)
                 orig_item.refunded_qty = (orig_item.refunded_qty or Decimal("0.000")) + req.qty
@@ -655,6 +678,7 @@ class RefundService:
                     MovementType.RETURN,
                     refund_sale.id,
                     user_id,
+                    batch_id=orig_item.batch_id,
                 )
 
             # 7. Customer credit reversal if CREDIT tender allocated
@@ -748,14 +772,21 @@ class RefundService:
                 )
                 session.add(sp)
 
-            # 9b. Per-unit warranty cancellation (#822)
+            # 9b. Per-unit warranty cancellation (#822, #823)
             from cbpos.core.services.warranty_service import WarrantyService
+
+            merged_selected_serials = dict(selected_serials or {})
+            for req in lines:
+                if req.selected_serials is not None:
+                    merged_selected_serials[req.sale_item_id] = req.selected_serials
 
             WarrantyService.cancel_units_for_refund_in_session(
                 session=session,
                 refund_sale=refund_sale,
                 refund_lines=[(req.sale_item_id, req.qty) for req in lines],
                 actor_id=user_id,
+                selected_serials=merged_selected_serials or None,
+                claim_id=claim_id,
             )
 
             # 10. Audit log entries
@@ -802,11 +833,12 @@ class RefundService:
             completed = RefundCompleted(refund_sale, voucher)
             refund_id = refund_sale.id
 
-        # 12. Hardware notification after successful commit
-        try:
-            (peripherals or TransactionService._peripherals).refund_completed(completed)
-        except Exception as e:
-            logger.error("Refund voucher for %s failed: %s", refund_receipt_no, e)
+        # 12. Hardware notification after successful commit (skip if caller owns transaction)
+        if not caller_session:
+            try:
+                (peripherals or TransactionService._peripherals).refund_completed(completed)
+            except Exception as e:
+                logger.error("Refund voucher for %s failed: %s", refund_receipt_no, e)
 
         return RefundResult(
             refund_sale_id=refund_id,

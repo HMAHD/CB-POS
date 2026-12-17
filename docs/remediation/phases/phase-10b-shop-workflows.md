@@ -8,7 +8,7 @@
 
 **Outcome:** shops of each type switch on only what they need. A grocery cashier never sees pharmacy screens. The validated features work with correct stock, money, tax, sync and audit.
 
-**Depends on:** the public release gate; Phases 3A (refund engine), 4 (StockService single source, GRN service), 6 (tax snapshots), 2 (sync, read-only catalog on tills).
+**Depends on:** the public release gate for public shipment. D34 authorizes internal/test-only Phase 10B development before that gate; it does not waive any issue-specific human gate. Technical dependencies remain Phases 3A (refund engine), 4 (StockService single source, GRN service), 6 (tax snapshots), and 2 (sync, read-only catalog on tills).
 
 **Global rules for every feature in 10B and 10C:**
 1. **Off by default.** Gate it with the `FeatureFlags` service from #942. When off, the UI is completely hidden: no dead buttons, no empty tabs. Add a test per feature that a fresh DB shows nothing.
@@ -80,7 +80,7 @@ Recommendation: yes. Ship the flags and the wizard step now, even if features ar
 
 **Design:**
 - `Product.price_changes_often` (Boolean, migration).
-- A shortcut (propose a free key and add it to F1 help) opens `PriceBoardDialog`, a grid of only flagged products: name (receipt language), current price, new price. Tab/Enter moves down, and **Save** applies.
+- A shortcut (propose a free key and add it to F1 help) opens `PriceBoardDialog`, a grid of only flagged products: name (current UI language with English fallback; operator-facing dialog per D40), current price, new price. Tab/Enter moves down, and **Save** applies.
 - Prices change through `PricingService` / `InventoryService.update_product` with the Phase 4 #862 optimistic check, with an audit row per change: `PRICE_CHANGE` with old → new, user. Permission `inventory.edit` (or `pricing.manage` from Phase 5).
 - **Print shelf labels** for the changed items uses the Phase 8 #819 label path.
 - "Change price for this sale only" already exists as the line price override with permission, so reuse it and don't build a second path.
@@ -173,8 +173,9 @@ Recommendation: close as delivered. Inbound serial inventory is a large feature,
 ---
 
 ## Phase exit gate
-- [ ] Each issue is either built (merged and **verified closed**) or explicitly parked or closed by the owner's answer (recorded as a D-number), with #943 updated for parked items.
-- [ ] Every feature hidden when its flag is off (tests), and presets verified.
-- [ ] The invariant suites include each built feature's scenarios.
-- [ ] i18n review list submitted for native review.
-- [ ] UI gate screenshots for every new screen.
+- [x] Each issue is either built (merged and **verified closed**) or explicitly parked or closed by the owner's answer (recorded as a D-number), with #943 updated for parked items. (Built & closed: #942, #932, #931, #937, #926; D54 closed & preserved in #943: #930, #933, #936, #941.)
+- [x] Every feature hidden when its flag is off (tests), and presets verified. (`test_issue_926_dashboard_and_grn_hidden_when_feature_flags_off`, `test_issue_926_product_editor_preserves_tracks_batches_when_feature_off`, `test_issue_933_phone_electronics_preset_enables_warranty_and_serial_tracking`, `test_preset_seeding.py`.)
+- [x] The invariant suites include each built feature's scenarios. (`test_stock_invariants.py::test_phase_10b_unit_conversion_and_batch_fefo_stock_invariants`, `test_money_invariants.py::test_phase_10b_price_board_and_per_batch_mrp_invariants`, `test_report_reconciliation.py::test_phase_10b_batch_split_and_unit_conv_report_reconciliation`.)
+- [x] i18n review list submitted for native review. (Recorded in `docs/remediation/PROGRESS.md` for #942, #932, #931, #937, and #926.)
+- [x] UI gate screenshots for every new screen. (`docs/remediation/screenshots/p10b_b0_*`, `p10b_b1_*`, `p10b_b2_*`, and `p10b_b4_*` covering 10B.3 GRN & 10B.4 batch/expiry dialogs.)
+- [x] After all built/dispositioned work is merged, `PROGRESS.md` records the exact final Phase 10B `main` SHA and the post-merge CI run ID/URL with every required job green. This gate does not pass until that record exists. (Final Phase 10B product merge SHA `d6879a42969a9aba0469819f6d3d08da266c25c7` — `CI` run `https://github.com/HMAHD/CB-POS/actions/runs/50091380060` [Code Quality & Linting, PostgreSQL Tests, Unit Tests all `success`], `Documentation` run `https://github.com/HMAHD/CB-POS/actions/runs/50091380059` [`success`]; recorded in `PROGRESS.md`.)

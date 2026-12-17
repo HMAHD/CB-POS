@@ -46,7 +46,16 @@ from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
 
-from cbpos.core.models import Customer, CustomerContact, Document, Product, Supplier, SyncIdMap
+from cbpos.core.models import (
+    AuditLog,
+    Customer,
+    CustomerContact,
+    Document,
+    Product,
+    ProductBatch,
+    Supplier,
+    SyncIdMap,
+)
 from cbpos.core.services.sync_change_tracking import SKIP_CHANGE_TRACKING
 from cbpos.core.services.sync_protocol import (
     REJECTED_TABLE_ERROR,
@@ -60,7 +69,7 @@ logger = logging.getLogger(__name__)
 # Sales and purchases are joined-table subclasses of Document: a sale's
 # id *is* its documents.id, so the three share one id space in the map.
 DOCUMENT_ID_SPACE = "documents"
-_DOCUMENT_TABLES = frozenset({"documents", "sales", "purchases"})
+_DOCUMENT_TABLES = frozenset({"documents", "sales", "purchases", "warranty_claims"})
 
 # Order rows are applied in -- parents before anything that points at
 # them. This is deliberately not the payload's order: the till lists
@@ -73,10 +82,12 @@ APPLY_ORDER: tuple[str, ...] = (
     "shifts",
     "sales",
     "purchases",
-    "documents",
     "sale_items",
     "sale_payments",
     "warranties",
+    "warranty_claims",
+    "documents",
+    "warranty_claim_events",
     "purchase_items",
     "stock_movements",
     "cash_movements",
@@ -98,7 +109,11 @@ assert set(APPLY_ORDER) == set(TRANSACTION_TABLES), "APPLY_ORDER must cover exac
 # are not listed and are kept as sent.
 TERMINAL_REFS: dict[str, dict[str, str]] = {
     "sales": {"refund_of_sale_id": DOCUMENT_ID_SPACE, "shift_id": "shifts"},
-    "sale_items": {"sale_id": DOCUMENT_ID_SPACE, "refund_of_item_id": "sale_items"},
+    "sale_items": {
+        "sale_id": DOCUMENT_ID_SPACE,
+        "refund_of_item_id": "sale_items",
+        "covered_item_id": "sale_items",
+    },
     "sale_payments": {"sale_id": DOCUMENT_ID_SPACE},
     "warranties": {
         "sale_id": DOCUMENT_ID_SPACE,
@@ -106,6 +121,15 @@ TERMINAL_REFS: dict[str, dict[str, str]] = {
         "cancelled_by_sale_id": DOCUMENT_ID_SPACE,
         "covers_warranty_id": "warranties",
         "replaces_warranty_id": "warranties",
+        "plan_sale_item_id": "sale_items",
+    },
+    "warranty_claims": {
+        "warranty_id": "warranties",
+        "replacement_warranty_id": "warranties",
+        "refund_sale_id": DOCUMENT_ID_SPACE,
+    },
+    "warranty_claim_events": {
+        "claim_id": DOCUMENT_ID_SPACE,
     },
     "purchase_items": {"purchase_id": DOCUMENT_ID_SPACE},
     "stock_movements": {"document_id": DOCUMENT_ID_SPACE},
@@ -126,13 +150,25 @@ LEDGER_REFS: dict[str, dict[str, str]] = {
         "REVERSAL": DOCUMENT_ID_SPACE,
         "REDEEM": DOCUMENT_ID_SPACE,
     },
-    "supplier_ledger": {"PURCHASE": DOCUMENT_ID_SPACE, "PAYMENT": "supplier_payments"},
+    "supplier_ledger": {
+        "PURCHASE": DOCUMENT_ID_SPACE,
+        "PAYMENT": "supplier_payments",
+        "CREDIT_NOTE": DOCUMENT_ID_SPACE,
+    },
 }
 
 # Tables whose customer_id may point at a customer the till created and
 # pushed in the same batch (#680). Any other customer_id is a Main PC id.
 _CUSTOMER_REF_TABLES = frozenset(
-    {"sales", "warranties", "customer_payments", "customer_ledger", "loyalty_ledger", "suspended_transactions"}
+    {
+        "sales",
+        "warranties",
+        "warranty_claims",
+        "customer_payments",
+        "customer_ledger",
+        "loyalty_ledger",
+        "suspended_transactions",
+    }
 )
 
 # Columns that point at till rows that are never pushed (purchase orders
@@ -388,11 +424,13 @@ class SyncApplyService:
         if table_name == "sale_items" and values.get("sale_id") in self._restored_documents:
             from cbpos.core.models import SaleItem
 
-            existing_item = (
-                self._session.query(SaleItem)
-                .filter_by(sale_id=values["sale_id"], product_id=values.get("product_id"))
-                .first()
-            )
+            si_filter: dict[str, Any] = {
+                "sale_id": values["sale_id"],
+                "product_id": values.get("product_id"),
+            }
+            if "batch_id" in values:
+                si_filter["batch_id"] = values.get("batch_id")
+            existing_item = self._session.query(SaleItem).filter_by(**si_filter).first()
             if existing_item is not None:
                 self._remember(space, local_id, existing_item.id)
                 return
@@ -412,15 +450,14 @@ class SyncApplyService:
         if table_name == "stock_movements" and values.get("document_id") in self._restored_documents:
             from cbpos.core.models import StockMovement
 
-            existing_sm = (
-                self._session.query(StockMovement)
-                .filter_by(
-                    document_id=values["document_id"],
-                    product_id=values.get("product_id"),
-                    type=values.get("type"),
-                )
-                .first()
-            )
+            sm_filter: dict[str, Any] = {
+                "document_id": values["document_id"],
+                "product_id": values.get("product_id"),
+                "type": values.get("type"),
+            }
+            if "batch_id" in values:
+                sm_filter["batch_id"] = values.get("batch_id")
+            existing_sm = self._session.query(StockMovement).filter_by(**sm_filter).first()
             if existing_sm is not None:
                 self._remember(space, local_id, existing_sm.id)
                 return
@@ -753,6 +790,27 @@ class SyncApplyService:
                 # update raises StaleDataError at flush/commit, which the sync
                 # server retries with a fresh session.
                 product.stock_qty += instance.qty_change
+            if instance.batch_id is not None:
+                batch = self._session.get(ProductBatch, instance.batch_id)
+                if batch is not None:
+                    batch.qty_on_hand += instance.qty_change
+                    if instance.qty_change > Decimal("0.000") and not batch.is_active:
+                        # D48: return/void movements reactivate previously inactive batches
+                        batch.is_active = True
+                    if instance.qty_change < Decimal("0.000") and batch.qty_on_hand < Decimal("0.000"):
+                        # Log audit entry as mandated by D51 only on overdrafting deductions
+                        log = AuditLog(
+                            user_id=instance.user_id,
+                            action="BATCH_OVERDRAFT_SYNC_CONFLICT",
+                            event_type="SYNC_CONFLICT",
+                            terminal_id=self._terminal_id,
+                            details=(
+                                f"Till {self._terminal_id} overdrafted batch {batch.id} "
+                                f"({batch.batch_no}) by {abs(instance.qty_change)}. "
+                                f"New balance: {batch.qty_on_hand}."
+                            ),
+                        )
+                        self._session.add(log)
         elif table_name in _LEDGER_BALANCES:
             # Same for credit book / payables (#678) and loyalty points
             # (#716): the till moved its own figure together with this ledger

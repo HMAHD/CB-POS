@@ -4,7 +4,7 @@ Contains SQLAlchemy declarative ORM models spanning users, authentication, produ
 inventory, suppliers, price lists, promotions, sales, documents, and audit logging.
 """
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Optional
 
@@ -24,6 +24,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     false,
+    text,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -354,7 +355,7 @@ class Unit(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_modified: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now, index=True)
 
-    products: Mapped[list["Product"]] = relationship(back_populates="unit")
+    products: Mapped[list["Product"]] = relationship(back_populates="unit", foreign_keys="Product.unit_id")
 
 
 class Category(Base):
@@ -373,7 +374,7 @@ class Category(Base):
     )
     last_modified: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now, index=True)
 
-    products: Mapped[list["Product"]] = relationship(back_populates="category")
+    products: Mapped[list["Product"]] = relationship(back_populates="category", foreign_keys="[Product.category_id]")
     default_warranty_policy: Mapped[Optional["WarrantyPolicy"]] = relationship(
         "WarrantyPolicy", foreign_keys=[default_warranty_policy_id]
     )
@@ -403,6 +404,7 @@ class Product(Base):
     is_composite: Mapped[bool] = mapped_column(Boolean, default=False)
     is_service: Mapped[bool] = mapped_column(Boolean, default=False)
     price_change_allowed: Mapped[bool] = mapped_column(Boolean, default=True)
+    price_changes_often: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     is_age_restricted: Mapped[bool] = mapped_column(Boolean, default=False)
     reorder_point: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=0)
     preferred_qty: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=0)
@@ -411,20 +413,33 @@ class Product(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), nullable=True)
     default_supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True)
     unit_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"), nullable=True)
+    purchase_unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("units.id", name="fk_products_purchase_unit_id"), nullable=True
+    )
+    purchase_factor: Mapped[Decimal] = mapped_column(
+        Numeric(10, 3), default=Decimal("1.000"), server_default="1.000", nullable=False
+    )
     warranty_policy_id: Mapped[int | None] = mapped_column(
         ForeignKey("warranty_policies.id"), nullable=True, index=True
     )
     warranty_override: Mapped[str] = mapped_column(String(10), default="INHERIT", server_default="INHERIT")
     serial_mode: Mapped[str] = mapped_column(String(10), default="OFF", server_default="OFF")
+    is_warranty_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    tracks_batches: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    plan_policy_id: Mapped[int | None] = mapped_column(ForeignKey("warranty_policies.id"), nullable=True, index=True)
+    plan_category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     version_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # Optimistic Locking
     last_modified: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now, index=True)
 
-    category: Mapped["Category"] = relationship(back_populates="products", lazy="joined")
-    unit: Mapped[Optional["Unit"]] = relationship(back_populates="products", lazy="joined")
+    category: Mapped["Category"] = relationship(back_populates="products", lazy="joined", foreign_keys=[category_id])
+    unit: Mapped[Optional["Unit"]] = relationship(back_populates="products", lazy="joined", foreign_keys=[unit_id])
+    purchase_unit: Mapped[Optional["Unit"]] = relationship("Unit", lazy="joined", foreign_keys=[purchase_unit_id])
     warranty_policy: Mapped[Optional["WarrantyPolicy"]] = relationship(
         "WarrantyPolicy", foreign_keys=[warranty_policy_id]
     )
+    plan_policy: Mapped[Optional["WarrantyPolicy"]] = relationship("WarrantyPolicy", foreign_keys=[plan_policy_id])
+    plan_category: Mapped[Optional["Category"]] = relationship("Category", foreign_keys=[plan_category_id])
     parent: Mapped["Product"] = relationship("Product", remote_side=[id], back_populates="variants")
     variants: Mapped[list["Product"]] = relationship("Product", back_populates="parent")
     components: Mapped[list["CompositeItem"]] = relationship(
@@ -434,8 +449,10 @@ class Product(Base):
     )
     suppliers: Mapped[list["Supplier"]] = relationship(secondary=product_suppliers, back_populates="products")
     default_supplier: Mapped[Optional["Supplier"]] = relationship("Supplier", foreign_keys=[default_supplier_id])
+    batches: Mapped[list["ProductBatch"]] = relationship("ProductBatch", back_populates="product")
 
     __mapper_args__ = {"version_id_col": version_id}  # Enable Optimistic Locking
+    __table_args__ = (CheckConstraint("purchase_factor > 0", name="ck_products_purchase_factor_positive"),)
 
     def get_display_name(self, lang: str | None = None) -> str:
         """Return the product name in the requested or active language with fallbacks (#586)."""
@@ -470,6 +487,48 @@ class Product(Base):
     def display_name(self) -> str:
         """Product name in the current UI language, falling back to English or any populated name."""
         return self.get_display_name()
+
+
+class ProductBatch(Base):
+    """A specific manufactured or received lot/batch of a product with optional batch number,
+    expiry date, per-batch MRP, cost, and stock on hand.
+
+    Optimistic locking (`version_id`) ensures concurrent updates are detected.
+    Check constraint ensures at least one of batch_no or expiry_date is populated.
+    """
+
+    __tablename__ = "product_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True, nullable=False)
+    batch_no: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    qty_on_hand: Mapped[Decimal] = mapped_column(
+        Numeric(10, 3), nullable=False, default=Decimal("0.000"), server_default="0.000"
+    )
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", index=True, nullable=False)
+    version_id: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    last_modified: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, onupdate=datetime.now, index=True, nullable=False
+    )
+
+    product: Mapped["Product"] = relationship("Product", back_populates="batches")
+
+    __mapper_args__ = {"version_id_col": version_id}
+    __table_args__ = (
+        CheckConstraint("batch_no IS NOT NULL OR expiry_date IS NOT NULL", name="ck_product_batches_has_identity"),
+        Index("ix_product_batches_fefo", "product_id", "is_active", "expiry_date", "received_at"),
+    )
+
+    @property
+    def is_expired(self) -> bool:
+        """True if batch has an expiry date strictly earlier than today."""
+        if self.expiry_date is None:
+            return False
+        return self.expiry_date < date.today()
 
 
 class Customer(Base):
@@ -559,6 +618,7 @@ class SaleItem(Base):
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)  # internal-only, never printed
     refund_of_item_id: Mapped[int | None] = mapped_column(ForeignKey("sale_items.id"), nullable=True, index=True)
+    covered_item_id: Mapped[int | None] = mapped_column(ForeignKey("sale_items.id"), nullable=True, index=True)
     refund_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     refunded_qty: Mapped[Decimal] = mapped_column(
         Numeric(10, 3), nullable=False, default=Decimal("0.000"), server_default="0.000"
@@ -566,15 +626,20 @@ class SaleItem(Base):
     vat_exempt: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     sscl_exempt: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     sale: Mapped["Sale"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship("Product")
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
     warranties: Mapped[list["Warranty"]] = relationship(
         "Warranty", foreign_keys="[Warranty.sale_item_id]", back_populates="sale_item", lazy="selectin"
     )
     refund_of_item: Mapped["SaleItem | None"] = relationship(
         "SaleItem", remote_side=[id], foreign_keys=[refund_of_item_id]
     )
+    covered_item: Mapped["SaleItem | None"] = relationship("SaleItem", remote_side=[id], foreign_keys=[covered_item_id])
 
     __table_args__ = (
         CheckConstraint(
@@ -623,10 +688,38 @@ class PurchaseItem(Base):
     qty_received: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     purchase_order_item_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_order_items.id"), nullable=True)
+    purchase_unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("units.id", name="fk_purchase_items_purchase_unit_id"), nullable=True
+    )
+    purchase_factor: Mapped[Decimal] = mapped_column(
+        Numeric(10, 3), default=Decimal("1.000"), server_default="1.000", nullable=False
+    )
+    purchase_qty: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
+    purchase_unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    purchase_unit_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    base_unit_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     purchase: Mapped["Purchase"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship("Product")
     purchase_order_item: Mapped["PurchaseOrderItem | None"] = relationship()
+    purchase_unit: Mapped[Optional["Unit"]] = relationship("Unit", lazy="joined", foreign_keys=[purchase_unit_id])
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
+
+    @property
+    def line_total(self) -> Decimal:
+        """Authoritative supplier line total (#937).
+
+        Uses purchase_qty * purchase_unit_cost when conversion snapshots exist,
+        otherwise qty_received * unit_cost. Always rounded via round_money.
+        """
+        from cbpos.core.utils.money import round_money
+
+        if self.purchase_qty is not None and self.purchase_unit_cost is not None:
+            return round_money(self.purchase_qty * self.purchase_unit_cost)
+        return round_money(self.qty_received * self.unit_cost)
 
 
 class PurchaseOrderItem(Base):
@@ -659,10 +752,14 @@ class StockMovement(Base):
     type: Mapped[str] = mapped_column(String(20), nullable=False)  # SALE, PURCHASE, ADJUSTMENT, RETURN, VOID
     terminal_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     synced: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     product: Mapped["Product"] = relationship()
     user: Mapped["User"] = relationship()
     document: Mapped["Document"] = relationship()
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
 
 
 class CompositeItem(Base):
@@ -720,9 +817,13 @@ class InventoryLog(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     synced: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     product: Mapped["Product"] = relationship()
     user: Mapped["User"] = relationship()
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
 
 
 class Shift(Base):
@@ -768,12 +869,24 @@ class SuspendedTransaction(Base):
     """A cart set aside mid-sale (a "hold") for later resumption; the cart contents are serialized as JSON in `data`."""
 
     __tablename__ = "suspended_transactions"
+    __table_args__ = (
+        Index(
+            "uq_suspended_transactions_autosave_terminal",
+            "terminal_id",
+            unique=True,
+            sqlite_where=text("is_autosave = 1"),
+            postgresql_where=text("is_autosave IS TRUE"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
-    data: Mapped[str] = mapped_column(String, nullable=False)  # JSON string of cart items
+    data: Mapped[str | None] = mapped_column(String, nullable=True)  # JSON string of cart items; NULL for tombstone
     note: Mapped[str | None] = mapped_column(String(200), nullable=True)
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    is_autosave: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default=false())
+    terminal_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False, server_default="1")
 
     customer: Mapped[Optional["Customer"]] = relationship()
 
@@ -870,9 +983,13 @@ class StockCountItem(Base):
     counted_qty: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
     variance_qty: Mapped[Decimal | None] = mapped_column(Numeric(10, 3), nullable=True)
     variance_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     stock_count: Mapped["StockCount"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship()
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
 
 
 class SupplierPayment(Base):
@@ -1060,6 +1177,7 @@ class ShopMeta(Base):
     value: Mapped[str] = mapped_column(String(200), nullable=False)
 
 
+from cbpos.core.models.feature_flag import FeatureFlag  # noqa: E402, F401
 from cbpos.core.models.tax_invoice import (  # noqa: E402, F401
     TaxCreditNote,
     TaxInvoice,
@@ -1067,6 +1185,10 @@ from cbpos.core.models.tax_invoice import (  # noqa: E402, F401
     TaxInvoiceSequence,
 )
 from cbpos.core.models.warranty import Warranty, WarrantyPolicy  # noqa: E402
+from cbpos.core.models.warranty_claim import (  # noqa: E402, F401
+    WarrantyClaim,
+    WarrantyClaimEvent,
+)
 
 # Registers the session hook that re-sends a till row to the Main PC when it
 # changes after its first push (#677). Imported here so it is active wherever

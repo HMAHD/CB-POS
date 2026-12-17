@@ -19,6 +19,7 @@ class Permissions:
     SALES_REFUND_OVERRIDE_TENDER = "sales.refund_override_tender"
     SALES_REPRINT = "sales.reprint"
     SALES_TAX_INVOICE = "sales.tax_invoice"
+    SALES_OVERRIDE_EXPIRED_BATCH = "sales.override_expired_batch"
 
     # Inventory Group
     INVENTORY_VIEW = "inventory.view"
@@ -74,16 +75,19 @@ class Permissions:
     MANAGEMENT_VIEW = "management.view"
     SETTINGS_VIEW = "settings.view"
 
-    # Warranty Group (#821, #820)
+    # Warranty Group (#821, #820, #826)
     WARRANTY_VIEW = "warranty.view"
     WARRANTY_EDIT = "warranty.edit"
     WARRANTY_MANAGE_POLICIES = "warranty.manage_policies"
+    WARRANTY_CLAIM_CREATE = "warranty.claim_create"
+    WARRANTY_CLAIM_RESOLVE = "warranty.claim_resolve"
 
     # Admin
     ADMIN_MANAGE_USERS = "admin.manage_users"
     ADMIN_MANAGE_ROLES = "admin.manage_roles"
     ADMIN_SETTINGS = "admin.settings"
     ADMIN_TOOLS = "admin.tools"
+    SETTINGS_FEATURES = "settings.features"
 
     @classmethod
     def get_all(cls):
@@ -104,6 +108,7 @@ class Permissions:
                 cls.SALES_REFUND_OVERRIDE_TENDER,
                 cls.SALES_REPRINT,
                 cls.SALES_TAX_INVOICE,
+                cls.SALES_OVERRIDE_EXPIRED_BATCH,
             ],
             "Inventory": [
                 cls.INVENTORY_VIEW,
@@ -157,12 +162,15 @@ class Permissions:
                 cls.WARRANTY_VIEW,
                 cls.WARRANTY_EDIT,
                 cls.WARRANTY_MANAGE_POLICIES,
+                cls.WARRANTY_CLAIM_CREATE,
+                cls.WARRANTY_CLAIM_RESOLVE,
             ],
             "Admin": [
                 cls.ADMIN_MANAGE_USERS,
                 cls.ADMIN_MANAGE_ROLES,
                 cls.ADMIN_SETTINGS,
                 cls.ADMIN_TOOLS,
+                cls.SETTINGS_FEATURES,
             ],
         }
 
@@ -209,6 +217,7 @@ SETTINGS_PAGE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "system": _EVERYONE_IN_SETTINGS,
     "network": _EVERYONE_IN_SETTINGS,
     "payment_methods": _EVERYONE_IN_SETTINGS,
+    "features": (Permissions.SETTINGS_FEATURES, Permissions.ADMIN_SETTINGS),
     "data_safety": (Permissions.ADMIN_SETTINGS,),
     "admin_tools": (Permissions.ADMIN_SETTINGS, Permissions.ADMIN_TOOLS),
 }

@@ -213,6 +213,21 @@ class InvoiceService:
             unit = item.product.unit
             desc = ProductService.display_name(item.product, lang)
 
+            batch_obj = None
+            if getattr(item, "batch_id", None):
+                try:
+                    batch_obj = getattr(item, "batch", None)
+                except Exception:
+                    batch_obj = None
+            if batch_obj is not None:
+                b_parts = []
+                if getattr(batch_obj, "batch_no", None):
+                    b_parts.append(f"Batch: {batch_obj.batch_no}")
+                if getattr(batch_obj, "expiry_date", None):
+                    b_parts.append(f"Exp: {batch_obj.expiry_date.strftime('%Y-%m-%d')}")
+                if b_parts:
+                    desc += f"\n{'  '.join(b_parts)}"
+
             item_w = _safe_warranties(item) or warranties_by_prod.get(item.product_id, [])
             if item_w:
                 base_ws = [w for w in item_w if getattr(w, "warranty_type", "SHOP") != "EXTENDED"]

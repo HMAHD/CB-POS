@@ -233,3 +233,99 @@ def test_money_invariants_full_day_lifecycle(db_session, inv_user):
     # Invariant 7: Credit reversed on a sale never exceeds credit charged on that sale
     credit_reversed_sale2 = CustomerCreditService.credit_already_reversed(sale2.id)
     assert credit_reversed_sale2 <= Decimal("300.00")
+
+
+def test_phase_10b_price_board_and_per_batch_mrp_invariants(db_session, inv_user):
+    """Phase 10B exit gate: Price Board updates (#931) and per-batch MRP + discount + refund (#926) preserve money invariants."""
+    from cbpos.core.constants.features import Features
+    from cbpos.core.models import ProductBatch
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.feature_flags import FeatureFlags
+    from cbpos.core.services.price_board_service import PriceBoardService
+
+    global _seq
+    _seq += 1
+
+    # Grant PRICING_MANAGE and SALES_VIEW/SALES_ADD_ITEM to inv_user
+    role = inv_user.role
+    for code in (Permissions.PRICING_MANAGE, Permissions.SALES_VIEW, Permissions.SALES_ADD_ITEM):
+        perm = db_session.query(Permission).filter_by(code=code).first()
+        if not perm:
+            perm = Permission(code=code, description=code)
+            db_session.add(perm)
+        if perm not in role.permissions:
+            role.permissions.append(perm)
+    db_session.flush()
+    AuthService._current_user = inv_user
+
+    if not db_session.query(PaymentMethod).filter_by(kind=PaymentMethodKind.CASH).first():
+        db_session.add(PaymentMethod(name="Cash", kind=PaymentMethodKind.CASH, is_cash=True, is_active=True))
+
+    p_board = Product(
+        name_en=f"Daily Veg {_seq}",
+        barcode=f"PB-INV-{_seq}",
+        price=Decimal("200.00"),
+        cost=Decimal("150.00"),
+        stock_qty=Decimal("20.000"),
+        price_changes_often=True,
+    )
+    p_batch = Product(
+        name_en=f"MRP Syrup {_seq}",
+        barcode=f"BM-INV-{_seq}",
+        price=Decimal("100.00"),
+        cost=Decimal("80.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    db_session.add_all([p_board, p_batch])
+    db_session.flush()
+
+    b_mrp = ProductBatch(
+        product_id=p_batch.id,
+        batch_no=f"MRP150-{_seq}",
+        qty_on_hand=Decimal("10.000"),
+        mrp=Decimal("150.00"),
+        is_active=True,
+    )
+    db_session.add(b_mrp)
+    db_session.commit()
+
+    with patch.object(
+        FeatureFlags,
+        "is_on",
+        side_effect=lambda name: name in (Features.PRICE_BOARD, Features.BATCHES, Features.EXPIRY_DATES),
+    ):
+        # 1. #931 Price Board update raises daily price from 200 -> 240 cleanly
+        PriceBoardService().batch_update_prices(
+            [{"product_id": p_board.id, "new_price": Decimal("240.00"), "expected_version_id": p_board.version_id}],
+            acting_user_id=inv_user.id,
+        )
+        db_session.refresh(p_board)
+        assert p_board.price == Decimal("240.00")
+
+        # 2. #926 Sell 2x PriceBoard@240 (480) + 2x BatchMRP@150 with 10% line discount (270) = 750.00
+        cart = CartService()
+        cart.add_item(p_board, qty=Decimal("2.000"))
+        cart.add_item(p_batch, qty=Decimal("2.000"), batch_id=b_mrp.id, batch_mrp=Decimal("150.00"))
+        cart.apply_line_discount(1, "PERCENTAGE", Decimal("10.00"))
+        assert cart.get_totals()["final_total"] == Decimal("750.00")
+
+        cash_pm = db_session.query(PaymentMethod).filter_by(kind=PaymentMethodKind.CASH).first()
+        sale = TransactionService.process_sale(
+            cart_service=cart,
+            payments=[{"method": cash_pm.name, "amount": Decimal("750.00"), "tendered_amount": Decimal("1000.00")}],
+        )
+        assert sale is not None
+        assert sale.total_amount == Decimal("750.00")
+        batch_item = next(it for it in sale.items if it.product_id == p_batch.id)
+        assert batch_item.original_price == Decimal("150.00")
+        assert batch_item.subtotal == Decimal("270.00")
+
+        # 3. Partial refund 1 unit of batch line refunds exact discounted unit value 135.00
+        res = RefundService.refund(
+            sale_id=sale.id,
+            lines=[RefundLineRequest(sale_item_id=batch_item.id, qty=Decimal("1.000"))],
+            reason="Partial return",
+            user_id=inv_user.id,
+        )
+        assert abs(res.refund_sale.total_amount) == Decimal("135.00")

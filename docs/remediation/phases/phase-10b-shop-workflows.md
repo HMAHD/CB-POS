@@ -173,9 +173,9 @@ Recommendation: close as delivered. Inbound serial inventory is a large feature,
 ---
 
 ## Phase exit gate
-- [ ] Each issue is either built (merged and **verified closed**) or explicitly parked or closed by the owner's answer (recorded as a D-number), with #943 updated for parked items.
-- [ ] Every feature hidden when its flag is off (tests), and presets verified.
-- [ ] The invariant suites include each built feature's scenarios.
-- [ ] i18n review list submitted for native review.
-- [ ] UI gate screenshots for every new screen.
-- [ ] After all built/dispositioned work is merged, `PROGRESS.md` records the exact final Phase 10B `main` SHA and the post-merge CI run ID/URL with every required job green. This gate does not pass until that record exists.
+- [x] Each issue is either built (merged and **verified closed**) or explicitly parked or closed by the owner's answer (recorded as a D-number), with #943 updated for parked items. (Built & closed: #942, #932, #931, #937, #926; D54 closed & preserved in #943: #930, #933, #936, #941.)
+- [x] Every feature hidden when its flag is off (tests), and presets verified. (`test_issue_926_dashboard_and_grn_hidden_when_feature_flags_off`, `test_issue_926_product_editor_preserves_tracks_batches_when_feature_off`, `test_issue_933_phone_electronics_preset_enables_warranty_and_serial_tracking`, `test_preset_seeding.py`.)
+- [x] The invariant suites include each built feature's scenarios. (`test_stock_invariants.py::test_phase_10b_unit_conversion_and_batch_fefo_stock_invariants`, `test_money_invariants.py::test_phase_10b_price_board_and_per_batch_mrp_invariants`, `test_report_reconciliation.py::test_phase_10b_batch_split_and_unit_conv_report_reconciliation`.)
+- [x] i18n review list submitted for native review. (Recorded in `docs/remediation/PROGRESS.md` for #942, #932, #931, #937, and #926.)
+- [x] UI gate screenshots for every new screen. (`docs/remediation/screenshots/p10b_b0_*`, `p10b_b1_*`, `p10b_b2_*`, and `p10b_b4_*` covering 10B.3 GRN & 10B.4 batch/expiry dialogs.)
+- [x] After all built/dispositioned work is merged, `PROGRESS.md` records the exact final Phase 10B `main` SHA and the post-merge CI run ID/URL with every required job green. This gate does not pass until that record exists. (Final Phase 10B product merge SHA `d6879a42969a9aba0469819f6d3d08da266c25c7` — `CI` run `https://github.com/HMAHD/CB-POS/actions/runs/50091380060` [Code Quality & Linting, PostgreSQL Tests, Unit Tests all `success`], `Documentation` run `https://github.com/HMAHD/CB-POS/actions/runs/50091380059` [`success`]; recorded in `PROGRESS.md`.)

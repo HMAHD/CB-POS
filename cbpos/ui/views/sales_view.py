@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from decimal import Decimal
 
 from PyQt6.QtCore import QDateTime, QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
@@ -28,6 +29,7 @@ from sqlalchemy.exc import OperationalError
 
 from cbpos.config import Config
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.batch_service import ExpiredBatchError, InsufficientStockError
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_service import CustomerService
@@ -1339,13 +1341,21 @@ class SalesView(QWidget):
                 tax_invoice_details = getattr(dialog_ref, "tax_invoice_details", None)
                 if not isinstance(tax_invoice_details, dict):
                     tax_invoice_details = None
-                sale = TransactionService.process_sale(
-                    self.cart_service,
-                    payments,
-                    customer_id,
-                    loyalty_points_redeemed=redeemed_points,
-                    tax_invoice_details=tax_invoice_details,
-                )
+                sale = None
+                for _attempt in range(len(self.cart_service.items) + 1):
+                    try:
+                        sale = TransactionService.process_sale(
+                            self.cart_service,
+                            payments,
+                            customer_id,
+                            loyalty_points_redeemed=redeemed_points,
+                            tax_invoice_details=tax_invoice_details,
+                        )
+                        break
+                    except ExpiredBatchError as e:
+                        logger.warning("Checkout blocked by expired batch: %s", e)
+                        if not self._handle_expired_batch_override(e, dialog_ref):
+                            return False
                 if sale:
                     # Mark proforma as converted if this was a proforma-to-sale conversion
                     proforma_id = self._pending_proforma_id
@@ -1376,6 +1386,10 @@ class SalesView(QWidget):
                         _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
                     )
                     return False
+            except InsufficientStockError as e:
+                logger.warning("Checkout blocked by insufficient stock: %s", e)
+                QMessageBox.warning(dialog_ref, _t("sales.validation_error"), str(e))
+                return False
             except ValueError as e:
                 logger.warning("Payment validation failed: %s", e)
                 QMessageBox.warning(dialog_ref, _t("sales.validation_error"), translate_error(str(e)))
@@ -2122,7 +2136,58 @@ class SalesView(QWidget):
             serials = self._prompt_serial_capture(product, int(qty))
             if serials is None:
                 return False
-        self.cart_service.add_item(product, qty=qty, serials=serials, covered_line_id=covered_line_id)
+
+        chosen_batch_id = None
+        chosen_batch_mrp = None
+        allow_expired = False
+
+        if getattr(product, "tracks_batches", False):
+            from cbpos.core.constants.permissions import Permissions
+            from cbpos.core.services.batch_service import BatchService
+            from cbpos.ui.dialogs.batch_picker import BatchPickerModal
+            from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+            active_mrps = BatchService.get_active_differing_mrps(product.id)
+            if len(active_mrps) > 1:
+                dlg = BatchPickerModal(product, parent=self)
+                if dlg.exec():
+                    selected_batch = dlg.get_selected_batch()
+                    if selected_batch is not None:
+                        chosen_batch_id = selected_batch.id
+                        chosen_batch_mrp = selected_batch.mrp if selected_batch.mrp is not None else product.price
+                        today = date.today()
+                        if selected_batch.expiry_date and selected_batch.expiry_date < today:
+                            exp_str = selected_batch.expiry_date.strftime("%Y-%m-%d")
+                            warning = _t("manager_override.expired_batch_warning", date=exp_str)
+                            override_dlg = ManagerOverrideDialog(
+                                Permissions.SALES_OVERRIDE_EXPIRED_BATCH,
+                                parent=self,
+                                warning_message=warning,
+                            )
+                            if override_dlg.exec() and override_dlg.authorized_user:
+                                LoggingService.log_action(
+                                    user_id=override_dlg.authorized_user.id,
+                                    action="EXPIRED_BATCH_OVERRIDE",
+                                    event_type="SALES",
+                                    details=f"Override expired batch {selected_batch.batch_no} (expired {exp_str}) for product {product.name_en}",
+                                )
+                                allow_expired = True
+                            else:
+                                return False
+                else:
+                    return False
+            elif len(active_mrps) == 1:
+                chosen_batch_mrp = active_mrps[0]
+
+        self.cart_service.add_item(
+            product,
+            qty=qty,
+            serials=serials,
+            covered_line_id=covered_line_id,
+            batch_id=chosen_batch_id,
+            batch_mrp=chosen_batch_mrp,
+            allow_expired=allow_expired,
+        )
         self.update_cart_display()
         return True
 
@@ -2437,6 +2502,35 @@ class SalesView(QWidget):
             dlg.exec()
         self._focus_search()
 
+    def _handle_expired_batch_override(self, err: ExpiredBatchError, dialog_parent: QWidget) -> bool:
+        """Prompt manager PIN override for an expired batch blocking checkout."""
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+        exp_str = err.expiry_date.strftime("%Y-%m-%d") if err.expiry_date else "-"
+        warning = _t("manager_override.expired_batch_warning", date=exp_str)
+        override_dlg = ManagerOverrideDialog(
+            Permissions.SALES_OVERRIDE_EXPIRED_BATCH,
+            parent=dialog_parent,
+            warning_message=warning,
+        )
+        if override_dlg.exec() and override_dlg.authorized_user:
+            LoggingService.log_action(
+                user_id=override_dlg.authorized_user.id,
+                action="EXPIRED_BATCH_OVERRIDE",
+                event_type="SALES",
+                details=f"Override expired batch {err.batch_id} at checkout: {err}",
+            )
+            for it in self.cart_service.items:
+                if (err.batch_id is not None and it.get("batch_id") == err.batch_id) or (
+                    err.product_id is not None and it["product"].id == err.product_id
+                ):
+                    it["allow_expired"] = True
+            return True
+
+        QMessageBox.warning(dialog_parent, _t("common.error"), str(err))
+        return False
+
     def quick_pay(self) -> None:
         """Quick close with full cash payment, skipping the payment dialog (F12)."""
         if self._processing:
@@ -2472,7 +2566,19 @@ class SalesView(QWidget):
 
         self._processing = True
         try:
-            sale = TransactionService.process_sale(self.cart_service, payments, customer_id)
+            sale = None
+            aborted = False
+            for _attempt in range(len(self.cart_service.items) + 1):
+                try:
+                    sale = TransactionService.process_sale(self.cart_service, payments, customer_id)
+                    break
+                except ExpiredBatchError as e:
+                    logger.warning("Quick cash blocked by expired batch: %s", e)
+                    if not self._handle_expired_batch_override(e, self):
+                        aborted = True
+                        break
+            if aborted:
+                return
             if sale:
                 self._finalize_sale(sale)
             else:
@@ -2481,6 +2587,9 @@ class SalesView(QWidget):
                     _t("common.error"),
                     _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
                 )
+        except InsufficientStockError as e:
+            logger.warning("Quick cash blocked by insufficient stock: %s", e)
+            QMessageBox.warning(self, _t("sales.validation_error"), str(e))
         except ValueError as e:
             logger.warning("Quick cash validation failed: %s", e)
             QMessageBox.warning(self, _t("sales.validation_error"), translate_error(str(e)))

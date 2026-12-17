@@ -70,6 +70,7 @@ class ReceiptReprintService:
                 session.query(Sale)
                 .options(
                     joinedload(Sale.items).joinedload(SaleItem.product),
+                    joinedload(Sale.items).joinedload(SaleItem.batch),
                     joinedload(Sale.items).joinedload(SaleItem.warranties),
                     joinedload(Sale.warranties),
                     joinedload(Sale.payments),

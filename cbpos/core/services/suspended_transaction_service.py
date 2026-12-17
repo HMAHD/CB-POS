@@ -43,6 +43,8 @@ def serialize_cart_v2(cart_service) -> tuple[str, int | None]:
                 "serials": item.get("serials", []),
                 "line_id": item.get("line_id"),
                 "covered_line_id": item.get("covered_line_id"),
+                "batch_id": item.get("batch_id"),
+                "batch_mrp": str(item["batch_mrp"]) if item.get("batch_mrp") is not None else None,
             }
         )
 
@@ -201,7 +203,18 @@ class SuspendedTransactionService:
                             continue
 
                         qty = Decimal(str(line.get("qty", "1.000"))).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
-                        cart_service.add_item(product, qty, covered_line_id=covered_line_id, line_id=line_id)
+                        batch_id = line.get("batch_id")
+                        raw_bmrp = line.get("batch_mrp")
+                        batch_mrp = Decimal(str(raw_bmrp)) if raw_bmrp is not None else None
+                        cart_service.add_item(
+                            product,
+                            qty,
+                            covered_line_id=covered_line_id,
+                            line_id=line_id,
+                            batch_id=batch_id,
+                            batch_mrp=batch_mrp,
+                            allow_expired=False,
+                        )
                         if line_id:
                             restored_line_ids.add(line_id)
                         line_idx = len(cart_service.items) - 1
@@ -212,7 +225,7 @@ class SuspendedTransactionService:
                         held_unit = Decimal(str(line.get("unit_price", product.price)))
 
                         # Check if product's current base price changed
-                        current_pricing = PricingService.calculate_price(product, customer)
+                        current_pricing = PricingService.calculate_price(product, customer, batch_mrp=batch_mrp)
                         current_orig = current_pricing["original_price"]
                         if current_orig != held_orig:
                             notices.append(

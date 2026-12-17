@@ -5297,6 +5297,14 @@ QFrame#AutosaveRecoveryCard {
     padding: 14px;
 }
 
+/* Manager Override Warning (#926) */
+QLabel#LblOverrideWarning {
+    color: {{DANGER}};
+    font-size: 13px;
+    font-weight: bold;
+    margin-bottom: 8px;
+}
+
 
 
 

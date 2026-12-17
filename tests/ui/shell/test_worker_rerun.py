@@ -68,3 +68,29 @@ def test_printer_test_timeout_after_worker_deleted_itself_does_not_raise():
             view = SimpleNamespace(_printer_worker=worker, btn_test_printer=MagicMock(), lbl_printer_status=MagicMock())
             AdminToolsView._on_printer_test_timeout(view)  # must not raise RuntimeError
             view.btn_test_printer.setEnabled.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["printer", "drawer"])
+def test_hardware_timeout_does_not_allow_overlapping_retry(kind):
+    """A timed-out device worker must finish before another test can start."""
+    active_worker = MagicMock()
+    active_worker.isRunning.return_value = True
+    button = MagicMock()
+    view = SimpleNamespace(combo_drawer_pin=MagicMock())
+    setattr(view, f"_{kind}_worker", active_worker)
+    setattr(view, f"btn_test_{kind}", button)
+    setattr(view, f"lbl_{kind}_status", MagicMock())
+    setattr(view, f"_on_{kind}_test_done", MagicMock())
+    setattr(view, f"_on_{kind}_test_timeout", MagicMock())
+
+    worker_class = f"{kind.title()}TestWorker"
+    with (
+        patch("cbpos.ui.views.admin_tools_view.sip.isdeleted", return_value=False),
+        patch("cbpos.ui.views.admin_tools_view.QTimer.singleShot"),
+        patch(f"cbpos.ui.workers.{worker_class}") as worker_factory,
+    ):
+        getattr(AdminToolsView, f"_on_{kind}_test_timeout")(view)
+        getattr(AdminToolsView, f"_test_{kind}")(view)
+
+    button.setEnabled.assert_called_once_with(False)
+    worker_factory.assert_not_called()

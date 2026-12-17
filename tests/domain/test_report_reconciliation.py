@@ -613,3 +613,118 @@ def test_phase_6_exit_gate_report_reconciliation(db_session):
     # Total Net across all tenders = 238.00 + 0.00 + 118.00 = 356.00 == Net Total Sales!
     total_net_cashflow = cash_map["Net Cash"] + cash_map["Net Card"] + cash_map["Net Bank Transfer"]
     assert total_net_cashflow == expected_total_sales
+
+
+def test_phase_10b_batch_split_and_unit_conv_report_reconciliation(db_session):
+    """Phase 10B exit gate: unit-converted GRN AVCO (#937) + FEFO split sale (#926) reconcile across Z-report, P&L, and Dashboard."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from cbpos.core.constants.features import Features
+    from cbpos.core.constants.permissions import Permissions
+    from cbpos.core.models import PaymentMethod, ProductBatch, Supplier, Unit
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.config_service import ConfigService
+    from cbpos.core.services.feature_flags import FeatureFlags
+    from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
+    from cbpos.core.services.transaction_service import TransactionService
+
+    suffix = uuid.uuid4().hex[:8]
+    ConfigService.set("vat_registered", False)
+    ConfigService.set("tax_vat_rate", 0.0)
+    ConfigService.set("tax_sscl_rate", 0.0)
+
+    perms = []
+    for code in (Permissions.PURCHASE_CREATE_GRN, Permissions.SALES_VIEW, Permissions.SALES_ADD_ITEM):
+        p = db_session.query(Permission).filter_by(code=code).first()
+        if not p:
+            p = Permission(code=code, description=code)
+            db_session.add(p)
+        perms.append(p)
+    if not db_session.query(PaymentMethod).filter_by(name="CASH").first():
+        db_session.add(PaymentMethod(name="CASH", kind=PaymentMethodKind.CASH, is_cash=True, is_active=True))
+    role = Role(name=f"P10BReconRole_{suffix}", permissions=perms)
+    user = User(username=f"p10b_recon_{suffix}", pin_hash="hash", role=role)
+    supplier = Supplier(company_name=f"P10B Recon Supp {suffix}", current_payable=Decimal("0.00"))
+    pcs = Unit(name=f"Pc_{suffix}", abbreviation=f"pc{suffix[:3]}", decimal_places=0)
+    pack = Unit(name=f"Pack_{suffix}", abbreviation=f"pk{suffix[:3]}", decimal_places=0)
+    db_session.add_all([role, user, supplier, pcs, pack])
+    db_session.flush()
+    AuthService._current_user = user
+
+    prod = Product(
+        name_en=f"Batch Recon Pack {suffix}",
+        barcode=f"P10BRECON_{suffix}",
+        price=Decimal("100.00"),
+        cost=Decimal("50.00"),
+        stock_qty=Decimal("5.000"),
+        unit_id=pcs.id,
+        purchase_unit_id=pack.id,
+        purchase_factor=Decimal("5.000"),
+        tracks_batches=True,
+        is_active=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+
+    b_old = ProductBatch(
+        product_id=prod.id,
+        batch_no=f"R-EARLY-{suffix}",
+        expiry_date=date.today() + timedelta(days=15),
+        qty_on_hand=Decimal("5.000"),
+        mrp=Decimal("100.00"),
+        cost=Decimal("50.00"),
+        is_active=True,
+    )
+    db_session.add(b_old)
+    db_session.commit()
+
+    with patch.object(
+        FeatureFlags,
+        "is_on",
+        side_effect=lambda name: name in (Features.UNIT_CONVERSION, Features.BATCHES, Features.EXPIRY_DATES),
+    ):
+        # Receive 1 pack (=5 pcs) @ 350.00/pack (=70.00/pc) -> new AVCO = ((5*50)+(5*70))/10 = 60.00
+        PurchaseService.receive_goods(
+            GrnRequest(
+                supplier_id=supplier.id,
+                date_received=datetime.now(),
+                supplier_invoice_no=f"GRN-R-{suffix}",
+                input_vat=Decimal("0.00"),
+                lines=[
+                    GrnLine(
+                        product_id=prod.id,
+                        qty=Decimal("1.000"),
+                        unit_cost=Decimal("350.00"),
+                        mode="PURCHASE",
+                        batch_no=f"R-NEW-{suffix}",
+                        expiry_date=date.today() + timedelta(days=60),
+                        mrp=Decimal("100.00"),
+                    )
+                ],
+                user_id=user.id,
+            )
+        )
+        # Sell 7 pcs -> splits 5 (b_old) + 2 (R-NEW) @ 100.00 = 700.00 revenue, COGS = 7 * 60.00 = 420.00, GP = 280.00
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("7.000"))
+        sale = TransactionService.process_sale(
+            cart_service=cart,
+            payments=[{"method": "CASH", "amount": Decimal("700.00"), "tendered_amount": Decimal("700.00")}],
+        )
+        assert sale is not None
+
+    today = date.today()
+    day_str = today.strftime("%Y-%m-%d")
+    date_filter = {"date_range": {"start": day_str, "end": day_str}}
+    df_daily = DailySalesSummaryReport().generate(date_filter)
+    df_pl = ProfitLossReport().generate(date_filter)
+    row_pl_total = df_pl[df_pl["Invoice #"] == "TOTAL"].iloc[0]
+    kpis = DashboardService.get_kpis()
+
+    assert df_daily.iloc[0]["Total Sales"] == Decimal("700.00")
+    assert row_pl_total["Revenue"] == Decimal("700.00")
+    assert row_pl_total["Cost (COGS)"] == Decimal("420.00")
+    assert row_pl_total["Gross Profit"] == Decimal("280.00")
+    assert kpis["total_sales"] == Decimal("700.00")

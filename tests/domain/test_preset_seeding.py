@@ -120,5 +120,17 @@ def test_apply_preset_transaction_session_propagation(db_session):
         session=db_session,
     )
 
+
+def test_issue_933_phone_electronics_preset_enables_warranty_and_serial_tracking(db_session):
+    """Phone/Electronics shop preset enables WARRANTY and SERIAL_TRACKING (#933, D54)."""
+    admin_user = _get_or_create_admin(db_session, "admin_phone_933")
+    FeatureFlags.apply_preset(
+        ShopTypes.PHONE_ELECTRONICS,
+        acting_user_id=admin_user.id,
+        session=db_session,
+    )
+    assert FeatureFlags.is_on(Features.WARRANTY) is True
+    assert FeatureFlags.is_on(Features.SERIAL_TRACKING) is True
+
     # Within session, flags are present
     assert db_session.query(FeatureFlag).count() == len(Features.ALL)

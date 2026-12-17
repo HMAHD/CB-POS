@@ -252,26 +252,36 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #940 | Owner-only anomaly report: voids, deletions after print, no-sale drawer opens… | — | 10C.? | todo | | |
 | #943 | Parked ideas and do-not-build list (market research reference) | — | 10C.? | todo | | |
 
-### Phase U — [spec](phases/phase-U-ui-system.md) · [discovery brief](PHASE_U_DISCOVERY_BRIEF.md)
+### Phase U — [spec](phases/phase-U-ui-system.md) · [discovery brief](PHASE_U_DISCOVERY_BRIEF.md) · [reconciliation](phase-u/ISSUE_RECONCILIATION.md)
 
-> D37–D42: U.0 discovery and owner approval of the deduplicated issue map are required before implementation. Claude starts Phase U; Gemini may continue from the execution playbook if Claude usage is unavailable. #963–#975 are provisional inputs, not an approved queue.
+> D37–D42 & owner approval (`2026-12-17`): U.0 discovery (`#1041`, PR `#1042` merge `7964dfc`) and R1 blocker (`U0-SHELL-002`, PR `#1049` merge `ab470a9`) are landed on `main` @ `497bceb`. Stage 3 backlog is approved and tracked below. Tracked foundation/standalone items start in dependency order.
 
 | # | Title | Owner | Item | Status | PR | Notes |
 |---|---|---|---|---|---|---|
-| #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | review-ready (owner approval gate) | #1042 (draft) | parent #1040; final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); 167 UI modules / 209 classes inventoried; `RETROSPECTIVE_INTEGRITY_AUDIT.md` complete; R1 `U0-SHELL-002` fixed in CI-green PR `#1049` (`77257f3`); `U0-SETTINGS-001` merged in PR `#1048`; awaiting owner approval before `#963`–`#975` edits |
-| #963 | DataTable + ContextMenu builder | Claude | UF-1 | todo | | provisional; needs U.0 reconciliation |
-| #964 | PageHeader + DetailHeader | Claude | UF-2 | todo | | provisional; needs U.0 reconciliation |
-| #965 | FormDialog | Claude | UF-3 | todo | | provisional; needs U.0 reconciliation |
-| #966 | FilterBar + DateRangeFilter | Claude | UF-4 | todo | | provisional; needs U.0 reconciliation |
-| #967 | Purchase Orders screen + Purchasing tabs | Claude | UM-1 | todo | | provisional; currently needs UF-1, UF-3 |
-| #968 | New GRN focused form | Claude | UM-2 | todo | | provisional; currently needs UF-3 |
-| #969 | Supplier payment dialog | Claude | UM-3 | todo | | provisional; currently needs UF-3 |
-| #970 | Payables list + ledger | Claude | UM-4 | todo | | provisional; currently needs UF-1, UF-2 |
-| #971 | Stock Control section | Claude | UM-5 | todo | | provisional; currently needs UF-1 |
-| #972 | Management header bar | Claude | UM-6 | todo | | provisional |
-| #973 | Dashboard date filter | Claude | UM-7 | todo | | provisional; currently needs UF-4 |
-| #974 | Colours out of Python UI code (+#956) | Claude | UM-8 | todo | | provisional |
-| #975 | Reports rebuild (supersedes #950) | Claude | UM-9 | todo | | provisional; currently needs UF-1, UF-4 |
+| #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | **done** | #1042 | merged `7964dfc`; R1 `U0-SHELL-002` merged in PR `#1049` (`ab470a9`); `U0-SETTINGS-001` merged in PR `#1048` (`#1043` `ready-for-human`) |
+| #963 | Purchasing → Suppliers: search & selection-aware actions | Gemini | B1 (UF-1a) | pr-open | `fix/pu-b1-suppliers-context-menus` | in-memory supplier search + selection-aware Edit/Deactivate (`A4`/`A5` split) |
+| #1050 | UI foundation: ContextMenu icon builder & QMenu guardrail | Gemini | B1 (UF-1b) | pr-open | `fix/pu-b1-suppliers-context-menus` | shared `build_menu` (`MenuAction`) + AST `QMenu.addAction` icon guardrail (`E2`) |
+| #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | UF-2 | todo | | replaces `#PayablePageTitle`/`#CreditPageTitle` |
+| #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | UF-3 | todo | | piloted by `#969`, reused by `#967`/`#968` |
+| #966 | Extend `DateRangePicker` & shared `FilterBar`/calendar | Gemini | UF-4 | todo | | half-open dates + readable dark/light calendar |
+| #974 | Classify & migrate semantic UI colours/inline stylesheets (+`#956`) | Gemini | UM-8 | todo | | `523` hex / `100` files & `58` `setStyleSheet` / `16` files at `e6bb35c` |
+| #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | U0-R2 | todo | | construct only on first authorized visit |
+| #1052 | Management current-destination no-op activation (`U0-SHARED-001`) | Gemini | U0-R3 | todo | | avoid duplicate SQL reloads on selected click |
+| #1053 | Documents N+1 query fan-out & duplicate init load (`U0-DOCUMENTS-001`) | Gemini | U0-R2 | todo | | bounded queries + single first load |
+| #1054 | Sales Delete-to-Void shortcut (`U0-SALES-002`) & wordmark (`U0-SALES-003`) | Gemini | U0-R2/R3 | todo | | empty-search Del routing + light header contrast |
+| #1055 | Localized 1366×768 UI/i18n (`U0-INVENTORY-001`, `U0-SETTINGS-003`, `U0-WARRANTY-001`) | Gemini | U0-R2/R3 | todo | | Inventory search, SI/TA receipt preview, `common.actions` |
+| #1056 | Global Help & About placement (`U0-SHELL-001`) | Gemini | U0-R3 | todo | | role-independent support + preserve Sales F1 |
+| #1057 | Network setup off Qt UI thread (`U0-SETTINGS-002`) | Gemini | U0-R2 | todo | | PG connect/schema/migration/PIN workers |
+| #1058 | Sales normal & Quick Pay checkout off UI thread (`U0-SALES-001`) | Gemini | U0-R2 | todo | | immutable snapshot + autosave CAS |
+| #1059 | Purchasing tab loads, payable search & GRN commit off UI thread (`U0-PURCHASE-001`) | Gemini | U0-R2 | todo | | async GRN/payable + debounced search |
+| #967 | Purchase Orders screen + D17 Purchasing tabs | Gemini | UM-1 | todo | | needs `#963`, `#965`, `#1059` |
+| #968 | Narrowed focused New GRN form | Gemini | UM-2 | todo | | needs `#965`, `#967`, `#1059` |
+| #969 | Supplier payment dialog + `SupplierPayableService.record_payment` | Gemini | UM-3 | todo | | needs `#965` |
+| #970 | Payables list + ledger on shared headers/tables | Gemini | UM-4 | todo | | needs `#964`, `#1059` |
+| #971 | Stock Control section + one PO per supplier | Gemini | UM-5 | todo | | needs `#967` |
+| #972 | Management header semantic actions & `>=13px` clock | Gemini | UM-6 | todo | | `E4` broad `QLabel` rewrite rejected |
+| #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | UM-7 | todo | | needs `#966` |
+| #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | UM-9 | todo | | needs `#966`, `#1055`, U.0 integrity verified |
 
 ### Tracking epics
 
@@ -315,6 +325,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | `price_board.*` (daily price board dialog titles, column headers, actions, empty states) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil daily price board texts require native merchant review |
 | `product_editor.purchase_*`, `purchase.grn_header_*`, `purchase.conversion_mode_changed_*` (unit conversion fields, table headers, reload prompts) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil purchase-unit conversion strings require native review |
 | `batch_picker.*`, `expiring_batches.*`, `product_editor.tracks_batches*`, `stock_adjust.*batch*`, `dashboard.expiring_batches*`, `purchase.grn_header_batch*`, `manager_override.expired_batch_warning`, `errors.batch_*`, `features.*.batches`, `features.*.expiry_dates` (#926 batch & expiry) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil batch/expiry workflows, FEFO picker, expired override warnings, and expiring-batches strings require native pharmacy/grocery review |
+| `purchase.search_suppliers_list_placeholder` (#963) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil supplier list search placeholder requires native merchant review |
 
 
 ## ⚠️ Verify on Windows
@@ -341,7 +352,10 @@ Phase 10B.0–10B.4 and all remaining Phase 10B dispositions are complete and ve
 - `#1043` (`U0-SETTINGS-001` hardware test timeout fix): PR `#1048` merged via regular merge commit `ad021bca4a13fddf8a3cfe27c38440f6833b9632`; post-merge `main` CI [`49355101248`](https://github.com/HMAHD/CB-POS/actions/runs/49355101248) and Docs [`49355101243`](https://github.com/HMAHD/CB-POS/actions/runs/49355101243) green; issue remains `OPEN` with `ready-for-human` pending physical printer/cash-drawer verification.
 - D54 remaining 10B dispositions (`2026-12-14`): `#930`, `#933`, `#936`, `#941` verified `CLOSED`; `#943` updated with parked proposals (and inbound GRN serial inventory for `#933`).
 
-Phase U.0 discovery (`docs/phase-u-u0`, draft PR `#1042`, issue `#1041`, parent `#1040`) has completed its final-SHA delta and `RETROSPECTIVE_INTEGRITY_AUDIT.md` against final Phase 10B `main` SHA `e6bb35c786fdfa89269031c6804b4a40b1843229` (`CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042) & `Documentation` [`50094102298`](https://github.com/HMAHD/CB-POS/actions/runs/50094102298) `success`; final product merge `d6879a42969a9aba0469819f6d3d08da266c25c7`):
-- R1 `U0-SHELL-002` fix (`77257f3`) isolated in CI-green open PR `#1049` (`fix/phase-u-demo-seed-reset`), awaiting owner merge approval.
-- U.0 discovery gate + final deduplicated issue map in `docs/remediation/phase-u/ISSUE_RECONCILIATION.md` ready for explicit owner approval before merging PR `#1042`, updating GitHub `#963`–`#975`, or starting Phase U product implementation. Phase 10C remains deferred.
+Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82ac7cb32b66667cfea5` (`CI` [`50103688521`](https://github.com/HMAHD/CB-POS/actions/runs/50103688521) & `Documentation` [`50103688505`](https://github.com/HMAHD/CB-POS/actions/runs/50103688505) green):
+- PR `#1049` (`ab470a9`): R1 `U0-SHELL-002` demo DB init/reset fix merged.
+- PR `#1042` (`7964dfc`): Phase U.0 discovery, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and reconciled issue map merged; `#1041` verified closed.
+- Dependabot PR `#1047` (`d11bac7`, `ruff-pre-commit` v0.17.7) & PR `#1046` (`497bceb`, `setup-uv` v10.4.2) merged. Dependabot PR `#1024` left unmerged (`tests/guardrails/test_legal_and_notices.py:85` checks literal `actions/checkout@v4`); ImgBot PR `#1036` left unmerged.
+- Stage 3 backlog executed on GitHub (`#963`–`#975` updated, `#1050`–`#1059` created under Epic `#1040`).
+- Stage 4 Batch 1 (`#963` Suppliers search & selection-aware actions + `#1050` shared `build_menu` ContextMenu icon builder & AST guardrail) open on branch `fix/pu-b1-suppliers-context-menus`.
 

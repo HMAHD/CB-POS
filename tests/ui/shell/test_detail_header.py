@@ -122,7 +122,7 @@ class TestDetailHeader:
             header.set_badge(_t("purchase.payables_title"))
             header.set_metrics(
                 [
-                    MetricSpec("balance", _t("purchase.col_payable"), "Rs. 125,000.00", "danger"),
+                    MetricSpec("balance", _t("purchase.payable_header_payable"), "Rs. 125,000.00", "danger"),
                     MetricSpec("last", _t("common.date"), "2026-12-17", "neutral"),
                 ]
             )

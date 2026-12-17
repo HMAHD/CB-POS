@@ -5380,6 +5380,50 @@ QLabel#LblOverrideWarning {
     margin-bottom: 8px;
 }
 
+/* ===================================================================
+   FORM DIALOG — Shared Form Layout & Inline Validation (#965)
+   =================================================================== */
+
+QDialog#FormDialog {
+    background-color: {{SURFACE_0}};
+}
+
+QLabel#FormSectionHeading {
+    font-size: 13px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    padding-top: 6px;
+    padding-bottom: 2px;
+    background-color: transparent;
+}
+
+QLabel#FormFieldLabel {
+    font-size: 13px;
+    color: {{TEXT}};
+    background-color: transparent;
+}
+
+QLabel#FormFieldHint {
+    font-size: 11px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+QLabel#FormFieldError {
+    font-size: 11px;
+    color: {{DANGER}};
+    background-color: transparent;
+}
+
+QLineEdit[invalid="true"],
+QComboBox[invalid="true"],
+QSpinBox[invalid="true"],
+QDoubleSpinBox[invalid="true"],
+QTextEdit[invalid="true"],
+QPlainTextEdit[invalid="true"] {
+    border: 1px solid {{DANGER}};
+}
+
 
 
 

@@ -43,7 +43,6 @@ class ManagerOverrideDialog(QDialog):
             self.lbl_warning = QLabel(self.warning_message)
             self.lbl_warning.setObjectName("LblOverrideWarning")
             self.lbl_warning.setWordWrap(True)
-            self.lbl_warning.setStyleSheet("color: #FF4136; font-size: 13px; font-weight: bold; margin-bottom: 8px;")
             layout.addWidget(self.lbl_warning)
             self.setMinimumSize(360, 250)
             self.resize(380, 260)

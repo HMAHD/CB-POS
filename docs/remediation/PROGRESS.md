@@ -309,6 +309,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | `autosave.*` (power-cut recovery dialog title, header, body, prompts) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil power-cut recovery texts require native merchant review |
 | `price_board.*` (daily price board dialog titles, column headers, actions, empty states) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil daily price board texts require native merchant review |
 | `product_editor.purchase_*`, `purchase.grn_header_*`, `purchase.conversion_mode_changed_*` (unit conversion fields, table headers, reload prompts) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil purchase-unit conversion strings require native review |
+| `batch_picker.*`, `expiring_batches.*`, `product_editor.tracks_batches*`, `stock_adjust.*batch*`, `dashboard.expiring_batches*`, `purchase.grn_header_batch*`, `manager_override.expired_batch_warning`, `errors.batch_*`, `features.*.batches`, `features.*.expiry_dates` (#926 batch & expiry) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil batch/expiry workflows, FEFO picker, expired override warnings, and expiring-batches strings require native pharmacy/grocery review |
 
 
 ## ⚠️ Verify on Windows

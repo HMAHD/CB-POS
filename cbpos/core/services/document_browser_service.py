@@ -162,6 +162,7 @@ class DocumentBrowserService:
             session.query(Sale)
             .options(
                 joinedload(Sale.items).joinedload(SaleItem.product),
+                joinedload(Sale.items).joinedload(SaleItem.batch),
                 joinedload(Sale.payments),
                 joinedload(Sale.customer),
                 joinedload(Sale.user),

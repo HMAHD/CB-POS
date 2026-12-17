@@ -424,11 +424,13 @@ class SyncApplyService:
         if table_name == "sale_items" and values.get("sale_id") in self._restored_documents:
             from cbpos.core.models import SaleItem
 
-            existing_item = (
-                self._session.query(SaleItem)
-                .filter_by(sale_id=values["sale_id"], product_id=values.get("product_id"))
-                .first()
-            )
+            si_filter: dict[str, Any] = {
+                "sale_id": values["sale_id"],
+                "product_id": values.get("product_id"),
+            }
+            if "batch_id" in values:
+                si_filter["batch_id"] = values.get("batch_id")
+            existing_item = self._session.query(SaleItem).filter_by(**si_filter).first()
             if existing_item is not None:
                 self._remember(space, local_id, existing_item.id)
                 return
@@ -448,15 +450,14 @@ class SyncApplyService:
         if table_name == "stock_movements" and values.get("document_id") in self._restored_documents:
             from cbpos.core.models import StockMovement
 
-            existing_sm = (
-                self._session.query(StockMovement)
-                .filter_by(
-                    document_id=values["document_id"],
-                    product_id=values.get("product_id"),
-                    type=values.get("type"),
-                )
-                .first()
-            )
+            sm_filter: dict[str, Any] = {
+                "document_id": values["document_id"],
+                "product_id": values.get("product_id"),
+                "type": values.get("type"),
+            }
+            if "batch_id" in values:
+                sm_filter["batch_id"] = values.get("batch_id")
+            existing_sm = self._session.query(StockMovement).filter_by(**sm_filter).first()
             if existing_sm is not None:
                 self._remember(space, local_id, existing_sm.id)
                 return
@@ -793,8 +794,11 @@ class SyncApplyService:
                 batch = self._session.get(ProductBatch, instance.batch_id)
                 if batch is not None:
                     batch.qty_on_hand += instance.qty_change
-                    if batch.qty_on_hand < Decimal("0.000"):
-                        # Log audit entry as mandated by D51
+                    if instance.qty_change > Decimal("0.000") and not batch.is_active:
+                        # D48: return/void movements reactivate previously inactive batches
+                        batch.is_active = True
+                    if instance.qty_change < Decimal("0.000") and batch.qty_on_hand < Decimal("0.000"):
+                        # Log audit entry as mandated by D51 only on overdrafting deductions
                         log = AuditLog(
                             user_id=instance.user_id,
                             action="BATCH_OVERDRAFT_SYNC_CONFLICT",

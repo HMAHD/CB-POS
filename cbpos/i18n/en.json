@@ -949,7 +949,7 @@
     "btn_write_off": "Write-off / Mark Expired",
     "btn_clearance": "Discount / Clearance",
     "btn_supplier_return": "Return to Supplier",
-    "supplier_return_tooltip": "Supplier Returns will be available in an upcoming update (#930)",
+    "supplier_return_tooltip": "Supplier returns are not available in this version.",
     "no_batches_found": "No expiring batches found in this range"
   },
   "history": {

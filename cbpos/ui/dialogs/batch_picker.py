@@ -16,8 +16,9 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.models import Product, ProductBatch
 from cbpos.core.services.batch_service import BatchService
+from cbpos.core.services.product_service import ProductService
 from cbpos.core.utils.formatters import format_currency, format_quantity
-from cbpos.i18n import _t
+from cbpos.i18n import _t, get_language
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.table_helpers import NUMERIC_ALIGNMENT
 
@@ -39,8 +40,8 @@ class BatchPickerModal(QDialog):
         self._all_batches: list[ProductBatch] = []
 
         self.setWindowTitle(_t("batch_picker.title", default="Select Batch / Lot"))
-        self.setMinimumSize(540, 360)
-        self.resize(560, 380)
+        self.setMinimumSize(800, 420)
+        self.resize(840, 440)
         self._setup_ui()
         self._load_batches()
 
@@ -53,7 +54,7 @@ class BatchPickerModal(QDialog):
         hdr_layout = QVBoxLayout()
         hdr_layout.setSpacing(2)
 
-        prod_name = getattr(self.product, "name_en", "") or getattr(self.product, "name", "")
+        prod_name = ProductService.display_name(self.product, get_language()) if self.product else ""
         self.lbl_product = QLabel(f"<b>{prod_name}</b> ({getattr(self.product, 'barcode', '')})")
         self.lbl_product.setObjectName("LblBatchProductName")
         hdr_layout.addWidget(self.lbl_product)
@@ -93,6 +94,7 @@ class BatchPickerModal(QDialog):
         self.tbl_batches.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 
         header = self.tbl_batches.horizontalHeader()
+        header.setMinimumSectionSize(120)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)

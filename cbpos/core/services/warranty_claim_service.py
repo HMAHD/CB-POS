@@ -26,6 +26,7 @@ from cbpos.core.models import (
     WarrantyClaim,
     WarrantyClaimEvent,
 )
+from cbpos.core.services.batch_service import BatchService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.document_service import DocumentService
 from cbpos.core.services.refund_service import RefundLineRequest, RefundResult, RefundService
@@ -541,6 +542,16 @@ class WarrantyClaimService:
             from_status = claim.claim_status
 
             # Inventory deduction: -1.000 with MovementType.WARRANTY
+            rep_batch_id = None
+            if getattr(rep_prod, "tracks_batches", False):
+                allow_neg = bool(ConfigService.get("allow_negative_stock"))
+                allocs = BatchService.allocate_fefo_stock(
+                    replacement_product_id,
+                    Decimal("1.000"),
+                    allow_negative_stock=allow_neg,
+                    session=s,
+                )
+                rep_batch_id = allocs[0][0].id if allocs else None
             StockService.record_movement(
                 product_id=replacement_product_id,
                 qty_change=Decimal("-1.000"),
@@ -549,6 +560,7 @@ class WarrantyClaimService:
                 document_id=claim.id,
                 session=s,
                 enforce_non_negative=True,
+                batch_id=rep_batch_id,
             )
 
             # Mark old warranty REPLACED
@@ -714,6 +726,12 @@ class WarrantyClaimService:
 
             # Neutralize stock: RefundService recorded MovementType.RETURN (+1).
             # Because the defective unit is broken and cannot be sold, offset with MovementType.ADJUSTMENT (-1).
+            preferred_bid = old_w.sale_item.batch_id if getattr(old_w, "sale_item", None) else None
+            neutralize_batch_id = BatchService.resolve_fallback_batch_id(
+                old_w.product_id,
+                s,
+                preferred_batch_id=preferred_bid,
+            )
             StockService.record_movement(
                 product_id=old_w.product_id,
                 qty_change=Decimal("-1.000"),
@@ -722,6 +740,7 @@ class WarrantyClaimService:
                 document_id=claim.id,
                 session=s,
                 enforce_non_negative=False,
+                batch_id=neutralize_batch_id,
             )
 
             # Update claim with refund document linkage
@@ -946,6 +965,20 @@ class WarrantyClaimService:
                     # The replacement unit from the supplier now restocks the shop's sellable inventory!
                     if not claim.product_id:
                         raise ValueError("Claim has no linked product to restock")
+                    preferred_restock_bid = (
+                        claim.warranty.sale_item.batch_id
+                        if (
+                            claim.warranty
+                            and getattr(claim.warranty, "sale_item", None)
+                            and claim.warranty.sale_item.product_id == claim.product_id
+                        )
+                        else None
+                    )
+                    restock_batch_id = BatchService.resolve_fallback_batch_id(
+                        claim.product_id,
+                        s,
+                        preferred_batch_id=preferred_restock_bid,
+                    )
                     StockService.record_movement(
                         product_id=claim.product_id,
                         qty_change=Decimal("1.000"),
@@ -954,6 +987,7 @@ class WarrantyClaimService:
                         document_id=claim.id,
                         session=s,
                         enforce_non_negative=False,
+                        batch_id=restock_batch_id,
                     )
                     claim.defective_unit_status = "SCRAPPED"
                 else:

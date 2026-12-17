@@ -369,3 +369,248 @@ def test_issue_926_receipt_builder_displays_batch_and_no_mixed_merge(db_session,
     # Verify lines were NOT merged: 2 display items
     display_items = SalesReceiptBuilder._merge_items(sale.items)
     assert len(display_items) == 2
+
+
+def test_issue_926_expired_batch_error_scalar_fields_and_fefo_override(db_session, cashier_user):
+    """ExpiredBatchError captures scalar attributes and FEFO supports single-expired-batch override."""
+    from cbpos.core.services.batch_service import BatchService, ExpiredBatchError
+
+    prod = Product(
+        barcode="EXP-FEFO-01",
+        name_en="Expired Milk 1L",
+        price=Decimal("400.00"),
+        cost=Decimal("280.00"),
+        stock_qty=Decimal("5.000"),
+        tracks_batches=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+
+    b_exp = ProductBatch(
+        product_id=prod.id,
+        batch_no="EXP-LOT-1",
+        expiry_date=date.today() - timedelta(days=3),
+        qty_on_hand=Decimal("5.000"),
+        mrp=Decimal("400.00"),
+        is_active=True,
+    )
+    db_session.add(b_exp)
+    db_session.flush()
+
+    with pytest.raises(ExpiredBatchError) as exc_info:
+        BatchService.allocate_fefo_stock(
+            prod.id, Decimal("2.000"), allow_negative_stock=False, allow_expired=False, session=db_session
+        )
+
+    err = exc_info.value
+    assert err.batch_id == b_exp.id
+    assert err.product_id == prod.id
+    assert err.batch_no == "EXP-LOT-1"
+    assert err.expiry_date == b_exp.expiry_date
+
+    # With allow_expired=True via TransactionService, checkout succeeds cleanly
+    cart = CartService()
+    cart.add_item(prod, qty=Decimal("2.000"), allow_expired=True)
+    sale = TransactionService.process_sale(
+        cart_service=cart,
+        payments=[{"method": "CASH", "amount": Decimal("800.00"), "tendered_amount": Decimal("800.00")}],
+    )
+    assert sale is not None
+    db_session.refresh(b_exp)
+    assert b_exp.qty_on_hand == Decimal("3.000")
+
+
+def test_issue_926_get_active_differing_mrps_includes_default_null_mrp(db_session):
+    """Batches with mrp=None resolve to product.price so mixed {None, custom} requires batch picker."""
+    from cbpos.core.services.batch_service import BatchService
+
+    prod = Product(
+        barcode="MRP-MIX-01",
+        name_en="Mixed MRP Biscuits",
+        price=Decimal("100.00"),
+        cost=Decimal("70.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+
+    b_default = ProductBatch(
+        product_id=prod.id,
+        batch_no="LOT-DEF",
+        qty_on_hand=Decimal("5.000"),
+        mrp=None,
+        is_active=True,
+    )
+    b_higher = ProductBatch(
+        product_id=prod.id,
+        batch_no="LOT-HIGH",
+        qty_on_hand=Decimal("5.000"),
+        mrp=Decimal("120.00"),
+        is_active=True,
+    )
+    db_session.add_all([b_default, b_higher])
+    db_session.flush()
+
+    mrps = BatchService.get_active_differing_mrps(prod.id, session=db_session)
+    assert mrps == [Decimal("100.00"), Decimal("120.00")]
+    assert BatchService.requires_batch_picker(prod.id, session=db_session) is True
+
+
+def test_issue_926_cart_customer_and_hold_autosave_preserve_batch_fields(db_session, cashier_user):
+    """Cart set_customer, Hold/Recall, and Autosave preserve batch_id and batch_mrp without persisting allow_expired."""
+    from cbpos.core.models import Customer
+    from cbpos.core.services.cart_autosave_service import CartAutosaveService
+    from cbpos.core.services.suspended_transaction_service import SuspendedTransactionService
+
+    prod = Product(
+        barcode="PRESERVE-BATCH-01",
+        name_en="Batch Chocolate",
+        price=Decimal("100.00"),
+        cost=Decimal("70.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    cust = Customer(name="Walk-in Member", phone="0770001122")
+    db_session.add_all([prod, cust])
+    db_session.flush()
+
+    b1 = ProductBatch(
+        product_id=prod.id,
+        batch_no="CHOC-120",
+        qty_on_hand=Decimal("10.000"),
+        mrp=Decimal("120.00"),
+        is_active=True,
+    )
+    db_session.add(b1)
+    db_session.commit()
+
+    # 1. set_customer keeps batch_mrp
+    cart = CartService()
+    cart.add_item(prod, qty=Decimal("2.000"), batch_id=b1.id, batch_mrp=Decimal("120.00"), allow_expired=True)
+    cart.set_customer(cust)
+    assert cart.items[0]["batch_id"] == b1.id
+    assert cart.items[0]["batch_mrp"] == Decimal("120.00")
+    assert cart.items[0]["unit_price"] == Decimal("120.00")
+    assert cart.items[0]["original_price"] == Decimal("120.00")
+
+    # 2. Hold & Recall preserves batch_id & batch_mrp with no false price-change notice, and drops allow_expired
+    held_id = SuspendedTransactionService.hold_bill(cart, note="Batch hold")
+    recalled = CartService()
+    res = SuspendedTransactionService.recall_bill(held_id, recalled)
+    assert res.ok is True
+    assert res.notices == []
+    assert recalled.items[0]["batch_id"] == b1.id
+    assert recalled.items[0]["batch_mrp"] == Decimal("120.00")
+    assert recalled.items[0]["unit_price"] == Decimal("120.00")
+    assert recalled.items[0]["allow_expired"] is False
+
+    # 3. Autosave save & restore preserves batch_id & batch_mrp, and drops allow_expired
+    CartAutosaveService.reset_registry()
+    with patch.object(FeatureFlags, "is_on", return_value=True):
+        snap = CartAutosaveService.snapshot_cart(cart)
+        gen = CartAutosaveService.issue_generation("TERM-BATCH")
+        ok = CartAutosaveService.save(snap, "TERM-BATCH", gen)
+        assert ok is True
+        restored = CartService()
+        restore_res = CartAutosaveService.restore_and_consume("TERM-BATCH", restored)
+    assert restore_res.ok is True
+    assert restore_res.notices == []
+    assert restored.items[0]["batch_id"] == b1.id
+    assert restored.items[0]["batch_mrp"] == Decimal("120.00")
+    assert restored.items[0]["unit_price"] == Decimal("120.00")
+    assert restored.items[0]["allow_expired"] is False
+
+
+def test_issue_926_invoice_includes_batch_details_d49(db_session, cashier_user):
+    """A4 Commercial Invoice lines include batch_no and expiry_date (D49)."""
+    from cbpos.core.services.invoice_service import InvoiceService
+
+    prod = Product(
+        barcode="INV-BATCH-01",
+        name_en="Amoxicillin 500mg",
+        price=Decimal("250.00"),
+        cost=Decimal("180.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+
+    b1 = ProductBatch(
+        product_id=prod.id,
+        batch_no="AMOX-99",
+        expiry_date=date(2028, 3, 31),
+        qty_on_hand=Decimal("10.000"),
+        mrp=Decimal("250.00"),
+    )
+    db_session.add(b1)
+    db_session.flush()
+
+    cart = CartService()
+    cart.add_item(prod, qty=Decimal("2.000"), batch_id=b1.id, batch_mrp=Decimal("250.00"))
+    sale = TransactionService.process_sale(
+        cart_service=cart,
+        payments=[{"method": "CASH", "amount": Decimal("500.00"), "tendered_amount": Decimal("500.00")}],
+    )
+    lines = InvoiceService.invoice_lines(sale, "en")
+    assert len(lines) == 1
+    assert "AMOX-99" in lines[0].description
+    assert "2028-03-31" in lines[0].description
+
+
+def test_issue_926_refund_fallback_when_all_batches_inactive(db_session, cashier_user):
+    """Voiding/refunding a pre-tracking sale when only inactive batches exist falls back cleanly without ValueError."""
+    from cbpos.core.models import Sale, SaleItem
+    from cbpos.core.services.transaction_service import TransactionService
+
+    prod = Product(
+        barcode="INACT-FALLBACK-01",
+        name_en="Legacy Syrup",
+        price=Decimal("300.00"),
+        cost=Decimal("200.00"),
+        stock_qty=Decimal("5.000"),
+        tracks_batches=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+
+    # Inactive batch (no OPENING, no active batches)
+    b_inact = ProductBatch(
+        product_id=prod.id,
+        batch_no="OLD-INACT",
+        qty_on_hand=Decimal("5.000"),
+        is_active=False,
+    )
+    db_session.add(b_inact)
+    db_session.flush()
+
+    sale = Sale(
+        document_number="LEGACY-BATCH-001",
+        total_amount=Decimal("300.00"),
+        tax_vat=Decimal("0.00"),
+        tax_sscl=Decimal("0.00"),
+        net_revenue=Decimal("300.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=cashier_user.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+    si = SaleItem(
+        sale_id=sale.id,
+        product_id=prod.id,
+        qty=Decimal("1.000"),
+        unit_price=Decimal("300.00"),
+        original_price=Decimal("300.00"),
+        subtotal=Decimal("300.00"),
+        batch_id=None,
+    )
+    db_session.add(si)
+    db_session.commit()
+
+    ok = TransactionService.void_sale(sale.id, cashier_user.id, "Mistake")
+    assert ok is True
+    db_session.refresh(b_inact)
+    assert b_inact.qty_on_hand == Decimal("6.000")
+    assert b_inact.is_active is True

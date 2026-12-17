@@ -2115,7 +2115,7 @@ class PurchaseView(QWidget, Activatable):
                     self.grn_table.horizontalHeader(),
                     {
                         0: QHeaderView.ResizeMode.ResizeToContents,
-                        1: QHeaderView.ResizeMode.Stretch,
+                        1: QHeaderView.ResizeMode.Interactive,
                         2: QHeaderView.ResizeMode.ResizeToContents,
                         3: QHeaderView.ResizeMode.ResizeToContents,
                         4: QHeaderView.ResizeMode.ResizeToContents,
@@ -2126,6 +2126,7 @@ class PurchaseView(QWidget, Activatable):
                         9: QHeaderView.ResizeMode.ResizeToContents,
                     },
                 )
+                self.grn_table.setColumnWidth(1, 200)
                 self.grn_table.setItemDelegateForColumn(2, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(5, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(8, self.grn_numeric_delegate)

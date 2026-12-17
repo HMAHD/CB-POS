@@ -21,7 +21,11 @@ class ExpiredBatchError(ValueError):
 
     def __init__(self, batch: ProductBatch, message: str | None = None):
         self.batch = batch
-        super().__init__(message or f"Batch {batch.batch_no or '(no batch)'} expired on {batch.expiry_date}.")
+        self.batch_id = getattr(batch, "id", None)
+        self.product_id = getattr(batch, "product_id", None)
+        self.batch_no = getattr(batch, "batch_no", None)
+        self.expiry_date = getattr(batch, "expiry_date", None)
+        super().__init__(message or f"Batch {self.batch_no or '(no batch)'} expired on {self.expiry_date}.")
 
 
 class InsufficientStockError(ValueError):
@@ -115,22 +119,22 @@ class BatchService:
         product_id: int,
         session: Session | None = None,
     ) -> list[Decimal]:
-        """Return distinct active MRP values on hand for a tracked product."""
+        """Return distinct effective active MRP values on hand for a tracked product."""
 
         def _query(s: Session) -> list[Decimal]:
-            rows = (
-                s.query(ProductBatch.mrp)
-                .distinct()
+            product = s.get(Product, product_id)
+            fallback_mrp = Decimal(str(product.price)) if product and product.price is not None else Decimal("0.00")
+            batches = (
+                s.query(ProductBatch)
                 .filter(
                     ProductBatch.product_id == product_id,
                     ProductBatch.is_active.is_(True),
                     ProductBatch.qty_on_hand > 0,
-                    ProductBatch.mrp.is_not(None),
                 )
-                .order_by(ProductBatch.mrp.asc())
                 .all()
             )
-            return [Decimal(str(r[0])) for r in rows if r[0] is not None]
+            effective_mrps = {Decimal(str(b.mrp)) if b.mrp is not None else fallback_mrp for b in batches}
+            return sorted(effective_mrps)
 
         if session is not None:
             return _query(session)
@@ -151,14 +155,18 @@ class BatchService:
         product_id: int,
         requested_qty: Decimal,
         allow_negative_stock: bool = False,
+        allow_expired: bool = False,
         session: Session | None = None,
     ) -> list[tuple[ProductBatch, Decimal]]:
-        """Allocate requested stock across unexpired active batches in strict FEFO order.
+        """Allocate requested stock across active batches in strict FEFO order.
 
         Returns list of (batch, allocated_qty) tuples.
+        By default excludes expired batches unless allow_expired=True (manager override).
         If available unexpired stock is insufficient:
         - If allow_negative_stock=True: newest active batch absorbs overdraft balance.
-        - If allow_negative_stock=False: raises InsufficientStockError.
+        - If not allow_negative_stock and active expired stock exists when allow_expired=False:
+          raises ExpiredBatchError so manager override can be requested.
+        - Otherwise: raises InsufficientStockError.
         """
         if requested_qty <= Decimal("0.000"):
             return []
@@ -166,19 +174,22 @@ class BatchService:
         def _allocate(s: Session) -> list[tuple[ProductBatch, Decimal]]:
             today = date.today()
 
-            # Query candidate batches (unexpired, active, qty_on_hand > 0)
+            # Query candidate batches (active, qty_on_hand > 0; unexpired unless allow_expired=True)
             null_last_order = case(
                 (ProductBatch.expiry_date.is_(None), 1),
                 else_=0,
             )
+            filters = [
+                ProductBatch.product_id == product_id,
+                ProductBatch.is_active.is_(True),
+                ProductBatch.qty_on_hand > 0,
+            ]
+            if not allow_expired:
+                filters.append((ProductBatch.expiry_date >= today) | (ProductBatch.expiry_date.is_(None)))
+
             candidate_query = (
                 s.query(ProductBatch)
-                .filter(
-                    ProductBatch.product_id == product_id,
-                    ProductBatch.is_active.is_(True),
-                    ProductBatch.qty_on_hand > 0,
-                    (ProductBatch.expiry_date >= today) | (ProductBatch.expiry_date.is_(None)),
-                )
+                .filter(*filters)
                 .order_by(
                     null_last_order,
                     ProductBatch.expiry_date.asc(),
@@ -218,6 +229,25 @@ class BatchService:
             if remaining_qty > Decimal("0.000"):
                 if not allow_negative_stock:
                     allocated_so_far = sum(qty for _, qty in allocations)
+                    if not allow_expired and allocated_so_far == Decimal("0.000"):
+                        expired_batch = (
+                            s.query(ProductBatch)
+                            .filter(
+                                ProductBatch.product_id == product_id,
+                                ProductBatch.is_active.is_(True),
+                                ProductBatch.qty_on_hand > 0,
+                                ProductBatch.expiry_date.is_not(None),
+                                ProductBatch.expiry_date < today,
+                            )
+                            .order_by(
+                                ProductBatch.expiry_date.asc(),
+                                ProductBatch.received_at.asc(),
+                                ProductBatch.id.asc(),
+                            )
+                            .first()
+                        )
+                        if expired_batch is not None:
+                            raise ExpiredBatchError(expired_batch)
                     raise InsufficientStockError(
                         f"Insufficient unexpired stock for product {product_id}. "
                         f"Available: {allocated_so_far:.3f}, Requested: {requested_qty:.3f}"
@@ -370,6 +400,37 @@ class BatchService:
                 return reconcile_batch
 
         return existing_batches[0]
+
+    @staticmethod
+    def resolve_fallback_batch_id(
+        product_id: int,
+        session: Session,
+        preferred_batch_id: int | None = None,
+    ) -> int | None:
+        """Resolve a batch ID for legacy/untargeted batch movements (OPENING -> active -> inactive -> create)."""
+        if preferred_batch_id is not None:
+            return preferred_batch_id
+
+        prod = session.get(Product, product_id)
+        if not prod or not getattr(prod, "tracks_batches", False):
+            return None
+
+        for query_filter in (
+            (ProductBatch.product_id == product_id, ProductBatch.batch_no == "OPENING"),
+            (ProductBatch.product_id == product_id, ProductBatch.is_active.is_(True)),
+            (ProductBatch.product_id == product_id,),
+        ):
+            fallback = (
+                session.query(ProductBatch)
+                .filter(*query_filter)
+                .order_by(ProductBatch.received_at.desc(), ProductBatch.id.desc())
+                .first()
+            )
+            if fallback is not None:
+                return fallback.id
+
+        opening = BatchService.create_synthetic_opening_batch(prod, session)
+        return opening.id if opening is not None else None
 
     @staticmethod
     def get_expiring_batches(

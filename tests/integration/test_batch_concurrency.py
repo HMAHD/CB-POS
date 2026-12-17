@@ -318,3 +318,257 @@ def test_issue_926_postgres_migration_roundtrip(pg_engine):
 
     insp_up = inspect(pg_engine)
     assert "product_batches" in set(insp_up.get_table_names())
+
+
+def test_issue_926_sync_apply_reactivates_inactive_batch_and_overdraft_audit_direction(db_session):
+    """Positive return via sync reactivates an inactive batch without triggering overdraft audit (D48/D51)."""
+    role = Role(name="SyncReactivateRole")
+    user = User(username="syncreactivate", pin_hash="hash", role=role)
+    prod = Product(
+        barcode="BAR-SYNC-REACT",
+        name_en="Reactivate Sync Product",
+        price=Decimal("100.00"),
+        cost=Decimal("60.00"),
+        stock_qty=Decimal("-3.000"),
+        tracks_batches=True,
+    )
+    db_session.add_all([role, user, prod])
+    db_session.flush()
+
+    batch = ProductBatch(
+        product_id=prod.id,
+        batch_no="REACT-01",
+        expiry_date=date.today() + timedelta(days=30),
+        qty_on_hand=Decimal("-3.000"),
+        is_active=False,
+    )
+    db_session.add(batch)
+    db_session.flush()
+
+    apply_service = SyncApplyService(
+        session=db_session,
+        terminal_id="TERM-03",
+        db_instance_id="inst-test-03",
+    )
+    apply_service.apply_batch(
+        {
+            "stock_movements": [
+                {
+                    "id": 1201,
+                    "product_id": prod.id,
+                    "batch_id": batch.id,
+                    "user_id": user.id,
+                    "type": "RETURN",
+                    "qty_change": Decimal("1.000"),
+                    "balance_after": Decimal("-2.000"),
+                    "created_at": datetime.now(),
+                    "synced": True,
+                }
+            ]
+        }
+    )
+    db_session.flush()
+
+    db_session.refresh(batch)
+    assert batch.is_active is True
+    assert batch.qty_on_hand == Decimal("-2.000")
+    # Positive return must NOT log BATCH_OVERDRAFT_SYNC_CONFLICT even if resulting balance < 0
+    audits = db_session.query(AuditLog).filter_by(action="BATCH_OVERDRAFT_SYNC_CONFLICT", terminal_id="TERM-03").all()
+    assert len(audits) == 0
+
+
+def test_issue_926_sync_apply_restored_doc_preserves_distinct_batch_split_lines(db_session):
+    """Restored-till idempotency for sale_items and stock_movements distinguishes split FEFO batch lines."""
+    from cbpos.core.models import Sale, SaleItem, StockMovement, SyncIdMap
+
+    role = Role(name="SyncSplitRole")
+    user = User(username="syncsplit", pin_hash="hash", role=role)
+    prod = Product(
+        barcode="BAR-SYNC-SPLIT",
+        name_en="Split Sync Product",
+        price=Decimal("200.00"),
+        cost=Decimal("120.00"),
+        stock_qty=Decimal("10.000"),
+        tracks_batches=True,
+    )
+    db_session.add_all([role, user, prod])
+    db_session.flush()
+
+    b1 = ProductBatch(product_id=prod.id, batch_no="SP-1", qty_on_hand=Decimal("4.000"), is_active=True)
+    b2 = ProductBatch(product_id=prod.id, batch_no="SP-2", qty_on_hand=Decimal("6.000"), is_active=True)
+    db_session.add_all([b1, b2])
+    db_session.flush()
+
+    sale_dt = datetime(2026, 12, 17, 10, 0, 0)
+    payload_first = {
+        "sales": [
+            {
+                "id": 101,
+                "document_number": "T2-RESTORE-001",
+                "total_amount": Decimal("1200.00"),
+                "tax_vat": Decimal("0.00"),
+                "tax_sscl": Decimal("0.00"),
+                "net_revenue": Decimal("1200.00"),
+                "payment_method": "CASH",
+                "status": "COMPLETED",
+                "user_id": user.id,
+                "date": sale_dt,
+            }
+        ],
+        "sale_items": [
+            {
+                "id": 201,
+                "sale_id": 101,
+                "product_id": prod.id,
+                "qty": Decimal("4.000"),
+                "unit_price": Decimal("200.00"),
+                "original_price": Decimal("200.00"),
+                "subtotal": Decimal("800.00"),
+                "batch_id": b1.id,
+            },
+            {
+                "id": 202,
+                "sale_id": 101,
+                "product_id": prod.id,
+                "qty": Decimal("2.000"),
+                "unit_price": Decimal("200.00"),
+                "original_price": Decimal("200.00"),
+                "subtotal": Decimal("400.00"),
+                "batch_id": b2.id,
+            },
+        ],
+        "stock_movements": [
+            {
+                "id": 301,
+                "product_id": prod.id,
+                "batch_id": b1.id,
+                "user_id": user.id,
+                "type": "SALE",
+                "qty_change": Decimal("-4.000"),
+                "balance_after": Decimal("6.000"),
+                "document_id": 101,
+            },
+            {
+                "id": 302,
+                "product_id": prod.id,
+                "batch_id": b2.id,
+                "user_id": user.id,
+                "type": "SALE",
+                "qty_change": Decimal("-2.000"),
+                "balance_after": Decimal("4.000"),
+                "document_id": 101,
+            },
+        ],
+    }
+    first_apply = SyncApplyService(
+        session=db_session,
+        terminal_id="TERM-04",
+        db_instance_id="inst-test-04-orig",
+    )
+    first_apply.apply_batch(payload_first)
+    db_session.flush()
+
+    server_sale = db_session.query(Sale).filter_by(document_number="T2-RESTORE-001").one()
+
+    # Restored till instance re-pushes same sale/lines/movements with new local IDs
+    restored_apply = SyncApplyService(
+        session=db_session,
+        terminal_id="TERM-04",
+        db_instance_id="inst-test-04-restored",
+    )
+    restored_apply.apply_batch(
+        {
+            "sales": [
+                {
+                    "id": 5001,
+                    "document_number": "T2-RESTORE-001",
+                    "total_amount": Decimal("1200.00"),
+                    "tax_vat": Decimal("0.00"),
+                    "tax_sscl": Decimal("0.00"),
+                    "net_revenue": Decimal("1200.00"),
+                    "payment_method": "CASH",
+                    "status": "COMPLETED",
+                    "user_id": user.id,
+                    "date": sale_dt,
+                }
+            ],
+            "sale_items": [
+                {
+                    "id": 6001,
+                    "sale_id": 5001,
+                    "product_id": prod.id,
+                    "qty": Decimal("4.000"),
+                    "unit_price": Decimal("200.00"),
+                    "original_price": Decimal("200.00"),
+                    "subtotal": Decimal("800.00"),
+                    "batch_id": b1.id,
+                },
+                {
+                    "id": 6002,
+                    "sale_id": 5001,
+                    "product_id": prod.id,
+                    "qty": Decimal("2.000"),
+                    "unit_price": Decimal("200.00"),
+                    "original_price": Decimal("200.00"),
+                    "subtotal": Decimal("400.00"),
+                    "batch_id": b2.id,
+                },
+            ],
+            "stock_movements": [
+                {
+                    "id": 7001,
+                    "product_id": prod.id,
+                    "batch_id": b1.id,
+                    "user_id": user.id,
+                    "type": "SALE",
+                    "qty_change": Decimal("-4.000"),
+                    "balance_after": Decimal("6.000"),
+                    "document_id": 5001,
+                },
+                {
+                    "id": 7002,
+                    "product_id": prod.id,
+                    "batch_id": b2.id,
+                    "user_id": user.id,
+                    "type": "SALE",
+                    "qty_change": Decimal("-2.000"),
+                    "balance_after": Decimal("4.000"),
+                    "document_id": 5001,
+                },
+            ],
+        }
+    )
+    db_session.flush()
+
+    items = db_session.query(SaleItem).filter_by(sale_id=server_sale.id).all()
+    assert len(items) == 2
+    assert {i.batch_id for i in items} == {b1.id, b2.id}
+
+    moves = db_session.query(StockMovement).filter_by(document_id=server_sale.id).all()
+    assert len(moves) == 2
+    assert {m.batch_id for m in moves} == {b1.id, b2.id}
+
+    # Mapped IDs for 6001/6002 and 7001/7002 must point to distinct server rows matching their batches
+    si_map_1 = (
+        db_session.query(SyncIdMap)
+        .filter_by(origin_db_instance_id="inst-test-04-restored", table_name="sale_items", local_id=6001)
+        .one()
+    )
+    si_map_2 = (
+        db_session.query(SyncIdMap)
+        .filter_by(origin_db_instance_id="inst-test-04-restored", table_name="sale_items", local_id=6002)
+        .one()
+    )
+    assert si_map_1.server_id != si_map_2.server_id
+
+    sm_map_1 = (
+        db_session.query(SyncIdMap)
+        .filter_by(origin_db_instance_id="inst-test-04-restored", table_name="stock_movements", local_id=7001)
+        .one()
+    )
+    sm_map_2 = (
+        db_session.query(SyncIdMap)
+        .filter_by(origin_db_instance_id="inst-test-04-restored", table_name="stock_movements", local_id=7002)
+        .one()
+    )
+    assert sm_map_1.server_id != sm_map_2.server_id

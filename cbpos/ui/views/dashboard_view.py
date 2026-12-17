@@ -692,6 +692,10 @@ class DashboardView(QWidget):
         vbox.addStretch()
         self.expiring_batches_panel = panel
         panel.setMinimumWidth(220)
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        panel.setVisible(feature_visible(Features.BATCHES) or feature_visible(Features.EXPIRY_DATES))
         parent_layout.addWidget(panel, 1)
 
     def _on_open_expiring_batches(self, initial_tab: str = "30") -> None:
@@ -707,7 +711,7 @@ class DashboardView(QWidget):
         if self._expiring_loading:
             return
         self._expiring_loading = True
-        worker = _ExpiringBatchesWorker(self)
+        worker = _ExpiringBatchesWorker()
         self._expiring_worker = worker
         worker.loaded.connect(self._on_expiring_batches_tile_ready)
         worker.error_occurred.connect(self._on_expiring_batches_tile_error)

@@ -28,6 +28,7 @@ from cbpos.core.models import (
     VoidReason,
 )
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.batch_service import BatchService
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_credit_service import CustomerCreditService
@@ -144,13 +145,11 @@ class TransactionService:
         Raises:
             ValueError: If a product or component is missing, or stock is short.
         """
-        if ConfigService.get("allow_negative_stock"):
-            return
-
         parent_ids = [item["product"].id for item in cart_items]
         child_ids = [c.child_product_id for comps in composite_map.values() for c in comps]
 
         # Fetch ALL involved Products (Parents + Children) in deterministic ascending order
+        # BEFORE checking allow_negative_stock so Product -> ProductBatch lock ordering matches PurchaseService.
         sorted_pids = sorted(set(parent_ids) | set(child_ids))
         all_products = (
             session.query(Product)
@@ -160,6 +159,9 @@ class TransactionService:
             .all()
         )
         product_map = {p.id: p for p in all_products}
+
+        if ConfigService.get("allow_negative_stock"):
+            return
 
         for item in cart_items:
             product_id = item["product"].id
@@ -306,24 +308,7 @@ class TransactionService:
         components = composite_map.get(product_id, [])
         if not components:
             if batch_id is None:
-                from cbpos.core.models import ProductBatch
-
-                prod = session.get(Product, product_id)
-                if prod and getattr(prod, "tracks_batches", False):
-                    fallback_b = (
-                        session.query(ProductBatch)
-                        .filter(ProductBatch.product_id == product_id, ProductBatch.batch_no == "OPENING")
-                        .first()
-                    )
-                    if fallback_b is None:
-                        fallback_b = (
-                            session.query(ProductBatch)
-                            .filter(ProductBatch.product_id == product_id, ProductBatch.is_active.is_(True))
-                            .order_by(ProductBatch.received_at.desc(), ProductBatch.id.desc())
-                            .first()
-                        )
-                    if fallback_b is not None:
-                        batch_id = fallback_b.id
+                batch_id = BatchService.resolve_fallback_batch_id(product_id, session)
 
             StockService.record_movement(
                 product_id=product_id,
@@ -546,7 +531,11 @@ class TransactionService:
                 # Automated FEFO allocation
                 allow_neg = bool(ConfigService.get("allow_negative_stock"))
                 allocations = BatchService.allocate_fefo_stock(
-                    product.id, qty, allow_negative_stock=allow_neg, session=session
+                    product.id,
+                    qty,
+                    allow_negative_stock=allow_neg,
+                    allow_expired=bool(item.get("allow_expired", False)),
+                    session=session,
                 )
                 if len(allocations) <= 1:
                     alloc_batch_id = allocations[0][0].id if allocations else None

@@ -156,6 +156,9 @@ Price Board is an operator-facing management dialog, so product names follow the
 
 ## 2026-11-22
 
+> [!NOTE]
+> Disambiguation: Two `D42` entries were recorded on 2026-11-22 for different scopes — `D42–D53` cover `#926` batch/expiry decisions, and the second `D42` covers the Phase U parallel-handoff amendment. Historical headings are preserved unchanged without renumbering; new decisions continue from `D54`.
+
 **D42 — 2026-11-22 — #926 — Batch tracking toggle and independent nullability.**
 Product batch tracking is controlled via a single per-product toggle `Product.tracks_batches: bool` (default False). In `ProductBatch`, `batch_no` and `expiry_date` are independently nullable in the database schema. Validation requires at least one of `batch_no` or `expiry_date` to be specified upon batch creation (supporting expiry-only bakery items, batch-only hardware items, and full pharmacy batches).
 
@@ -198,7 +201,12 @@ Database changes use a dedicated Alembic migration: creates `product_batches` ta
 3. No Phase U product-code implementation starts until that final baseline exists, the risk-ranked retrospective integrity audit is complete with release/data-integrity blockers resolved, and the owner has approved the deduplicated issue map.
 4. Claude starts Phase U. As the exception to D37(3), Gemini may continue Phase U from the Phase 10B/Phase U execution playbook if Claude usage is unavailable; the same discovery, review, and integration gates still apply.
 
+## 2026-12-14
 
-
-
+**D54 — 2026-12-14 — #930, #933, #936, #941, #943 — Remaining Phase 10B issue dispositions (park/defer to unblock Phase U).**
+Approve Option A: dispose the four remaining Phase 10B issues so Phase U can proceed after completing PR #1039 (`#926`), PR #1048 (`#1043`), and every checkbox of the canonical Phase 10B exit gate:
+1. **#930 Supplier returns:** defer until after Phase U and real-shop validation. Preserve the research and design proposal in `#943` and close `#930` as parked for the current release scope. Also remove/hide any misleading "Return to Supplier — available soon (#930)" UI promise in `ExpiringBatchesDialog` (neutral copy or hidden control, keeping EN/SI/TA parity).
+2. **#933 Serial/IMEI:** sale-side serial capture and lookup are delivered by `#823`, and `ShopTypes.PHONE_ELECTRONICS` preset (`#942`) enables both `Features.WARRANTY` and `Features.SERIAL_TRACKING`. Close `#933` as delivered for the current release scope, and record inbound GRN serial inventory in `#943` as a separate parked idea.
+3. **#936 Size/colour variants and exchange:** defer until after Phase U and validation with real clothing shops. Preserve it in `#943` and close `#936` as parked for the current release scope.
+4. **#941 Deposits and empties:** park in `#943` and close `#941`. Do not build it without evidence from real shops.
 

@@ -451,7 +451,7 @@ class CartService:
             # Only update price if not manually overridden
             if not item["is_manual_price"]:
                 product = item["product"]
-                pricing = PricingService.calculate_price(product, self._customer)
+                pricing = PricingService.calculate_price(product, self._customer, batch_mrp=item.get("batch_mrp"))
                 item["unit_price"] = pricing["final_price"]
                 item["original_price"] = pricing["original_price"]
                 item["applied_rule"] = pricing["applied_rule"]

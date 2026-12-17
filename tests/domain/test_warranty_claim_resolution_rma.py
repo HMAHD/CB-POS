@@ -603,3 +603,182 @@ class TestIssue828SupplierRMA:
         assert b"Kamal" not in pdf_bytes
         assert b"Jayasuriya" not in pdf_bytes
         assert b"0719876543" not in pdf_bytes
+
+
+def test_issue_926_warranty_claim_flows_on_batch_tracked_product(db_session, rma_setup):
+    """WarrantyClaimService replace_from_stock, refund_claim, and supplier replacement restock handle tracks_batches=True."""
+    from cbpos.core.models import ProductBatch
+
+    admin = rma_setup["admin"]
+    prod = rma_setup["product"]
+    rep_prod = rma_setup["replacement_product"]
+    supplier = rma_setup["supplier"]
+    policy = rma_setup["policy"]
+    customer = rma_setup["customer"]
+
+    prod.tracks_batches = True
+    rep_prod.tracks_batches = True
+    prod.stock_qty = Decimal("5.000")
+    rep_prod.stock_qty = Decimal("4.000")
+    db_session.flush()
+
+    b_orig = ProductBatch(
+        product_id=prod.id,
+        batch_no="WAR-ORIG-01",
+        expiry_date=date.today() + timedelta(days=180),
+        qty_on_hand=Decimal("5.000"),
+        mrp=prod.price,
+        is_active=True,
+    )
+    b_rep = ProductBatch(
+        product_id=rep_prod.id,
+        batch_no="WAR-REP-01",
+        expiry_date=date.today() + timedelta(days=200),
+        qty_on_hand=Decimal("4.000"),
+        mrp=rep_prod.price,
+        is_active=True,
+    )
+    db_session.add_all([b_orig, b_rep])
+    db_session.flush()
+
+    sale = Sale(
+        document_number="INV-BAT-WAR-001",
+        date=datetime.now() - timedelta(days=5),
+        total_amount=Decimal("45000.00"),
+        tax_vat=Decimal("0.00"),
+        tax_sscl=Decimal("0.00"),
+        net_revenue=Decimal("45000.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=admin.id,
+        customer_id=customer.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+    si = SaleItem(
+        sale_id=sale.id,
+        product_id=prod.id,
+        qty=Decimal("1.000"),
+        unit_price=Decimal("45000.00"),
+        original_price=Decimal("45000.00"),
+        subtotal=Decimal("45000.00"),
+        batch_id=b_orig.id,
+    )
+    db_session.add(si)
+    db_session.flush()
+    w1 = Warranty(
+        code="WAR-BAT-001",
+        unit_index=1,
+        sale_id=sale.id,
+        sale_item_id=si.id,
+        product_id=prod.id,
+        customer_id=customer.id,
+        policy_id=policy.id,
+        warranty_type="MANUFACTURER",
+        duration=12,
+        duration_unit="MONTHS",
+        remedy="REPLACE_ONLY",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=360),
+        status="ACTIVE",
+    )
+    db_session.add(w1)
+    db_session.flush()
+
+    claim1 = WarrantyClaimService.create_claim(
+        defect_description="Battery swelling",
+        user_id=admin.id,
+        warranty_id=w1.id,
+        session=db_session,
+    )
+    WarrantyClaimService.transition_status(
+        claim1.id, "IN_INSCTION" if False else "IN_INSPECTION", admin.id, session=db_session
+    )
+
+    # 1. Replace from stock on batch-tracked product deducts FEFO batch
+    WarrantyClaimService.replace_from_stock(
+        claim_id=claim1.id,
+        replacement_product_id=rep_prod.id,
+        user_id=admin.id,
+        session=db_session,
+    )
+    db_session.refresh(b_rep)
+    db_session.refresh(rep_prod)
+    assert b_rep.qty_on_hand == Decimal("3.000")
+    assert rep_prod.stock_qty == Decimal("3.000")
+
+    # 2. Send to supplier, receive back, and restock REPLACED unit onto original batch
+    WarrantyClaimService.send_to_supplier(
+        claim_id=claim1.id,
+        supplier_id=supplier.id,
+        user_id=admin.id,
+        session=db_session,
+    )
+    WarrantyClaimService.receive_from_supplier(claim_id=claim1.id, user_id=admin.id, session=db_session)
+    WarrantyClaimService.record_supplier_outcome(
+        claim_id=claim1.id,
+        outcome="REPLACED",
+        user_id=admin.id,
+        session=db_session,
+    )
+    db_session.refresh(b_orig)
+    db_session.refresh(prod)
+    assert b_orig.qty_on_hand == Decimal("6.000")
+    assert prod.stock_qty == Decimal("6.000")
+
+    # 3. Refund claim neutralization writes RETURN (+1) and ADJUSTMENT (-1) onto batch without error
+    sale2 = Sale(
+        document_number="INV-BAT-WAR-002",
+        date=datetime.now() - timedelta(days=2),
+        total_amount=Decimal("45000.00"),
+        tax_vat=Decimal("0.00"),
+        tax_sscl=Decimal("0.00"),
+        net_revenue=Decimal("45000.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=admin.id,
+        customer_id=customer.id,
+    )
+    db_session.add(sale2)
+    db_session.flush()
+    si2 = SaleItem(
+        sale_id=sale2.id,
+        product_id=prod.id,
+        qty=Decimal("1.000"),
+        unit_price=Decimal("45000.00"),
+        original_price=Decimal("45000.00"),
+        subtotal=Decimal("45000.00"),
+        batch_id=b_orig.id,
+    )
+    db_session.add(si2)
+    db_session.flush()
+    w2 = Warranty(
+        code="WAR-BAT-002",
+        unit_index=1,
+        sale_id=sale2.id,
+        sale_item_id=si2.id,
+        product_id=prod.id,
+        customer_id=customer.id,
+        policy_id=policy.id,
+        warranty_type="MANUFACTURER",
+        duration=12,
+        duration_unit="MONTHS",
+        remedy="REPLACE_ONLY",
+        start_date=date.today() - timedelta(days=2),
+        end_date=date.today() + timedelta(days=363),
+        status="ACTIVE",
+    )
+    db_session.add(w2)
+    db_session.flush()
+    claim2 = WarrantyClaimService.create_claim(
+        defect_description="Dead display",
+        user_id=admin.id,
+        warranty_id=w2.id,
+        session=db_session,
+    )
+    WarrantyClaimService.refund_claim(claim_id=claim2.id, user_id=admin.id, reason="DOA", session=db_session)
+    db_session.refresh(b_orig)
+    db_session.refresh(prod)
+    # Net stock change is +1 return - 1 scrap neutralization = 0
+    assert b_orig.qty_on_hand == Decimal("6.000")
+    assert prod.stock_qty == Decimal("6.000")

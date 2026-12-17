@@ -43,7 +43,15 @@ def test_user(db_session):
             code=Permissions.SALES_OVERRIDE_EXPIRED_BATCH, description="Override expired batch", group="Sales"
         )
         db_session.add(p_override)
-    role = Role(name=f"BatchUI_{_counter}", permissions=[p_grn, p_inv, p_adj, p_override])
+    p_sales_view = db_session.query(Permission).filter_by(code=Permissions.SALES_VIEW).first()
+    if not p_sales_view:
+        p_sales_view = Permission(code=Permissions.SALES_VIEW, description="Sales View", group="Sales")
+        db_session.add(p_sales_view)
+    p_sales_add = db_session.query(Permission).filter_by(code=Permissions.SALES_ADD_ITEM).first()
+    if not p_sales_add:
+        p_sales_add = Permission(code=Permissions.SALES_ADD_ITEM, description="Sales Add Item", group="Sales")
+        db_session.add(p_sales_add)
+    role = Role(name=f"BatchUI_{_counter}", permissions=[p_grn, p_inv, p_adj, p_override, p_sales_view, p_sales_add])
     user = User(username=f"batch_ui_user_{_counter}", pin_hash="hash", role=role)
     db_session.add_all([role, user])
     db_session.flush()
@@ -285,9 +293,11 @@ def test_issue_926_dashboard_expiring_batches_actions(qtbot, db_session):
 
     assert dialog.table.rowCount() == 1
     assert dialog.btn_write_off.isEnabled()
-    # Supplier return button is disabled with informational tooltip (#930)
-    assert not dialog.btn_supplier_return.isEnabled()
-    assert "#930" in dialog.btn_supplier_return.toolTip()
+    # Return to supplier button is hidden with neutral translation (no #930 upcoming promise)
+    assert dialog.btn_supplier_return.isHidden()
+    assert "#930" not in dialog.btn_supplier_return.toolTip()
+    # Localized product name displayed
+    assert "Expiring Cream" in dialog.table.item(0, 0).text()
 
     # Test write-off launches StockAdjustmentDialog
     with (
@@ -385,3 +395,113 @@ def test_issue_926_stock_adjustment_dialog_requires_batch_for_tracked_product(qt
         dialog.save_adjustment()
         mock_warn.assert_called_once()
         mock_adj.assert_not_called()
+
+
+def test_issue_926_manager_override_warning_uses_qss_object_name(qtbot):
+    """ManagerOverrideDialog warning label uses QSS object name with no inline stylesheet."""
+    from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+    dlg = ManagerOverrideDialog(
+        Permissions.SALES_OVERRIDE_EXPIRED_BATCH,
+        warning_message="Expired warning text",
+    )
+    qtbot.addWidget(dlg)
+    assert dlg.lbl_warning.objectName() == "LblOverrideWarning"
+    assert dlg.lbl_warning.styleSheet() == ""
+
+
+def test_issue_926_sales_view_single_batch_mrp_and_quick_pay_expired_override(qtbot, db_session, test_user):
+    """SalesView uses single active batch MRP when no picker is shown, and quick_pay handles ExpiredBatchError."""
+    from cbpos.core.models import PaymentMethod
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.config_service import ConfigService
+    from cbpos.ui.views.sales_view import SalesView
+
+    ConfigService.set("quick_pay_enabled", True)
+    AuthService._current_user = test_user
+    if not db_session.query(PaymentMethod).filter_by(name="CASH").first():
+        db_session.add(PaymentMethod(name="CASH", kind="CASH", is_active=True))
+
+    prod_single = Product(
+        name_en="Custom MRP Tea",
+        barcode="BAR-CMRP-01",
+        price=Decimal("100.00"),
+        cost=Decimal("70.00"),
+        stock_qty=Decimal("5.000"),
+        tracks_batches=True,
+    )
+    prod_exp = Product(
+        name_en="Expired Yogurt",
+        barcode="BAR-EXP-QP-01",
+        price=Decimal("150.00"),
+        cost=Decimal("100.00"),
+        stock_qty=Decimal("5.000"),
+        tracks_batches=True,
+    )
+    db_session.add_all([prod_single, prod_exp])
+    db_session.flush()
+
+    b_single = ProductBatch(
+        product_id=prod_single.id,
+        batch_no="TEA-120",
+        qty_on_hand=Decimal("5.000"),
+        mrp=Decimal("120.00"),
+        is_active=True,
+    )
+    b_exp = ProductBatch(
+        product_id=prod_exp.id,
+        batch_no="YOG-EXP",
+        expiry_date=date.today() - timedelta(days=2),
+        qty_on_hand=Decimal("5.000"),
+        mrp=Decimal("150.00"),
+        is_active=True,
+    )
+    db_session.add_all([b_single, b_exp])
+    db_session.commit()
+
+    with patch("cbpos.core.services.feature_flags.feature_visible", return_value=True):
+        view = SalesView()
+        qtbot.addWidget(view)
+
+        # Single differing MRP {120.00}: no picker shown, yet cart line charges 120.00
+        with patch("cbpos.ui.dialogs.batch_picker.BatchPickerModal") as mock_picker:
+            assert view._add_product_to_cart_with_serials(prod_single, Decimal("1.000")) is True
+            mock_picker.assert_not_called()
+        assert view.cart_service.items[0]["unit_price"] == Decimal("120.00")
+        assert view.cart_service.items[0]["batch_mrp"] == Decimal("120.00")
+
+        # Clear cart and add expired batch item silently; quick_pay triggers override dialog and completes sale
+        view.cart_service.clear()
+        assert view._add_product_to_cart_with_serials(prod_exp, Decimal("1.000")) is True
+
+        mock_override = MagicMock()
+        mock_override.exec.return_value = True
+        mock_override.authorized_user = test_user
+
+        with (
+            patch(
+                "cbpos.ui.dialogs.manager_override_dialog.ManagerOverrideDialog", return_value=mock_override
+            ) as m_cls,
+            patch("cbpos.ui.views.sales_view.QMessageBox.critical") as mock_crit,
+            patch("cbpos.ui.views.sales_view.QMessageBox.warning") as mock_warn,
+            patch.object(view, "_finalize_sale") as mock_fin,
+        ):
+            view.quick_pay()
+            mock_crit.assert_not_called()
+            mock_warn.assert_not_called()
+            m_cls.assert_called_once()
+            mock_fin.assert_called_once()
+
+
+def test_issue_926_dashboard_and_grn_hidden_when_feature_flags_off(qtbot, db_session, test_user):
+    """When BATCHES and EXPIRY_DATES flags are off, Dashboard expiring tile and GRN batch columns are hidden."""
+    with patch("cbpos.core.services.feature_flags.feature_visible", return_value=False):
+        dash = DashboardView()
+        qtbot.addWidget(dash)
+        assert not hasattr(dash, "expiring_batches_panel") or dash.expiring_batches_panel.isHidden()
+
+    with patch("cbpos.ui.views.purchase_view.feature_visible", return_value=False):
+        pv = PurchaseView()
+        qtbot.addWidget(pv)
+        # Standard 5 columns (id, name, qty, cost, total), without batch_no/expiry/mrp
+        assert pv.grn_model.columnCount() == 5

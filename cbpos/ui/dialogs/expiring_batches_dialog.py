@@ -17,10 +17,11 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.models import ProductBatch
 from cbpos.core.services.batch_service import BatchService
+from cbpos.core.services.product_service import ProductService
 from cbpos.core.utils.formatters import format_currency, format_quantity
-from cbpos.i18n import _t
+from cbpos.i18n import _t, get_language
 from cbpos.ui.dialogs.stock_adjustment_dialog import StockAdjustmentDialog
-from cbpos.ui.widgets.dialog_footer import make_dialog_footer
+from cbpos.ui.widgets.dialog_footer import make_close_footer
 from cbpos.ui.widgets.table_helpers import NUMERIC_ALIGNMENT
 
 
@@ -31,8 +32,8 @@ class ExpiringBatchesDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("ExpiringBatchesDialog")
         self.setWindowTitle(_t("expiring_batches.title", default="Expiring & Expired Batches"))
-        self.setMinimumSize(780, 480)
-        self.resize(840, 520)
+        self.setMinimumSize(1060, 520)
+        self.resize(1120, 560)
 
         self._current_filter: str = initial_tab
         self._batches: list[ProductBatch] = []
@@ -75,6 +76,7 @@ class ExpiringBatchesDialog(QDialog):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 
         header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(120)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
@@ -103,10 +105,11 @@ class ExpiringBatchesDialog(QDialog):
         self.btn_supplier_return = QPushButton(_t("expiring_batches.btn_supplier_return", default="Return to Supplier"))
         self.btn_supplier_return.setObjectName("BtnSupplierReturn")
         self.btn_supplier_return.setEnabled(False)
+        self.btn_supplier_return.setVisible(False)
         self.btn_supplier_return.setToolTip(
             _t(
                 "expiring_batches.supplier_return_tooltip",
-                default="Supplier Returns will be available in an upcoming update (#930)",
+                default="Supplier returns are not available in this version.",
             )
         )
         action_layout.addWidget(self.btn_supplier_return)
@@ -115,11 +118,10 @@ class ExpiringBatchesDialog(QDialog):
         layout.addLayout(action_layout)
 
         # Footer
-        footer_layout, self.btn_close, _ = make_dialog_footer(
-            primary_key="common.close",
-            on_primary=self.accept,
-            cancel_key=None,
-            primary_object_name="BtnClose",
+        footer_layout, self.btn_close = make_close_footer(
+            close_key="common.close",
+            on_close=self.accept,
+            close_object_name="BtnClose",
         )
         layout.addLayout(footer_layout)
 
@@ -140,7 +142,8 @@ class ExpiringBatchesDialog(QDialog):
 
         for row, batch in enumerate(self._batches):
             # Col 0: Product
-            p_name = batch.product.name_en if batch.product else "-"
+            lang = get_language()
+            p_name = ProductService.display_name(batch.product, lang) if batch.product else "-"
             p_barcode = batch.product.barcode if batch.product else ""
             display_p = f"{p_name} ({p_barcode})" if p_barcode else p_name
             it_p = QTableWidgetItem(display_p)

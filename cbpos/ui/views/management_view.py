@@ -242,6 +242,10 @@ class ManagementView(QWidget):
 
     def switch_tab(self, index: int) -> None:
         """Show the view at the given sidebar nav index, creating it on first use."""
+        existing = self._view_widgets.get(index)
+        if existing is not None and self.stack.currentWidget() is existing and self._current_tab_index == index:
+            self.sidebar.highlight(index)
+            return
         self._current_tab_index = index
         self._update_header_title()
         widget = self._get_or_create_view(index)

@@ -130,10 +130,13 @@ class InventoryView(QWidget, Activatable):
         self.read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.read_only_banner)
 
-        # Top Bar
-        top_bar = QHBoxLayout()
+        # Top Bar: search + primary stock actions on row 1, secondary tools on row 2 (#1055)
+        search_row = QHBoxLayout()
+        search_row.setSpacing(8)
 
         self.search_input = QLineEdit()
+        self.search_input.setMinimumWidth(260)
+        self.search_input.setClearButtonEnabled(True)
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(300)
@@ -161,15 +164,20 @@ class InventoryView(QWidget, Activatable):
         self.label_btn = QPushButton()
         self.label_btn.clicked.connect(self.open_label_print)
 
-        top_bar.addWidget(self.search_input)
-        top_bar.addWidget(self.add_btn)
-        top_bar.addWidget(self.adjust_btn)
-        top_bar.addWidget(self.import_btn)
-        top_bar.addWidget(self.cat_btn)
-        top_bar.addWidget(self.unit_btn)
-        top_bar.addWidget(self.label_btn)
+        search_row.addWidget(self.search_input, 1)
+        search_row.addWidget(self.add_btn)
+        search_row.addWidget(self.adjust_btn)
 
-        layout.addLayout(top_bar)
+        secondary_row = QHBoxLayout()
+        secondary_row.setSpacing(8)
+        secondary_row.addWidget(self.import_btn)
+        secondary_row.addWidget(self.cat_btn)
+        secondary_row.addWidget(self.unit_btn)
+        secondary_row.addWidget(self.label_btn)
+        secondary_row.addStretch()
+
+        layout.addLayout(search_row)
+        layout.addLayout(secondary_row)
 
         # Table
         self.table = QTableView()

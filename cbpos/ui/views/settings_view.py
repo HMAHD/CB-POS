@@ -59,6 +59,7 @@ class SettingsView(QWidget):
     close_requested = pyqtSignal()
     logout_requested = pyqtSignal()
     request_pos_view = pyqtSignal()
+    about_requested = pyqtSignal()
     # Emitted after a successful save, so the window can apply settings
     # it holds live (e.g. the idle-lock timeout, #641).
     settings_saved = pyqtSignal()
@@ -219,6 +220,14 @@ class SettingsView(QWidget):
         self.lbl_header_clock.setFont(clock_font)
         header_layout.addWidget(self.lbl_header_clock, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        self.btn_header_help = QToolButton()
+        self.btn_header_help.setObjectName("SettingsHeaderHelpBtn")
+        self.btn_header_help.setProperty("class", "secondary")
+        self.btn_header_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_header_help.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_header_help.clicked.connect(self.about_requested.emit)
+        header_layout.addWidget(self.btn_header_help, 0, Qt.AlignmentFlag.AlignVCenter)
+
         self.btn_header_pos = QToolButton()
         self.btn_header_pos.setObjectName("SettingsHeaderPosBtn")
         self.btn_header_pos.setProperty("class", "primary")
@@ -286,6 +295,8 @@ class SettingsView(QWidget):
         if not hasattr(self, "btn_header_pos") or not hasattr(self, "btn_header_logout"):
             return
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        if hasattr(self, "btn_header_help"):
+            self.btn_header_help.setIcon(Icons.get(Icons.INFO, tokens["TEXT_SECONDARY"]))
         self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, tokens["ON_ACCENT"]))
         self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, tokens["DANGER"]))
 
@@ -320,6 +331,9 @@ class SettingsView(QWidget):
 
         # Header actions & title
         self._update_header_title()
+        help_label = _t("side_menu.help_about")
+        self.btn_header_help.setText(help_label.replace("&", "&&"))
+        self.btn_header_help.setToolTip(f"{help_label} (Shift+F1)")
         self.btn_header_pos.setText(_t("management.sidebar_pos"))
         self.btn_header_pos.setToolTip(_t("management.sidebar_pos"))
         self.btn_header_logout.setText(_t("management.sidebar_logout"))

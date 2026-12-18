@@ -151,18 +151,11 @@ class ReceiptPreviewWidget(QWidget):
         return self._PAPER_PX[self._paper_width] + self._BROWSER_MARGIN_PX
 
     def _resize_to_content(self) -> None:
-        """Grow the browser's height to fit its whole document.
-
-        Without this, the browser keeps whatever height its parent layout
-        happens to hand it and scrolls internally to show the rest of a
-        tall receipt -- cramming the preview into a small window-within-
-        a-window instead of just showing the full paper (the outer page
-        already scrolls for content taller than the window, same as
-        every other settings tab).
-        """
+        """Grow the browser's height to fit its whole document."""
         doc = self._browser.document()
-        doc.setTextWidth(self._browser.width())
-        self._browser.setFixedHeight(int(doc.size().height()) + 4)
+        doc.setTextWidth(self._browser.viewport().width() or self._browser.width())
+        frame = self._browser.frameWidth() * 2
+        self._browser.setFixedHeight(int(doc.size().height()) + frame + 12)
 
     def _render(self) -> None:
         """Convert the command list into styled HTML and display it."""
@@ -174,7 +167,7 @@ class ReceiptPreviewWidget(QWidget):
             "<div style='height:8px;font-size:1px;'>&nbsp;</div>",
             "<table width='%d' cellpadding='0' cellspacing='0'"
             " bgcolor='#ffffff' align='center'>"
-            "<tr><td style='padding:12px 0 0;%s'>" % (px, _FONT),
+            "<tr><td style='padding:12px 0 12px;%s'>" % (px, _FONT),
         ]
 
         for cmd in self._commands:
@@ -228,11 +221,18 @@ class ReceiptPreviewWidget(QWidget):
                 from cbpos.core.services.receipt_font_service import ReceiptFontService
 
                 families = cmd.get("font_families") or ReceiptFontService.get_font_families(font_preset)
-                data_uri = _raster_text_data_uri(cmd, paper_width, families)
+                data_uri, raw_w, raw_h = _raster_text_preview(cmd, paper_width, families)
                 if data_uri:
+                    paper_px = ReceiptPreviewWidget._PAPER_PX.get(paper_width, 302)
+                    max_raster_w = max(1, paper_px - 2 * _PX)
+                    if raw_w > max_raster_w and raw_w > 0:
+                        disp_w = max_raster_w
+                        disp_h = max(1, round(raw_h * (max_raster_w / raw_w)))
+                    else:
+                        disp_w, disp_h = raw_w, raw_h
                     parts.append(
-                        "<div align='center' style='text-align:center;margin:0;padding:0;line-height:0;'>"
-                        "<img src='%s' style='max-width:100%%;height:auto;'></div>" % data_uri
+                        "<div align='center' style='text-align:center;margin:1px 0;padding:0;'>"
+                        "<img src='%s' width='%d' height='%d'></div>" % (data_uri, disp_w, disp_h)
                     )
                     return
 
@@ -338,12 +338,12 @@ class ReceiptPreviewWidget(QWidget):
             )
 
 
-def _raster_text_data_uri(
+def _raster_text_preview(
     cmd: dict[str, Any],
     paper_width: str,
     font_families: list[str] | None = None,
-) -> str:
-    """Render a text command via render_text_line and return as base64 PNG data URI (#925)."""
+) -> tuple[str, int, int]:
+    """Render a raster text line and return (data_uri, width, height) for Qt block sizing (#1055)."""
     try:
         from cbpos.infrastructure.hardware.text_raster import render_text_line
 
@@ -351,10 +351,20 @@ def _raster_text_data_uri(
         buffer = io.BytesIO()
         img.save(buffer, format="PNG")
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return f"data:image/png;base64,{encoded}"
+        return f"data:image/png;base64,{encoded}", img.width, img.height
     except Exception as e:
         logger.warning("Could not render raster text preview: %s", e)
-        return ""
+        return "", 0, 0
+
+
+def _raster_text_data_uri(
+    cmd: dict[str, Any],
+    paper_width: str,
+    font_families: list[str] | None = None,
+) -> str:
+    """Render a text command via render_text_line and return as base64 PNG data URI (#925)."""
+    data_uri, _w, _h = _raster_text_preview(cmd, paper_width=paper_width, font_families=font_families)
+    return data_uri
 
 
 def _dithered_logo_data_uri(path: str, paper_width: str) -> str:

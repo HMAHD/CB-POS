@@ -127,7 +127,8 @@ def test_destroyed_panel_leaves_no_theme_callback(theme, qapp):
 
 
 @pytest.mark.parametrize("name", ["Dark", "Light"])
-def test_header_logo_is_light_on_the_navy_header(theme, db_session, name):
+def test_header_logo_matches_theme_header_contrast(theme, db_session, name):
+    """Dark header takes white wordmark; Light white header takes black wordmark (#1054)."""
     theme(name)
     view = SalesView()
     try:
@@ -140,6 +141,14 @@ def test_header_logo_is_light_on_the_navy_header(theme, db_session, name):
         ]
         assert opaque
         mean = sum(_luminance(c) for c in opaque) / len(opaque)
-        assert mean > 0.5, f"{name}: header logo is dark (mean luminance {mean:.2f}) on a navy header"
+        if name == "Dark":
+            assert mean > 0.5, f"{name}: header logo is dark (mean luminance {mean:.2f}) on dark header"
+        else:
+            assert mean < 0.5, f"{name}: header logo is light (mean luminance {mean:.2f}) on white header"
+
+        other = "Light" if name == "Dark" else "Dark"
+        theme(other)
+        switched_img = view.lbl_logo.pixmap().toImage()
+        assert switched_img != img
     finally:
         view.deleteLater()

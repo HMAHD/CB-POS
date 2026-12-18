@@ -4018,13 +4018,13 @@ QFrame#PayableLedgerFooter {
 }
 
 QLabel#CreditFooterLabel, QLabel#CreditFooterDebt,
-QLabel#PayableLedgerDebit, QLabel#PayableLedgerCredit, QLabel#PayableLedgerClosing {
+QLabel#PayableLedgerTotal, QLabel#PayableLedgerClosing {
     background-color: transparent;
     font-size: 13px;
     font-weight: bold;
 }
 
-QLabel#CreditFooterDebt, QLabel#PayableLedgerDebit {
+QLabel#CreditFooterDebt {
     color: {{DANGER}};
 }
 
@@ -4035,14 +4035,14 @@ QLabel#CreditLedgerDebit {
     font-size: 13px;
 }
 
-QLabel#CreditLedgerCredit, QLabel#PayableLedgerCredit {
+QLabel#CreditLedgerCredit {
     color: {{SUCCESS}};
     background-color: transparent;
     font-weight: bold;
     font-size: 13px;
 }
 
-QLabel#CreditLedgerClosing, QLabel#PayableLedgerClosing {
+QLabel#CreditLedgerClosing, QLabel#PayableLedgerTotal, QLabel#PayableLedgerClosing {
     color: {{TEXT}};
     background-color: transparent;
     font-weight: bold;
@@ -4050,7 +4050,7 @@ QLabel#CreditLedgerClosing, QLabel#PayableLedgerClosing {
 }
 
 /* Back button */
-QPushButton#CreditBackBtn, QPushButton#PayableBackBtn {
+QPushButton#CreditBackBtn {
     background-color: transparent;
     color: {{ACCENT}};
     border: none;
@@ -4059,7 +4059,7 @@ QPushButton#CreditBackBtn, QPushButton#PayableBackBtn {
     padding: 4px 8px;
 }
 
-QPushButton#CreditBackBtn:hover, QPushButton#PayableBackBtn:hover {
+QPushButton#CreditBackBtn:hover {
     color: {{ACCENT_HOVER}};
     text-decoration: underline;
 }
@@ -4090,37 +4090,24 @@ QPushButton#PayableRangeHintBtn:hover {
     background-color: {{WARNING}};
 }
 
-/* Payable Header Card */
-QFrame#PayableHeaderCard {
-    background-color: {{SURFACE_2}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 8px;
-}
-
-QFrame#PayableHeaderCard QLabel {
+/* Payable loading & inline error banners (#970) */
+QLabel#PayableStatusLabel {
     background-color: transparent;
-}
-
-QLabel#PayableCustName {
-    font-size: 18px;
-    font-weight: bold;
-    color: {{TEXT}};
-}
-
-QLabel#PayableCustPhone {
-    font-size: 13px;
     color: {{TEXT_SECONDARY}};
+    font-size: 12px;
 }
 
-QLabel#PayableMetricDebt {
-    font-size: 14px;
-    font-weight: bold;
+QFrame#PayableErrorBanner {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{DANGER}};
+    border-radius: 6px;
+}
+
+QLabel#PayableErrorLabel {
+    background-color: transparent;
     color: {{DANGER}};
-}
-
-QLabel#PayableMetricLast {
-    font-size: 13px;
-    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    font-weight: 600;
 }
 
 QPushButton#PayablePayBtn {

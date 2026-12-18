@@ -345,3 +345,55 @@ def test_issue_969_migration_upgrade_and_downgrade_sqlite():
         migration.upgrade()
         insp_reup = sa.inspect(conn)
         assert "payment_date" in {c["name"] for c in insp_reup.get_columns("supplier_payments")}
+
+
+def test_issue_970_supplier_summary_reports_overdue_days_only_when_past_terms(db_session):
+    """get_supplier_summary returns overdue_days=0 when settled or on time, and >0 past terms (#970)."""
+    user = _make_payment_user(db_session, "summary_overdue", can_pay=True)
+    now = datetime.now()
+
+    settled_sup = Supplier(
+        company_name="Settled Supply",
+        current_payable=Decimal("0.00"),
+        payment_terms=30,
+    )
+    ontime_sup = Supplier(
+        company_name="OnTime Supply",
+        current_payable=Decimal("500.00"),
+        payment_terms=30,
+    )
+    overdue_sup = Supplier(
+        company_name="Overdue Supply",
+        current_payable=Decimal("1200.00"),
+        payment_terms=30,
+    )
+    db_session.add_all([settled_sup, ontime_sup, overdue_sup])
+    db_session.commit()
+
+    db_session.add_all(
+        [
+            SupplierLedgerEntry(
+                supplier_id=ontime_sup.id,
+                entry_type="PURCHASE",
+                amount=Decimal("500.00"),
+                balance_after=Decimal("500.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=10),
+                reference_doc="GRN-ONTIME",
+            ),
+            SupplierLedgerEntry(
+                supplier_id=overdue_sup.id,
+                entry_type="PURCHASE",
+                amount=Decimal("1200.00"),
+                balance_after=Decimal("1200.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=45),
+                reference_doc="GRN-OVERDUE",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    assert SupplierPayableService.get_supplier_summary(settled_sup.id)["overdue_days"] == 0
+    assert SupplierPayableService.get_supplier_summary(ontime_sup.id)["overdue_days"] == 0
+    assert SupplierPayableService.get_supplier_summary(overdue_sup.id)["overdue_days"] >= 14

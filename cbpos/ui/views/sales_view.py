@@ -41,6 +41,7 @@ from cbpos.core.services.scale_service import ScaleService
 from cbpos.core.services.sound_service import SoundService
 from cbpos.core.services.suspended_transaction_service import SuspendedTransactionService
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.services.transaction_service import TransactionService  # noqa: F401
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t, register_language_callback

@@ -228,11 +228,17 @@ class ReceiptPreviewWidget(QWidget):
                 from cbpos.core.services.receipt_font_service import ReceiptFontService
 
                 families = cmd.get("font_families") or ReceiptFontService.get_font_families(font_preset)
-                data_uri = _raster_text_data_uri(cmd, paper_width, families)
+                data_uri, raw_w, raw_h = _raster_text_preview(cmd, paper_width, families)
                 if data_uri:
+                    paper_px = ReceiptPreviewWidget._PAPER_PX.get(paper_width, 302)
+                    if raw_w > paper_px and raw_w > 0:
+                        disp_w = paper_px
+                        disp_h = max(1, round(raw_h * (paper_px / raw_w)))
+                    else:
+                        disp_w, disp_h = raw_w, raw_h
                     parts.append(
-                        "<div align='center' style='text-align:center;margin:0;padding:0;line-height:0;'>"
-                        "<img src='%s' style='max-width:100%%;height:auto;'></div>" % data_uri
+                        "<div align='center' style='text-align:center;margin:1px 0;padding:0;'>"
+                        "<img src='%s' width='%d' height='%d'></div>" % (data_uri, disp_w, disp_h)
                     )
                     return
 
@@ -338,12 +344,12 @@ class ReceiptPreviewWidget(QWidget):
             )
 
 
-def _raster_text_data_uri(
+def _raster_text_preview(
     cmd: dict[str, Any],
     paper_width: str,
     font_families: list[str] | None = None,
-) -> str:
-    """Render a text command via render_text_line and return as base64 PNG data URI (#925)."""
+) -> tuple[str, int, int]:
+    """Render a raster text line and return (data_uri, width, height) for Qt block sizing (#1055)."""
     try:
         from cbpos.infrastructure.hardware.text_raster import render_text_line
 
@@ -351,10 +357,20 @@ def _raster_text_data_uri(
         buffer = io.BytesIO()
         img.save(buffer, format="PNG")
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return f"data:image/png;base64,{encoded}"
+        return f"data:image/png;base64,{encoded}", img.width, img.height
     except Exception as e:
         logger.warning("Could not render raster text preview: %s", e)
-        return ""
+        return "", 0, 0
+
+
+def _raster_text_data_uri(
+    cmd: dict[str, Any],
+    paper_width: str,
+    font_families: list[str] | None = None,
+) -> str:
+    """Render a text command via render_text_line and return as base64 PNG data URI (#925)."""
+    data_uri, _w, _h = _raster_text_preview(cmd, paper_width=paper_width, font_families=font_families)
+    return data_uri
 
 
 def _dithered_logo_data_uri(path: str, paper_width: str) -> str:

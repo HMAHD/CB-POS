@@ -3,21 +3,56 @@
 import logging
 from collections import defaultdict
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.database import Database
-from cbpos.core.models import Supplier, SupplierLedgerEntry, SupplierPayment
+from cbpos.core.models import AuditLog, Role, Supplier, SupplierLedgerEntry, SupplierPayment, User
+from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.utils.aging import oldest_open_charge
 from cbpos.core.utils.date_ranges import range_for
+from cbpos.core.utils.money import round_money
 
 logger = logging.getLogger(__name__)
 
 
 class SupplierPayableService:
     """Service for supplier payable tracking, mirroring CustomerCreditService."""
+
+    @staticmethod
+    def _require_payment_permission(
+        session: Session,
+        user_id: int | None,
+        approved_by: int | None = None,
+    ) -> tuple[User, User | None]:
+        """Fail closed unless acting or approving user holds ``purchase.make_payment``."""
+        if user_id is None:
+            raise PermissionError(f"Permission denied: {Permissions.PURCHASE_MAKE_PAYMENT} required")
+        acting_user = session.get(
+            User,
+            user_id,
+            options=[joinedload(User.role).joinedload(Role.permissions)],
+        )
+        if not acting_user:
+            raise PermissionError(f"Permission denied: {Permissions.PURCHASE_MAKE_PAYMENT} required")
+
+        approver: User | None = None
+        if approved_by is not None and approved_by != user_id:
+            approver = session.get(
+                User,
+                approved_by,
+                options=[joinedload(User.role).joinedload(Role.permissions)],
+            )
+            if not approver or not PermissionService.user_has_permission(approver, Permissions.PURCHASE_MAKE_PAYMENT):
+                raise PermissionError(f"Permission denied: {Permissions.PURCHASE_MAKE_PAYMENT} required")
+        elif not PermissionService.user_has_permission(acting_user, Permissions.PURCHASE_MAKE_PAYMENT):
+            raise PermissionError(f"Permission denied: {Permissions.PURCHASE_MAKE_PAYMENT} required")
+
+        return acting_user, approver
 
     @staticmethod
     def record_payment(
@@ -27,70 +62,118 @@ class SupplierPayableService:
         user_id: int,
         reference: str | None = None,
         note: str | None = None,
+        payment_date: date | None = None,
+        approved_by: int | None = None,
     ) -> SupplierPayment:
-        """
-        Record a payment made to a supplier.
+        """Record a payment made to a supplier, permitting controlled overpayments (#920, #969).
 
         Args:
             supplier_id: The supplier being paid.
-            amount: Payment amount (must be > 0 and <= current_payable).
-            payment_method: Cash, Card, Transfer, Cheque.
+            amount: Payment amount (must be > 0; may exceed current_payable, leaving a supplier credit).
+            payment_method: Active payment method name (never Credit).
             user_id: User recording the payment.
             reference: Optional cheque number or transfer reference.
             note: Optional note.
+            payment_date: Effective payment date (defaults to today; future dates rejected).
+            approved_by: Optional manager override user ID holding ``purchase.make_payment``.
 
         Returns:
             The created SupplierPayment record.
 
         Raises:
+            PermissionError: If acting/approving user lacks ``purchase.make_payment``.
             ValueError: If validation fails.
         """
-        if amount <= 0:
+        try:
+            normalized_amount = round_money(Decimal(str(amount)))
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ValueError("Invalid payment amount.") from exc
+        if normalized_amount <= Decimal("0.00"):
             raise ValueError("Payment amount must be greater than zero.")
+
+        cleaned_method = (payment_method or "").strip()
+        if not cleaned_method:
+            raise ValueError("Payment method is required.")
+
+        if payment_date is None:
+            resolved_date = date.today()
+        elif isinstance(payment_date, datetime):
+            resolved_date = payment_date.date()
+        else:
+            resolved_date = payment_date
+        if resolved_date > date.today():
+            raise ValueError("Payment date cannot be in the future.")
+
+        cleaned_reference = reference.strip() if isinstance(reference, str) and reference.strip() else None
+        cleaned_note = note.strip() if isinstance(note, str) and note.strip() else None
 
         db = Database()
         with db.get_session() as session:
+            _acting_user, approver = SupplierPayableService._require_payment_permission(
+                session,
+                user_id,
+                approved_by=approved_by,
+            )
             supplier = session.get(Supplier, supplier_id, with_for_update=True)
             if not supplier:
                 raise ValueError("Supplier not found.")
 
-            if amount > supplier.current_payable:
-                raise ValueError(f"Payment amount ({amount}) exceeds outstanding payable ({supplier.current_payable}).")
+            current_balance = round_money(supplier.current_payable or Decimal("0.00"))
+            new_balance = round_money(current_balance - normalized_amount)
+            entry_ts = (
+                datetime.now()
+                if resolved_date == date.today()
+                else datetime.combine(resolved_date, datetime.now().time())
+            )
 
-            # Create payment record
             payment = SupplierPayment(
                 supplier_id=supplier_id,
-                amount=amount,
-                payment_method=payment_method,
-                reference=reference,
-                note=note,
+                amount=normalized_amount,
+                payment_method=cleaned_method,
+                reference=cleaned_reference,
+                note=cleaned_note,
                 user_id=user_id,
+                payment_date=resolved_date,
             )
             session.add(payment)
             session.flush()
 
-            # Decrement payable
-            supplier.current_payable -= amount
+            supplier.current_payable = new_balance
 
-            # Create ledger entry (negative = payment)
             entry = SupplierLedgerEntry(
                 supplier_id=supplier_id,
                 entry_type="PAYMENT",
-                amount=-amount,
-                balance_after=supplier.current_payable,
+                amount=-normalized_amount,
+                balance_after=new_balance,
                 reference_id=payment.id,
                 reference_doc=f"PMT-{payment.id}",
-                note=note or f"{payment_method} payment",
+                note=cleaned_note or f"{cleaned_method} payment",
                 user_id=user_id,
+                timestamp=entry_ts,
             )
             session.add(entry)
 
+            ref_part = f", Ref {cleaned_reference}" if cleaned_reference else ""
+            override_part = f", Override by {approver.username}" if approver is not None else ""
+            audit = AuditLog(
+                user_id=user_id,
+                action="SUPPLIER_PAYMENT",
+                event_type="PURCHASE",
+                details=(
+                    f"Recorded {cleaned_method} payment of {normalized_amount:.2f} for "
+                    f"{supplier.company_name} (ID {supplier_id}) on {resolved_date.isoformat()}"
+                    f"{ref_part}. Balance: {current_balance:.2f} -> {new_balance:.2f}.{override_part}"
+                ),
+            )
+            session.add(audit)
+
             logger.info(
-                "Supplier payment recorded: Supplier %d, Amount %s, Method %s, New Payable %s",
+                "Supplier payment recorded: Supplier %d, Amount %s, Method %s, Date %s, New Payable %s",
                 supplier_id,
-                amount,
-                payment_method,
-                supplier.current_payable,
+                normalized_amount,
+                cleaned_method,
+                resolved_date.isoformat(),
+                new_balance,
             )
 
             session.flush()

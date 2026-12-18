@@ -1025,6 +1025,7 @@ class SupplierPayment(Base):
     reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     note: Mapped[str | None] = mapped_column(String(200), nullable=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    payment_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
     synced: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 

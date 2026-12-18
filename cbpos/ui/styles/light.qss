@@ -5123,7 +5123,6 @@ QDialog#ReceivePaymentDialog QLabel {
 
 QFrame#BalanceFrame QLabel {
     background-color: transparent;
-    color: {{TEXT}};
 }
 
 /* ===================================================================
@@ -5446,7 +5445,8 @@ QLabel#LblOverrideWarning {
    FORM DIALOG — Shared Form Layout & Inline Validation (#965, Light)
    =================================================================== */
 
-QDialog#FormDialog {
+QDialog#FormDialog,
+QDialog#SupplierPaymentDialog {
     background-color: {{SURFACE_0}};
 }
 
@@ -5479,11 +5479,28 @@ QLabel#FormFieldError {
 
 QLineEdit[invalid="true"],
 QComboBox[invalid="true"],
+QDateEdit[invalid="true"],
 QSpinBox[invalid="true"],
 QDoubleSpinBox[invalid="true"],
 QTextEdit[invalid="true"],
 QPlainTextEdit[invalid="true"] {
     border: 1px solid {{DANGER}};
+}
+
+QLabel#PayableAfterSummary {
+    font-size: 13px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+QLabel#PayableOverpayWarning {
+    font-size: 12px;
+    font-weight: 600;
+    color: {{WARNING}};
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{WARNING}};
+    border-radius: 6px;
+    padding: 8px 10px;
 }
 
 /* ===================================================================

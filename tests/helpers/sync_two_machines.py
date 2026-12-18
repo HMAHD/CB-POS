@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import PaymentMethodKind
 from cbpos.core.database import Base, Database
 from cbpos.core.models import PaymentMethod, Permission, Product, Role, User
@@ -168,8 +169,12 @@ class Shop:
     def seed_catalog(self) -> dict[str, int]:
         """Main PC catalog rows (user + product), then every till pulls them."""
         with self.session("main") as s:
-            permission = Permission(code="two_machine_perm")
-            role = Role(name="TwoMachineRole", permissions=[permission])
+            permissions = [
+                Permission(code="two_machine_perm"),
+                Permission(code=Permissions.PURCHASE_MAKE_PAYMENT),
+                Permission(code=Permissions.SALES_REFUND),
+            ]
+            role = Role(name="TwoMachineRole", permissions=permissions)
             user = User(username="two_machine_user", pin_hash="x", role=role)
             product = Product(name_en="Two Machine Item", price=Decimal("100"), stock_qty=Decimal("50"), barcode="TM1")
             payment_methods = [
@@ -178,7 +183,7 @@ class Shop:
                 PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_active=True),
                 PaymentMethod(name="Bank Transfer", kind=PaymentMethodKind.TRANSFER, is_active=True),
             ]
-            s.add_all([permission, role, user, product, *payment_methods])
+            s.add_all([*permissions, role, user, product, *payment_methods])
             s.flush()
             ids = {"user": user.id, "product": product.id}
         for terminal_id in self.tills:

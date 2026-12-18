@@ -3241,7 +3241,8 @@ class PurchaseView(QWidget, Activatable):
 
     def make_payment(self) -> None:
         """Open supplier payment dialog."""
-        if not check_permission_with_override(Permissions.PURCHASE_MAKE_PAYMENT, self):
+        authorized_user = check_permission_with_override(Permissions.PURCHASE_MAKE_PAYMENT, self)
+        if not authorized_user:
             return
 
         if not self.selected_payable_supplier:
@@ -3252,18 +3253,13 @@ class PurchaseView(QWidget, Activatable):
             )
             return
 
-        payable = getattr(self.selected_payable_supplier, "current_payable", Decimal("0.00")) or Decimal("0.00")
-        if payable <= 0:
-            QMessageBox.information(
-                self,
-                _t("purchase.no_payable_title"),
-                _t("purchase.no_payable_msg"),
-            )
-            return
-
         from cbpos.ui.dialogs.supplier_payment_dialog import SupplierPaymentDialog
 
-        dialog = SupplierPaymentDialog(self.selected_payable_supplier.id, self)
+        dialog = SupplierPaymentDialog(
+            self.selected_payable_supplier.id,
+            self,
+            approved_by=authorized_user.id,
+        )
         if dialog.exec():
             self._load_payable_detail(self.selected_payable_supplier.id, use_date_range=True)
             self.load_payable_suppliers()

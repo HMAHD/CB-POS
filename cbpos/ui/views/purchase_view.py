@@ -3,7 +3,9 @@
 import logging
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QAbstractTableModel, QDate, QRegularExpression, QStringListModel, Qt
 from PyQt6.QtGui import QColor, QKeySequence, QRegularExpressionValidator, QShortcut, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
@@ -37,11 +39,11 @@ from cbpos.core.services.feature_flags import feature_visible
 from cbpos.core.services.inventory_service import InventoryService
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.purchase_order_service import PurchaseOrderService
-from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
-from cbpos.core.services.supplier_payable_service import SupplierPayableService
+from cbpos.core.services.purchase_service import GrnLine, GrnRequest
 from cbpos.core.services.supplier_service import SupplierService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import (
     format_currency,
@@ -73,6 +75,17 @@ from cbpos.ui.widgets.table_helpers import (
     attach_table_empty_state,
     batch_table_update,
     configure_table_columns,
+)
+from cbpos.ui.workers import (
+    PayableAdjustmentWorker,
+    PayableDetailLoadWorker,
+    PurchaseGrnCommitWorker,
+    PurchaseGrnDiscrepancyWorker,
+    PurchaseHistoryLoadWorker,
+    PurchaseOpenOrdersLoadWorker,
+    PurchaseProductsLoadWorker,
+    PurchaseSuppliersLoadWorker,
+    start_background_job,
 )
 
 logger = logging.getLogger(__name__)
@@ -323,18 +336,51 @@ class GrnNumericDelegate(QStyledItemDelegate):
         super().setModelData(editor, model, index)
 
 
+_MISSING = object()
+
+
+def _mark_purchase_view_destroyed(flag: list[bool]) -> None:
+    """Record widget destruction without holding a strong reference to PurchaseView."""
+    flag[0] = True
+
+
 class PurchaseView(QWidget, Activatable):
     """Purchases view with Suppliers, New GRN, GRN History, and Payables tabs."""
 
     def __init__(self):
         """Build the UI, wire the language callback, and load initial supplier and product data."""
         super().__init__()
+        self.suppliers: list = []
+        self._filtered_suppliers: list = []
+        self._payable_suppliers_cache: list = []
+        self._payable_suppliers_loaded: bool = False
+        self._payable_summary: dict | None = None
+        self.selected_payable_supplier = None
+        self._suppliers_gen: int = 0
+        self._payable_suppliers_gen: int = 0
+        self._products_gen: int = 0
+        self._open_orders_gen: int = 0
+        self._history_gen: int = 0
+        self._payable_detail_gen: int = 0
+        self._payable_detail_switch_gen: int | None = None
+        self._grn_gen: int = 0
+        self._grn_busy: bool = False
+        self._pending_grn_commit: dict[str, Any] | None = None
+        self._payable_adjust_busy: bool = False
+        self._destroyed_flag = [False]
+
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
         ThemeService.register_theme_callback(self._update_supplier_search_icon, owner=self)
+        call_on_destroyed(self, _mark_purchase_view_destroyed, self._destroyed_flag)
         self.refresh_suppliers()
         self.load_products_for_completer()
+
+    @property
+    def _is_destroyed(self) -> bool:
+        """Whether the underlying QWidget has been destroyed."""
+        return self._destroyed_flag[0]
 
     def init_ui(self):
         """Build the page header and the four purchase tabs."""
@@ -820,7 +866,7 @@ class PurchaseView(QWidget, Activatable):
         align_numeric_headers(self.payable_ledger_table, [3, 4, 5])
 
     def refresh_history(self) -> None:
-        """Refresh the GRN history table with current filters."""
+        """Refresh the GRN history table asynchronously with current filters."""
         supplier_id = self.history_supplier_combo.currentData()
         status = self.history_status_combo.currentData()
 
@@ -828,17 +874,31 @@ class PurchaseView(QWidget, Activatable):
         qd_to = self.history_date_to.date().toPyDate()
         date_from, date_to = range_for(qd_from, qd_to)
 
-        purchases = PurchaseService.get_all_purchases(
+        self._history_gen += 1
+        gen = self._history_gen
+        worker = PurchaseHistoryLoadWorker(
+            gen,
             status=status,
             supplier_id=supplier_id,
             date_from=date_from,
             date_to=date_to,
         )
+        worker.finished_result.connect(self._on_history_loaded)
+        start_background_job(worker)
 
-        self.history_model = PurchaseHistoryModel(purchases)
+    def _on_history_loaded(self, generation: int, purchases: object, error_message: str) -> None:
+        """Apply latest GRN history query result, ignoring stale responses."""
+        if self._is_destroyed or generation != self._history_gen:
+            return
+        if error_message or purchases is None:
+            logger.warning("Failed to refresh purchase history: %s", error_message)
+            return
+
+        purchases_list = list(purchases)
+        self.history_model = PurchaseHistoryModel(purchases_list)
         self.history_table.setModel(self.history_model)
-        self.empty_history_label.setVisible(not purchases)
-        if not purchases:
+        self.empty_history_label.setVisible(not purchases_list)
+        if not purchases_list:
             self._position_empty_history_label()
 
     def _position_empty_history_label(self) -> None:
@@ -911,8 +971,22 @@ class PurchaseView(QWidget, Activatable):
         self._update_supplier_action_state()
 
     def refresh_suppliers(self):
-        """Reload suppliers and refresh the supplier table, GRN combo, history filter combo, and payables list."""
-        self.suppliers = SupplierService.get_all_suppliers()
+        """Reload suppliers asynchronously and refresh tables, combos, and cached payables."""
+        self._suppliers_gen += 1
+        gen = self._suppliers_gen
+        worker = PurchaseSuppliersLoadWorker(gen)
+        worker.finished_result.connect(self._on_suppliers_loaded)
+        start_background_job(worker)
+
+    def _on_suppliers_loaded(self, generation: int, suppliers: object, error_message: str) -> None:
+        """Apply loaded suppliers to all Purchasing tabs, ignoring stale results."""
+        if self._is_destroyed or generation != self._suppliers_gen:
+            return
+        if error_message or suppliers is None:
+            logger.warning("Failed to load suppliers: %s", error_message)
+            return
+
+        self.suppliers = list(suppliers)
         self._apply_supplier_filter()
         names = [s.company_name for s in self.suppliers]
 
@@ -945,9 +1019,11 @@ class PurchaseView(QWidget, Activatable):
                         self.history_supplier_combo.setCurrentIndex(i)
                         break
 
-        # Update Payables Tab
+        # Reuse loaded suppliers for Payables Tab (avoids redundant DB query)
         if hasattr(self, "payable_supplier_table"):
-            self.load_payable_suppliers()
+            self._payable_suppliers_cache = list(self.suppliers)
+            self._payable_suppliers_loaded = True
+            self._apply_payable_supplier_filter()
 
     def add_supplier(self):
         """Open the Add Supplier dialog and persist the new supplier on accept."""
@@ -1037,8 +1113,21 @@ class PurchaseView(QWidget, Activatable):
             self.refresh_suppliers()
 
     def load_products_for_completer(self):
-        """Populate the Add Product completer with real product names/barcodes."""
-        products = ProductService().get_all_products()
+        """Load active products off the UI thread for the GRN Add Product completer."""
+        self._products_gen += 1
+        gen = self._products_gen
+        worker = PurchaseProductsLoadWorker(gen)
+        worker.finished_result.connect(self._on_products_loaded)
+        start_background_job(worker)
+
+    def _on_products_loaded(self, generation: int, products: object, error_message: str) -> None:
+        """Apply loaded product list to completer cache, ignoring stale responses."""
+        if self._is_destroyed or generation != self._products_gen:
+            return
+        if error_message or products is None:
+            logger.warning("Failed to load products for GRN completer: %s", error_message)
+            return
+
         names = []
         self.products_cache = {}
         for p in products:
@@ -1330,10 +1419,24 @@ class PurchaseView(QWidget, Activatable):
         self.update_total()
 
     def refresh_open_orders(self) -> None:
-        """Repopulate the Open Purchase Orders combo (#486)."""
+        """Repopulate the Open Purchase Orders combo asynchronously (#486)."""
+        self._open_orders_gen += 1
+        gen = self._open_orders_gen
+        worker = PurchaseOpenOrdersLoadWorker(gen)
+        worker.finished_result.connect(self._on_open_orders_loaded)
+        start_background_job(worker)
+
+    def _on_open_orders_loaded(self, generation: int, orders: object, error_message: str) -> None:
+        """Apply loaded open Purchase Orders to the GRN combo, ignoring stale results."""
+        if self._is_destroyed or generation != self._open_orders_gen:
+            return
+        if error_message or orders is None:
+            logger.warning("Failed to load open purchase orders: %s", error_message)
+            return
+
         self.open_po_combo.clear()
         self.open_po_combo.addItem(_t("purchase.select_open_order"), None)
-        for order in PurchaseOrderService.get_open_orders():
+        for order in orders:
             supplier_name = order.supplier.company_name if order.supplier else ""
             self.open_po_combo.addItem(f"{order.document_number} — {supplier_name}", order.id)
 
@@ -1380,8 +1483,30 @@ class PurchaseView(QWidget, Activatable):
         """Store the logged-in user for use when committing a GRN."""
         self.user = user
 
+    def _set_grn_busy(self, busy: bool) -> None:
+        """Lock/unlock GRN intake controls so only one GRN commit runs at a time."""
+        self._grn_busy = busy
+        enabled = not busy
+        for widget in (
+            self.btn_commit,
+            self.grn_table,
+            self.supplier_combo,
+            self.open_po_combo,
+            self.btn_load_po,
+            self.product_search,
+            self.btn_remove_line,
+            self.invoice_input,
+            self.date_input,
+            self.input_vat_field,
+        ):
+            if widget is not None and not sip.isdeleted(widget):
+                widget.setEnabled(enabled)
+
     def commit_grn(self):
-        """Validate the GRN form, create the purchase, commit received stock, and reset the form on success."""
+        """Validate the GRN form, check discrepancies, and commit received stock off the UI thread."""
+        if self._grn_busy:
+            return
+
         supplier_id = self.supplier_combo.currentData()
         ref_no = self.invoice_input.text()
 
@@ -1418,7 +1543,7 @@ class PurchaseView(QWidget, Activatable):
             return
 
         try:
-            # 1. Prepare Items
+            # 1. Prepare Items & immutable lines before entering background worker
             items_data = []
             grn_lines = []
             is_conv = getattr(self, "_is_unit_conv", False)
@@ -1433,7 +1558,6 @@ class PurchaseView(QWidget, Activatable):
                 batch_col, expiry_col, mrp_col = -1, -1, -1
 
             for i in range(self.grn_model.rowCount()):
-                # Read from table in case user edited
                 prod_id = int(self.grn_model.item(i, 0).text())
                 qty_col = 2
                 cost_col = 5 if is_conv else 3
@@ -1551,47 +1675,115 @@ class PurchaseView(QWidget, Activatable):
                     )
                 )
 
-            # 2. Flag PO-vs-received discrepancies before committing anything (#486, #719)
-            if self.current_purchase_order_id:
-                discrepancies = PurchaseOrderService.check_receipt_discrepancies(
-                    self.current_purchase_order_id, items_data
-                )
-                if discrepancies:
-                    details = "\n".join(format_discrepancy_line(d) for d in discrepancies)
-                    reply = QMessageBox.question(
-                        self,
-                        _t("purchase.discrepancy_title"),
-                        _t("purchase.discrepancy_confirm", details=details),
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    )
-                    if reply != QMessageBox.StandardButton.Yes:
-                        return
+            self._grn_gen += 1
+            gen = self._grn_gen
+            self._pending_grn_commit = {
+                "gen": gen,
+                "supplier_id": supplier_id,
+                "date_received": date_received,
+                "ref_no": ref_no,
+                "input_vat": input_vat,
+                "grn_lines": tuple(grn_lines),
+                "user_id": self.user.id,
+                "purchase_order_id": self.current_purchase_order_id,
+                "is_conv": is_conv,
+            }
+            self._set_grn_busy(True)
 
-            # 3. Receive Goods (atomic single transaction, #919)
-            approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
-            if not approver:
+            # 2. Check PO discrepancies off UI thread before prompting / committing (#486, #719)
+            if self.current_purchase_order_id:
+                worker = PurchaseGrnDiscrepancyWorker(
+                    gen,
+                    self.current_purchase_order_id,
+                    items_data,
+                )
+                worker.finished_result.connect(self._on_grn_discrepancy_checked)
+                start_background_job(worker)
                 return
 
-            req = GrnRequest(
-                supplier_id=supplier_id,
-                date_received=date_received,
-                supplier_invoice_no=ref_no,
-                input_vat=input_vat,
-                lines=grn_lines,
-                user_id=self.user.id,
-                purchase_order_id=self.current_purchase_order_id,
-                approved_by=approver.id,
-                expected_unit_conversion_on=is_conv,
-            )
-            purchase = PurchaseService.receive_goods(req)
+            self._continue_grn_commit()
+        except Exception as e:
+            self._pending_grn_commit = None
+            self._set_grn_busy(False)
+            logger.exception("Failed to prepare GRN commit: %s", e)
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
 
+    def _on_grn_discrepancy_checked(
+        self,
+        generation: int,
+        discrepancies: object,
+        error_message: str,
+    ) -> None:
+        """Handle PO discrepancy check result and ask cashier confirmation if needed."""
+        if self._is_destroyed:
+            return
+        ctx = self._pending_grn_commit
+        if ctx is None or generation != ctx.get("gen"):
+            return
+
+        if error_message:
+            self._pending_grn_commit = None
+            self._set_grn_busy(False)
+            QMessageBox.critical(self, _t("common.error"), translate_error(error_message))
+            return
+
+        if discrepancies:
+            details = "\n".join(format_discrepancy_line(d) for d in discrepancies)
+            reply = QMessageBox.question(
+                self,
+                _t("purchase.discrepancy_title"),
+                _t("purchase.discrepancy_confirm", details=details),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                self._pending_grn_commit = None
+                self._set_grn_busy(False)
+                return
+
+        self._continue_grn_commit()
+
+    def _continue_grn_commit(self) -> None:
+        """Check GRN permission and run ``PurchaseService.receive_goods`` off UI thread."""
+        ctx = self._pending_grn_commit
+        if ctx is None:
+            self._set_grn_busy(False)
+            return
+
+        # 3. Receive Goods permission check (explicit on UI thread, #919)
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
+        if not approver:
+            self._pending_grn_commit = None
+            self._set_grn_busy(False)
+            return
+
+        req = GrnRequest(
+            supplier_id=ctx["supplier_id"],
+            date_received=ctx["date_received"],
+            supplier_invoice_no=ctx["ref_no"],
+            input_vat=ctx["input_vat"],
+            lines=ctx["grn_lines"],
+            user_id=ctx["user_id"],
+            purchase_order_id=ctx["purchase_order_id"],
+            approved_by=approver.id,
+            expected_unit_conversion_on=ctx["is_conv"],
+        )
+        worker = PurchaseGrnCommitWorker(req)
+        worker.finished_result.connect(self._on_grn_commit_finished)
+        start_background_job(worker)
+
+    def _on_grn_commit_finished(self, ok: bool, purchase: object, error_message: str) -> None:
+        """Reset GRN form on commit success or preserve form items on error."""
+        if self._is_destroyed:
+            return
+        self._pending_grn_commit = None
+        self._set_grn_busy(False)
+
+        if ok and purchase is not None:
             QMessageBox.information(
                 self,
                 _t("common.success"),
                 _t("purchase.grn_committed_msg", doc_number=purchase.document_number),
             )
-
-            # Reset
             self.grn_model.removeRows(0, self.grn_model.rowCount())
             self.grn_items = []
             self.invoice_input.clear()
@@ -1600,10 +1792,13 @@ class PurchaseView(QWidget, Activatable):
             self.current_purchase_order_id = None
             self.update_total()
             self.refresh_open_orders()
+            return
 
-        except Exception as e:
-            logger.exception("Failed to save GRN: %s", e)
-            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+        QMessageBox.critical(
+            self,
+            _t("common.error"),
+            translate_error(error_message or _t("errors.unknown_error")),
+        )
 
     # ========== Payables Tab ==========
 
@@ -1850,21 +2045,44 @@ class PurchaseView(QWidget, Activatable):
         self.payable_stack.addWidget(page)
 
     def load_payable_suppliers(self) -> None:
-        """Load suppliers into the payables table."""
-        suppliers = SupplierService.get_all_suppliers()
-        self._populate_payable_table(suppliers)
+        """Load suppliers asynchronously into the payables cache and table."""
+        self._payable_suppliers_gen += 1
+        gen = self._payable_suppliers_gen
+        worker = PurchaseSuppliersLoadWorker(gen)
+        worker.finished_result.connect(self._on_payable_suppliers_loaded)
+        start_background_job(worker)
 
-    def filter_payable_suppliers(self, text: str) -> None:
-        """Filter payable suppliers by search text."""
-        suppliers = SupplierService.get_all_suppliers()
-        if text:
-            text_lower = text.lower()
+    def _on_payable_suppliers_loaded(self, generation: int, suppliers: object, error_message: str) -> None:
+        """Update cached payable suppliers and populate table, ignoring stale results."""
+        if self._is_destroyed or generation != self._payable_suppliers_gen:
+            return
+        if error_message or suppliers is None:
+            logger.warning("Failed to load payable suppliers: %s", error_message)
+            return
+
+        self._payable_suppliers_cache = list(suppliers)
+        self._payable_suppliers_loaded = True
+        self._apply_payable_supplier_filter()
+
+    def _apply_payable_supplier_filter(self, text: str | None = None) -> None:
+        """Filter already-loaded payable suppliers in memory without DB queries."""
+        search_text = self.payable_search.text() if text is None else text
+        suppliers = list(self._payable_suppliers_cache)
+        if search_text:
+            text_lower = search_text.lower()
             suppliers = [
                 s
                 for s in suppliers
                 if text_lower in (s.company_name or "").lower() or text_lower in (s.phone or "").lower()
             ]
         self._populate_payable_table(suppliers)
+
+    def filter_payable_suppliers(self, text: str) -> None:
+        """Filter payable suppliers by search text without per-keystroke DB queries."""
+        if not self._payable_suppliers_loaded:
+            self.load_payable_suppliers()
+            return
+        self._apply_payable_supplier_filter(text)
 
     def _populate_payable_table(self, suppliers: list) -> None:
         """Populate the payable supplier table with color-coded status."""
@@ -1937,11 +2155,61 @@ class PurchaseView(QWidget, Activatable):
             return
 
         supplier_id = int(id_item.text())
-        supplier = SupplierService.get_supplier_by_id(supplier_id)
-        if supplier:
-            self.selected_payable_supplier = supplier
-            self._update_payable_header(supplier)
-            self.reload_payable_ledger()
+        self._load_payable_detail(supplier_id, use_date_range=True, switch_to_detail=True)
+
+    def _load_payable_detail(
+        self,
+        supplier_id: int,
+        *,
+        use_date_range: bool,
+        switch_to_detail: bool = False,
+    ) -> None:
+        """Load payable supplier summary and ledger asynchronously."""
+        self._payable_detail_gen += 1
+        gen = self._payable_detail_gen
+        if switch_to_detail:
+            self._payable_detail_switch_gen = gen
+        date_from = None
+        date_to = None
+        if use_date_range:
+            date_from, date_to = range_for(
+                self.pay_date_from.date().toPyDate(),
+                self.pay_date_to.date().toPyDate(),
+            )
+        worker = PayableDetailLoadWorker(
+            gen,
+            supplier_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        worker.finished_result.connect(self._on_payable_detail_loaded)
+        start_background_job(worker)
+
+    def _on_payable_detail_loaded(
+        self,
+        generation: int,
+        payload: object,
+        error_message: str,
+    ) -> None:
+        """Apply loaded payable supplier summary and ledger entries, ignoring stale responses."""
+        if self._is_destroyed or generation != self._payable_detail_gen:
+            return
+        if error_message:
+            logger.warning("Failed to load payable detail: %s", error_message)
+            QMessageBox.critical(self, _t("common.error"), translate_error(error_message))
+            return
+        if not isinstance(payload, dict) or payload.get("supplier") is None:
+            return
+
+        supplier = payload["supplier"]
+        summary = payload.get("summary")
+        entries = payload.get("entries") or []
+        self.selected_payable_supplier = supplier
+        self._payable_summary = summary
+        self._update_payable_header(supplier, summary=summary)
+        self._populate_payable_ledger(entries, summary=summary)
+        if self._payable_detail_switch_gen == generation:
+            self._payable_detail_switch_gen = None
             self.payable_stack.setCurrentIndex(1)
 
     def _payable_go_back(self) -> None:
@@ -1949,12 +2217,16 @@ class PurchaseView(QWidget, Activatable):
         self.payable_stack.setCurrentIndex(0)
         self.load_payable_suppliers()
 
-    def _update_payable_header(self, supplier) -> None:
+    def _update_payable_header(self, supplier, *, summary: Any = _MISSING) -> None:
         """Update the payable header card."""
         self.lbl_pay_name.setText(supplier.company_name)
         self.lbl_pay_phone.setText(supplier.phone or _t("purchase.no_phone"))
 
-        summary = SupplierPayableService.get_supplier_summary(supplier.id)
+        if summary is _MISSING:
+            from cbpos.core.services.supplier_payable_service import SupplierPayableService
+
+            summary = SupplierPayableService.get_supplier_summary(supplier.id)
+
         if summary:
             bal = summary["current_payable"]
             if bal < 0:
@@ -1975,30 +2247,18 @@ class PurchaseView(QWidget, Activatable):
             self.lbl_pay_last.setText(_t("purchase.last_payment_label") + " ---")
 
     def reload_payable_ledger(self) -> None:
-        """Reload ledger entries for the selected supplier."""
+        """Reload ledger entries asynchronously for the selected supplier."""
         if not self.selected_payable_supplier:
             return
-
-        date_from, date_to = range_for(
-            self.pay_date_from.date().toPyDate(),
-            self.pay_date_to.date().toPyDate(),
-        )
-
-        entries = SupplierPayableService.get_ledger(
-            self.selected_payable_supplier.id,
-            date_from=date_from,
-            date_to=date_to,
-        )
-        self._populate_payable_ledger(entries)
+        self._load_payable_detail(self.selected_payable_supplier.id, use_date_range=True)
 
     def show_all_payable_dates(self) -> None:
-        """Show all ledger entries (no date filter)."""
+        """Show all ledger entries asynchronously (no date filter)."""
         if not self.selected_payable_supplier:
             return
-        entries = SupplierPayableService.get_ledger(self.selected_payable_supplier.id)
-        self._populate_payable_ledger(entries)
+        self._load_payable_detail(self.selected_payable_supplier.id, use_date_range=False)
 
-    def _populate_payable_ledger(self, entries: list) -> None:
+    def _populate_payable_ledger(self, entries: list, *, summary: dict | None = None) -> None:
         """Populate the payable ledger table."""
         with batch_table_update(self.payable_ledger_table):
             self.payable_ledger_table.setRowCount(0)
@@ -2064,17 +2324,26 @@ class PurchaseView(QWidget, Activatable):
         self.lbl_total_payments.setText(_t("purchase.payments_label") + " " + format_currency(total_credit))
         self.lbl_closing.setText(_t("purchase.closing_label") + " " + format_currency(closing_balance))
 
-        self._update_payable_range_hint(closing_balance)
+        self._update_payable_range_hint(closing_balance, summary=summary)
 
-    def _update_payable_range_hint(self, visible_closing_balance: Decimal) -> None:
+    def _update_payable_range_hint(
+        self,
+        visible_closing_balance: Decimal,
+        *,
+        summary: dict | None = None,
+    ) -> None:
         """Warn when the filtered ledger doesn't account for the supplier's
         full outstanding balance (#282)."""
         if not self.selected_payable_supplier:
             self.payable_range_hint.setVisible(False)
             return
 
-        summary = SupplierPayableService.get_supplier_summary(self.selected_payable_supplier.id)
-        actual_balance = summary["current_payable"] if summary else Decimal("0.00")
+        effective_summary = summary if summary is not None else self._payable_summary
+        actual_balance = (
+            effective_summary["current_payable"]
+            if effective_summary
+            else (getattr(self.selected_payable_supplier, "current_payable", None) or Decimal("0.00"))
+        )
 
         if actual_balance != visible_closing_balance:
             self.lbl_payable_range_hint.setText(
@@ -2110,13 +2379,21 @@ class PurchaseView(QWidget, Activatable):
 
         dialog = SupplierPaymentDialog(self.selected_payable_supplier.id, self)
         if dialog.exec():
-            self.selected_payable_supplier = SupplierService.get_supplier_by_id(self.selected_payable_supplier.id)
-            self._update_payable_header(self.selected_payable_supplier)
-            self.reload_payable_ledger()
+            self._load_payable_detail(self.selected_payable_supplier.id, use_date_range=True)
             self.load_payable_suppliers()
 
+    def _set_payable_action_busy(self, busy: bool) -> None:
+        """Disable payable mutation buttons while a balance adjustment is running."""
+        self._payable_adjust_busy = busy
+        enabled = not busy
+        for widget in (self.btn_adjust_payable, self.btn_make_payment, self.btn_payable_back):
+            if widget is not None and not sip.isdeleted(widget):
+                widget.setEnabled(enabled)
+
     def adjust_payable(self) -> None:
-        """Adjust supplier payable balance."""
+        """Adjust supplier payable balance off the Qt UI thread."""
+        if self._payable_adjust_busy:
+            return
         if not check_permission_with_override(Permissions.PURCHASE_ADJUST_PAYABLE, self):
             return
 
@@ -2164,25 +2441,39 @@ class PurchaseView(QWidget, Activatable):
             QMessageBox.warning(self, _t("common.error"), _t("purchase.error_no_user"))
             return
 
-        try:
-            SupplierPayableService.record_adjustment(
-                supplier_id=self.selected_payable_supplier.id,
-                amount=amount,
-                note=note,
-                user_id=current_user.id,
-            )
+        self._set_payable_action_busy(True)
+        worker = PayableAdjustmentWorker(
+            supplier_id=self.selected_payable_supplier.id,
+            amount=amount,
+            note=note,
+            user_id=current_user.id,
+        )
+        worker.finished_result.connect(self._on_payable_adjustment_finished)
+        start_background_job(worker)
+
+    def _on_payable_adjustment_finished(self, outcome: str, error_message: str) -> None:
+        """Handle completion of background payable balance adjustment."""
+        if self._is_destroyed:
+            return
+        self._set_payable_action_busy(False)
+
+        if outcome == "ok":
             QMessageBox.information(
                 self,
                 _t("purchase.done_title"),
                 _t("purchase.balance_adjusted_msg"),
             )
-            self.selected_payable_supplier = SupplierService.get_supplier_by_id(self.selected_payable_supplier.id)
-            self._update_payable_header(self.selected_payable_supplier)
-            self.reload_payable_ledger()
+            if self.selected_payable_supplier:
+                self._load_payable_detail(self.selected_payable_supplier.id, use_date_range=True)
             self.load_payable_suppliers()
-        except ValueError as e:
-            logger.warning("Failed to record supplier balance adjustment: %s", e)
-            QMessageBox.warning(self, _t("common.error"), translate_error(str(e)))
+        elif outcome == "value_error":
+            QMessageBox.warning(self, _t("common.error"), translate_error(error_message))
+        else:
+            QMessageBox.critical(
+                self,
+                _t("common.error"),
+                translate_error(error_message or _t("errors.unknown_error")),
+            )
 
     def _rebuild_grn_table(self, is_unit_conv: bool, is_batches: bool | None = None) -> None:
         """Rebuild GRN table structure, columns, delegates, and headers on feature toggle (#937, #926)."""

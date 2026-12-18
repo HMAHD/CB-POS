@@ -187,6 +187,14 @@ def _autocomplete_preload_runs_inline():
         AutocompleteLoadWorker,
         CartAutosaveWorker,
         LabelProductLoaderWorker,
+        PayableAdjustmentWorker,
+        PayableDetailLoadWorker,
+        PurchaseGrnCommitWorker,
+        PurchaseGrnDiscrepancyWorker,
+        PurchaseHistoryLoadWorker,
+        PurchaseOpenOrdersLoadWorker,
+        PurchaseProductsLoadWorker,
+        PurchaseSuppliersLoadWorker,
         SaleCheckoutWorker,
         SyncTestWorker,
     )
@@ -201,6 +209,14 @@ def _autocomplete_preload_runs_inline():
         LabelProductLoaderWorker,
         CartAutosaveWorker,
         SaleCheckoutWorker,
+        PurchaseSuppliersLoadWorker,
+        PurchaseProductsLoadWorker,
+        PurchaseOpenOrdersLoadWorker,
+        PurchaseHistoryLoadWorker,
+        PurchaseGrnDiscrepancyWorker,
+        PurchaseGrnCommitWorker,
+        PayableDetailLoadWorker,
+        PayableAdjustmentWorker,
         PriceBoardLoaderWorker,
         PriceBoardSaveWorker,
     )
@@ -210,7 +226,8 @@ def _autocomplete_preload_runs_inline():
         yield
     finally:
         for worker_cls in inline_workers:
-            del worker_cls.start
+            if "start" in worker_cls.__dict__:
+                del worker_cls.start
 
 
 @pytest.fixture(autouse=True)

@@ -21,11 +21,11 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | 10A | done |
 | 10B | written |
 | 10C | written |
-| U | written |
+| U | done |
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 16 (`#975`) · Branch: `feat/pu-b16-reports-hardening` · `main`: `148c50ac` · Last session: 2026-12-18
+- Phase: U · Batch: Exit Gate Complete · `main`: `2125eb6a` · Last session: 2026-12-18
 
 ## Issues
 
@@ -277,7 +277,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #971 | Stock Control section + one PO per supplier | Gemini | B14 (UM-5) | **done** | #1074 | merged `36a2ab9558460c300cde44e59311c1f8087fa622` (`CI` `50325450324` & `Documentation` `50325450329` green); verified `CLOSED`; `StockControlView` (`Reorder` \| `Stock Count` \| `Adjustments`), `STOCK_CONTROL_TAB_PERMISSIONS` + `#858`, supplier-grouped `ReorderView` with row actions & mixed-supplier multi-PO split, `StockAdjustmentsTab` wrapping `#794`, EN/SI/TA `Stock Count` rename |
 | #972 | Management header semantic actions & `>=13px` clock | Gemini | B3 (UM-6) | **done** | #1063 | merged `0d3b962a` (`50225794080` CI green); verified `CLOSED`; ACCENT primary `POS/Sales`, neutral secondary `Logout` (danger icon only), 13px `tnum` clock (`ManagementView` & `SettingsView`); `E4` rejected |
 | #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | B15 (UM-7) | **done** | #1075 | merged `148c50acb139ca47657b9f9ef700ad9583fdc4d2` (`CI` `50334562686` & `Documentation` `50334562530` green); verified `CLOSED`; `DateRangePicker(max_date=today)`, debounced generation-guarded `_PeriodicWorker`, `dashboard_periodic_date_*` persistence, stacked wrapped panel titles & theme-aware bar labels |
-| #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | B16 (UM-9) | pr-open | | `feat/pu-b16-reports-hardening` · `_WrappingNavButton` (`U0-REPORTS-001`), `#950` FlowLayout/compact filter & export layout (all 10 strict xfails removed), KPI `FlowLayout` at 1024px, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` pinned totals row & worker generation guard |
+| #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | B16 (UM-9) | **done** | #1076 | merged `2125eb6a1b5c5e7a6792bf63739a7a2bff79ef30` (`CI` `50345117972` & `Documentation` `50345117952` green); verified `CLOSED`; `_WrappingNavButton` (`U0-REPORTS-001`), `#950` FlowLayout/compact filter & export layout (all 10 strict xfails removed), KPI `FlowLayout` at 1024px, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` pinned totals row & worker generation guard |
 
 ### Tracking epics
 
@@ -302,11 +302,11 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 | Issue | Title | Sev | Found while | Phase/Batch |
 |---|---|---|---|---|
-| #950 | Reports: Run Report wraps below filters; export labels clipped | medium | measuring the suite (2026-10-28) | U / UM-9 (superseded & fixed in #975) |
+| #950 | Reports: Run Report wraps below filters; export labels clipped | medium | measuring the suite (2026-10-28) | **done** (PR #1076) |
 | #953 | Theme callbacks never unregistered (deleted widgets called) | medium | diagnosing log noise | **done** (PR #954) |
 | #956 | 8 inline setStyleSheet calls (guardrail failing on main) | low | test restructure | **done** (PR #1064) |
 | #959 | Management screens show stale data until Refresh | medium | UI review | **done** (PR #960) |
-| #961 | Table column layouts lost on setModel (Suppliers squeezed) | medium | UI review | pr-open (#962) |
+| #961 | Table column layouts lost on setModel (Suppliers squeezed) | medium | UI review | **done** (PR #962) |
 | #948 | CI runs no tests or lint (ci.yml fully commented out) | high | writing the remediation plan (2026-10-28) | 1 / 1.0 |
 | #1009 | CodeQL workflow fails immediately because the entire workflow is commented out | medium | verifying Phase 7.1 completion (2026-11-10) | Release gate / pre-release |
 
@@ -369,4 +369,6 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - Stage 4 Batch 13 (`#970` Payables list & ledger on `PageHeader`/`DetailHeader` with neutral totals): PR [`#1073`](https://github.com/HMAHD/CB-POS/pull/1073) merged via regular merge commit `a6fd58f2841acf93f9dc91872fd5a38d9ed2f78b`; post-merge `main` `CI` [`50314768031`](https://github.com/HMAHD/CB-POS/actions/runs/50314768031) and `Documentation` [`50314768319`](https://github.com/HMAHD/CB-POS/actions/runs/50314768319) `success`; `#970` verified `CLOSED`.
 - Stage 4 Batch 14 (`#971` Stock Control section + supplier-grouped Reorder & multi-PO split): PR [`#1074`](https://github.com/HMAHD/CB-POS/pull/1074) merged via regular merge commit `36a2ab9558460c300cde44e59311c1f8087fa622`; post-merge `main` `CI` [`50325450324`](https://github.com/HMAHD/CB-POS/actions/runs/50325450324) and `Documentation` [`50325450329`](https://github.com/HMAHD/CB-POS/actions/runs/50325450329) `success`; `#971` verified `CLOSED`.
 - Stage 4 Batch 15 (`#973` Dashboard `DateRangePicker` auto-reload via `_PeriodicWorker` + stacked wrapped panel titles + Light bar-label contrast): PR [`#1075`](https://github.com/HMAHD/CB-POS/pull/1075) merged via regular merge commit `148c50acb139ca47657b9f9ef700ad9583fdc4d2`; post-merge `main` `CI` [`50334562686`](https://github.com/HMAHD/CB-POS/actions/runs/50334562686) and `Documentation` [`50334562530`](https://github.com/HMAHD/CB-POS/actions/runs/50334562530) `success`; `#973` verified `CLOSED`.
+- Stage 4 Batch 16 (`#975` / `#950` Reports hardening: `_WrappingNavButton` Tamil wrapping + literal `&`, `#950` FlowLayout & KPI 1024px wrap + removal of all 10 strict xfails, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` & generation guard): PR [`#1076`](https://github.com/HMAHD/CB-POS/pull/1076) merged via regular merge commit `2125eb6a1b5c5e7a6792bf63739a7a2bff79ef30`; post-merge `main` `CI` [`50345117972`](https://github.com/HMAHD/CB-POS/actions/runs/50345117972) and `Documentation` [`50345117952`](https://github.com/HMAHD/CB-POS/actions/runs/50345117952) `success`; `#975` and `#950` verified `CLOSED`.
+- **Phase U Exit Gate verified (`2125eb6a`):** all approved Stage 3/4 issues (`#963`–`#975`, `#1050`–`#1059`, `#1041`, `#950`, `#956`) verified `CLOSED`; `0 xfail` markers remaining across `tests/`; guardrails, `validate_translations.py --strict`, and Sphinx docs green. Remaining human-only verification before public release: `#1043` physical printer/cash drawer, `#911`, `#731`, `#878`, `#877`, `#819`, `#824` Windows hardware printing, `#814`/`#817` statutory & legal review, Windows/DPI scaling, live PostgreSQL/LAN runtime, and native Sinhala/Tamil merchant review.
 

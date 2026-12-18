@@ -2,7 +2,7 @@ import logging
 from datetime import date
 from decimal import Decimal
 
-from PyQt6.QtCore import QDateTime, QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QDateTime, QEasingCurve, QEvent, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -331,6 +331,7 @@ class SalesView(QWidget):
         self.barcode_input.setFixedHeight(CART_TABLE_ROW_HEIGHT)
 
         self.barcode_input.returnPressed.connect(self.process_barcode)
+        self.barcode_input.installEventFilter(self)
         search_layout.addWidget(self.barcode_input)
 
         self.setup_autocomplete()
@@ -561,7 +562,10 @@ class SalesView(QWidget):
 
     def update_logo(self):
         """Set the header logo and icons (also called on theme change)."""
-        logo_path = Config.BASE_DIR / "cbpos" / "assets" / "logo" / "cover_white.png"
+        from cbpos.core.services.theme_service import ThemeService
+
+        logo_file = "cover_white.png" if ThemeService.current_theme == "Dark" else "cover_black.png"
+        logo_path = Config.BASE_DIR / "cbpos" / "assets" / "logo" / logo_file
         if logo_path.exists():
             pixmap = QPixmap(str(logo_path))
             self.lbl_logo.setPixmap(pixmap.scaledToHeight(35, Qt.TransformationMode.SmoothTransformation))
@@ -736,7 +740,16 @@ class SalesView(QWidget):
             self.menu_animation.start()
 
     def eventFilter(self, source, event):
-        """Close the side menu when a click lands outside it."""
+        """Route Delete on empty search to void_bill and close side menu on outside clicks."""
+        if (
+            source is getattr(self, "barcode_input", None)
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() == Qt.Key.Key_Delete
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and not self.barcode_input.text()
+        ):
+            self.void_bill()
+            return True
         if event.type() == event.Type.MouseButtonPress and self.side_menu.isVisible():
             # Check if click is outside menu
             if not self.side_menu.geometry().contains(event.pos()) and source is not self.menu_button:

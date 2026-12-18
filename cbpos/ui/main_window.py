@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.shift_service import ShiftService
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
@@ -74,6 +75,10 @@ class MainWindow(QMainWindow):
         # Sync server/client references (set by main.py)
         self._sync_server = None
         self._sync_client = None
+        self.user = None
+        self._management_view: ManagementView | None = None
+        self._settings_view: SettingsView | None = None
+        self._last_non_settings_widget: QWidget | None = None
 
         # Stack
         self.stack = QStackedWidget()
@@ -117,22 +122,7 @@ class MainWindow(QMainWindow):
         self.sales_view.side_menu.power_clicked.connect(self.close)
         self.stack.addWidget(self.sales_view)
 
-        # 2. Management View
-        self.management_view = ManagementView()
-        self.management_view.logout_requested.connect(self.logout)
-        self.management_view.request_pos_view.connect(self._navigate_to_pos)
-        self.management_view.convert_proforma_to_sale.connect(self.on_convert_proforma)
-        self.management_view.open_settings_requested.connect(self.open_settings)
-        self.stack.addWidget(self.management_view)
-
-        # 3. Settings View (Top Level)
-        self.settings_view = SettingsView()
-        self.settings_view.close_requested.connect(self.go_back)
-        self.settings_view.logout_requested.connect(self.logout)
-        self.settings_view.settings_saved.connect(self._apply_session_timeout)
-        self.settings_view.request_pos_view.connect(self._navigate_to_pos)
-        self.stack.addWidget(self.settings_view)
-
+        # ManagementView and SettingsView are constructed lazily on first authorized visit (#1051).
         self.stack.setCurrentWidget(self.login_view)
 
         # Fullscreen Shortcut
@@ -141,17 +131,82 @@ class MainWindow(QMainWindow):
 
         # Track history for "Back" button
         self.last_index = 0
+        self._last_non_settings_widget = self.login_view
         self.stack.currentChanged.connect(self.on_stack_changed)
 
+    def _get_or_create_management_view(self) -> ManagementView | None:
+        """Construct and wire ManagementView on first use (#1051)."""
+        if self._management_view is not None:
+            return self._management_view
+        try:
+            view = ManagementView()
+            view.logout_requested.connect(self.logout)
+            view.request_pos_view.connect(self._navigate_to_pos)
+            view.convert_proforma_to_sale.connect(self.on_convert_proforma)
+            view.open_settings_requested.connect(self.open_settings)
+            if self.user is not None and hasattr(view, "set_user"):
+                view.set_user(self.user)
+            self.stack.addWidget(view)
+            self._management_view = view
+            return view
+        except Exception as exc:
+            logger.exception("Failed to initialize ManagementView")
+            QMessageBox.critical(self, _t("common.error"), str(exc))
+            self._management_view = None
+            return None
+
+    def _get_or_create_settings_view(self) -> SettingsView | None:
+        """Construct and wire SettingsView on first use (#1051)."""
+        if self._settings_view is not None:
+            return self._settings_view
+        try:
+            view = SettingsView()
+            view.close_requested.connect(self.go_back)
+            view.logout_requested.connect(self.logout)
+            view.settings_saved.connect(self._apply_session_timeout)
+            view.request_pos_view.connect(self._navigate_to_pos)
+            if self.user is not None and hasattr(view, "set_user"):
+                view.set_user(self.user)
+            self.stack.addWidget(view)
+            self._settings_view = view
+            return view
+        except Exception as exc:
+            logger.exception("Failed to initialize SettingsView")
+            QMessageBox.critical(self, _t("common.error"), str(exc))
+            self._settings_view = None
+            return None
+
+    @property
+    def management_view(self) -> ManagementView | None:
+        """Lazily construct and return ManagementView for callers expecting the attribute."""
+        return self._get_or_create_management_view()
+
+    @management_view.setter
+    def management_view(self, value: ManagementView | None) -> None:
+        self._management_view = value
+
+    @property
+    def settings_view(self) -> SettingsView | None:
+        """Lazily construct and return SettingsView for callers expecting the attribute."""
+        return self._get_or_create_settings_view()
+
+    @settings_view.setter
+    def settings_view(self, value: SettingsView | None) -> None:
+        self._settings_view = value
+
     def on_stack_changed(self, index):
-        """Record the last non-Settings view index, so the Settings back button returns to it."""
-        # Don't track SettingsView (index 3) as a history point
-        if index != 3:
+        """Record the last non-Settings view so Settings Back returns to it regardless of stack order."""
+        widget = self.stack.widget(index)
+        if widget is not None and widget is not self._settings_view:
             self.last_index = index
+            self._last_non_settings_widget = widget
 
     def go_back(self):
         """Return to whichever view was active before switching to Settings."""
-        self.stack.setCurrentIndex(self.last_index)
+        if self._last_non_settings_widget is not None and self.stack.indexOf(self._last_non_settings_widget) >= 0:
+            self.stack.setCurrentWidget(self._last_non_settings_widget)
+        else:
+            self.stack.setCurrentIndex(self.last_index)
 
     def _navigate_to_pos(self) -> None:
         """Switch to the POS/Sales view."""
@@ -169,12 +224,12 @@ class MainWindow(QMainWindow):
         # Start Watchdog
         self.watchdog.start_monitoring()
 
-        # Pass user to views
-        if hasattr(self.management_view, "set_user"):
-            self.management_view.set_user(user)
+        # Pass user to views already constructed (lazy views receive user on creation, #1051)
+        if self._management_view is not None and hasattr(self._management_view, "set_user"):
+            self._management_view.set_user(user)
 
-        if hasattr(self.settings_view, "set_user"):
-            self.settings_view.set_user(user)
+        if self._settings_view is not None and hasattr(self._settings_view, "set_user"):
+            self._settings_view.set_user(user)
 
         if hasattr(self.sales_view, "side_menu"):
             self.sales_view.side_menu.set_user(user)
@@ -300,24 +355,45 @@ class MainWindow(QMainWindow):
             current.process_barcode_external(barcode)
 
     def switch_to_management(self):
-        """Show the Management view and close the Sales view's side menu."""
-        self.stack.setCurrentWidget(self.management_view)
+        """Show the Management view for authorized users and close the Sales view's side menu."""
+        user = self.user or AuthService.get_current_user()
+        if user is not None and not PermissionService.can_open_management(user):
+            return
+        view = self._get_or_create_management_view()
+        if view is None:
+            return
+        self.stack.setCurrentWidget(view)
         # Hide side menu in sales view if open
         self.sales_view.side_menu.setVisible(False)
 
     def switch_to_documents(self):
-        """Show Management pre-switched to its Documents tab."""
-        self.stack.setCurrentWidget(self.management_view)
-        self.management_view.switch_tab(5)  # Documents is index 5
+        """Show Management pre-switched to its Documents tab for authorized users."""
+        user = self.user or AuthService.get_current_user()
+        if user is not None and "documents" not in PermissionService.management_tabs(user):
+            return
+        view = self._get_or_create_management_view()
+        if view is None:
+            return
+        self.stack.setCurrentWidget(view)
+        view.switch_tab(5)  # Documents is index 5
         self.sales_view.side_menu.setVisible(False)
 
-    def switch_to_settings(self):
-        """Show Settings, remembering the current view so Settings' back button can return to it."""
-        # Save current index before switching
-        self.last_index = self.stack.currentIndex()
-        self.stack.setCurrentWidget(self.settings_view)
+    def switch_to_settings(self) -> bool:
+        """Show Settings for authorized users, remembering the prior non-Settings view."""
+        user = self.user or AuthService.get_current_user()
+        if user is not None and not PermissionService.can_open_settings(user):
+            return False
+        current = self.stack.currentWidget()
+        if current is not None and current is not self._settings_view:
+            self.last_index = self.stack.currentIndex()
+            self._last_non_settings_widget = current
+        view = self._get_or_create_settings_view()
+        if view is None:
+            return False
+        self.stack.setCurrentWidget(view)
         # Hide side menu in sales view if open
         self.sales_view.side_menu.setVisible(False)
+        return True
 
     def open_about_dialog(self) -> None:
         """Open the Help & About dialog."""
@@ -332,9 +408,10 @@ class MainWindow(QMainWindow):
 
     def open_settings(self, page_index: int = 0, subtab_index: int | None = None) -> None:
         """Show Settings on a specific page index and optional subtab (#875, #882)."""
-        self.switch_to_settings()
-        if hasattr(self, "settings_view") and hasattr(self.settings_view, "switch_page"):
-            self.settings_view.switch_page(page_index, subtab_index=subtab_index)
+        if not self.switch_to_settings():
+            return
+        if self._settings_view is not None and hasattr(self._settings_view, "switch_page"):
+            self._settings_view.switch_page(page_index, subtab_index=subtab_index)
 
     def open_hardware_settings(self) -> None:
         """Show Settings on its Hardware page (from the Sales no-printer notice)."""

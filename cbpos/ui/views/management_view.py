@@ -292,7 +292,7 @@ class ManagementView(QWidget):
         if index == 4:
             return ReportViewer()
         if index == 5:
-            view = DocumentBrowserView()
+            view = DocumentBrowserView(load_on_init=False)
             view.convert_to_sale_requested.connect(self.convert_proforma_to_sale.emit)
             return view
         if index == 6:

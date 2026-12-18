@@ -90,8 +90,8 @@ class DocumentBrowserView(QWidget, Activatable):
     ITEMS_FIT_MAX_ROWS = 15
     USER_COLUMN = 6  # hidden while the panel (which shows the user) is open
 
-    def __init__(self) -> None:
-        """Build the filter bar, document table, and detail panel, then load the first page."""
+    def __init__(self, *, load_on_init: bool = True) -> None:
+        """Build the filter bar, document table, and detail panel, optionally loading the first page."""
         super().__init__()
         self.setObjectName("DocumentBrowserView")
         self.current_doc: dict | None = None
@@ -105,10 +105,11 @@ class DocumentBrowserView(QWidget, Activatable):
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
-        try:
-            self.load_documents()
-        except Exception as e:
-            logger.error("Failed to load documents on init: %s", e)
+        if load_on_init:
+            try:
+                self.load_documents()
+            except Exception as e:
+                logger.error("Failed to load documents on init: %s", e)
 
     def init_ui(self) -> None:
         """Build the filter bar, document table, detail panel, and pagination bar."""

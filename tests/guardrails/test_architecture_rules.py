@@ -13,7 +13,6 @@ UI_ROOT = ROOT / "cbpos" / "ui"
 # UI modules allowed to import the database, each with its reason.
 _DB_IMPORT_ALLOWED = {
     "cbpos/ui/app_restart.py": "disposes the engine so the file can be replaced before a restart",
-    "cbpos/ui/views/settings_pages/network.py": "connection test; moves into a service with the #799 Network Setup rewrite",
 }
 
 

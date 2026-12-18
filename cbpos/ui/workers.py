@@ -1076,6 +1076,222 @@ class CartAutosaveWorker(QThread):
         self.finished_result.emit(ok, self.terminal_id, self.generation)
 
 
+@dataclasses.dataclass(frozen=True)
+class NetworkSchemaInspectionResult:
+    """Detached outcome of inspecting target PostgreSQL schema state (#1057)."""
+
+    status: str  # "empty" | "ok" | "behind" | "newer" | "error"
+    error_message: str = ""
+
+
+def _sanitize_network_error(message: object, *secrets: str) -> str:
+    """Return a credential-safe error string with URI passwords and secrets redacted."""
+    from urllib.parse import quote, quote_plus
+
+    text = str(message)
+    for secret in secrets:
+        if not secret or len(secret) < 3:
+            continue
+        for needle in {secret, quote(secret, safe=""), quote_plus(secret)}:
+            if needle:
+                text = text.replace(needle, "***")
+    return re.sub(r"://([^:/\s]+):([^@/\s]+)@", r"://\1:***@", text)
+
+
+def _inspect_pg_schema(pg_url: str, *secrets: str) -> NetworkSchemaInspectionResult:
+    """Inspect target PostgreSQL schema state via SchemaMigrationService."""
+    from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+    try:
+        state = SchemaMigrationService.inspect_schema_state(pg_url)
+        return NetworkSchemaInspectionResult(status=state)
+    except Exception as e:
+        return NetworkSchemaInspectionResult(
+            status="error",
+            error_message=_sanitize_network_error(e, *secrets),
+        )
+
+
+def _build_pg_url(cfg: dict[str, Any], sslmode: str = "") -> str:
+    """Render an unmasked SQLAlchemy PostgreSQL connection URI from config fields."""
+    from sqlalchemy.engine import URL
+
+    query = {"sslmode": sslmode} if sslmode and sslmode != "disable" else {}
+    url_obj = URL.create(
+        drivername="postgresql+psycopg2",
+        username=cfg["user"],
+        password=cfg["password"],
+        host=cfg["host"],
+        port=cfg["port"],
+        database=cfg["dbname"],
+        query=query,
+    )
+    return url_obj.render_as_string(hide_password=False)
+
+
+class NetworkConnectionTestWorker(QThread):
+    """Tests PostgreSQL connectivity and inspects schema state off the UI thread (#1057)."""
+
+    finished_result = pyqtSignal(bool, str, str, object)
+
+    def __init__(self, cfg: dict[str, Any], sslmode: str = "", parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.cfg = dict(cfg)
+        self.sslmode = sslmode
+
+    def run(self) -> None:
+        """Run connection test and follow-up schema inspection off the UI thread."""
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        secret = str(self.cfg.get("password", ""))
+        try:
+            success, message = SchemaMigrationService.test_network_connection(
+                host=self.cfg["host"],
+                port=self.cfg["port"],
+                dbname=self.cfg["dbname"],
+                user=self.cfg["user"],
+                password=secret,
+            )
+            safe_message = _sanitize_network_error(message, secret)
+            if not success:
+                self.finished_result.emit(False, safe_message, "", None)
+                return
+
+            pg_url = _build_pg_url(self.cfg, self.sslmode)
+            inspection = _inspect_pg_schema(pg_url, secret)
+            self.finished_result.emit(True, safe_message, pg_url, inspection)
+        except Exception as e:
+            safe_error = _sanitize_network_error(e, secret)
+            logger.error("NetworkConnectionTestWorker failed: %s", safe_error)
+            self.finished_result.emit(False, safe_error, "", None)
+
+
+class NetworkInitEmptyWorker(QThread):
+    """Authenticates admin PIN, initializes empty schema, and re-inspects off UI thread (#1057)."""
+
+    finished_result = pyqtSignal(str, str, object)
+
+    def __init__(
+        self,
+        pg_url: str,
+        pin: str,
+        hostname: str,
+        secret: str = "",
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.pg_url = pg_url
+        self.pin = pin
+        self.hostname = hostname
+        self.secret = secret
+
+    def run(self) -> None:
+        """Verify admin PIN and initialize empty PostgreSQL database off the UI thread."""
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        try:
+            user, role = AuthService.authenticate_pin(self.pin)
+            if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+                self.finished_result.emit("auth_failed", "", None)
+                return
+
+            SchemaMigrationService.initialize_empty_network_database(self.pg_url, self.hostname)
+            inspection = _inspect_pg_schema(self.pg_url, self.secret, self.pin)
+            self.finished_result.emit("ok", "", inspection)
+        except Exception as e:
+            safe_error = _sanitize_network_error(e, self.secret, self.pin)
+            logger.error("NetworkInitEmptyWorker failed: %s", safe_error)
+            self.finished_result.emit("error", safe_error, None)
+
+
+class NetworkUpgradeSchemaWorker(QThread):
+    """Authenticates admin PIN, upgrades PostgreSQL schema under lock, and re-inspects (#1057)."""
+
+    finished_result = pyqtSignal(str, str, object)
+
+    def __init__(
+        self,
+        pg_url: str,
+        pin: str,
+        hostname: str,
+        secret: str = "",
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.pg_url = pg_url
+        self.pin = pin
+        self.hostname = hostname
+        self.secret = secret
+
+    def run(self) -> None:
+        """Verify admin PIN and run locked schema upgrade off the UI thread."""
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        try:
+            user, role = AuthService.authenticate_pin(self.pin)
+            if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+                self.finished_result.emit("auth_failed", "", None)
+                return
+
+            SchemaMigrationService.upgrade_and_set_owner_host(
+                self.pg_url,
+                self.hostname,
+                user_id=user.id,
+            )
+            inspection = _inspect_pg_schema(self.pg_url, self.secret, self.pin)
+            self.finished_result.emit("ok", "", inspection)
+        except Exception as e:
+            safe_error = _sanitize_network_error(e, self.secret, self.pin)
+            logger.error("NetworkUpgradeSchemaWorker failed: %s", safe_error)
+            self.finished_result.emit("error", safe_error, None)
+
+
+class NetworkMigrationWorker(QThread):
+    """Runs SQLite -> PostgreSQL data migration and optional schema re-inspection (#1057)."""
+
+    finished_result = pyqtSignal(str, str, object)
+
+    def __init__(
+        self,
+        sqlite_url: str,
+        postgres_url: str,
+        secret: str = "",
+        inspect_pg_url: str = "",
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.sqlite_url = sqlite_url
+        self.postgres_url = postgres_url
+        self.secret = secret
+        self.inspect_pg_url = inspect_pg_url
+
+    def run(self) -> None:
+        """Execute SQLite-to-PostgreSQL data migration off the UI thread."""
+        from cbpos.core.services.migration_service import MigrationService
+
+        try:
+            success, message = MigrationService.migrate_sqlite_to_postgres(
+                self.sqlite_url,
+                self.postgres_url,
+            )
+            safe_message = _sanitize_network_error(message, self.secret)
+            if success:
+                inspection = _inspect_pg_schema(self.inspect_pg_url, self.secret) if self.inspect_pg_url else None
+                self.finished_result.emit("ok", safe_message, inspection)
+            else:
+                self.finished_result.emit("failed", safe_message, None)
+        except Exception as e:
+            safe_error = _sanitize_network_error(e, self.secret)
+            logger.error("NetworkMigrationWorker failed: %s", safe_error)
+            self.finished_result.emit("error", safe_error, None)
+
+
 def __getattr__(name: str):
     if name == "ReceiptWorker":
         from cbpos.infrastructure.hardware.escpos_driver import PrintWorker

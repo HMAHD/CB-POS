@@ -38,7 +38,7 @@ class DailySalesSummaryReport(BaseReport):
             {
                 "name": "date_range",
                 "type": "date_range",
-                "label": "Date Range",
+                "label": _t("reports.filter_date_range"),
                 "default_start": date.today(),
                 "default_end": date.today(),
             }

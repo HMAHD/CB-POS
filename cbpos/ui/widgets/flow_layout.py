@@ -61,10 +61,11 @@ class FlowLayout(QLayout):
         return self._with_margins(QSize(width, height))
 
     def minimumSize(self) -> QSize:
-        """The widest single widget: narrower than that would clip it."""
+        """The widest single widget (or wrapped child minimum): narrower than that would clip it."""
         size = QSize()
         for item in self._visible_items():
-            size = size.expandedTo(item.sizeHint())
+            item_min = item.minimumSize() if item.hasHeightForWidth() else item.sizeHint()
+            size = size.expandedTo(item_min)
         return self._with_margins(size)
 
     def setGeometry(self, rect: QRect) -> None:
@@ -76,6 +77,12 @@ class FlowLayout(QLayout):
 
     def _visible_items(self) -> list[QLayoutItem]:
         return [i for i in self._items if i.widget() is None or not i.widget().isHidden()]
+
+    def _item_size_for_width(self, item: QLayoutItem, available_width: int) -> QSize:
+        hint = item.sizeHint()
+        if item.hasHeightForWidth() and available_width > 0 and hint.width() > available_width:
+            return QSize(available_width, item.heightForWidth(available_width))
+        return hint
 
     def _with_margins(self, size: QSize) -> QSize:
         m = self.contentsMargins()
@@ -90,26 +97,26 @@ class FlowLayout(QLayout):
         area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
         gap = self.spacing()
 
-        rows: list[list[QLayoutItem]] = []
+        rows: list[list[tuple[QLayoutItem, QSize]]] = []
         row_width = 0
         for item in self._visible_items():
-            w = item.sizeHint().width()
+            hint = self._item_size_for_width(item, area.width())
+            w = hint.width()
             if rows and rows[-1] and row_width + gap + w <= area.width():
-                rows[-1].append(item)
+                rows[-1].append((item, hint))
                 row_width += gap + w
             else:
-                rows.append([item])
+                rows.append([(item, hint)])
                 row_width = w
 
         y = area.y()
         for index, row in enumerate(rows):
             if index:
                 y += gap
-            row_height = max(i.sizeHint().height() for i in row)
-            width = sum(i.sizeHint().width() for i in row) + gap * (len(row) - 1)
+            row_height = max(hint.height() for _item, hint in row)
+            width = sum(hint.width() for _item, hint in row) + gap * (len(row) - 1)
             x = area.x() + (max(area.width() - width, 0) if self._align_right else 0)
-            for item in row:
-                hint = item.sizeHint()
+            for item, hint in row:
                 if apply:
                     item.setGeometry(QRect(QPoint(x, y + (row_height - hint.height()) // 2), hint))
                 x += hint.width() + gap

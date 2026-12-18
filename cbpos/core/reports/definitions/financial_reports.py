@@ -47,7 +47,7 @@ class ProfitLossReport(BaseReport):
 
     def get_filter_definitions(self) -> list[dict[str, Any]]:
         """Date range filter only."""
-        return [{"name": "date_range", "label": "Date Range", "type": "date_range"}]
+        return [{"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"}]
 
     def get_render_hints(self) -> dict[str, Any]:
         """Declare column types: Revenue, Cost (COGS), SSCL Expense and Gross Profit are money."""
@@ -172,7 +172,7 @@ class TaxLiabilityReport(BaseReport):
 
     def get_filter_definitions(self) -> list[dict[str, Any]]:
         """Date range filter only."""
-        return [{"name": "date_range", "label": "Date Range", "type": "date_range"}]
+        return [{"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"}]
 
     def get_render_hints(self) -> dict[str, Any]:
         """Declare money columns and bold the summary rows."""
@@ -436,15 +436,15 @@ class TaxFilingSummaryReport(BaseReport):
         return [
             {
                 "name": "period",
-                "label": "Period",
+                "label": _t("reports.filter_period"),
                 "type": "combo",
                 "options": [
-                    {"id": "month", "label": "Monthly"},
-                    {"id": "quarter", "label": "Quarterly"},
-                    {"id": "custom", "label": "Custom Date Range"},
+                    {"id": "month", "label": _t("reports.period_monthly")},
+                    {"id": "quarter", "label": _t("reports.period_quarterly")},
+                    {"id": "custom", "label": _t("reports.period_custom")},
                 ],
             },
-            {"name": "date_range", "label": "Date Range", "type": "date_range"},
+            {"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"},
         ]
 
     def get_render_hints(self) -> dict[str, Any]:
@@ -456,7 +456,8 @@ class TaxFilingSummaryReport(BaseReport):
                     "Description": TEXT,
                     "Amount": MONEY,
                 }
-            )
+            ),
+            "total_columns": [],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:

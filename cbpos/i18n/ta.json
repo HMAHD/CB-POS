@@ -1908,7 +1908,26 @@
     "summary_resolved_claims": "தீர்க்கப்பட்ட கோரிக்கைகள்",
     "summary_claim_rate": "ஒட்டுமொத்த கோரிக்கை விகிதம்",
     "summary_repair_costs": "மொத்த பழுதுபார்ப்பு செலவு",
-    "summary_supplier_recovery": "சப்ளையர் மீட்பு"
+    "summary_supplier_recovery": "சப்ளையர் மீட்பு",
+    "filter_cashier": "காசாளர்",
+    "filter_all_cashiers": "எல்லா காசாளர்களும்",
+    "days_ahead": "{days} நாட்கள்",
+    "month_1": "ஜனவரி",
+    "month_2": "பிப்ரவரி",
+    "month_3": "மார்ச்",
+    "month_4": "ஏப்ரல்",
+    "month_5": "மே",
+    "month_6": "ஜூன்",
+    "month_7": "ஜூலை",
+    "month_8": "ஆகஸ்ட்",
+    "month_9": "செப்டம்பர்",
+    "month_10": "அக்டோபர்",
+    "month_11": "நவம்பர்",
+    "month_12": "டிசம்பர்",
+    "quarter_1": "Q1 (ஜன - மார்)",
+    "quarter_2": "Q2 (ஏப் - ஜூன்)",
+    "quarter_3": "Q3 (ஜூலை - செப்)",
+    "quarter_4": "Q4 (அக் - டிச)"
   },
   "settings": {
     "unsaved_title": "சேமிக்காத மாற்றங்கள்",
@@ -2787,7 +2806,8 @@
     "print_sent": "{name} பிரிண்டருக்கு அனுப்பியாச்சு.",
     "print_failed": "அறிக்கையை பிரிண்ட் பண்ண முடியல. பிரிண்டரை செக் பண்ணிட்டு திரும்ப முயற்சி பண்ணுங்க.\n\n{error}",
     "print_title": "CB POS - {name}",
-    "generated_on": "உருவாக்கப்பட்ட தேதி:"
+    "generated_on": "உருவாக்கப்பட்ட தேதி:",
+    "totals_label": "மொத்தம்"
   },
   "manager_override": {
     "title": "மேலாளர் அங்கீகாரம்",

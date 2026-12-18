@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -6,7 +7,21 @@ from cbpos.core.database import get_db_session
 from cbpos.core.models import Category, Product
 from cbpos.core.reports.base_report import CATEGORY_INVENTORY, MONEY, QTY, TEXT, BaseReport, report_columns
 from cbpos.core.services.product_service import ProductService
+from cbpos.core.utils.money import round_money, round_quantity
 from cbpos.i18n import _t
+
+
+def _sum_decimal_column(df: pd.DataFrame, column: str) -> Decimal:
+    """Sum numeric cells in a DataFrame column using Decimal precision."""
+    if column not in df.columns:
+        return Decimal("0.00")
+    total = Decimal("0.00")
+    for val in df[column]:
+        if isinstance(val, Decimal):
+            total += val
+        elif val is not None and not pd.isna(val):
+            total += Decimal(str(val))
+    return round_money(total)
 
 
 class InventoryValuationReport(BaseReport):
@@ -43,9 +58,9 @@ class InventoryValuationReport(BaseReport):
         return [
             {
                 "name": "category_id",
-                "label": "Category",
+                "label": _t("reports.filter_category"),
                 "type": "combo",
-                "options": [{"id": None, "label": "All Categories"}, *cat_options],
+                "options": [{"id": None, "label": _t("reports.all_categories")}, *cat_options],
             }
         ]
 
@@ -63,7 +78,8 @@ class InventoryValuationReport(BaseReport):
                     "Total Cost Value": MONEY,
                     "Total Retail Value": MONEY,
                 }
-            )
+            ),
+            "total_columns": ["Qty", "Total Cost Value", "Total Retail Value"],
         }
 
     def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -99,13 +115,8 @@ class InventoryValuationReport(BaseReport):
             ]
 
         total_items = len(df)
-        cost_value = 0.0
-        if "Total Cost Value" in df.columns:
-            cost_value = float(pd.to_numeric(df["Total Cost Value"], errors="coerce").fillna(0.0).sum())
-
-        retail_value = 0.0
-        if "Total Retail Value" in df.columns:
-            retail_value = float(pd.to_numeric(df["Total Retail Value"], errors="coerce").fillna(0.0).sum())
+        cost_value = _sum_decimal_column(df, "Total Cost Value")
+        retail_value = _sum_decimal_column(df, "Total Retail Value")
 
         return [
             {
@@ -149,19 +160,22 @@ class InventoryValuationReport(BaseReport):
 
             data = []
             for p in products:
-                total_cost = (p.stock_qty or 0) * (p.cost or 0)
-                total_retail = (p.stock_qty or 0) * (p.price or 0)
+                qty = Decimal(str(p.stock_qty or 0))
+                cost = Decimal(str(p.cost or 0))
+                price = Decimal(str(p.price or 0))
+                total_cost = round_money(qty * cost)
+                total_retail = round_money(qty * price)
 
                 data.append(
                     {
                         "Barcode": p.barcode,
                         "Name": p.name_en,
-                        "Category": p.category.name if p.category else "Uncategorized",
-                        "Qty": float(p.stock_qty or 0),
-                        "Cost": float(p.cost or 0),
-                        "Retail Price": float(p.price or 0),
-                        "Total Cost Value": float(total_cost),
-                        "Total Retail Value": float(total_retail),
+                        "Category": p.category.name if p.category else _t("reports.uncategorized"),
+                        "Qty": round_quantity(qty),
+                        "Cost": round_money(cost),
+                        "Retail Price": round_money(price),
+                        "Total Cost Value": total_cost,
+                        "Total Retail Value": total_retail,
                     }
                 )
 
@@ -208,7 +222,8 @@ class LowStockReport(BaseReport):
                     "Reorder Point": QTY,
                     "Preferred Qty": QTY,
                 }
-            )
+            ),
+            "total_columns": ["Current Stock"],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -231,9 +246,9 @@ class LowStockReport(BaseReport):
                     {
                         "Name": p.name_en,
                         "Supplier": supplier_name,
-                        "Current Stock": float(p.stock_qty or 0),
-                        "Reorder Point": float(p.reorder_point or 0),
-                        "Preferred Qty": float(p.preferred_qty or 0),
+                        "Current Stock": round_quantity(p.stock_qty or 0),
+                        "Reorder Point": round_quantity(p.reorder_point or 0),
+                        "Preferred Qty": round_quantity(p.preferred_qty or 0),
                     }
                 )
 

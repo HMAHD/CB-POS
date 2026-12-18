@@ -1908,7 +1908,26 @@
     "summary_resolved_claims": "විසඳූ හිමිකම්",
     "summary_claim_rate": "සමස්ත හිමිකම් අනුපාතය",
     "summary_repair_costs": "මුළු අලුත්වැඩියා වියදම",
-    "summary_supplier_recovery": "සැපයුම්කරුගෙන් අයවීම"
+    "summary_supplier_recovery": "සැපයුම්කරුගෙන් අයවීම",
+    "filter_cashier": "කැෂියර්",
+    "filter_all_cashiers": "සියලුම කැෂියර්වරු",
+    "days_ahead": "දින {days}",
+    "month_1": "ජනවාරි",
+    "month_2": "පෙබරවාරි",
+    "month_3": "මාර්තු",
+    "month_4": "අප්‍රේල්",
+    "month_5": "මැයි",
+    "month_6": "ජූනි",
+    "month_7": "ජූලි",
+    "month_8": "අගෝස්තු",
+    "month_9": "සැප්තැම්බර්",
+    "month_10": "ඔක්තෝබර්",
+    "month_11": "නොවැම්බර්",
+    "month_12": "දෙසැම්බර්",
+    "quarter_1": "කාර්තුව 1 (ජන - මාර්)",
+    "quarter_2": "කාර්තුව 2 (අප්‍රේ - ජූනි)",
+    "quarter_3": "කාර්තුව 3 (ජූලි - සැප්)",
+    "quarter_4": "කාර්තුව 4 (ඔක් - දෙසැ)"
   },
   "settings": {
     "unsaved_title": "සුරකින්නෙ නැති වෙනස්කම්",
@@ -2787,7 +2806,8 @@
     "print_sent": "{name} ප්‍රින්ටරයට යැව්වා.",
     "print_failed": "වාර්තාව ප්‍රින්ට් කරන්න බැරි උනා. ප්‍රින්ටරය බලලා ආයෙත් උත්සාහ කරන්න.\n\n{error}",
     "print_title": "CB POS - {name}",
-    "generated_on": "ජනනය කළ දිනය:"
+    "generated_on": "ජනනය කළ දිනය:",
+    "totals_label": "මුළු එකතුව"
   },
   "manager_override": {
     "title": "කළමනාකරු අනුමැතිය",

@@ -1945,7 +1945,26 @@
     "summary_resolved_claims": "Resolved Claims",
     "summary_claim_rate": "Overall Claim Rate",
     "summary_repair_costs": "Total Repair Costs",
-    "summary_supplier_recovery": "Supplier Recovery"
+    "summary_supplier_recovery": "Supplier Recovery",
+    "filter_cashier": "Cashier",
+    "filter_all_cashiers": "All Cashiers",
+    "days_ahead": "{days} Days",
+    "month_1": "January",
+    "month_2": "February",
+    "month_3": "March",
+    "month_4": "April",
+    "month_5": "May",
+    "month_6": "June",
+    "month_7": "July",
+    "month_8": "August",
+    "month_9": "September",
+    "month_10": "October",
+    "month_11": "November",
+    "month_12": "December",
+    "quarter_1": "Q1 (Jan - Mar)",
+    "quarter_2": "Q2 (Apr - Jun)",
+    "quarter_3": "Q3 (Jul - Sep)",
+    "quarter_4": "Q4 (Oct - Dec)"
   },
   "settings": {
     "unsaved_title": "Unsaved Changes",
@@ -2824,7 +2843,8 @@
     "print_sent": "{name} sent to the printer.",
     "print_failed": "Couldn't print the report. Check the printer and try again.\n\n{error}",
     "print_title": "CB POS - {name}",
-    "generated_on": "Generated on:"
+    "generated_on": "Generated on:",
+    "totals_label": "Total"
   },
   "manager_override": {
     "title": "Manager Override",

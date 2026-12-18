@@ -19,14 +19,8 @@ def test_no_float_on_money_in_reports():
     """
     reports_dir = Path(__file__).resolve().parents[2] / "cbpos" / "core" / "reports"
 
-    # Allowlist of legacy files pending remediation in their respective batches.
-    # financial_reports.py is remediated in Batch 6.3 (#798) and must have NO float() calls.
-    ALLOWED_LEGACY_FILES = {
-        "definitions/audit_reports.py",
-        "definitions/credit_report.py",
-        "definitions/inventory_reports.py",
-        "definitions/shift_variance_report.py",
-    }
+    # All legacy report files have been converted to Decimal precision (#798, #975).
+    ALLOWED_LEGACY_FILES: set[str] = set()
 
     violations = []
     scanned_files = 0

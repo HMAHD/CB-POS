@@ -25,7 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 15 (`#973`) · Branch: `feat/pu-b15-dashboard-date-filter` · `main`: `36a2ab95` · Last session: 2026-12-18
+- Phase: U · Batch: Stage 4 Batch 16 (`#975`) · Branch: `feat/pu-b16-reports-hardening` · `main`: `148c50ac` · Last session: 2026-12-18
 
 ## Issues
 
@@ -276,8 +276,8 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #970 | Payables list + ledger on shared headers/tables | Gemini | B13 (UM-4) | **done** | #1073 | merged `a6fd58f2841acf93f9dc91872fd5a38d9ed2f78b` (`CI` `50314768031` & `Documentation` `50314768319` green); verified `CLOSED`; `PageHeader` list + inline loading/error/retry, `DetailHeader` detail (`Payable` danger only `>0`, `overdue_days` summary metric, `Last Payment`), `C3` stretched ledger + `C4` neutral totals (`#PayableLedgerTotal`) |
 | #971 | Stock Control section + one PO per supplier | Gemini | B14 (UM-5) | **done** | #1074 | merged `36a2ab9558460c300cde44e59311c1f8087fa622` (`CI` `50325450324` & `Documentation` `50325450329` green); verified `CLOSED`; `StockControlView` (`Reorder` \| `Stock Count` \| `Adjustments`), `STOCK_CONTROL_TAB_PERMISSIONS` + `#858`, supplier-grouped `ReorderView` with row actions & mixed-supplier multi-PO split, `StockAdjustmentsTab` wrapping `#794`, EN/SI/TA `Stock Count` rename |
 | #972 | Management header semantic actions & `>=13px` clock | Gemini | B3 (UM-6) | **done** | #1063 | merged `0d3b962a` (`50225794080` CI green); verified `CLOSED`; ACCENT primary `POS/Sales`, neutral secondary `Logout` (danger icon only), 13px `tnum` clock (`ManagementView` & `SettingsView`); `E4` rejected |
-| #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | B15 (UM-7) | pr-open | | `feat/pu-b15-dashboard-date-filter` · `DashboardView` uses `DateRangePicker(max_date=today)`, debounced generation-guarded auto-reload via `_PeriodicWorker`, `dashboard_periodic_date_*` persistence, stacked wrapping panel titles & theme-aware bar labels |
-| #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | UM-9 | todo | | needs `#966`, `#1055`, U.0 integrity verified |
+| #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | B15 (UM-7) | **done** | #1075 | merged `148c50acb139ca47657b9f9ef700ad9583fdc4d2` (`CI` `50334562686` & `Documentation` `50334562530` green); verified `CLOSED`; `DateRangePicker(max_date=today)`, debounced generation-guarded `_PeriodicWorker`, `dashboard_periodic_date_*` persistence, stacked wrapped panel titles & theme-aware bar labels |
+| #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | B16 (UM-9) | pr-open | | `feat/pu-b16-reports-hardening` · `_WrappingNavButton` (`U0-REPORTS-001`), `#950` FlowLayout/compact filter & export layout (all 10 strict xfails removed), KPI `FlowLayout` at 1024px, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` pinned totals row & worker generation guard |
 
 ### Tracking epics
 
@@ -302,7 +302,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 | Issue | Title | Sev | Found while | Phase/Batch |
 |---|---|---|---|---|
-| #950 | Reports: Run Report wraps below filters; export labels clipped | medium | measuring the suite (2026-10-28) | U / UM-9 (superseded by the rebuild) |
+| #950 | Reports: Run Report wraps below filters; export labels clipped | medium | measuring the suite (2026-10-28) | U / UM-9 (superseded & fixed in #975) |
 | #953 | Theme callbacks never unregistered (deleted widgets called) | medium | diagnosing log noise | **done** (PR #954) |
 | #956 | 8 inline setStyleSheet calls (guardrail failing on main) | low | test restructure | **done** (PR #1064) |
 | #959 | Management screens show stale data until Refresh | medium | UI review | **done** (PR #960) |
@@ -324,6 +324,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | `purchase.search_suppliers_list_placeholder` (#963) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil supplier list search placeholder requires native merchant review |
 | `common.actions` (#1055) | `en.json`, `si.json`, `ta.json` | Draft Sinhala (`ක්‍රියා`) / Tamil (`செயல்கள்`) table header column label requires native review |
 | `management.sidebar_stock_control`, `stock_control.*`, `reorder.*` (#971) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil Stock Control tabs, Reorder actions, multi-PO confirmation/partial errors, and adjustment history labels require native merchant review |
+| `reports.filter_cashier`, `reports.filter_all_cashiers`, `reports.days_ahead`, `reports.month_1..12`, `reports.quarter_1..4`, `report_viewer.totals_label` (#975) | `en.json`, `si.json`, `ta.json` | Draft Sinhala/Tamil report filter labels, period month/quarter dropdown options, and pinned totals row label require native review |
 
 
 ## ⚠️ Verify on Windows
@@ -367,4 +368,5 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - Stage 4 Batch 12 (`#969` `SupplierPaymentDialog` on `FormDialog` & `SupplierPayableService.record_payment` API): PR [`#1072`](https://github.com/HMAHD/CB-POS/pull/1072) merged via regular merge commit `0126b231a50108f70b83cd24c9ea50c1088df5a1`; post-merge `main` `CI` [`50304626516`](https://github.com/HMAHD/CB-POS/actions/runs/50304626516) and `Documentation` [`50304627433`](https://github.com/HMAHD/CB-POS/actions/runs/50304627433) `success`; `#969` verified `CLOSED`.
 - Stage 4 Batch 13 (`#970` Payables list & ledger on `PageHeader`/`DetailHeader` with neutral totals): PR [`#1073`](https://github.com/HMAHD/CB-POS/pull/1073) merged via regular merge commit `a6fd58f2841acf93f9dc91872fd5a38d9ed2f78b`; post-merge `main` `CI` [`50314768031`](https://github.com/HMAHD/CB-POS/actions/runs/50314768031) and `Documentation` [`50314768319`](https://github.com/HMAHD/CB-POS/actions/runs/50314768319) `success`; `#970` verified `CLOSED`.
 - Stage 4 Batch 14 (`#971` Stock Control section + supplier-grouped Reorder & multi-PO split): PR [`#1074`](https://github.com/HMAHD/CB-POS/pull/1074) merged via regular merge commit `36a2ab9558460c300cde44e59311c1f8087fa622`; post-merge `main` `CI` [`50325450324`](https://github.com/HMAHD/CB-POS/actions/runs/50325450324) and `Documentation` [`50325450329`](https://github.com/HMAHD/CB-POS/actions/runs/50325450329) `success`; `#971` verified `CLOSED`.
+- Stage 4 Batch 15 (`#973` Dashboard `DateRangePicker` auto-reload via `_PeriodicWorker` + stacked wrapped panel titles + Light bar-label contrast): PR [`#1075`](https://github.com/HMAHD/CB-POS/pull/1075) merged via regular merge commit `148c50acb139ca47657b9f9ef700ad9583fdc4d2`; post-merge `main` `CI` [`50334562686`](https://github.com/HMAHD/CB-POS/actions/runs/50334562686) and `Documentation` [`50334562530`](https://github.com/HMAHD/CB-POS/actions/runs/50334562530) `success`; `#973` verified `CLOSED`.
 

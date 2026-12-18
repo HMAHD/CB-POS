@@ -7,6 +7,7 @@ from cbpos.core.constants.status import ShiftStatus
 from cbpos.core.database import get_db_session
 from cbpos.core.models import Shift, User
 from cbpos.core.reports.base_report import CATEGORY_AUDIT, DATE, MONEY, TEXT, BaseReport, report_columns
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
 
@@ -37,12 +38,12 @@ class ShiftVarianceReport(BaseReport):
             user_options = [{"id": u.id, "label": u.username} for u in users]
 
         return [
-            {"name": "date_range", "label": "Date Range", "type": "date_range"},
+            {"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"},
             {
                 "name": "user_id",
-                "label": "Cashier",
+                "label": _t("reports.filter_cashier"),
                 "type": "combo",
-                "options": [{"id": None, "label": "All Cashiers"}, *user_options],
+                "options": [{"id": None, "label": _t("reports.filter_all_cashiers")}, *user_options],
             },
         ]
 
@@ -64,6 +65,7 @@ class ShiftVarianceReport(BaseReport):
             ),
             "color_column": "Status",
             "color_map": {"Short": "danger", "Over": "warning", "Balanced": "success"},
+            "total_columns": ["Expected", "Actual", "Variance"],
         }
 
     def generate(self, filters: dict[str, Any] = None) -> pd.DataFrame:
@@ -94,9 +96,9 @@ class ShiftVarianceReport(BaseReport):
 
             data = []
             for s in shifts:
-                expected = s.expected_cash or 0
-                actual = s.actual_cash or 0
-                variance = actual - expected
+                expected = round_money(s.expected_cash or 0)
+                actual = round_money(s.actual_cash or 0)
+                variance = round_money(actual - expected)
 
                 if variance < 0:
                     status = "Short"
@@ -110,9 +112,9 @@ class ShiftVarianceReport(BaseReport):
                         "Date": s.start_time.strftime("%Y-%m-%d") if s.start_time else "",
                         "Cashier": s.user.username,
                         "Terminal": s.terminal_id or "",
-                        "Expected": float(expected),
-                        "Actual": float(actual),
-                        "Variance": float(variance),
+                        "Expected": expected,
+                        "Actual": actual,
+                        "Variance": variance,
                         "Status": status,
                         "Reason": s.reason_category or "",
                         "Notes": s.notes or "",
@@ -121,6 +123,6 @@ class ShiftVarianceReport(BaseReport):
 
             df = pd.DataFrame(data)
             if not df.empty:
-                df = df.reindex(df["Variance"].abs().sort_values(ascending=False).index).reset_index(drop=True)
+                df = df.reindex(df["Variance"].apply(abs).sort_values(ascending=False).index).reset_index(drop=True)
 
             return df

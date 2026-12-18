@@ -33,7 +33,7 @@ class CashFlowReport(BaseReport):
 
     def get_filter_definitions(self) -> list[dict[str, Any]]:
         """Date range filter only."""
-        return [{"name": "date_range", "label": "Date Range", "type": "date_range"}]
+        return [{"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"}]
 
     def get_render_hints(self) -> dict[str, Any]:
         """Color inflow/outflow rows and bold the Net Cash Flow total row."""

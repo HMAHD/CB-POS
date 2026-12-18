@@ -41,7 +41,8 @@ class OverdueCustomersReport(BaseReport):
                     "Days Overdue": INT,
                     "Last Payment": DATE,
                 }
-            )
+            ),
+            "total_columns": ["Outstanding", "Credit Limit"],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:

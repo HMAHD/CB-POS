@@ -4,7 +4,10 @@ import calendar
 from datetime import date
 from typing import Any
 
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from cbpos.i18n import _t
+from cbpos.ui.widgets.flow_layout import FlowLayout
 
 
 class FilterWidget(QWidget):
@@ -13,12 +16,23 @@ class FilterWidget(QWidget):
     """
 
     def __init__(self):
-        """Initialize the widget with an empty horizontal filter layout."""
+        """Initialize the widget with a wrapping flow layout for filters."""
         super().__init__()
         self.setObjectName("ReportFilterWidget")
-        self.layout = QHBoxLayout(self)
+        self.layout = FlowLayout(self, spacing=10)
         self.layout.setContentsMargins(0, 0, 0, 0)
+        sp = self.sizePolicy()
+        sp.setHeightForWidth(True)
+        self.setSizePolicy(sp)
         self.inputs = {}
+
+    def hasHeightForWidth(self) -> bool:
+        """Height adapts as filters wrap onto multiple rows."""
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        """Compute wrapped filter height for the given width."""
+        return self.layout.heightForWidth(width)
 
     def clear_filters(self):
         """Removes all current filter widgets."""
@@ -45,12 +59,11 @@ class FilterWidget(QWidget):
             elif f_type == "combo":
                 self._add_combo(f_name, f_label, filter_def)
 
-            # Add spacing
-            self.layout.addSpacing(10)
-
         # Initialize linked period preset if present (#796)
         if "period" in self.inputs:
             self._on_period_changed("period")
+
+        self.updateGeometry()
 
         # No trailing stretch: the filter bar puts Run Report right after
         # these filters and stretches *after* it (#611).
@@ -59,9 +72,9 @@ class FilterWidget(QWidget):
         from cbpos.ui.widgets.date_range_picker import DateRangePicker
 
         container = QWidget()
-        layout = QHBoxLayout(container)
+        layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(2)
 
         lbl = QLabel(f"{label}:")
         lbl.setObjectName("ReportFilterLabel")
@@ -77,6 +90,8 @@ class FilterWidget(QWidget):
             default_preset=default_preset,
         )
         picker.setObjectName("ReportDateRangePicker")
+        if picker.layout() is not None:
+            picker.layout().setSpacing(4)
         picker.preset_combo.setObjectName("ReportFilterCombo")
         picker.start_date_edit.setObjectName("ReportDateEdit")
         picker.end_date_edit.setObjectName("ReportDateEdit")
@@ -94,14 +109,20 @@ class FilterWidget(QWidget):
 
     def _add_combo(self, name: str, label: str, definition: dict):
         container = QWidget()
-        layout = QHBoxLayout(container)
+        layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(2)
 
         lbl = QLabel(f"{label}:")
         lbl.setObjectName("ReportFilterLabel")
+
+        controls_row = QHBoxLayout()
+        controls_row.setContentsMargins(0, 0, 0, 0)
+        controls_row.setSpacing(4)
+
         combo = QComboBox()
         combo.setObjectName("ReportFilterCombo")
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
 
         options = definition.get("options", [])
         for opt in options:
@@ -110,53 +131,37 @@ class FilterWidget(QWidget):
             else:
                 combo.addItem(str(opt), opt)
 
+        controls_row.addWidget(combo)
         layout.addWidget(lbl)
-        layout.addWidget(combo)
+        layout.addLayout(controls_row)
 
         if name == "period":
             month_combo = QComboBox()
             month_combo.setObjectName("ReportMonthCombo")
-            month_names = [
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-            ]
+            month_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             for m in range(1, 13):
-                month_combo.addItem(month_names[m - 1], m)
+                month_combo.addItem(_t(f"reports.month_{m}"), m)
             month_combo.setCurrentIndex(date.today().month - 1)
 
             quarter_combo = QComboBox()
             quarter_combo.setObjectName("ReportQuarterCombo")
-            quarters = [
-                (1, "Q1 (Jan - Mar)"),
-                (2, "Q2 (Apr - Jun)"),
-                (3, "Q3 (Jul - Sep)"),
-                (4, "Q4 (Oct - Dec)"),
-            ]
-            for q_id, q_label in quarters:
-                quarter_combo.addItem(q_label, q_id)
+            quarter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            for q_id in range(1, 5):
+                quarter_combo.addItem(_t(f"reports.quarter_{q_id}"), q_id)
             cur_quarter = (date.today().month - 1) // 3 + 1
             quarter_combo.setCurrentIndex(cur_quarter - 1)
 
             year_combo = QComboBox()
             year_combo.setObjectName("ReportYearCombo")
+            year_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             cur_year = date.today().year
             for y in range(cur_year - 5, cur_year + 2):
                 year_combo.addItem(str(y), y)
             year_combo.setCurrentIndex(year_combo.findData(cur_year))
 
-            layout.addWidget(month_combo)
-            layout.addWidget(quarter_combo)
-            layout.addWidget(year_combo)
+            controls_row.addWidget(month_combo)
+            controls_row.addWidget(quarter_combo)
+            controls_row.addWidget(year_combo)
 
             self.inputs[name] = {
                 "type": "combo",

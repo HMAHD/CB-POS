@@ -3866,16 +3866,27 @@ QPushButton#ReportFavoriteBtn:hover {
 
 #ReportFilterLabel {
     color: {{TEXT_SECONDARY}};
-    font-size: 13px;
+    font-size: 11px;
+    font-weight: bold;
     background: transparent;
 }
 
 #ReportDateEdit {
-    min-width: 120px;
+    min-width: 0px;
+    padding: 4px 18px 4px 6px;
+    font-size: 13px;
+    min-height: 28px;
+}
+
+#ReportDateEdit::drop-down {
+    width: 18px;
 }
 
 #ReportFilterCombo {
-    min-width: 130px;
+    min-width: 0px;
+    padding: 4px 20px 4px 8px;
+    font-size: 13px;
+    min-height: 28px;
 }
 
 #RunReportBtn {
@@ -3885,8 +3896,9 @@ QPushButton#ReportFavoriteBtn:hover {
     font-size: 13px;
     border: none;
     border-radius: 6px;
-    padding: 8px 28px;
-    min-width: 130px;
+    padding: 7px 20px;
+    min-width: 0px;
+    min-height: 28px;
 }
 
 #RunReportBtn:hover {
@@ -3915,6 +3927,20 @@ QPushButton#ReportFavoriteBtn:hover {
 }
 
 #ReportDataView::item {
+    padding: 6px 12px;
+    min-height: 18px;
+}
+
+#ReportTotalsView {
+    background-color: {{SURFACE_2}};
+    color: {{TEXT}};
+    border: none;
+    border-top: 1px solid {{BORDER_STRONG}};
+    gridline-color: {{BORDER}};
+    font-size: 13px;
+}
+
+#ReportTotalsView::item {
     padding: 6px 12px;
     min-height: 18px;
 }

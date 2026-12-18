@@ -6,6 +6,7 @@ from sqlalchemy import select
 from cbpos.core.database import Database
 from cbpos.core.models import Customer
 from cbpos.core.reports.base_report import CATEGORY_FINANCIAL, MONEY, TEXT, BaseReport, report_columns
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
 
@@ -42,7 +43,8 @@ class CustomerCreditReport(BaseReport):
                     "Outstanding": MONEY,
                     "Available": MONEY,
                 }
-            )
+            ),
+            "total_columns": ["Credit Limit", "Outstanding", "Available"],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -67,13 +69,15 @@ class CustomerCreditReport(BaseReport):
 
             data = []
             for row in results:
-                available = float(row.credit_limit or 0) - float(row.current_debt or 0)
+                credit_limit = round_money(row.credit_limit or 0)
+                outstanding = round_money(row.current_debt or 0)
+                available = round_money(credit_limit - outstanding)
                 data.append(
                     {
                         "Customer": row.name,
                         "Phone": row.phone or "",
-                        "Credit Limit": float(row.credit_limit or 0),
-                        "Outstanding": float(row.current_debt or 0),
+                        "Credit Limit": credit_limit,
+                        "Outstanding": outstanding,
                         "Available": available,
                     }
                 )

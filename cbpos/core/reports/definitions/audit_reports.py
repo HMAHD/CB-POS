@@ -6,6 +6,7 @@ from sqlalchemy import func
 from cbpos.core.database import get_db_session
 from cbpos.core.models import CashMovement, Product, StockMovement, User
 from cbpos.core.reports.base_report import CATEGORY_AUDIT, DATE, MONEY, QTY, TEXT, BaseReport, report_columns
+from cbpos.core.utils.money import round_quantity
 from cbpos.i18n import _t
 
 
@@ -29,7 +30,7 @@ class StockMovementReport(BaseReport):
 
     def get_filter_definitions(self) -> list[dict[str, Any]]:
         """Date range filter only."""
-        return [{"name": "date_range", "label": "Date Range", "type": "date_range"}]
+        return [{"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"}]
 
     def get_render_hints(self) -> dict[str, Any]:
         """Declare column types so quantity changes and balances right-align."""
@@ -44,7 +45,8 @@ class StockMovementReport(BaseReport):
                     "Balance": QTY,
                     "Reference": TEXT,
                 }
-            )
+            ),
+            "total_columns": ["Qty Change"],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -75,8 +77,8 @@ class StockMovementReport(BaseReport):
                         "User": m.user.username,
                         "Product": m.product.name_en,
                         "Type": m.type,
-                        "Qty Change": float(m.qty_change),
-                        "Balance": float(m.balance_after),
+                        "Qty Change": round_quantity(m.qty_change or 0),
+                        "Balance": round_quantity(m.balance_after or 0),
                         "Reference": (f"Doc #{m.document_id}" if m.document_id else "N/A"),
                     }
                 )
@@ -104,7 +106,7 @@ class CashMovementAuditReport(BaseReport):
 
     def get_filter_definitions(self) -> list[dict[str, Any]]:
         """Date range filter only."""
-        return [{"name": "date_range", "label": "Date Range", "type": "date_range"}]
+        return [{"name": "date_range", "label": _t("reports.filter_date_range"), "type": "date_range"}]
 
     def get_render_hints(self) -> dict[str, Any]:
         """Declare column types so amounts right-align with separators."""
@@ -117,7 +119,8 @@ class CashMovementAuditReport(BaseReport):
                     "Amount": MONEY,
                     "Reason": TEXT,
                 }
-            )
+            ),
+            "total_columns": [],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:

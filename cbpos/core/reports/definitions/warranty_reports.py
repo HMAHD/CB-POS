@@ -345,11 +345,11 @@ class ExpiringWarrantiesReport(BaseReport):
                 "label": _t("reports.filter_expiring_within"),
                 "type": "combo",
                 "options": [
-                    {"id": 7, "label": "7 Days"},
-                    {"id": 14, "label": "14 Days"},
-                    {"id": 30, "label": "30 Days"},
-                    {"id": 60, "label": "60 Days"},
-                    {"id": 90, "label": "90 Days"},
+                    {"id": 7, "label": _t("reports.days_ahead", days=7)},
+                    {"id": 14, "label": _t("reports.days_ahead", days=14)},
+                    {"id": 30, "label": _t("reports.days_ahead", days=30)},
+                    {"id": 60, "label": _t("reports.days_ahead", days=60)},
+                    {"id": 90, "label": _t("reports.days_ahead", days=90)},
                 ],
                 "default": 30,
             },
@@ -386,7 +386,8 @@ class ExpiringWarrantiesReport(BaseReport):
                     "Days Remaining": INT,
                     "Type": TEXT,
                 }
-            )
+            ),
+            "total_columns": [],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -587,7 +588,8 @@ class ClaimsRegisterReport(BaseReport):
                     "Resolution": TEXT,
                     "Days Open": INT,
                 }
-            )
+            ),
+            "total_columns": [],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -794,7 +796,8 @@ class ClaimsByProductSupplierReport(BaseReport):
                     "Claim Rate": PERCENT,
                     "Avg Turnaround Days": INT,
                 }
-            )
+            ),
+            "total_columns": ["Net Units Sold", "Total Claims", "Replacements", "Rejections"],
         }
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:

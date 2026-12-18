@@ -346,3 +346,71 @@ class SchemaMigrationService:
         except Exception as e:
             logger.error("Could not set schema_owner_host in %s: %s", db_uri, e)
             raise
+
+    @classmethod
+    def test_network_connection(
+        cls,
+        *,
+        host: str,
+        port: int,
+        dbname: str,
+        user: str,
+        password: str,
+    ) -> tuple[bool, str]:
+        """Test connectivity to a target PostgreSQL server via Database adapter."""
+        from cbpos.core.database import Database
+
+        return Database.test_connection(
+            mode="network",
+            host=host,
+            port=port,
+            dbname=dbname,
+            user=user,
+            password=password,
+        )
+
+    @classmethod
+    def inspect_schema_state(cls, db_uri: str) -> str:
+        """Return target PostgreSQL schema state: 'empty', 'ok', 'behind', or 'newer'."""
+        rev = cls.current_revision(db_uri)
+        head = cls.head_revision(db_uri)
+        known = cls.known_revisions(db_uri)
+
+        if rev is None:
+            eng = create_engine(db_uri)
+            try:
+                tables = set(inspect(eng).get_table_names()) - {"alembic_version", "sqlite_sequence"}
+            finally:
+                eng.dispose()
+            if not tables:
+                return "empty"
+
+        if rev == head:
+            return "ok"
+        if rev in known and rev != head:
+            return "behind"
+        return "newer"
+
+    @classmethod
+    def initialize_empty_network_database(cls, db_uri: str, owner_host: str) -> None:
+        """Create baseline schema, stamp Alembic head, and record Main PC hostname."""
+        from cbpos.core.services.database_setup_service import DatabaseSetupService
+
+        eng = create_engine(db_uri)
+        try:
+            Base.metadata.create_all(eng)
+        finally:
+            eng.dispose()
+        DatabaseSetupService.stamp_alembic_head(db_uri)
+        cls.set_schema_owner_host(db_uri, owner_host)
+
+    @classmethod
+    def upgrade_and_set_owner_host(
+        cls,
+        db_uri: str,
+        owner_host: str,
+        user_id: int | None = None,
+    ) -> None:
+        """Upgrade schema under PostgreSQL advisory lock and record Main PC hostname."""
+        cls.upgrade_with_lock(db_uri, user_id=user_id)
+        cls.set_schema_owner_host(db_uri, owner_host)

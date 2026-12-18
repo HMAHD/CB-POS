@@ -4,6 +4,7 @@ import logging
 import re
 import socket
 
+from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
@@ -25,10 +26,10 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy.engine import URL
 
 from cbpos.config import Config
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.dialogs.guide_dialog import GuideDialog
@@ -37,8 +38,23 @@ from cbpos.ui.resources.status_colors import DANGER, NEUTRAL, SUCCESS, WARNING, 
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.views.settings_pages.base import SettingsPage
 from cbpos.ui.widgets.help_icon_button import HelpIconButton
+from cbpos.ui.workers import (
+    NetworkConnectionTestWorker,
+    NetworkInitEmptyWorker,
+    NetworkMigrationWorker,
+    NetworkSchemaInspectionResult,
+    NetworkUpgradeSchemaWorker,
+    SyncTestWorker,
+    _build_pg_url,
+    start_background_job,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _mark_destroyed(flag: list[bool]) -> None:
+    """Record QObject destruction without holding a strong reference to the page."""
+    flag[0] = True
 
 
 class NetworkPage(SettingsPage):
@@ -49,7 +65,18 @@ class NetworkPage(SettingsPage):
         self.connection_tested = False
         self._network_schema_owner = False
         self._current_pg_url = None
+        self._network_secret = ""
+        self._network_busy = False
+        self._sync_test_busy = False
+        self._network_progress: QProgressDialog | None = None
+        self._destroyed_flag = [False]
         super().__init__()
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
+
+    @property
+    def _is_destroyed(self) -> bool:
+        """Whether the page's underlying QObject has emitted ``destroyed``."""
+        return self._destroyed_flag[0]
 
     def init_ui(self):
         """Build the Mode, Server Configuration, Migration and LAN Sync tabs."""
@@ -881,8 +908,48 @@ class NetworkPage(SettingsPage):
             "password": self.input_password.text(),
         }
 
-    def _test_connection(self):
-        from cbpos.core.database import Database
+    def _set_network_busy(self, busy: bool) -> None:
+        """Guard network setup buttons so only one PostgreSQL operation runs at a time."""
+        self._network_busy = busy
+        self.btn_test.setEnabled(not busy)
+        if busy:
+            self.btn_migrate.setEnabled(False)
+            self.btn_copy_data.setEnabled(False)
+            self.btn_start_empty.setEnabled(False)
+            self.btn_make_main_update.setEnabled(False)
+            self.btn_switch.setEnabled(False)
+            return
+
+        self.btn_migrate.setEnabled(self.connection_tested)
+        for btn in (self.btn_copy_data, self.btn_start_empty, self.btn_make_main_update):
+            if not btn.isHidden():
+                btn.setEnabled(True)
+        self.btn_switch.setEnabled(True)
+
+    def _show_network_progress(self, title: str, label: str) -> None:
+        """Show an indeterminate modal progress dialog without blocking Qt event delivery."""
+        self._close_network_progress()
+        progress = QProgressDialog(label, None, 0, 0, self)
+        progress.setWindowTitle(title)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setValue(0)
+        progress.show()
+        self._network_progress = progress
+
+    def _close_network_progress(self) -> None:
+        """Close the active network progress dialog if present."""
+        if self._network_progress is None or sip.isdeleted(self._network_progress):
+            self._network_progress = None
+            return
+        self._network_progress.close()
+        self._network_progress.deleteLater()
+        self._network_progress = None
+
+    def _test_connection(self, _checked: bool = False) -> None:
+        """Validate PostgreSQL fields and test connectivity off the Qt UI thread."""
+        if self._network_busy:
+            return
 
         cfg = self._get_network_config()
         if not all([cfg["host"], cfg["dbname"], cfg["user"]]):
@@ -893,25 +960,33 @@ class NetworkPage(SettingsPage):
             )
             return
 
+        self._network_secret = cfg["password"]
         self.lbl_test_status.setText(_t("settings.network.testing"))
-        self.btn_test.setEnabled(False)
-        QApplication.processEvents()
+        self._set_network_busy(True)
 
-        success, message = Database.test_connection(
-            mode="network",
-            host=cfg["host"],
-            port=cfg["port"],
-            dbname=cfg["dbname"],
-            user=cfg["user"],
-            password=cfg["password"],
-        )
-        self.btn_test.setEnabled(True)
+        worker = NetworkConnectionTestWorker(cfg, sslmode=self.cmb_sslmode.currentText())
+        worker.finished_result.connect(self._on_connection_test_finished)
+        start_background_job(worker)
+
+    def _on_connection_test_finished(
+        self,
+        success: bool,
+        message: str,
+        pg_url: str,
+        inspection: object,
+    ) -> None:
+        """Apply PostgreSQL connection test and schema inspection outcome on UI thread."""
+        if self._is_destroyed:
+            return
+        self._set_network_busy(False)
 
         if success:
             self.connection_tested = True
+            self._current_pg_url = pg_url
             self.lbl_test_status.setText(_t("settings.network.connected"))
             self.btn_migrate.setEnabled(True)
-            self._on_connection_success(cfg)
+            if isinstance(inspection, NetworkSchemaInspectionResult):
+                self._apply_schema_state(inspection)
             QMessageBox.information(
                 self,
                 _t("settings.network.connection_test_title"),
@@ -919,6 +994,7 @@ class NetworkPage(SettingsPage):
             )
         else:
             self.connection_tested = False
+            self._current_pg_url = None
             self.lbl_test_status.setText(_t("settings.network.failed"))
             self.btn_migrate.setEnabled(False)
             self.database_card.setEnabled(False)
@@ -929,66 +1005,29 @@ class NetworkPage(SettingsPage):
                 message,
             )
 
-    def _on_connection_success(self, cfg: dict):
-        """Construct PostgreSQL URL and inspect server schema state."""
-        sslmode = self.cmb_sslmode.currentText()
-        query = {"sslmode": sslmode} if sslmode and sslmode != "disable" else {}
-        url_obj = URL.create(
-            drivername="postgresql+psycopg2",
-            username=cfg["user"],
-            password=cfg["password"],
-            host=cfg["host"],
-            port=cfg["port"],
-            database=cfg["dbname"],
-            query=query,
-        )
-        self._current_pg_url = str(url_obj)
-        self._inspect_and_update_database_step(self._current_pg_url)
-
-    def _inspect_and_update_database_step(self, pg_url: str):
-        """Inspect PostgreSQL database state and update Step 2 and Step 3 cards."""
-        from cbpos.core.services.schema_migration_service import SchemaMigrationService
-
-        try:
-            rev = SchemaMigrationService.current_revision(pg_url)
-            head = SchemaMigrationService.head_revision(pg_url)
-            known = SchemaMigrationService.known_revisions(pg_url)
-        except Exception as e:
+    def _apply_schema_state(self, inspection: NetworkSchemaInspectionResult) -> None:
+        """Update Step 2 and Step 3 cards from detached schema inspection result."""
+        if inspection.status == "error":
             self.database_card.setEnabled(False)
             self.confirm_card.setEnabled(False)
-            self.lbl_db_state_desc.setText(f"Error checking database schema: {e}")
+            self.lbl_db_state_desc.setText(f"Error checking database schema: {inspection.error_message}")
             return
 
         self.database_card.setEnabled(True)
-
-        if rev is None:
-            # Check if tables exist
-            from sqlalchemy import create_engine, inspect
-
-            eng = create_engine(pg_url)
-            try:
-                tables = set(inspect(eng).get_table_names()) - {"alembic_version", "sqlite_sequence"}
-            finally:
-                eng.dispose()
-
-            if not tables:
-                tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-                # State: empty
-                self.lbl_db_state_icon.setPixmap(
-                    Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24)
-                )
-                self.lbl_db_state_desc.setText(_t("network_setup.state_empty"))
-                self.btn_copy_data.setVisible(True)
-                self.btn_copy_data.setEnabled(True)
-                self.btn_start_empty.setVisible(True)
-                self.btn_start_empty.setEnabled(True)
-                self.btn_make_main_update.setVisible(False)
-                self.confirm_card.setEnabled(False)
-                return
-
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-        if rev == head:
-            # State: up to date
+
+        if inspection.status == "empty":
+            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24))
+            self.lbl_db_state_desc.setText(_t("network_setup.state_empty"))
+            self.btn_copy_data.setVisible(True)
+            self.btn_copy_data.setEnabled(not self._network_busy)
+            self.btn_start_empty.setVisible(True)
+            self.btn_start_empty.setEnabled(not self._network_busy)
+            self.btn_make_main_update.setVisible(False)
+            self.confirm_card.setEnabled(False)
+            return
+
+        if inspection.status == "ok":
             self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.check-circle", tokens["SUCCESS"]).pixmap(24, 24))
             self.lbl_db_state_desc.setText(_t("network_setup.state_ok"))
             self.btn_copy_data.setVisible(False)
@@ -998,18 +1037,16 @@ class NetworkPage(SettingsPage):
             self._update_confirm_summary()
             return
 
-        if rev in known and rev != head:
-            # State: behind head
+        if inspection.status == "behind":
             self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24))
             self.lbl_db_state_desc.setText(_t("network_setup.state_behind"))
             self.btn_copy_data.setVisible(False)
             self.btn_start_empty.setVisible(False)
             self.btn_make_main_update.setVisible(True)
-            self.btn_make_main_update.setEnabled(True)
+            self.btn_make_main_update.setEnabled(not self._network_busy)
             self.confirm_card.setEnabled(False)
             return
 
-        # State: newer than this application
         self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", tokens["DANGER"]).pixmap(24, 24))
         self.lbl_db_state_desc.setText(_t("network_setup.state_newer"))
         self.btn_copy_data.setVisible(False)
@@ -1017,30 +1054,39 @@ class NetworkPage(SettingsPage):
         self.btn_make_main_update.setVisible(False)
         self.confirm_card.setEnabled(False)
 
-    def _on_copy_data_clicked(self):
-        """Execute migration of SQLite data to PostgreSQL and update Step 2."""
-        self._migrate_data()
-        if self._current_pg_url:
-            self._inspect_and_update_database_step(self._current_pg_url)
+    def _on_copy_data_clicked(self, _checked: bool = False) -> None:
+        """Execute migration of SQLite data to PostgreSQL and refresh Step 2."""
+        self._migrate_data(refresh_schema_after=True)
 
-    def _on_start_empty_clicked(self):
-        """Initialize empty database with default admin user on PostgreSQL."""
-        import socket
+    def _on_start_empty_clicked(self, _checked: bool = False) -> None:
+        """Prompt admin PIN, then initialize empty PostgreSQL database off UI thread."""
+        if self._network_busy or not self._current_pg_url:
+            return
 
-        from sqlalchemy import create_engine
-
-        from cbpos.core.models import Base
-        from cbpos.core.services.auth_service import AuthService
-        from cbpos.core.services.database_setup_service import DatabaseSetupService
-        from cbpos.core.services.schema_migration_service import SchemaMigrationService
         from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
 
         pin_dialog = AdminPinDialog(parent=self)
         if not pin_dialog.exec():
             return
         pin = pin_dialog.pin()
-        user, role = AuthService.authenticate_pin(pin)
-        if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+
+        self._set_network_busy(True)
+        worker = NetworkInitEmptyWorker(
+            self._current_pg_url,
+            pin,
+            socket.gethostname(),
+            secret=self._network_secret,
+        )
+        worker.finished_result.connect(self._on_init_empty_finished)
+        start_background_job(worker)
+
+    def _on_init_empty_finished(self, outcome: str, error_message: str, inspection: object) -> None:
+        """Handle completion of background empty-database initialization."""
+        if self._is_destroyed:
+            return
+        self._set_network_busy(False)
+
+        if outcome == "auth_failed":
             QMessageBox.warning(
                 self,
                 _t("common.error"),
@@ -1048,36 +1094,48 @@ class NetworkPage(SettingsPage):
             )
             return
 
-        try:
-            eng = create_engine(self._current_pg_url)
-            Base.metadata.create_all(eng)
-            eng.dispose()
-            DatabaseSetupService.stamp_alembic_head(self._current_pg_url)
+        if outcome == "ok":
             self._network_schema_owner = True
-            SchemaMigrationService.set_schema_owner_host(self._current_pg_url, socket.gethostname())
             QMessageBox.information(
                 self,
                 _t("network_setup.step_database"),
                 _t("network_setup.database_ready"),
             )
-            self._inspect_and_update_database_step(self._current_pg_url)
-        except Exception as e:
-            QMessageBox.critical(self, _t("common.error"), str(e))
+            if isinstance(inspection, NetworkSchemaInspectionResult):
+                self._apply_schema_state(inspection)
+            return
 
-    def _on_make_main_update_clicked(self):
-        """Designate this machine as Main PC and run schema upgrade."""
-        import socket
+        QMessageBox.critical(self, _t("common.error"), error_message)
 
-        from cbpos.core.services.auth_service import AuthService
-        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+    def _on_make_main_update_clicked(self, _checked: bool = False) -> None:
+        """Prompt admin PIN, then designate Main PC and run schema upgrade off UI thread."""
+        if self._network_busy or not self._current_pg_url:
+            return
+
         from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
 
         pin_dialog = AdminPinDialog(parent=self)
         if not pin_dialog.exec():
             return
         pin = pin_dialog.pin()
-        user, role = AuthService.authenticate_pin(pin)
-        if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+
+        self._set_network_busy(True)
+        worker = NetworkUpgradeSchemaWorker(
+            self._current_pg_url,
+            pin,
+            socket.gethostname(),
+            secret=self._network_secret,
+        )
+        worker.finished_result.connect(self._on_upgrade_schema_finished)
+        start_background_job(worker)
+
+    def _on_upgrade_schema_finished(self, outcome: str, error_message: str, inspection: object) -> None:
+        """Handle completion of background locked schema upgrade."""
+        if self._is_destroyed:
+            return
+        self._set_network_busy(False)
+
+        if outcome == "auth_failed":
             QMessageBox.warning(
                 self,
                 _t("common.error"),
@@ -1085,22 +1143,22 @@ class NetworkPage(SettingsPage):
             )
             return
 
-        try:
-            SchemaMigrationService.upgrade_with_lock(self._current_pg_url, user_id=user.id)
+        if outcome == "ok":
             self._network_schema_owner = True
-            SchemaMigrationService.set_schema_owner_host(self._current_pg_url, socket.gethostname())
             QMessageBox.information(
                 self,
                 _t("network_setup.step_database"),
                 _t("network_setup.state_ok"),
             )
-            self._inspect_and_update_database_step(self._current_pg_url)
-        except Exception as e:
-            QMessageBox.critical(
-                self,
-                _t("common.error"),
-                _t("network_gate.update_failed", error=str(e)),
-            )
+            if isinstance(inspection, NetworkSchemaInspectionResult):
+                self._apply_schema_state(inspection)
+            return
+
+        QMessageBox.critical(
+            self,
+            _t("common.error"),
+            _t("network_gate.update_failed", error=error_message),
+        )
 
     def _update_confirm_summary(self):
         """Update summary text in Step 3 card."""
@@ -1132,8 +1190,10 @@ class NetworkPage(SettingsPage):
         win = self.window()
         restart_application(win)
 
-    def _migrate_data(self):
-        from cbpos.core.services.migration_service import MigrationService
+    def _migrate_data(self, _checked: bool = False, *, refresh_schema_after: bool = False) -> None:
+        """Confirm and run SQLite-to-PostgreSQL migration off the Qt UI thread."""
+        if self._network_busy:
+            return
 
         cfg = self._get_network_config()
         if not all([cfg["host"], cfg["dbname"], cfg["user"]]):
@@ -1159,50 +1219,47 @@ class NetworkPage(SettingsPage):
             return
 
         sqlite_url = Config.DB_URI
-        url_obj = URL.create(
-            drivername="postgresql+psycopg2",
-            username=cfg["user"],
-            password=cfg["password"],
-            host=cfg["host"],
-            port=cfg["port"],
-            database=cfg["dbname"],
-        )
-        postgres_url = url_obj
+        postgres_url = _build_pg_url(cfg, sslmode="")
+        inspect_pg_url = (self._current_pg_url or "") if refresh_schema_after else ""
 
-        progress = QProgressDialog(
+        self._network_secret = cfg["password"]
+        self._set_network_busy(True)
+        self._show_network_progress(
+            _t("settings.network.migration_progress_title"),
             _t("settings.network.migrating_progress"),
-            None,
-            0,
-            0,
-            self,
         )
-        progress.setWindowTitle(_t("settings.network.migration_progress_title"))
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setValue(0)
-        progress.show()
-        QApplication.processEvents()
 
-        try:
-            success, message = MigrationService.migrate_sqlite_to_postgres(sqlite_url, postgres_url)
-            progress.close()
-            if success:
-                QMessageBox.information(
-                    self,
-                    _t("settings.network.migration_success_title"),
-                    _t("settings.network.migration_success_message").format(message=message),
-                )
-            else:
-                QMessageBox.critical(
-                    self,
-                    _t("settings.network.migration_failed_title"),
-                    _t("settings.network.migration_failed_message").format(message=message),
-                )
-        except Exception as e:
-            progress.close()
-            import logging
+        worker = NetworkMigrationWorker(
+            sqlite_url,
+            postgres_url,
+            secret=cfg["password"],
+            inspect_pg_url=inspect_pg_url,
+        )
+        worker.finished_result.connect(self._on_migration_finished)
+        start_background_job(worker)
 
-            logging.getLogger(__name__).exception("Data migration failed: %s", e)
+    def _on_migration_finished(self, outcome: str, message: str, inspection: object) -> None:
+        """Close migration progress dialog and report result on the UI thread."""
+        if self._is_destroyed:
+            return
+        self._close_network_progress()
+        self._set_network_busy(False)
+
+        if outcome == "ok":
+            QMessageBox.information(
+                self,
+                _t("settings.network.migration_success_title"),
+                _t("settings.network.migration_success_message").format(message=message),
+            )
+            if isinstance(inspection, NetworkSchemaInspectionResult):
+                self._apply_schema_state(inspection)
+        elif outcome == "failed":
+            QMessageBox.critical(
+                self,
+                _t("settings.network.migration_failed_title"),
+                _t("settings.network.migration_failed_message").format(message=message),
+            )
+        else:
             QMessageBox.critical(
                 self,
                 _t("settings.network.migration_error_title"),
@@ -1356,8 +1413,11 @@ class NetworkPage(SettingsPage):
                 self.btn_copy_main_code,
             )
 
-    def _test_sync_connection(self) -> None:
+    def _test_sync_connection(self, _checked: bool = False) -> None:
         """Test the connection to the Main PC sync server."""
+        if self._sync_test_busy:
+            return
+
         address = self.input_main_pc_addr.text().strip()
         if not address:
             QMessageBox.warning(
@@ -1367,19 +1427,19 @@ class NetworkPage(SettingsPage):
             )
             return
 
+        self._sync_test_busy = True
         self.lbl_sync_test_status.setText(_t("settings.network.sync_test_testing"))
         self.btn_test_sync.setEnabled(False)
-        QApplication.processEvents()
-
-        from cbpos.ui.workers import SyncTestWorker
 
         worker = SyncTestWorker(address, self.input_sync_secret.text())
-        self._sync_test_worker = worker
         worker.finished_result.connect(self._on_sync_test_finished)
-        worker.start()
+        start_background_job(worker)
 
     def _on_sync_test_finished(self, success: bool, outcome: str, info: dict) -> None:
         """Handle outcome of the background sync server test."""
+        if self._is_destroyed:
+            return
+        self._sync_test_busy = False
         self.btn_test_sync.setEnabled(True)
         if outcome == "ok":
             version = info.get("version", "?")

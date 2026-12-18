@@ -25,7 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 6 (`#1054`, `#1055`, `#1056`) · Branch: `fix/pu-b6-sales-i18n-help-ux` · `main`: `af7b042f` · Last session: 2026-12-18
+- Phase: U · Batch: Stage 4 Batch 7 (`#1057`) · Branch: `fix/pu-b7-network-setup-workers` · `main`: `6d9a52d7` · Last session: 2026-12-18
 
 ## Issues
 
@@ -264,10 +264,10 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | B5 (U0-R2) | **done** | #1065 | merged `af7b042f` (`50239690467` CI green); verified `CLOSED`; lazy factories & auth-gated construction in `MainWindow` (~371 ms / 3 SQL local startup) |
 | #1052 | Management current-destination no-op activation (`U0-SHARED-001`) | Gemini | B5 (U0-R3) | **done** | #1065 | merged `af7b042f` (`50239690467` CI green); verified `CLOSED`; early no-op return on re-selecting active tab in `ManagementView.switch_tab` (0 SQL queries) |
 | #1053 | Documents N+1 query fan-out & duplicate init load (`U0-DOCUMENTS-001`) | Gemini | B5 (U0-R2) | **done** | #1065 | merged `af7b042f` (`50239690467` CI green); verified `CLOSED`; scalar count + `with_polymorphic` eager loading (2 SQL statements) + single first-entry load via `load_on_init=False` |
-| #1054 | Sales Delete-to-Void shortcut (`U0-SALES-002`) & wordmark (`U0-SALES-003`) | Gemini | B6 (U0-R2/R3) | pr-open | `fix/pu-b6-sales-i18n-help-ux` | empty-search `Delete` routing (`eventFilter`) + theme-aware `cover_white`/`cover_black` wordmark |
-| #1055 | Localized 1366×768 UI/i18n (`U0-INVENTORY-001`, `U0-SETTINGS-003`, `U0-WARRANTY-001`) | Gemini | B6 (U0-R2/R3) | pr-open | `fix/pu-b6-sales-i18n-help-ux` | 2-row Inventory toolbar (`search_input >= 260`), explicit SI/TA raster block height/margins in `ReceiptPreviewWidget`, `common.actions` in EN/SI/TA |
-| #1056 | Global Help & About placement (`U0-SHELL-001`) | Gemini | B6 (U0-R3) | pr-open | `fix/pu-b6-sales-i18n-help-ux` | Sales/Management/Settings header Help buttons (`&&` escaped) + authenticated `Shift+F1`, preserving Sales `F1` shortcuts |
-| #1057 | Network setup off Qt UI thread (`U0-SETTINGS-002`) | Gemini | U0-R2 | todo | | PG connect/schema/migration/PIN workers |
+| #1054 | Sales Delete-to-Void shortcut (`U0-SALES-002`) & wordmark (`U0-SALES-003`) | Gemini | B6 (U0-R2/R3) | **done** | #1066 | merged `6d9a52d7` (`50246144529` CI green); verified `CLOSED`; empty-search `Delete` routing (`eventFilter`) + theme-aware `cover_white`/`cover_black` wordmark |
+| #1055 | Localized 1366×768 UI/i18n (`U0-INVENTORY-001`, `U0-SETTINGS-003`, `U0-WARRANTY-001`) | Gemini | B6 (U0-R2/R3) | **done** | #1066 | merged `6d9a52d7` (`50246144529` CI green); verified `CLOSED`; 2-row Inventory toolbar (`search_input >= 260`), explicit SI/TA raster block height/margins in `ReceiptPreviewWidget`, `common.actions` in EN/SI/TA |
+| #1056 | Global Help & About placement (`U0-SHELL-001`) | Gemini | B6 (U0-R3) | **done** | #1066 | merged `6d9a52d7` (`50246144529` CI green); verified `CLOSED`; Sales/Management/Settings header Help buttons (`&&` escaped) + authenticated `Shift+F1`, preserving Sales `F1` shortcuts |
+| #1057 | Network setup off Qt UI thread (`U0-SETTINGS-002`) | Gemini | B7 (U0-R2) | pr-open | `fix/pu-b7-network-setup-workers` | `SchemaMigrationService` PG setup helpers + `NetworkConnectionTestWorker`/`NetworkInitEmptyWorker`/`NetworkUpgradeSchemaWorker`/`NetworkMigrationWorker` via `start_background_job`, credential redaction & `call_on_destroyed` |
 | #1058 | Sales normal & Quick Pay checkout off UI thread (`U0-SALES-001`) | Gemini | U0-R2 | todo | | immutable snapshot + autosave CAS |
 | #1059 | Purchasing tab loads, payable search & GRN commit off UI thread (`U0-PURCHASE-001`) | Gemini | U0-R2 | todo | | async GRN/payable + debounced search |
 | #967 | Purchase Orders screen + D17 Purchasing tabs | Gemini | UM-1 | todo | | needs `#963`, `#965`, `#1059` |

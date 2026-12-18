@@ -1393,6 +1393,253 @@ class SaleCheckoutWorker(QThread):
             self.finished_result.emit(SaleCheckoutResult(outcome="error", error=e))
 
 
+class PurchaseSuppliersLoadWorker(QThread):
+    """Load active suppliers for Purchasing tabs off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch active suppliers off the UI thread."""
+        from cbpos.core.services.supplier_service import SupplierService
+
+        try:
+            suppliers = SupplierService.get_all_suppliers()
+            self.finished_result.emit(self.generation, suppliers, "")
+        except Exception as e:
+            logger.exception("PurchaseSuppliersLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseProductsLoadWorker(QThread):
+    """Load active products for GRN completer off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch active products off the UI thread."""
+        from cbpos.core.services.product_service import ProductService
+
+        try:
+            products = ProductService().get_all_products()
+            self.finished_result.emit(self.generation, products, "")
+        except Exception as e:
+            logger.exception("PurchaseProductsLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseOpenOrdersLoadWorker(QThread):
+    """Load open Purchase Orders for the GRN combo off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch open purchase orders off the UI thread."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            orders = PurchaseOrderService.get_open_orders()
+            self.finished_result.emit(self.generation, orders, "")
+        except Exception as e:
+            logger.exception("PurchaseOpenOrdersLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseHistoryLoadWorker(QThread):
+    """Load filtered GRN purchase history off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        *,
+        status: Any = None,
+        supplier_id: int | None = None,
+        date_from: Any = None,
+        date_to: Any = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.status = status
+        self.supplier_id = supplier_id
+        self.date_from = date_from
+        self.date_to = date_to
+
+    def run(self) -> None:
+        """Fetch purchase history off the UI thread."""
+        from cbpos.core.services.purchase_service import PurchaseService
+
+        try:
+            purchases = PurchaseService.get_all_purchases(
+                status=self.status,
+                supplier_id=self.supplier_id,
+                date_from=self.date_from,
+                date_to=self.date_to,
+            )
+            self.finished_result.emit(self.generation, purchases, "")
+        except Exception as e:
+            logger.exception("PurchaseHistoryLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseGrnDiscrepancyWorker(QThread):
+    """Check GRN-vs-PO receipt discrepancies off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        order_id: int,
+        items_data: list[dict[str, Any]],
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.order_id = order_id
+        self.items_data = [dict(item) for item in items_data]
+
+    def run(self) -> None:
+        """Run discrepancy comparison off the UI thread."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            discrepancies = PurchaseOrderService.check_receipt_discrepancies(
+                self.order_id,
+                self.items_data,
+            )
+            self.finished_result.emit(self.generation, discrepancies, "")
+        except Exception as e:
+            logger.exception("PurchaseGrnDiscrepancyWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseGrnCommitWorker(QThread):
+    """Execute ``PurchaseService.receive_goods`` from an immutable ``GrnRequest`` (#1059)."""
+
+    finished_result = pyqtSignal(bool, object, str)
+
+    def __init__(self, request: Any, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.request = request
+
+    def run(self) -> None:
+        """Commit GRN stock receipt, AVCO, and payable in background transaction."""
+        from cbpos.core.services.purchase_service import PurchaseService
+
+        try:
+            purchase = PurchaseService.receive_goods(self.request)
+            self.finished_result.emit(True, purchase, "")
+        except Exception as e:
+            logger.exception("PurchaseGrnCommitWorker failed: %s", e)
+            self.finished_result.emit(False, None, str(e))
+
+
+class PayableDetailLoadWorker(QThread):
+    """Load supplier header summary and ledger entries off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        supplier_id: int,
+        date_from: Any = None,
+        date_to: Any = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.supplier_id = supplier_id
+        self.date_from = date_from
+        self.date_to = date_to
+
+    def run(self) -> None:
+        """Fetch supplier details, payable summary, and ledger off the UI thread."""
+        from cbpos.core.services.supplier_payable_service import SupplierPayableService
+        from cbpos.core.services.supplier_service import SupplierService
+
+        try:
+            supplier = SupplierService.get_supplier_by_id(self.supplier_id)
+            if supplier is None:
+                self.finished_result.emit(self.generation, None, "")
+                return
+            summary = SupplierPayableService.get_supplier_summary(self.supplier_id)
+            entries = SupplierPayableService.get_ledger(
+                self.supplier_id,
+                date_from=self.date_from,
+                date_to=self.date_to,
+            )
+            self.finished_result.emit(
+                self.generation,
+                {"supplier": supplier, "summary": summary, "entries": entries},
+                "",
+            )
+        except Exception as e:
+            logger.exception("PayableDetailLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PayableAdjustmentWorker(QThread):
+    """Record a supplier payable balance adjustment off the Qt UI thread (#1059)."""
+
+    finished_result = pyqtSignal(str, str)
+
+    def __init__(
+        self,
+        supplier_id: int,
+        amount: Any,
+        note: str,
+        user_id: int,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.supplier_id = supplier_id
+        self.amount = amount
+        self.note = note
+        self.user_id = user_id
+
+    def run(self) -> None:
+        """Persist supplier payable adjustment off the UI thread."""
+        from cbpos.core.services.supplier_payable_service import SupplierPayableService
+
+        try:
+            SupplierPayableService.record_adjustment(
+                supplier_id=self.supplier_id,
+                amount=self.amount,
+                note=self.note,
+                user_id=self.user_id,
+            )
+            self.finished_result.emit("ok", "")
+        except ValueError as e:
+            logger.warning("Failed to record supplier balance adjustment: %s", e)
+            self.finished_result.emit("value_error", str(e))
+        except Exception as e:
+            logger.exception("PayableAdjustmentWorker failed: %s", e)
+            self.finished_result.emit("error", str(e))
+
+
 def __getattr__(name: str):
     if name == "ReceiptWorker":
         from cbpos.infrastructure.hardware.escpos_driver import PrintWorker

@@ -1640,6 +1640,62 @@ class PayableAdjustmentWorker(QThread):
             self.finished_result.emit("error", str(e))
 
 
+class SupplierPaymentWorker(QThread):
+    """Record a supplier payable payment off the Qt UI thread (#969)."""
+
+    finished_result = pyqtSignal(str, object, str)
+
+    def __init__(
+        self,
+        supplier_id: int,
+        amount: Any,
+        payment_method: str,
+        user_id: int,
+        *,
+        reference: str | None = None,
+        note: str | None = None,
+        payment_date: Any = None,
+        approved_by: int | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.supplier_id = supplier_id
+        self.amount = amount
+        self.payment_method = payment_method
+        self.user_id = user_id
+        self.reference = reference
+        self.note = note
+        self.payment_date = payment_date
+        self.approved_by = approved_by
+
+    def run(self) -> None:
+        """Persist supplier payment off the UI thread."""
+        from cbpos.core.services.supplier_payable_service import SupplierPayableService
+
+        try:
+            payment = SupplierPayableService.record_payment(
+                supplier_id=self.supplier_id,
+                amount=self.amount,
+                payment_method=self.payment_method,
+                user_id=self.user_id,
+                reference=self.reference,
+                note=self.note,
+                payment_date=self.payment_date,
+                approved_by=self.approved_by,
+            )
+            self.finished_result.emit("ok", payment, "")
+        except PermissionError as e:
+            logger.warning("Supplier payment permission denied: %s", e)
+            self.finished_result.emit("permission_error", None, str(e))
+        except ValueError as e:
+            logger.warning("Supplier payment validation error: %s", e)
+            self.finished_result.emit("value_error", None, str(e))
+        except Exception as e:
+            logger.exception("SupplierPaymentWorker failed: %s", e)
+            self.finished_result.emit("error", None, str(e))
+
+
 class PurchaseOrdersLoadWorker(QThread):
     """Load filtered Purchase Orders off the Qt UI thread (#967)."""
 

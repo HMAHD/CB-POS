@@ -47,6 +47,7 @@ class ManagementView(QWidget):
     request_pos_view = pyqtSignal()
     convert_proforma_to_sale = pyqtSignal(dict)
     open_settings_requested = pyqtSignal(int, int)
+    about_requested = pyqtSignal()
 
     def __init__(self):
         """Build the sidebar and content stack, then show the Dashboard tab."""
@@ -168,6 +169,14 @@ class ManagementView(QWidget):
         self.lbl_header_clock.setFont(clock_font)
         header_layout.addWidget(self.lbl_header_clock, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        self.btn_header_help = QToolButton()
+        self.btn_header_help.setObjectName("ManagementHeaderHelpBtn")
+        self.btn_header_help.setProperty("class", "secondary")
+        self.btn_header_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_header_help.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_header_help.clicked.connect(self.about_requested.emit)
+        header_layout.addWidget(self.btn_header_help, 0, Qt.AlignmentFlag.AlignVCenter)
+
         self.btn_header_pos = QToolButton()
         self.btn_header_pos.setObjectName("ManagementHeaderPosBtn")
         self.btn_header_pos.setProperty("class", "primary")
@@ -235,6 +244,8 @@ class ManagementView(QWidget):
 
         # Header actions & title (#537)
         self._update_header_title()
+        self.btn_header_help.setText(_t("side_menu.help_about"))
+        self.btn_header_help.setToolTip(f"{_t('side_menu.help_about')} (Shift+F1)")
         self.btn_header_pos.setText(_t("management.sidebar_pos"))
         self.btn_header_pos.setToolTip(_t("management.sidebar_pos"))
         self.btn_header_logout.setText(_t("management.sidebar_logout"))
@@ -261,6 +272,8 @@ class ManagementView(QWidget):
     def _update_header_icons(self) -> None:
         """Refresh header icons with theme-appropriate colors (#537, #972)."""
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        if hasattr(self, "btn_header_help"):
+            self.btn_header_help.setIcon(Icons.get(Icons.INFO, tokens["TEXT_SECONDARY"]))
         self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, tokens["ON_ACCENT"]))
         self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, tokens["DANGER"]))
 

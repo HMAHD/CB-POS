@@ -93,6 +93,7 @@ class SalesView(QWidget):
 
     shift_closed = pyqtSignal()
     printer_setup_requested = pyqtSignal()  # "Set up printer" on the no-printer notice
+    about_requested = pyqtSignal()
 
     # The no-printer notice shows by itself once per app session (#623).
     _printer_notice_shown: bool = False
@@ -214,6 +215,16 @@ class SalesView(QWidget):
         # Calculator Shortcut (Ctrl+Alt+C)
         self._calc_shortcut = QShortcut(QKeySequence("Ctrl+Alt+C"), self)
         self._calc_shortcut.activated.connect(self._open_calculator)
+
+        # Global Help & About button (#1056)
+        self.btn_header_help = QToolButton()
+        self.btn_header_help.setObjectName("HeaderHelpBtn")
+        self.btn_header_help.setFixedSize(42, 42)
+        self.btn_header_help.setIconSize(QSize(20, 20))
+        self.btn_header_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_header_help.setIcon(Icons.get(Icons.INFO, ThemeService.get_icon_color()))
+        self.btn_header_help.clicked.connect(self.about_requested.emit)
+        header_layout.addWidget(self.btn_header_help)
 
         # Menu Button (Hamburger)
         self.menu_button = QToolButton()
@@ -508,6 +519,10 @@ class SalesView(QWidget):
 
         if hasattr(self, "btn_calculator"):
             self.btn_calculator.setToolTip(_t("sales.calculator_tooltip"))
+        if hasattr(self, "btn_header_help"):
+            help_label = _t("side_menu.help_about")
+            self.btn_header_help.setToolTip(f"{help_label} (Shift+F1)")
+            self.btn_header_help.setAccessibleName(help_label)
 
         # Search mode tooltips
         mode_tooltip_keys = {
@@ -592,10 +607,12 @@ class SalesView(QWidget):
         open_native_calculator()
 
     def _update_calculator_icon(self) -> None:
-        """Update calculator button icon for the active theme."""
+        """Update calculator and help button icons for the active theme."""
+        icon_color = ThemeService.get_icon_color()
         if hasattr(self, "btn_calculator"):
-            icon_color = ThemeService.get_icon_color()
             self.btn_calculator.setIcon(Icons.get("fa5s.calculator", icon_color))
+        if hasattr(self, "btn_header_help"):
+            self.btn_header_help.setIcon(Icons.get(Icons.INFO, icon_color))
 
     def update_cart_ui(self):
         """Initial cart update (delegates to update_cart_display)."""

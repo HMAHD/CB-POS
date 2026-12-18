@@ -114,6 +114,8 @@ class MainWindow(QMainWindow):
         self.sales_view.side_menu.history_clicked.connect(self.sales_view.open_sale_history)
         self.sales_view.side_menu.shift_clicked.connect(self.sales_view.open_shift_management)
         self.sales_view.side_menu.help_clicked.connect(self.open_about_dialog)
+        if hasattr(self.sales_view, "about_requested"):
+            self.sales_view.about_requested.connect(self.open_about_dialog)
         self.sales_view.shift_closed.connect(self.logout)
         self.sales_view.printer_setup_requested.connect(self.open_hardware_settings)
         self.sales_view.side_menu.logout_clicked.connect(self.logout)
@@ -128,6 +130,10 @@ class MainWindow(QMainWindow):
         # Fullscreen Shortcut
         self.shortcut_esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.shortcut_esc.activated.connect(self.exit_fullscreen)
+
+        # Global Help & About Shortcut (distinct from Sales F1 shortcut help, #1056)
+        self.shortcut_about = QShortcut(QKeySequence("Shift+F1"), self)
+        self.shortcut_about.activated.connect(self._open_about_if_authenticated)
 
         # Track history for "Back" button
         self.last_index = 0
@@ -144,6 +150,8 @@ class MainWindow(QMainWindow):
             view.request_pos_view.connect(self._navigate_to_pos)
             view.convert_proforma_to_sale.connect(self.on_convert_proforma)
             view.open_settings_requested.connect(self.open_settings)
+            if hasattr(view, "about_requested"):
+                view.about_requested.connect(self.open_about_dialog)
             if self.user is not None and hasattr(view, "set_user"):
                 view.set_user(self.user)
             self.stack.addWidget(view)
@@ -165,6 +173,8 @@ class MainWindow(QMainWindow):
             view.logout_requested.connect(self.logout)
             view.settings_saved.connect(self._apply_session_timeout)
             view.request_pos_view.connect(self._navigate_to_pos)
+            if hasattr(view, "about_requested"):
+                view.about_requested.connect(self.open_about_dialog)
             if self.user is not None and hasattr(view, "set_user"):
                 view.set_user(self.user)
             self.stack.addWidget(view)
@@ -394,6 +404,12 @@ class MainWindow(QMainWindow):
         # Hide side menu in sales view if open
         self.sales_view.side_menu.setVisible(False)
         return True
+
+    def _open_about_if_authenticated(self) -> None:
+        """Open AboutDialog via Shift+F1 for any authenticated screen outside LoginView (#1056)."""
+        if hasattr(self, "login_view") and self.stack.currentWidget() is self.login_view:
+            return
+        self.open_about_dialog()
 
     def open_about_dialog(self) -> None:
         """Open the Help & About dialog."""

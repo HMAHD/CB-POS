@@ -1474,6 +1474,30 @@ QToolButton#SettingsHeaderLogoutBtn:pressed {
     color: {{TEXT}};
 }
 
+QToolButton#ManagementHeaderHelpBtn,
+QToolButton#SettingsHeaderHelpBtn {
+    background-color: {{SURFACE_0}};
+    color: {{TEXT_SOFT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QToolButton#ManagementHeaderHelpBtn:hover,
+QToolButton#SettingsHeaderHelpBtn:hover {
+    background-color: {{SURFACE_2}};
+    color: {{TEXT}};
+    border-color: {{BORDER_STRONG}};
+}
+
+QToolButton#ManagementHeaderHelpBtn:pressed,
+QToolButton#SettingsHeaderHelpBtn:pressed {
+    background-color: {{BORDER_STRONG}};
+    color: {{TEXT}};
+}
+
 /* --- Sales View Specifics --- */
 
 /* ===== 1. TOP HEADER BAR ===== */
@@ -1509,7 +1533,8 @@ QLabel#SalesHeaderClock {
     padding-right: 14px;
 }
 
-QToolButton#HeaderCalculatorBtn {
+QToolButton#HeaderCalculatorBtn,
+QToolButton#HeaderHelpBtn {
     background: rgba(0, 0, 0, 0.04);
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 6px;
@@ -1518,12 +1543,14 @@ QToolButton#HeaderCalculatorBtn {
     color: {{TEXT_SOFT}};
 }
 
-QToolButton#HeaderCalculatorBtn:hover {
+QToolButton#HeaderCalculatorBtn:hover,
+QToolButton#HeaderHelpBtn:hover {
     background-color: rgba(0, 0, 0, 0.08);
     border-color: {{ACCENT_HOVER}};
 }
 
-QToolButton#HeaderCalculatorBtn:pressed {
+QToolButton#HeaderCalculatorBtn:pressed,
+QToolButton#HeaderHelpBtn:pressed {
     background-color: rgba(2, 132, 199, 0.15);
 }
 

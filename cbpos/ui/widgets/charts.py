@@ -208,7 +208,7 @@ class VerticalBarChart(QWidget):
                 font.setPointSize(7)
                 font.setBold(True)
                 painter.setFont(font)
-                painter.setPen(QPen(QColor("#FFFFFF")))
+                painter.setPen(QPen(text_color))
                 painter.drawText(
                     QRectF(x - 10, y - 16, bar_w + 20, 14),
                     int(Qt.AlignmentFlag.AlignCenter),

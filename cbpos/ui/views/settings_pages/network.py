@@ -5,7 +5,7 @@ import re
 import socket
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QColor, QFontDatabase
+from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -33,6 +33,8 @@ from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.dialogs.guide_dialog import GuideDialog
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.resources.status_colors import DANGER, NEUTRAL, SUCCESS, WARNING, status_color, status_hex
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.views.settings_pages.base import SettingsPage
 from cbpos.ui.widgets.help_icon_button import HelpIconButton
 
@@ -970,8 +972,11 @@ class NetworkPage(SettingsPage):
                 eng.dispose()
 
             if not tables:
+                tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
                 # State: empty
-                self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", "#ffc107").pixmap(24, 24))
+                self.lbl_db_state_icon.setPixmap(
+                    Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24)
+                )
                 self.lbl_db_state_desc.setText(_t("network_setup.state_empty"))
                 self.btn_copy_data.setVisible(True)
                 self.btn_copy_data.setEnabled(True)
@@ -981,9 +986,10 @@ class NetworkPage(SettingsPage):
                 self.confirm_card.setEnabled(False)
                 return
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         if rev == head:
             # State: up to date
-            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.check-circle", "#28a745").pixmap(24, 24))
+            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.check-circle", tokens["SUCCESS"]).pixmap(24, 24))
             self.lbl_db_state_desc.setText(_t("network_setup.state_ok"))
             self.btn_copy_data.setVisible(False)
             self.btn_start_empty.setVisible(False)
@@ -994,7 +1000,7 @@ class NetworkPage(SettingsPage):
 
         if rev in known and rev != head:
             # State: behind head
-            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", "#ffc107").pixmap(24, 24))
+            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24))
             self.lbl_db_state_desc.setText(_t("network_setup.state_behind"))
             self.btn_copy_data.setVisible(False)
             self.btn_start_empty.setVisible(False)
@@ -1004,7 +1010,7 @@ class NetworkPage(SettingsPage):
             return
 
         # State: newer than this application
-        self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", "#dc3545").pixmap(24, 24))
+        self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", tokens["DANGER"]).pixmap(24, 24))
         self.lbl_db_state_desc.setText(_t("network_setup.state_newer"))
         self.btn_copy_data.setVisible(False)
         self.btn_start_empty.setVisible(False)
@@ -1102,7 +1108,8 @@ class NetworkPage(SettingsPage):
         summary = (
             f"<b>{_t('network_setup.summary_host')}</b> {cfg['host']}:{cfg['port']}<br>"
             f"<b>{_t('network_setup.summary_database')}</b> {cfg['dbname']}<br>"
-            f"<b>{_t('network_setup.summary_status')}</b> <span style='color:#28a745;'>{_t('network_setup.state_ok')}</span>"
+            f"<b>{_t('network_setup.summary_status')}</b> "
+            f"<span style='color:{status_hex(SUCCESS)};'>{_t('network_setup.state_ok')}</span>"
         )
         self.lbl_confirm_summary.setText(summary)
 
@@ -1288,20 +1295,20 @@ class NetworkPage(SettingsPage):
 
         if getattr(self, "_cert_mismatch", False):
             self.lbl_tp_status.setText(
-                f"<span style='color: #F44336; font-weight: bold;'>● {_t('sync_pairing.changed')}</span>"
+                f"<span style='color: {status_hex(DANGER)}; font-weight: bold;'>● {_t('sync_pairing.changed')}</span>"
             )
             self.btn_pair_action.setText(_t("sync_pairing.review"))
             self.btn_pair_action.setEnabled(True)
         elif not pinned_fp:
             self.lbl_tp_status.setText(
-                f"<span style='color: #FF9800; font-weight: bold;'>● {_t('sync_pairing.not_paired')}</span>"
+                f"<span style='color: {status_hex(WARNING)}; font-weight: bold;'>● {_t('sync_pairing.not_paired')}</span>"
             )
             self.btn_pair_action.setText(_t("sync_pairing.title"))
             self.btn_pair_action.setEnabled(True)
         else:
             truncated = pinned_fp[-23:] if len(pinned_fp) > 23 else pinned_fp
             self.lbl_tp_status.setText(
-                f"<span style='color: #4CAF50; font-weight: bold;'>● {_t('sync_pairing.paired')}</span> (…{truncated})"
+                f"<span style='color: {status_hex(SUCCESS)}; font-weight: bold;'>● {_t('sync_pairing.paired')}</span> (…{truncated})"
             )
             self.btn_pair_action.setText(_t("sync_pairing.change"))
             self.btn_pair_action.setEnabled(True)
@@ -1495,9 +1502,9 @@ class NetworkPage(SettingsPage):
             )
             item_status = QTableWidgetItem(status_text)
             if is_released:
-                item_status.setForeground(QColor("#9E9E9E"))
+                item_status.setForeground(status_color(NEUTRAL))
             else:
-                item_status.setForeground(QColor("#4CAF50"))
+                item_status.setForeground(status_color(SUCCESS))
             item_status.setFlags(item_status.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.tbl_registered_terminals.setItem(row_idx, 4, item_status)
 

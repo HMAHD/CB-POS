@@ -208,9 +208,10 @@ class AdvancedSearchDialog(QDialog):
     def _get_text_color(self) -> QColor:
         """Get theme-aware text color."""
         from cbpos.core.services.theme_service import ThemeService
+        from cbpos.ui.styles.tokens import THEME_TOKENS
 
-        is_dark = ThemeService.current_theme.lower() == "dark"
-        return QColor("#FFFFFF") if is_dark else QColor("#212529")
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        return QColor(tokens["TEXT"])
 
     def perform_search(self):
         """Execute search with filters."""

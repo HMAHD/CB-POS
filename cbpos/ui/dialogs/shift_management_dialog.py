@@ -22,6 +22,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.printer_service import PrinterService
 from cbpos.core.services.shift_service import ShiftService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime, format_relative_time
 from cbpos.i18n import _t
@@ -31,6 +32,7 @@ from cbpos.ui.dialogs.force_close_shift_dialog import ForceCloseShiftDialog
 from cbpos.ui.dialogs.shift_closing_dialog import ShiftClosingDialog
 from cbpos.ui.dialogs.stale_shifts_dialog import StaleShiftsDialog
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -106,9 +108,10 @@ class ShiftManagementDialog(QDialog):
         stale_layout.setContentsMargins(12, 10, 12, 10)
         stale_layout.setSpacing(8)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         stale_hdr = QHBoxLayout()
         self.lbl_stale_icon = QLabel()
-        self.lbl_stale_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", "#FFDC00").pixmap(16, 16))
+        self.lbl_stale_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(16, 16))
         stale_hdr.addWidget(self.lbl_stale_icon)
 
         self.lbl_stale_badge = QLabel()
@@ -164,14 +167,14 @@ class ShiftManagementDialog(QDialog):
         cash_row.setSpacing(10)
         self.btn_cash_in = QPushButton()
         self.btn_cash_in.setProperty("class", "secondary")
-        self.btn_cash_in.setIcon(Icons.get("fa5s.plus-circle", "#2ECC40"))
+        self.btn_cash_in.setIcon(Icons.get("fa5s.plus-circle", tokens["SUCCESS"]))
         self.btn_cash_in.setMinimumHeight(44)
         self.btn_cash_in.clicked.connect(self._on_cash_in)
         cash_row.addWidget(self.btn_cash_in)
 
         self.btn_cash_out = QPushButton()
         self.btn_cash_out.setProperty("class", "secondary")
-        self.btn_cash_out.setIcon(Icons.get("fa5s.minus-circle", "#FF851B"))
+        self.btn_cash_out.setIcon(Icons.get("fa5s.minus-circle", tokens["WARNING"]))
         self.btn_cash_out.setMinimumHeight(44)
         self.btn_cash_out.clicked.connect(self._on_cash_out)
         cash_row.addWidget(self.btn_cash_out)
@@ -180,7 +183,7 @@ class ShiftManagementDialog(QDialog):
         # Print X-Read -- the figures above on paper, shift stays open (#682)
         self.btn_print_x_read = QPushButton()
         self.btn_print_x_read.setProperty("class", "secondary")
-        self.btn_print_x_read.setIcon(Icons.get("fa5s.print", "#00BCEB"))
+        self.btn_print_x_read.setIcon(Icons.get("fa5s.print", tokens["ACCENT"]))
         self.btn_print_x_read.setMinimumHeight(44)
         self.btn_print_x_read.clicked.connect(self._print_x_read)
         layout.addWidget(self.btn_print_x_read)

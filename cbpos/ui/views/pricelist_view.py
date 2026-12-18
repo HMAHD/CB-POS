@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.price_list_service import PriceListService
 from cbpos.core.services.product_service import ProductService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import NO_VALUE, format_date, format_number, money_header
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
@@ -37,6 +38,7 @@ from cbpos.ui.dialogs.set_item_price_dialog import SetItemPriceDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import INFO, NEUTRAL, SUCCESS, status_color
 from cbpos.ui.styles.style_helpers import refresh_style
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -210,7 +212,10 @@ class PriceListView(QWidget, Activatable):
         self.search_input.setObjectName("PriceListSearchInput")
         self.search_input.setPlaceholderText(_t("pricelist.search_placeholder"))
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.addAction(Icons.get(Icons.SEARCH, "#888888"), QLineEdit.ActionPosition.LeadingPosition)
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.search_input.addAction(
+            Icons.get(Icons.SEARCH, tokens["TEXT_SECONDARY"]), QLineEdit.ActionPosition.LeadingPosition
+        )
         self.search_input.textChanged.connect(self._on_search_changed)
         search_row.addWidget(self.search_input)
         data_layout.addLayout(search_row)

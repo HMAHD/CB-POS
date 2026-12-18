@@ -12,12 +12,14 @@ from PyQt6.QtWidgets import QApplication, QSplashScreen
 
 from cbpos.config import Config
 from cbpos.i18n import _t
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
+_LIGHT_TOKENS = THEME_TOKENS["Light"]
 _SIZE = (460, 320)  # wide enough for every startup step on one line (#722)
 _LOGO_SIZE = 220
-_BACKGROUND = QColor("#FFFFFF")
-_BORDER = QColor("#DEE2E6")
-_TEXT = QColor("#495057")
+_BACKGROUND = QColor(_LIGHT_TOKENS["SURFACE_1"])
+_BORDER = QColor(_LIGHT_TOKENS["BORDER"])
+_TEXT = QColor(_LIGHT_TOKENS["TEXT_SOFT"])
 _MESSAGE_ALIGN = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom
 
 # The splash set_startup_status() writes to. A weak reference, so dropping

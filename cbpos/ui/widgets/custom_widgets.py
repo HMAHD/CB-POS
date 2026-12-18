@@ -109,8 +109,9 @@ class SidebarButton(QToolButton):
         if not self._unsaved:
             return
         from cbpos.core.services.theme_service import ThemeService
+        from cbpos.ui.styles.tokens import THEME_TOKENS
 
-        is_dark = ThemeService.current_theme.lower() == "dark"
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         size = 8
         if self.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly:
             x, y = self.width() - 18, 8
@@ -119,6 +120,6 @@ class SidebarButton(QToolButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#FFDC00" if is_dark else "#FD7E14"))
+        painter.setBrush(QColor(tokens["WARNING"]))
         painter.drawEllipse(x, y, size, size)
         painter.end()

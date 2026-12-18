@@ -27,6 +27,8 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.i18n import _t, register_language_callback
+from cbpos.ui.resources.status_colors import DANGER, WARNING, status_hex
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 
@@ -97,15 +99,15 @@ class SyncStatusWidget(QWidget):
 
     retry_requested = pyqtSignal()
 
-    # Style constants
+    # Style constants derived from canonical theme tokens
     COLORS = {
-        "connected": "#4CAF50",  # Green
-        "syncing": "#FFC107",  # Amber
-        "disconnected": "#F44336",  # Red
-        "main": "#9C27B0",  # Purple
-        "standalone": "#607D8B",  # Blue-grey
-        "error": "#FF5722",  # Deep orange
-        "unpaired": "#FFC107",  # Amber
+        "connected": THEME_TOKENS["Dark"]["SUCCESS"],
+        "syncing": THEME_TOKENS["Dark"]["WARNING"],
+        "disconnected": THEME_TOKENS["Dark"]["DANGER"],
+        "main": THEME_TOKENS["Dark"]["ACCENT"],
+        "standalone": THEME_TOKENS["Dark"]["TEXT_SECONDARY"],
+        "error": THEME_TOKENS["Dark"]["DANGER"],
+        "unpaired": THEME_TOKENS["Dark"]["WARNING"],
     }
 
     def __init__(self, parent=None):
@@ -172,7 +174,9 @@ class SyncStatusWidget(QWidget):
             lines.append(f"<b>{_t('sync_status.detail_address')}:</b> {self._server_address}")
             lines.append(f"<b>{_t('sync_status.detail_connected_terminals')}:</b> {self._connected_terminals}")
             if self._server_error:
-                lines.append(f"<span style='color: #F44336;'><b>{_t('common.error')}:</b> {self._server_error}</span>")
+                lines.append(
+                    f"<span style='color: {status_hex(DANGER)};'><b>{_t('common.error')}:</b> {self._server_error}</span>"
+                )
         elif self._mode == "terminal":
             state_labels = {
                 "connected": _t("sync_status.status_connected"),
@@ -185,18 +189,24 @@ class SyncStatusWidget(QWidget):
             lines.append(f"<b>{_t('sync_status.detail_main_pc')}:</b> {self._server_address}")
             lines.append(f"<b>{_t('common.status')}:</b> {state_labels.get(self._state, _t('common.unknown'))}")
             if self._state == "unpaired":
-                lines.append(f"<span style='color: #FFC107;'>{_t('sync_pairing.not_paired')}</span>")
+                lines.append(f"<span style='color: {status_hex(WARNING)};'>{_t('sync_pairing.not_paired')}</span>")
             elif self._state == "error" and self._error_code == "cert_mismatch":
-                lines.append(f"<span style='color: #F44336;'>{_t('sync_pairing.changed')}</span>")
+                lines.append(f"<span style='color: {status_hex(DANGER)};'>{_t('sync_pairing.changed')}</span>")
             elif self._state == "error" and self._error_code == "terminal_id_is_main":
-                lines.append(f"<span style='color: #F44336;'>{_t('sync.error_terminal_id_is_main')}</span>")
+                lines.append(
+                    f"<span style='color: {status_hex(DANGER)};'>{_t('sync.error_terminal_id_is_main')}</span>"
+                )
             elif self._state == "error" and self._error_code == "terminal_id_taken":
                 from cbpos.core.services.config_service import ConfigService
 
                 tid = ConfigService.get("terminal_id") or ""
-                lines.append(f"<span style='color: #F44336;'>{_t('sync.error_terminal_id_taken', id=tid)}</span>")
+                lines.append(
+                    f"<span style='color: {status_hex(DANGER)};'>{_t('sync.error_terminal_id_taken', id=tid)}</span>"
+                )
             elif self._state == "error" and self._error_code:
-                lines.append(f"<span style='color: #F44336;'>{self._format_reason(self._error_code)}</span>")
+                lines.append(
+                    f"<span style='color: {status_hex(DANGER)};'>{self._format_reason(self._error_code)}</span>"
+                )
             else:
                 lines.append(
                     f"<b>{_t('sync_status.detail_pending')}:</b> "

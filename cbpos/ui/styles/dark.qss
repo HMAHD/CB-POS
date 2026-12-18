@@ -1897,8 +1897,8 @@ QPushButton#ActionGridBtn QLabel#lblShortcut {
 }
 
 /* Color accents — bottom border */
-QPushButton#ActionGridBtn[btnColor="#FFDC00"] { border-bottom: 2px solid {{WARNING}}; }
-QPushButton#ActionGridBtn[btnColor="#FF4136"] { border-bottom: 2px solid {{DANGER}}; }
+QPushButton#ActionGridBtn[btnColor="warning"] { border-bottom: 2px solid {{WARNING}}; }
+QPushButton#ActionGridBtn[btnColor="danger"] { border-bottom: 2px solid {{DANGER}}; }
 
 /* No ":pressed QLabel" color rule here: Qt QSS doesn't evaluate a
    pseudo-state on an *ancestor*, so such a rule matched the tile labels
@@ -5560,7 +5560,6 @@ QLabel#SyncPairingPresTitle {
 
 QLabel#WarrantyEmptyDetail {
     color: {{TEXT_SECONDARY}};
-    font-style: italic;
     padding: 40px;
     background: transparent;
 }

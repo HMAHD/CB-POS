@@ -24,9 +24,11 @@ from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.export_service import ExportService
 from cbpos.core.services.tax_service import TaxService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.views.reports.filter_widget import FilterWidget
 from cbpos.ui.views.reports.pandas_model import PandasModel
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
@@ -343,7 +345,8 @@ class ReportViewer(QWidget):
         btn.setCheckable(True)
         btn.setAutoExclusive(True)
         if is_starred:
-            btn.setIcon(Icons.get(Icons.STAR_FILLED, "#F59E0B"))
+            tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+            btn.setIcon(Icons.get(Icons.STAR_FILLED, tokens["WARNING"]))
             btn.setIconSize(QSize(14, 14))
         btn.clicked.connect(lambda checked, r=report.id: self._on_nav_clicked(r))
         btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -357,11 +360,12 @@ class ReportViewer(QWidget):
         if self.current_report is None:
             return
         is_fav = self.current_report.id in self._get_favorite_ids()
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         if is_fav:
-            self.btn_favorite.setIcon(Icons.get(Icons.STAR_FILLED, "#F59E0B"))
+            self.btn_favorite.setIcon(Icons.get(Icons.STAR_FILLED, tokens["WARNING"]))
             self.btn_favorite.setToolTip(_t("reports.favorite_remove"))
         else:
-            self.btn_favorite.setIcon(Icons.get(Icons.STAR_OUTLINE, "#888888"))
+            self.btn_favorite.setIcon(Icons.get(Icons.STAR_OUTLINE, tokens["TEXT_SECONDARY"]))
             self.btn_favorite.setToolTip(_t("reports.favorite_add"))
 
     def _on_favorite_clicked(self) -> None:

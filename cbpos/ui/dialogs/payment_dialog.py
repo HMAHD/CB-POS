@@ -26,9 +26,11 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.payment_service import RESERVED_SHORTCUTS, PaymentService, normalize_shortcut
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
@@ -790,9 +792,10 @@ class PaymentDialog(QDialog):
         # Qt's SVG icon engine plugin being present, which isn't guaranteed on every
         # install; qtawesome renders from a bundled font instead, matching every other
         # icon in the app and avoiding that dependency.
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         btn_remove = QPushButton()
         btn_remove.setObjectName("BtnRemovePayment")
-        btn_remove.setIcon(Icons.get(Icons.CANCEL, color="#FF4136"))
+        btn_remove.setIcon(Icons.get(Icons.CANCEL, color=tokens["DANGER"]))
         btn_remove.setIconSize(QSize(18, 18))
         btn_remove.setFixedSize(44, 44)
         btn_remove.setFocusPolicy(Qt.FocusPolicy.NoFocus)

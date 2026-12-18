@@ -26,6 +26,7 @@ from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 from cbpos.ui.dialogs.receipt_preview_dialog import ReceiptPreviewDialog
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +53,12 @@ class ReceiptOptionsDialog(QDialog):
         layout.setSpacing(0)
         layout.setContentsMargins(32, 28, 32, 24)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         # ── Success Icon ───────────────────────────────────────────
         icon_label = QLabel()
         icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon_label.setObjectName("ReceiptSuccessIcon")
-        icon_label.setPixmap(Icons.get("fa5s.check-circle", "#39FF14").pixmap(48, 48))
+        icon_label.setPixmap(Icons.get("fa5s.check-circle", tokens["SUCCESS"]).pixmap(48, 48))
         layout.addWidget(icon_label)
         layout.addSpacing(12)
 
@@ -89,8 +91,7 @@ class ReceiptOptionsDialog(QDialog):
         layout.addSpacing(24)
 
         # ── Action Buttons ─────────────────────────────────────────
-        is_dark = ThemeService.current_theme.lower() == "dark"
-        icon_clr = "#FFFFFF" if is_dark else "#212529"
+        icon_clr = tokens["TEXT"]
 
         self.btn_preview = QPushButton("")
         self.btn_preview.setObjectName("ReceiptBtnPreview")

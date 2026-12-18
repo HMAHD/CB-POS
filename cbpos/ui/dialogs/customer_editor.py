@@ -29,12 +29,14 @@ from cbpos.core.services.price_list_service import (
     PriceListService,
 )  # Assuming this exists or will be needed
 from cbpos.core.services.tax_service import TaxService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_datetime
 from cbpos.core.utils.validators import is_valid_email
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.layout_helpers import make_scrollable_container, protect_vertical_sizing
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
@@ -288,8 +290,9 @@ class CustomerEditor(QDialog):
         points_row = QHBoxLayout()
         points_row.setSpacing(8)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         lbl_star = QLabel()
-        lbl_star.setPixmap(Icons.get("fa5s.star", "#F59E0B").pixmap(24, 24))
+        lbl_star.setPixmap(Icons.get("fa5s.star", tokens["WARNING"]).pixmap(24, 24))
         lbl_star.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         points_row.addWidget(lbl_star)
 
@@ -303,7 +306,7 @@ class CustomerEditor(QDialog):
         self.btn_adjust_points = QPushButton(_t("customer_editor.btn_adjust_points"))
         self.btn_adjust_points.setProperty("class", "secondary")
         self.btn_adjust_points.setObjectName("BtnAdjustPoints")
-        _set_button_icon(self.btn_adjust_points, "fa5s.sliders-h", "#00BCEB", pad_right=8, size=13)
+        _set_button_icon(self.btn_adjust_points, "fa5s.sliders-h", tokens["ACCENT"], pad_right=8, size=13)
         has_id = bool(self.customer and getattr(self.customer, "id", None))
         self.btn_adjust_points.setEnabled(has_id)
         if not has_id:

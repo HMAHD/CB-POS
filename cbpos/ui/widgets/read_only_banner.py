@@ -3,6 +3,7 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
@@ -23,7 +24,7 @@ class ReadOnlyBanner(QFrame):
         layout.setSpacing(12)
 
         self.icon_label = QLabel()
-        self.icon_label.setPixmap(Icons.get(Icons.INFO, "#00BCEB").pixmap(20, 20))
+        self.icon_label.setPixmap(Icons.get(Icons.INFO, ThemeService.get_accent_color()).pixmap(20, 20))
         self.icon_label.setAlignment(Qt.AlignmentFlag.AlignTop)
         layout.addWidget(self.icon_label)
 

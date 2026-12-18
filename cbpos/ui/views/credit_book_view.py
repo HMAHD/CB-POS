@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_credit_service import CustomerCreditService
 from cbpos.core.services.customer_service import CustomerService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.formatters import format_currency, format_date, format_datetime, format_number, money_header
 from cbpos.i18n import _t, register_language_callback, t_or
@@ -32,6 +33,7 @@ from cbpos.ui.constants import BAR_MARGIN_H, BAR_MARGIN_V
 from cbpos.ui.dialogs.customer_editor import CustomerEditor
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -196,11 +198,12 @@ class CreditBookView(QWidget, Activatable):
         page_layout.setContentsMargins(16, 14, 16, 14)
         page_layout.setSpacing(12)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         # 1. Navigation strip (Back button + View badge)
         nav_row = QHBoxLayout()
         self.btn_back = QPushButton()
         self.btn_back.setObjectName("CreditBackBtn")
-        _set_button_icon(self.btn_back, "fa5s.arrow-left", "#00BCEB", pad_right=8, size=12)
+        _set_button_icon(self.btn_back, "fa5s.arrow-left", tokens["ACCENT"], pad_right=8, size=12)
         self.btn_back.clicked.connect(self._go_back)
         nav_row.addWidget(self.btn_back)
 
@@ -225,7 +228,7 @@ class CreditBookView(QWidget, Activatable):
         self.lbl_avatar.setObjectName("CreditAvatarIcon")
         self.lbl_avatar.setFixedSize(40, 40)
         self.lbl_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_avatar.setPixmap(Icons.get(Icons.CUSTOMER, "#00BCEB").pixmap(24, 24))
+        self.lbl_avatar.setPixmap(Icons.get(Icons.CUSTOMER, tokens["ACCENT"]).pixmap(24, 24))
         id_row.addWidget(self.lbl_avatar)
 
         name_col = QVBoxLayout()
@@ -251,7 +254,7 @@ class CreditBookView(QWidget, Activatable):
         phone_layout.setContentsMargins(0, 0, 0, 0)
         phone_layout.setSpacing(6)
         self.lbl_phone_icon = QLabel()
-        self.lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", "#94A3B8").pixmap(12, 12))
+        self.lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_phone = QLabel("")
         self.lbl_cust_phone.setObjectName("CreditCustPhone")
         phone_layout.addWidget(self.lbl_phone_icon)
@@ -265,7 +268,7 @@ class CreditBookView(QWidget, Activatable):
         addr_layout.setContentsMargins(0, 0, 0, 0)
         addr_layout.setSpacing(6)
         self.lbl_address_icon = QLabel()
-        self.lbl_address_icon.setPixmap(Icons.get("fa5s.map-marker-alt", "#94A3B8").pixmap(12, 12))
+        self.lbl_address_icon.setPixmap(Icons.get("fa5s.map-marker-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_address = QLabel("")
         self.lbl_cust_address.setObjectName("CreditCustAddress")
         addr_layout.addWidget(self.lbl_address_icon)
@@ -279,7 +282,7 @@ class CreditBookView(QWidget, Activatable):
         comp_layout.setContentsMargins(0, 0, 0, 0)
         comp_layout.setSpacing(6)
         self.lbl_company_icon = QLabel()
-        self.lbl_company_icon.setPixmap(Icons.get("fa5s.building", "#94A3B8").pixmap(12, 12))
+        self.lbl_company_icon.setPixmap(Icons.get("fa5s.building", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_tier = QLabel("")
         self.lbl_cust_tier.setObjectName("CreditCustTier")
         comp_layout.addWidget(self.lbl_company_icon)
@@ -376,33 +379,34 @@ class CreditBookView(QWidget, Activatable):
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(10)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_receive_payment = QPushButton()
         self.btn_receive_payment.setObjectName("CreditPayBtn")
-        _set_button_icon(self.btn_receive_payment, Icons.PAY, "#FFFFFF", pad_right=8, size=14)
+        _set_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_ACCENT"], pad_right=8, size=14)
         self.btn_receive_payment.clicked.connect(self.receive_payment)
         action_layout.addWidget(self.btn_receive_payment)
 
         self.btn_print_statement = QPushButton()
         self.btn_print_statement.setObjectName("CreditPrintBtn")
-        _set_button_icon(self.btn_print_statement, Icons.PRINT, "#00BCEB", pad_right=8, size=14)
+        _set_button_icon(self.btn_print_statement, Icons.PRINT, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_print_statement.clicked.connect(self.print_statement)
         action_layout.addWidget(self.btn_print_statement)
 
         self.btn_adjust = QPushButton()
         self.btn_adjust.setObjectName("CreditAdjustBtn")
-        _set_button_icon(self.btn_adjust, Icons.SETTINGS, "#00BCEB", pad_right=8, size=14)
+        _set_button_icon(self.btn_adjust, Icons.SETTINGS, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_adjust.clicked.connect(self.adjust_balance)
         action_layout.addWidget(self.btn_adjust)
 
         self.btn_adjust_points = QPushButton()
         self.btn_adjust_points.setObjectName("CreditAdjustPointsBtn")
-        _set_button_icon(self.btn_adjust_points, Icons.POINTS, "#F59E0B", pad_right=8, size=14)
+        _set_button_icon(self.btn_adjust_points, Icons.POINTS, tokens["WARNING"], pad_right=8, size=14)
         self.btn_adjust_points.clicked.connect(self.adjust_loyalty_points)
         action_layout.addWidget(self.btn_adjust_points)
 
         self.btn_edit_customer = QPushButton()
         self.btn_edit_customer.setObjectName("CreditEditBtn")
-        _set_button_icon(self.btn_edit_customer, Icons.EDIT, "#00BCEB", pad_right=8, size=14)
+        _set_button_icon(self.btn_edit_customer, Icons.EDIT, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_edit_customer.clicked.connect(self.edit_customer)
         action_layout.addWidget(self.btn_edit_customer)
 
@@ -475,7 +479,7 @@ class CreditBookView(QWidget, Activatable):
 
         self.lbl_hint_icon = QLabel()
         self.lbl_hint_icon.setObjectName("CreditRangeHintIcon")
-        self.lbl_hint_icon.setPixmap(Icons.get(Icons.WARNING, "#F59E0B").pixmap(16, 16))
+        self.lbl_hint_icon.setPixmap(Icons.get(Icons.WARNING, tokens["WARNING"]).pixmap(16, 16))
         hint_layout.addWidget(self.lbl_hint_icon)
 
         self.lbl_credit_range_hint = QLabel()

@@ -5,6 +5,7 @@ import logging
 from PyQt6.QtWidgets import QFrame, QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from cbpos.core.services.backup_service import BackupService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.style_helpers import set_status_class
@@ -53,7 +54,7 @@ class MaintenanceTabWidget(QWidget):
             hdr = QHBoxLayout()
             hdr.setSpacing(8)
             icon_lbl = QLabel()
-            icon_lbl.setPixmap(Icons.get(icon_name, "#00BCEB").pixmap(20, 20))
+            icon_lbl.setPixmap(Icons.get(icon_name, ThemeService.get_accent_color()).pixmap(20, 20))
             hdr.addWidget(icon_lbl)
             title_lbl.setObjectName("MaintenanceStatLabel")
             hdr.addWidget(title_lbl, 1)

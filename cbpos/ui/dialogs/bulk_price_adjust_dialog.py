@@ -27,6 +27,7 @@ from cbpos.core.services.price_list_service import (
     PriceListService,
 )
 from cbpos.core.services.product_service import ProductService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import NO_VALUE, format_number, get_currency_symbol, money_header
 from cbpos.i18n import _t, register_language_callback
@@ -104,7 +105,7 @@ class BulkPriceAdjustDialog(QDialog):
         header_layout.setContentsMargins(0, 0, 0, 4)
 
         icon_label = QLabel()
-        icon_label.setPixmap(Icons.get(Icons.PRICE_LIST, "#00BCEB").pixmap(24, 24))
+        icon_label.setPixmap(Icons.get(Icons.PRICE_LIST, ThemeService.get_accent_color()).pixmap(24, 24))
         header_layout.addWidget(icon_label)
 
         self.lbl_title = QLabel()

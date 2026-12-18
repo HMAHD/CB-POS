@@ -11,10 +11,12 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.permission_service import PermissionService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.display_labels import display_role_name
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.constants import ACTION_BTN_HEIGHT, SIDEBAR_WIDTH
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 
 
@@ -76,12 +78,8 @@ class NavTile(QPushButton):
 
     def _apply_theme(self) -> None:
         """Set icon pixmap directly (rendered from SVG)."""
-        from cbpos.core.services.theme_service import ThemeService
-
-        is_dark = ThemeService.current_theme.lower() == "dark"
-
         if self._active:
-            icon_color = "#00BCEB" if is_dark else "#0D6EFD"
+            icon_color = ThemeService.get_accent_color()
         else:
             icon_color = ThemeService.get_icon_color()
 
@@ -297,9 +295,10 @@ class SideMenu(QWidget):
         profile_row.setSpacing(10)
         profile_row.addStretch()
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.lbl_avatar = QLabel()
         self.lbl_avatar.setFixedSize(36, 36)
-        self.lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", "#00BCEB").pixmap(36, 36))
+        self.lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", tokens["ACCENT"]).pixmap(36, 36))
         self.lbl_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         profile_row.addWidget(self.lbl_avatar)
 
@@ -328,7 +327,7 @@ class SideMenu(QWidget):
         self.btn_logout = QPushButton()
         self.btn_logout.setObjectName("SignOutBtn")
         self.btn_logout.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_logout.setIcon(Icons.get(self.SIGN_OUT_ICON, "#FF4136"))
+        self.btn_logout.setIcon(Icons.get(self.SIGN_OUT_ICON, tokens["DANGER"]))
         self.btn_logout.setIconSize(QSize(18, 18))
         self.btn_logout.setMinimumHeight(40)
         self.btn_logout.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -363,7 +362,7 @@ class SideMenu(QWidget):
 
         toolbar_layout.addStretch()
 
-        self.btn_power = IconButton("fa5s.power-off", "side_menu.exit_tooltip", color="#FF4136")
+        self.btn_power = IconButton("fa5s.power-off", "side_menu.exit_tooltip", color=tokens["DANGER"])
         self.btn_power.clicked.connect(self.power_clicked.emit)
         toolbar_layout.addWidget(self.btn_power)
 
@@ -503,12 +502,14 @@ class SideMenu(QWidget):
 
     def update_all_icons(self) -> None:
         """Update all icons in the side menu when theme changes."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         for btn in self._nav_buttons:
             btn.update_icon()
 
-        self.btn_logout.setIcon(Icons.get(self.SIGN_OUT_ICON, "#FF4136"))
+        self.btn_logout.setIcon(Icons.get(self.SIGN_OUT_ICON, tokens["DANGER"]))
+        self.btn_power.color = tokens["DANGER"]
 
         for btn in [self.btn_settings, self.btn_fullscreen, self.btn_power]:
             btn.update_icon()
 
-        self.lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", "#00BCEB").pixmap(36, 36))
+        self.lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", tokens["ACCENT"]).pixmap(36, 36))

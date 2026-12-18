@@ -18,18 +18,23 @@ Fully localized in English, Sinhala, and Tamil.
 from __future__ import annotations
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QDate, pyqtSignal
+from PyQt6.QtCore import QDate, QObject, QSize, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCalendarWidget,
     QComboBox,
     QDateEdit,
     QHBoxLayout,
     QLabel,
+    QToolButton,
     QWidget,
 )
 
+from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.date_ranges import range_for
 from cbpos.i18n import _t, register_language_callback
+from cbpos.ui.resources.icons import Icons
 
 PRESET_TODAY = "today"
 PRESET_YESTERDAY = "yesterday"
@@ -52,6 +57,44 @@ ALL_PRESETS = [
     PRESET_LAST_30_DAYS,
     PRESET_CUSTOM,
 ]
+
+
+class _CalendarThemeSync(QObject):
+    """Keeps QCalendarWidget prev/next arrow icons legible on theme switch."""
+
+    def __init__(self, cal: QCalendarWidget) -> None:
+        super().__init__(cal)
+        self._cal = cal
+
+    def refresh(self) -> None:
+        color = ThemeService.get_icon_color()
+        prev_btn = self._cal.findChild(QToolButton, "qt_calendar_prevmonth")
+        next_btn = self._cal.findChild(QToolButton, "qt_calendar_nextmonth")
+        if prev_btn is not None:
+            prev_btn.setIcon(Icons.get("fa5s.chevron-left", color))
+        if next_btn is not None:
+            next_btn.setIcon(Icons.get("fa5s.chevron-right", color))
+
+
+def style_calendar_widget(cal: QCalendarWidget, min_size: tuple[int, int] = (380, 280)) -> QCalendarWidget:
+    """Configure a QCalendarWidget for readable cells, crisp nav icons, and keyboard use."""
+    cal.setGridVisible(True)
+    cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+    cal.setNavigationBarVisible(True)
+    cal.setMinimumSize(QSize(*min_size))
+
+    if not isinstance(getattr(cal, "_theme_sync", None), _CalendarThemeSync):
+        sync = _CalendarThemeSync(cal)
+        cal._theme_sync = sync  # type: ignore[attr-defined]
+        ThemeService.register_theme_callback(sync.refresh, owner=cal)
+    cal._theme_sync.refresh()  # type: ignore[attr-defined]
+    return cal
+
+
+def configure_calendar_popup(date_edit: QDateEdit, min_size: tuple[int, int] = (380, 280)) -> QCalendarWidget:
+    """Enable and configure a readable, keyboard-friendly QCalendarWidget popup."""
+    date_edit.setCalendarPopup(True)
+    return style_calendar_widget(date_edit.calendarWidget(), min_size=min_size)
 
 
 def compute_preset_range(preset: str, ref_date: date | None = None) -> tuple[date, date]:
@@ -124,16 +167,16 @@ class DateRangePicker(QWidget):
 
         self.start_date_edit = QDateEdit(self)
         self.start_date_edit.setObjectName("DateRangeStartEdit")
-        self.start_date_edit.setCalendarPopup(True)
         self.start_date_edit.setDisplayFormat("yyyy-MM-dd")
+        configure_calendar_popup(self.start_date_edit)
 
         self.separator_label = QLabel("-", self)
         self.separator_label.setObjectName("DateRangeSeparator")
 
         self.end_date_edit = QDateEdit(self)
         self.end_date_edit.setObjectName("DateRangeEndEdit")
-        self.end_date_edit.setCalendarPopup(True)
         self.end_date_edit.setDisplayFormat("yyyy-MM-dd")
+        configure_calendar_popup(self.end_date_edit)
 
         layout.addWidget(self.preset_combo)
         layout.addWidget(self.start_date_edit)
@@ -189,6 +232,12 @@ class DateRangePicker(QWidget):
     def get_range(self) -> tuple[date, date]:
         """Returns the (start_date, end_date) tuple."""
         return self.start_date, self.end_date
+
+    def get_datetime_range(self) -> tuple[datetime, datetime]:
+        """Return half-open [start_inclusive, end_exclusive) datetime bounds."""
+        start_dt, end_dt = range_for(self.start_date, self.end_date)
+        assert start_dt is not None and end_dt is not None
+        return start_dt, end_dt
 
     def get_preset(self) -> str:
         """Returns the active preset key, or 'custom'."""
@@ -256,6 +305,12 @@ class DateRangePicker(QWidget):
             return
         self._is_updating = True
         try:
+            sender = self.sender()
+            if self.start_date > self.end_date:
+                if sender is self.end_date_edit:
+                    self.start_date_edit.setDate(self.end_date_edit.date())
+                else:
+                    self.end_date_edit.setDate(self.start_date_edit.date())
             idx = self.preset_combo.findData(PRESET_CUSTOM)
             if idx >= 0 and self.preset_combo.currentIndex() != idx:
                 self.preset_combo.setCurrentIndex(idx)

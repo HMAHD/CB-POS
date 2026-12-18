@@ -1,10 +1,14 @@
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from PyQt6.QtCore import QDateTime
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QToolButton
 
 from cbpos.ui.views.settings_view import SettingsView
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -31,14 +35,22 @@ class TestSettingsHeader:
         assert hasattr(settings_view, "lbl_header_clock")
         assert isinstance(settings_view.lbl_header_clock, QLabel)
         assert settings_view.lbl_header_clock.objectName() == "SettingsHeaderClock"
+        assert settings_view.lbl_header_clock.font().isFeatureSet(QFont.Tag(b"tnum"))
+        assert settings_view.lbl_header_clock.font().featureValue(QFont.Tag(b"tnum")) == 1
 
         assert hasattr(settings_view, "btn_header_pos")
         assert isinstance(settings_view.btn_header_pos, QToolButton)
         assert settings_view.btn_header_pos.objectName() == "SettingsHeaderPosBtn"
+        assert settings_view.btn_header_pos.property("class") == "primary"
 
         assert hasattr(settings_view, "btn_header_logout")
         assert isinstance(settings_view.btn_header_logout, QToolButton)
         assert settings_view.btn_header_logout.objectName() == "SettingsHeaderLogoutBtn"
+        assert settings_view.btn_header_logout.property("class") == "secondary"
+
+        src = (REPO_ROOT / "cbpos/ui/views/settings_view.py").read_text(encoding="utf-8")
+        assert "#EF4444" not in src
+        assert "#DC2626" not in src
 
     def test_switch_page_updates_header_title(self, settings_view):
         settings_view.switch_page(0)

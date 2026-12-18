@@ -4,6 +4,7 @@ import contextlib
 import logging
 
 from PyQt6.QtCore import QDateTime, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -35,6 +36,7 @@ from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t, get_language, register_language_callback, translate_in
 from cbpos.ui.app_restart import restart_application
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.views.settings_pages import (
     DocumentPage,
@@ -212,10 +214,14 @@ class SettingsView(QWidget):
 
         self.lbl_header_clock = QLabel()
         self.lbl_header_clock.setObjectName("SettingsHeaderClock")
+        clock_font = self.lbl_header_clock.font()
+        clock_font.setFeature(QFont.Tag(b"tnum"), 1)
+        self.lbl_header_clock.setFont(clock_font)
         header_layout.addWidget(self.lbl_header_clock, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_header_pos = QToolButton()
         self.btn_header_pos.setObjectName("SettingsHeaderPosBtn")
+        self.btn_header_pos.setProperty("class", "primary")
         self.btn_header_pos.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_header_pos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_header_pos.clicked.connect(self._on_pos_clicked)
@@ -223,6 +229,7 @@ class SettingsView(QWidget):
 
         self.btn_header_logout = QToolButton()
         self.btn_header_logout.setObjectName("SettingsHeaderLogoutBtn")
+        self.btn_header_logout.setProperty("class", "secondary")
         self.btn_header_logout.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_header_logout.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_header_logout.clicked.connect(self._on_logout_clicked)
@@ -278,10 +285,9 @@ class SettingsView(QWidget):
         """Refresh header icons with theme-appropriate colors."""
         if not hasattr(self, "btn_header_pos") or not hasattr(self, "btn_header_logout"):
             return
-        is_dark = ThemeService.current_theme.lower() != "light"
-        logout_color = "#EF4444" if is_dark else "#DC2626"
-        self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, "white"))
-        self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, logout_color))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, tokens["ON_ACCENT"]))
+        self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, tokens["DANGER"]))
 
     def _update_header_title(self) -> None:
         """Update breadcrumb / section title in the header."""

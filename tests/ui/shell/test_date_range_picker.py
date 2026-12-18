@@ -1,10 +1,14 @@
 """Unit tests for DateRangePicker and date preset calculations (#540)."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QDate
+from PyQt6.QtCore import QDate, QSize
+from PyQt6.QtWidgets import QCalendarWidget, QDateEdit, QToolButton
 
+from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.date_ranges import range_for
 from cbpos.i18n import set_language
 from cbpos.ui.views.reports.filter_widget import FilterWidget
 from cbpos.ui.widgets.date_range_picker import (
@@ -19,7 +23,10 @@ from cbpos.ui.widgets.date_range_picker import (
     PRESET_YESTERDAY,
     DateRangePicker,
     compute_preset_range,
+    configure_calendar_popup,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -164,6 +171,77 @@ class TestDateRangePickerWidget:
 
         # Reset to en
         set_language("en")
+
+    def test_calendar_popup_is_configured_readable(self):
+        standalone = QDateEdit()
+        cal = configure_calendar_popup(standalone)
+        assert standalone.calendarPopup()
+        assert cal.isGridVisible()
+        assert cal.verticalHeaderFormat() == QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader
+        assert cal.minimumSize().width() >= 380
+        assert cal.minimumSize().height() >= 280
+
+        prev_btn = cal.findChild(QToolButton, "qt_calendar_prevmonth")
+        next_btn = cal.findChild(QToolButton, "qt_calendar_nextmonth")
+        assert prev_btn is not None and not prev_btn.icon().isNull()
+        assert next_btn is not None and not next_btn.icon().isNull()
+
+        previous_theme = ThemeService.current_theme
+        try:
+            ThemeService.apply_theme("Light")
+            assert not prev_btn.icon().isNull()
+            ThemeService.apply_theme("Dark")
+            assert not next_btn.icon().isNull()
+        finally:
+            ThemeService.apply_theme(previous_theme)
+
+        picker = DateRangePicker()
+        for edit in (picker.start_date_edit, picker.end_date_edit):
+            popup = edit.calendarWidget()
+            assert edit.calendarPopup()
+            assert popup.isGridVisible()
+            assert popup.verticalHeaderFormat() == QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader
+            assert popup.minimumSize().width() >= QSize(380, 280).width()
+            assert popup.minimumSize().height() >= QSize(380, 280).height()
+
+    def test_get_datetime_range_returns_half_open_bounds(self):
+        start = date(2026, 10, 10)
+        end = date(2026, 10, 16)
+        picker = DateRangePicker(default_start=start, default_end=end)
+
+        start_dt, end_dt = picker.get_datetime_range()
+        assert (start_dt, end_dt) == range_for(start, end)
+        assert start_dt == datetime.combine(start, time.min)
+        assert end_dt == datetime.combine(end + timedelta(days=1), time.min)
+        assert start_dt < end_dt
+
+    def test_inverted_manual_date_edit_clamps_opposite_bound(self):
+        d1 = date(2026, 10, 10)
+        d2 = date(2026, 10, 15)
+        picker = DateRangePicker(default_start=d1, default_end=d2)
+
+        # Moving start past end clamps end up to start
+        d_future = date(2026, 10, 20)
+        picker.start_date_edit.setDate(QDate(d_future.year, d_future.month, d_future.day))
+        assert picker.start_date == d_future
+        assert picker.end_date == d_future
+        s_dt, e_dt = picker.get_datetime_range()
+        assert s_dt < e_dt
+
+        # Moving end before start clamps start down to end
+        d_earlier = date(2026, 10, 5)
+        picker.end_date_edit.setDate(QDate(d_earlier.year, d_earlier.month, d_earlier.day))
+        assert picker.end_date == d_earlier
+        assert picker.start_date == d_earlier
+
+    def test_calendar_qss_contract_in_both_themes(self):
+        for rel in ("cbpos/ui/styles/dark.qss", "cbpos/ui/styles/light.qss"):
+            css = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            assert "min-width: 380px;" in css
+            assert "min-height: 280px;" in css
+            assert "selection-color: {{ON_ACCENT}};" in css
+            assert "QDateEdit::down-arrow" in css
+            assert "QCalendarWidget QTableView::item:selected" in css
 
 
 class TestFilterWidgetIntegration:

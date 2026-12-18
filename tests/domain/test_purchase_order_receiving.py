@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.models import Permission, Product, PurchaseItem, PurchaseOrder, Role, Supplier, Unit, User
 from cbpos.core.services.purchase_order_service import PurchaseOrderService
 from cbpos.core.services.purchase_service import PurchaseService
@@ -25,9 +26,12 @@ def test_user(db_session):
     _counter += 1
     suffix = str(_counter)
     permission = Permission(code=f"po_test_{suffix}")
-    role = Role(name=f"POTestRole_{suffix}", permissions=[permission])
+    create_po_perm = db_session.query(Permission).filter_by(code=Permissions.PURCHASE_CREATE_PO).first() or Permission(
+        code=Permissions.PURCHASE_CREATE_PO
+    )
+    role = Role(name=f"POTestRole_{suffix}", permissions=[permission, create_po_perm])
     user = User(username=f"po_test_user_{suffix}", pin_hash="hash", role=role)
-    db_session.add_all([permission, role, user])
+    db_session.add_all([permission, create_po_perm, role, user])
     db_session.flush()
     return user
 

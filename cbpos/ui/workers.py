@@ -1640,6 +1640,209 @@ class PayableAdjustmentWorker(QThread):
             self.finished_result.emit("error", str(e))
 
 
+class PurchaseOrdersLoadWorker(QThread):
+    """Load filtered Purchase Orders off the Qt UI thread (#967)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        *,
+        status: str | None = None,
+        supplier_id: int | None = None,
+        search: str | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.status = status
+        self.supplier_id = supplier_id
+        self.search = search
+
+    def run(self) -> None:
+        """Fetch Purchase Orders from PurchaseOrderService off the UI thread."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            orders = PurchaseOrderService.list_orders(
+                status=self.status,
+                supplier_id=self.supplier_id,
+                search=self.search,
+            )
+            self.finished_result.emit(self.generation, orders, "")
+        except Exception as e:
+            logger.exception("PurchaseOrdersLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseOrderSaveWorker(QThread):
+    """Create or update a Purchase Order off the Qt UI thread (#967)."""
+
+    finished_result = pyqtSignal(bool, object, str)
+
+    def __init__(
+        self,
+        *,
+        order_id: int | None,
+        supplier_id: int,
+        items: list[dict[str, Any]],
+        notes: str | None,
+        mark_ordered: bool,
+        user_id: int,
+        approved_by: int | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.order_id = order_id
+        self.supplier_id = supplier_id
+        self.items = items
+        self.notes = notes
+        self.mark_ordered = mark_ordered
+        self.user_id = user_id
+        self.approved_by = approved_by
+
+    def run(self) -> None:
+        """Persist a new or edited draft PO (and optionally mark ordered)."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            if self.order_id is None:
+                status = PurchaseOrderService.STATUS_ORDERED if self.mark_ordered else PurchaseOrderService.STATUS_DRAFT
+                order = PurchaseOrderService.create_purchase_order(
+                    self.supplier_id,
+                    self.user_id,
+                    self.items,
+                    notes=self.notes,
+                    status=status,
+                    approved_by=self.approved_by,
+                )
+            else:
+                order = PurchaseOrderService.update_draft(
+                    self.order_id,
+                    supplier_id=self.supplier_id,
+                    items=self.items,
+                    notes=self.notes,
+                    user_id=self.user_id,
+                    approved_by=self.approved_by,
+                )
+                if self.mark_ordered:
+                    order = PurchaseOrderService.mark_ordered(
+                        self.order_id,
+                        user_id=self.user_id,
+                        approved_by=self.approved_by,
+                    )
+            self.finished_result.emit(True, order, "")
+        except Exception as e:
+            logger.exception("PurchaseOrderSaveWorker failed: %s", e)
+            self.finished_result.emit(False, None, str(e))
+
+
+class PurchaseOrderStatusWorker(QThread):
+    """Transition a Purchase Order status (mark ordered / cancel) off UI thread (#967)."""
+
+    finished_result = pyqtSignal(bool, object, str)
+
+    def __init__(
+        self,
+        *,
+        order_id: int,
+        action: str,
+        user_id: int,
+        approved_by: int | None = None,
+        reason: str = "",
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.order_id = order_id
+        self.action = action
+        self.user_id = user_id
+        self.approved_by = approved_by
+        self.reason = reason
+
+    def run(self) -> None:
+        """Apply status transition atomically via PurchaseOrderService."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            if self.action == "mark_ordered":
+                order = PurchaseOrderService.mark_ordered(
+                    self.order_id,
+                    user_id=self.user_id,
+                    approved_by=self.approved_by,
+                )
+            elif self.action == "cancel":
+                order = PurchaseOrderService.cancel(
+                    self.order_id,
+                    reason=self.reason,
+                    user_id=self.user_id,
+                    approved_by=self.approved_by,
+                )
+            else:
+                raise ValueError(f"Unsupported purchase order action: {self.action!r}")
+            self.finished_result.emit(True, order, "")
+        except Exception as e:
+            logger.exception("PurchaseOrderStatusWorker failed: %s", e)
+            self.finished_result.emit(False, None, str(e))
+
+
+class PurchaseOrderDetailLoadWorker(QThread):
+    """Load a single Purchase Order with lines and supplier off UI thread (#967)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, order_id: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.order_id = order_id
+
+    def run(self) -> None:
+        """Fetch a single Purchase Order."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        try:
+            order = PurchaseOrderService.get_order(self.order_id)
+            self.finished_result.emit(self.generation, order, "")
+        except Exception as e:
+            logger.exception("PurchaseOrderDetailLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class PurchaseOrderPdfWorker(QThread):
+    """Export a Purchase Order A4 PDF off the Qt UI thread (#967)."""
+
+    finished_result = pyqtSignal(bool, str, str)
+
+    def __init__(
+        self,
+        order_id: int,
+        output_path: str,
+        *,
+        language: str | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.order_id = order_id
+        self.output_path = output_path
+        self.language = language
+
+    def run(self) -> None:
+        """Generate Purchase Order PDF via purchase_order_pdf_builder."""
+        from cbpos.core.services.purchase_order_pdf_builder import build_purchase_order_pdf
+
+        try:
+            dest = build_purchase_order_pdf(self.order_id, self.output_path, language=self.language)
+            self.finished_result.emit(True, str(dest), "")
+        except Exception as e:
+            logger.exception("PurchaseOrderPdfWorker failed: %s", e)
+            self.finished_result.emit(False, "", str(e))
+
+
 def __getattr__(name: str):
     if name == "ReceiptWorker":
         from cbpos.infrastructure.hardware.escpos_driver import PrintWorker

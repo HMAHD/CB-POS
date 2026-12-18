@@ -52,6 +52,7 @@ class Permissions:
 
     # Purchase
     PURCHASE_VIEW = "purchase.view"
+    PURCHASE_CREATE_PO = "purchase.create_po"
     PURCHASE_CREATE_GRN = "purchase.create_grn"
     PURCHASE_MAKE_PAYMENT = "purchase.make_payment"
     PURCHASE_ADJUST_PAYABLE = "purchase.adjust_payable"
@@ -137,6 +138,7 @@ class Permissions:
             ],
             "Purchase": [
                 cls.PURCHASE_VIEW,
+                cls.PURCHASE_CREATE_PO,
                 cls.PURCHASE_CREATE_GRN,
                 cls.PURCHASE_MAKE_PAYMENT,
                 cls.PURCHASE_ADJUST_PAYABLE,
@@ -191,7 +193,12 @@ _EVERYONE_IN_MANAGEMENT = (
 MANAGEMENT_TAB_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "dashboard": _EVERYONE_IN_MANAGEMENT,
     "inventory": (Permissions.INVENTORY_VIEW, Permissions.INVENTORY_EDIT),
-    "purchasing": (Permissions.PURCHASE_VIEW, Permissions.PURCHASE_CREATE_GRN, Permissions.SUPPLIERS_MANAGE),
+    "purchasing": (
+        Permissions.PURCHASE_VIEW,
+        Permissions.PURCHASE_CREATE_PO,
+        Permissions.PURCHASE_CREATE_GRN,
+        Permissions.SUPPLIERS_MANAGE,
+    ),
     "credit_book": _EVERYONE_IN_MANAGEMENT,
     "reports": _EVERYONE_IN_MANAGEMENT,
     "documents": _EVERYONE_IN_MANAGEMENT,

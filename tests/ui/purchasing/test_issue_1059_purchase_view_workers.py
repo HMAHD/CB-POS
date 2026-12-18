@@ -25,6 +25,7 @@ from cbpos.ui.workers import (
     PurchaseGrnDiscrepancyWorker,
     PurchaseHistoryLoadWorker,
     PurchaseOpenOrdersLoadWorker,
+    PurchaseOrdersLoadWorker,
     PurchaseProductsLoadWorker,
     PurchaseSuppliersLoadWorker,
     running_background_jobs,
@@ -37,6 +38,7 @@ _PURCHASING_WORKERS = (
     PurchaseSuppliersLoadWorker,
     PurchaseProductsLoadWorker,
     PurchaseOpenOrdersLoadWorker,
+    PurchaseOrdersLoadWorker,
     PurchaseHistoryLoadWorker,
     PurchaseGrnDiscrepancyWorker,
     PurchaseGrnCommitWorker,
@@ -63,8 +65,10 @@ def _real_purchasing_workers():
 
 @pytest.fixture(autouse=True)
 def _stub_default_open_orders(monkeypatch):
-    """Avoid real SQLite access when retranslate_ui refreshes open POs during construction."""
+    """Avoid real SQLite access when tabs/commits refresh unrelated purchasing tables."""
     monkeypatch.setattr(PurchaseOrderService, "get_open_orders", staticmethod(list))
+    monkeypatch.setattr(PurchaseOrderService, "list_orders", staticmethod(lambda **kw: []))
+    monkeypatch.setattr(PurchaseService, "get_all_purchases", staticmethod(lambda **kw: []))
 
 
 def _sample_supplier(sid: int = 1, name: str = "Acme Traders", payable: str = "1500.00"):
@@ -130,6 +134,7 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
     monkeypatch.setattr(SupplierService, "get_all_suppliers", staticmethod(lambda: suppliers))
     monkeypatch.setattr(ProductService, "get_all_products", lambda self: products)
     monkeypatch.setattr(PurchaseOrderService, "get_open_orders", staticmethod(lambda: orders))
+    monkeypatch.setattr(PurchaseOrderService, "list_orders", staticmethod(lambda **kw: orders))
     monkeypatch.setattr(PurchaseService, "get_all_purchases", staticmethod(lambda **kw: history))
 
     view = PurchaseView()
@@ -138,6 +143,7 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
     try:
         # Install controllable delays for each tab activation seam.
         sup_entered, sup_release = threading.Event(), threading.Event()
+        po_list_entered, po_list_release = threading.Event(), threading.Event()
         hist_entered, hist_release = threading.Event(), threading.Event()
         po_entered, po_release = threading.Event(), threading.Event()
         prod_entered, prod_release = threading.Event(), threading.Event()
@@ -148,6 +154,12 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
             sup_entered.set()
             assert sup_release.wait(timeout=5)
             return suppliers
+
+        def slow_po_list(**kwargs):
+            observed_threads.append(("po_list", threading.current_thread()))
+            po_list_entered.set()
+            assert po_list_release.wait(timeout=5)
+            return orders
 
         def slow_history(**kwargs):
             observed_threads.append(("history", threading.current_thread()))
@@ -168,6 +180,7 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
             return products
 
         monkeypatch.setattr(SupplierService, "get_all_suppliers", staticmethod(slow_suppliers))
+        monkeypatch.setattr(PurchaseOrderService, "list_orders", staticmethod(slow_po_list))
         monkeypatch.setattr(PurchaseService, "get_all_purchases", staticmethod(slow_history))
         monkeypatch.setattr(PurchaseOrderService, "get_open_orders", staticmethod(slow_orders))
         monkeypatch.setattr(ProductService, "get_all_products", slow_products)
@@ -175,7 +188,7 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
         timer, ticks = _make_heartbeat(view)
         try:
             # Tab 0: Suppliers
-            view.tabs.setCurrentIndex(0)
+            view.tabs.setCurrentIndex(view.TAB_SUPPLIERS)
             view.on_activated()
             assert sup_entered.wait(timeout=5)
             ticks[0] = 0
@@ -183,36 +196,39 @@ def test_issue_1059_tab_activation_loads_off_ui_thread_with_live_timer(qtbot, mo
             sup_release.set()
             qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
 
-            # Tab 1: New GRN (open POs + products)
-            view.tabs.setCurrentIndex(1)
+            # Tab 1: Purchase Orders
+            view.tabs.setCurrentIndex(view.TAB_PURCHASE_ORDERS)
+            assert po_list_entered.wait(timeout=5)
+            ticks[0] = 0
+            qtbot.waitUntil(lambda: ticks[0] >= 3, timeout=2000)
+            po_list_release.set()
+            qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
+
+            # Tab 2: Goods Received (history + open POs + products)
+            view.tabs.setCurrentIndex(view.TAB_GOODS_RECEIVED)
+            assert hist_entered.wait(timeout=5)
             assert po_entered.wait(timeout=5)
             assert prod_entered.wait(timeout=5)
             ticks[0] = 0
             qtbot.waitUntil(lambda: ticks[0] >= 3, timeout=2000)
+            hist_release.set()
             po_release.set()
             prod_release.set()
-            qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
-
-            # Tab 2: History
-            view.tabs.setCurrentIndex(2)
-            assert hist_entered.wait(timeout=5)
-            ticks[0] = 0
-            qtbot.waitUntil(lambda: ticks[0] >= 3, timeout=2000)
-            hist_release.set()
             qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
 
             # Tab 3: Payables (uses Suppliers worker)
             sup_entered.clear()
             sup_release.clear()
-            view.tabs.setCurrentIndex(3)
+            view.tabs.setCurrentIndex(view.TAB_PAYABLES)
             assert sup_entered.wait(timeout=5)
             sup_release.set()
             qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
         finally:
             timer.stop()
 
-        assert len(observed_threads) >= 4
+        assert len(observed_threads) >= 5
         assert all(t is not threading.main_thread() for _, t in observed_threads)
+        assert view.po_model.rowCount() == 1
         assert view.history_model.rowCount() == 1
         assert view.open_po_combo.count() == 2
         assert view.payable_supplier_table.rowCount() == 2

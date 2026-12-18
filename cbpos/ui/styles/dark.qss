@@ -5580,6 +5580,9 @@ QLabel#WarrantySectionHeading {
 
 QFrame#WarrantyDivider {
     color: {{BORDER}};
+    background-color: {{BORDER}};
+    border: none;
+    max-height: 1px;
 }
 
 QLabel#WarrantyDefectBox {
@@ -5597,6 +5600,10 @@ QFrame#WarrantyResolutionCard {
     padding: 8px;
 }
 
+QFrame#WarrantyResolutionCard QLabel {
+    background: transparent;
+}
+
 QLabel#WarrantyResolutionTitle {
     font-weight: bold;
     color: {{SUCCESS}};
@@ -5608,6 +5615,10 @@ QFrame#WarrantySupplierCard {
     border: 1px solid {{BORDER}};
     border-radius: 4px;
     padding: 8px;
+}
+
+QFrame#WarrantySupplierCard QLabel {
+    background: transparent;
 }
 
 QLabel#WarrantySupplierTitle {

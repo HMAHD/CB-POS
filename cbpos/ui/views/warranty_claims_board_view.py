@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -31,6 +32,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.warranty_claim_receipt_builder import WarrantyClaimReceiptBuilder
 from cbpos.core.services.warranty_claim_service import WarrantyClaimService
 from cbpos.core.services.warranty_dto import WarrantyClaimDTO
@@ -46,6 +48,7 @@ from cbpos.ui.dialogs.warranty_supplier_dialogs import (
     WarrantySupplierReceiveDialog,
 )
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 from cbpos.ui.widgets.table_helpers import attach_table_empty_state, batch_table_update
@@ -68,6 +71,8 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self._search_timer.timeout.connect(self._do_search)
 
         self.init_ui()
+        self._refresh_theme_icons()
+        ThemeService.register_theme_callback(self._refresh_theme_icons, owner=self)
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
         self.load_data()
@@ -128,14 +133,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Refresh button
         self.btn_refresh = QPushButton()
-        self.btn_refresh.setIcon(Icons.get("fa5s.sync-alt"))
         self.btn_refresh.clicked.connect(self.load_data)
         toolbar.addWidget(self.btn_refresh)
 
         # New Claim Button
         self.btn_new_claim = QPushButton()
         self.btn_new_claim.setProperty("class", "primary")
-        self.btn_new_claim.setIcon(Icons.get(Icons.ADD))
         self.btn_new_claim.clicked.connect(self._on_new_claim)
         toolbar.addWidget(self.btn_new_claim)
 
@@ -276,7 +279,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         self.txt_timeline = QTextEdit()
         self.txt_timeline.setReadOnly(True)
-        self.txt_timeline.setFixedHeight(120)
+        self.txt_timeline.setFixedHeight(84)
         detail_form_layout.addWidget(self.txt_timeline)
 
         # Action Buttons Layout
@@ -285,6 +288,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # State transition buttons row
         self.row_state_actions = QHBoxLayout()
+        self.row_state_actions.setSpacing(6)
         self.btn_inspect = QPushButton(_t("warranty_claim.btn_inspect", default="Begin Inspection"))
         self.btn_inspect.clicked.connect(self._on_begin_inspection)
         self.row_state_actions.addWidget(self.btn_inspect)
@@ -317,45 +321,47 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         self.actions_box.addLayout(self.row_state_actions)
 
-        # Slips & Rejection row
-        self.row_secondary_actions = QHBoxLayout()
+        # Print & slip actions grid (2 columns keeps 1366x768 detail pane free of horizontal overflow)
+        self.row_print_actions = QGridLayout()
+        self.row_print_actions.setSpacing(6)
         self.btn_print_intake = QPushButton(_t("warranty_claim.btn_print_intake", default="Print Intake Slip"))
-        self.btn_print_intake.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_intake.clicked.connect(self._on_print_intake_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_intake)
+        self.row_print_actions.addWidget(self.btn_print_intake, 0, 0)
 
         self.btn_print_collection = QPushButton(
             _t("warranty_claim.btn_print_collection", default="Print Collection Slip")
         )
-        self.btn_print_collection.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_collection.clicked.connect(self._on_print_collection_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_collection)
+        self.row_print_actions.addWidget(self.btn_print_collection, 0, 1)
 
         self.btn_print_supplier_slip = QPushButton(
             _t("warranty_claim.btn_print_supplier_slip", default="Print RMA Slip")
         )
-        self.btn_print_supplier_slip.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_supplier_slip.clicked.connect(self._on_print_supplier_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_supplier_slip)
+        self.row_print_actions.addWidget(self.btn_print_supplier_slip, 1, 0)
 
         self.btn_export_supplier_pdf = QPushButton(
             _t("warranty_claim.btn_supplier_pdf", default="Save RMA Waybill PDF")
         )
-        self.btn_export_supplier_pdf.setIcon(Icons.get(Icons.PRINT))
         self.btn_export_supplier_pdf.clicked.connect(self._on_export_supplier_pdf)
-        self.row_secondary_actions.addWidget(self.btn_export_supplier_pdf)
+        self.row_print_actions.addWidget(self.btn_export_supplier_pdf, 1, 1)
 
+        self.actions_box.addLayout(self.row_print_actions)
+
+        # Rejection & Voiding row
+        self.row_danger_actions = QHBoxLayout()
+        self.row_danger_actions.setSpacing(6)
         self.btn_reject = QPushButton(_t("warranty_claim.btn_reject", default="Reject Claim"))
         self.btn_reject.setProperty("class", "danger")
         self.btn_reject.clicked.connect(self._on_reject_claim)
-        self.row_secondary_actions.addWidget(self.btn_reject)
+        self.row_danger_actions.addWidget(self.btn_reject)
 
         self.btn_void = QPushButton(_t("warranty_claim.btn_void", default="Void Claim"))
         self.btn_void.setProperty("class", "danger")
         self.btn_void.clicked.connect(self._on_void_claim)
-        self.row_secondary_actions.addWidget(self.btn_void)
+        self.row_danger_actions.addWidget(self.btn_void)
 
-        self.actions_box.addLayout(self.row_secondary_actions)
+        self.actions_box.addLayout(self.row_danger_actions)
 
         detail_form_layout.addLayout(self.actions_box)
         detail_form_layout.addStretch()
@@ -369,6 +375,20 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         main_layout.addWidget(splitter, 1)
+
+    def _refresh_theme_icons(self) -> None:
+        """Refresh button icons so Dark and Light themes keep readable contrast."""
+        icon_color = ThemeService.get_icon_color()
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.btn_refresh.setIcon(Icons.get("fa5s.sync-alt", icon_color))
+        self.btn_new_claim.setIcon(Icons.get(Icons.ADD, tokens["ON_ACCENT"]))
+        for btn in (
+            self.btn_print_intake,
+            self.btn_print_collection,
+            self.btn_print_supplier_slip,
+            self.btn_export_supplier_pdf,
+        ):
+            btn.setIcon(Icons.get(Icons.PRINT, icon_color))
 
     def retranslate_ui(self) -> None:
         """Update localized text across board view."""

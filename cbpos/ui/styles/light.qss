@@ -111,6 +111,12 @@ QDateEdit::drop-down:hover {
     background-color: {{SURFACE_2}};
 }
 
+QDateEdit::down-arrow {
+    image: url(cbpos/assets/icons/chevron-down-dark.svg);
+    width: 14px;
+    height: 14px;
+}
+
 /* Context/dropdown menus - Global Baseline. Previously the only QMenu
    rule in this file was scoped to QCalendarWidget QMenu, so every other
    right-click menu in the app (e.g. the Sales screen's cart line-item
@@ -155,8 +161,8 @@ QCalendarWidget {
     color: {{TEXT}};
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 4px;
-    min-width: 320px;
-    min-height: 260px;
+    min-width: 380px;
+    min-height: 280px;
 }
 
 QCalendarWidget QWidget#qt_calendar_navigationbar {
@@ -191,6 +197,26 @@ QCalendarWidget QSpinBox {
     border-radius: 4px;
 }
 
+QCalendarWidget QTableView {
+    background-color: {{ON_ACCENT}};
+    alternate-background-color: {{ON_ACCENT}};
+    border: none;
+}
+
+QCalendarWidget QTableView::item {
+    padding: 2px 4px;
+    border: none;
+}
+
+QCalendarWidget QTableView::item:selected {
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
+}
+
+QCalendarWidget QTableView::item:hover {
+    background-color: {{SURFACE_2}};
+}
+
 QCalendarWidget QAbstractItemView:enabled {
     background-color: {{ON_ACCENT}};
     color: {{TEXT}};
@@ -211,7 +237,7 @@ QCalendarWidget QAbstractItemView:disabled {
 QCalendarWidget QHeaderView::section {
     background-color: {{SURFACE_0}};
     color: {{TEXT_SOFT}};
-    padding: 4px;
+    padding: 2px;
     font-weight: normal;
     font-size: 12px;
     border: none;

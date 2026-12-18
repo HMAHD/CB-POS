@@ -20,18 +20,21 @@ from __future__ import annotations
 import calendar
 from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QDate, QSize, pyqtSignal
+from PyQt6.QtCore import QDate, QObject, QSize, pyqtSignal
 from PyQt6.QtWidgets import (
     QCalendarWidget,
     QComboBox,
     QDateEdit,
     QHBoxLayout,
     QLabel,
+    QToolButton,
     QWidget,
 )
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.i18n import _t, register_language_callback
+from cbpos.ui.resources.icons import Icons
 
 PRESET_TODAY = "today"
 PRESET_YESTERDAY = "yesterday"
@@ -56,15 +59,42 @@ ALL_PRESETS = [
 ]
 
 
-def configure_calendar_popup(date_edit: QDateEdit, min_size: tuple[int, int] = (320, 260)) -> QCalendarWidget:
-    """Enable and configure a readable, keyboard-friendly QCalendarWidget popup."""
-    date_edit.setCalendarPopup(True)
-    cal = date_edit.calendarWidget()
+class _CalendarThemeSync(QObject):
+    """Keeps QCalendarWidget prev/next arrow icons legible on theme switch."""
+
+    def __init__(self, cal: QCalendarWidget) -> None:
+        super().__init__(cal)
+        self._cal = cal
+
+    def refresh(self) -> None:
+        color = ThemeService.get_icon_color()
+        prev_btn = self._cal.findChild(QToolButton, "qt_calendar_prevmonth")
+        next_btn = self._cal.findChild(QToolButton, "qt_calendar_nextmonth")
+        if prev_btn is not None:
+            prev_btn.setIcon(Icons.get("fa5s.chevron-left", color))
+        if next_btn is not None:
+            next_btn.setIcon(Icons.get("fa5s.chevron-right", color))
+
+
+def style_calendar_widget(cal: QCalendarWidget, min_size: tuple[int, int] = (380, 280)) -> QCalendarWidget:
+    """Configure a QCalendarWidget for readable cells, crisp nav icons, and keyboard use."""
     cal.setGridVisible(True)
     cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
     cal.setNavigationBarVisible(True)
     cal.setMinimumSize(QSize(*min_size))
+
+    if not isinstance(getattr(cal, "_theme_sync", None), _CalendarThemeSync):
+        sync = _CalendarThemeSync(cal)
+        cal._theme_sync = sync  # type: ignore[attr-defined]
+        ThemeService.register_theme_callback(sync.refresh, owner=cal)
+    cal._theme_sync.refresh()  # type: ignore[attr-defined]
     return cal
+
+
+def configure_calendar_popup(date_edit: QDateEdit, min_size: tuple[int, int] = (380, 280)) -> QCalendarWidget:
+    """Enable and configure a readable, keyboard-friendly QCalendarWidget popup."""
+    date_edit.setCalendarPopup(True)
+    return style_calendar_widget(date_edit.calendarWidget(), min_size=min_size)
 
 
 def compute_preset_range(preset: str, ref_date: date | None = None) -> tuple[date, date]:

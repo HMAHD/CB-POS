@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QDate, QSize
-from PyQt6.QtWidgets import QCalendarWidget, QDateEdit
+from PyQt6.QtWidgets import QCalendarWidget, QDateEdit, QToolButton
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.i18n import set_language
 from cbpos.ui.views.reports.filter_widget import FilterWidget
@@ -177,8 +178,22 @@ class TestDateRangePickerWidget:
         assert standalone.calendarPopup()
         assert cal.isGridVisible()
         assert cal.verticalHeaderFormat() == QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader
-        assert cal.minimumSize().width() >= 320
-        assert cal.minimumSize().height() >= 260
+        assert cal.minimumSize().width() >= 380
+        assert cal.minimumSize().height() >= 280
+
+        prev_btn = cal.findChild(QToolButton, "qt_calendar_prevmonth")
+        next_btn = cal.findChild(QToolButton, "qt_calendar_nextmonth")
+        assert prev_btn is not None and not prev_btn.icon().isNull()
+        assert next_btn is not None and not next_btn.icon().isNull()
+
+        previous_theme = ThemeService.current_theme
+        try:
+            ThemeService.apply_theme("Light")
+            assert not prev_btn.icon().isNull()
+            ThemeService.apply_theme("Dark")
+            assert not next_btn.icon().isNull()
+        finally:
+            ThemeService.apply_theme(previous_theme)
 
         picker = DateRangePicker()
         for edit in (picker.start_date_edit, picker.end_date_edit):
@@ -186,8 +201,8 @@ class TestDateRangePickerWidget:
             assert edit.calendarPopup()
             assert popup.isGridVisible()
             assert popup.verticalHeaderFormat() == QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader
-            assert popup.minimumSize().width() >= QSize(320, 260).width()
-            assert popup.minimumSize().height() >= QSize(320, 260).height()
+            assert popup.minimumSize().width() >= QSize(380, 280).width()
+            assert popup.minimumSize().height() >= QSize(380, 280).height()
 
     def test_get_datetime_range_returns_half_open_bounds(self):
         start = date(2026, 10, 10)
@@ -222,9 +237,11 @@ class TestDateRangePickerWidget:
     def test_calendar_qss_contract_in_both_themes(self):
         for rel in ("cbpos/ui/styles/dark.qss", "cbpos/ui/styles/light.qss"):
             css = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            assert "min-width: 320px;" in css
-            assert "min-height: 260px;" in css
+            assert "min-width: 380px;" in css
+            assert "min-height: 280px;" in css
             assert "selection-color: {{ON_ACCENT}};" in css
+            assert "QDateEdit::down-arrow" in css
+            assert "QCalendarWidget QTableView::item:selected" in css
 
 
 class TestFilterWidgetIntegration:

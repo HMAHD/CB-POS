@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.ui.resources.icons import Icons
@@ -142,16 +142,19 @@ class DetailHeader(QFrame):
         for spec in specs:
             card = QFrame()
             card.setObjectName("DetailHeaderMetric")
+            card.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum)
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(12, 8, 12, 8)
             card_layout.setSpacing(2)
 
             lbl_title = QLabel(spec.label)
             lbl_title.setObjectName("DetailHeaderMetricLabel")
+            lbl_title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             card_layout.addWidget(lbl_title)
 
             lbl_val = QLabel(spec.value)
             lbl_val.setObjectName("DetailHeaderMetricValue")
+            lbl_val.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             lbl_val.setProperty("metric_key", spec.key)
             lbl_val.setProperty("meaning", spec.meaning)
             lbl_val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -185,6 +188,22 @@ class DetailHeader(QFrame):
                 raise ValueError(f"Unsupported metric meaning {meaning!r}; expected one of {sorted(ALLOWED_MEANINGS)}")
             lbl_val.setProperty("meaning", meaning)
             refresh_style(lbl_val)
+        lbl_title.updateGeometry()
+        lbl_val.updateGeometry()
+        card = lbl_title.parentWidget()
+        if card is not None:
+            if card.layout() is not None:
+                card.layout().invalidate()
+                card.layout().activate()
+            card.updateGeometry()
+            card.adjustSize()
+        self._metrics_layout.invalidate()
+        self._metrics_layout.activate()
+        self._metrics_container.updateGeometry()
+        if self.layout() is not None:
+            self.layout().invalidate()
+            self.layout().activate()
+        self.updateGeometry()
 
     def _refresh_back_icon(self) -> None:
         self._back_btn.setIcon(Icons.get("fa5s.arrow-left", ThemeService.get_icon_color()))

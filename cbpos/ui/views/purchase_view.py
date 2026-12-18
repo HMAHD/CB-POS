@@ -60,6 +60,7 @@ from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.components.context_menu import MenuAction, build_menu
+from cbpos.ui.components.detail_header import DetailHeader, MetricSpec
 from cbpos.ui.components.filter_bar import FilterBar
 from cbpos.ui.constants import BAR_GROUP_SPACING, BAR_ITEM_SPACING, BAR_MARGIN_V
 from cbpos.ui.dialogs.grn_detail_dialog import GRNDetailDialog
@@ -469,6 +470,7 @@ class PurchaseView(QWidget, Activatable):
         self._payable_suppliers_cache: list = []
         self._payable_suppliers_loaded: bool = False
         self._payable_summary: dict | None = None
+        self._payable_entries: list = []
         self.selected_payable_supplier = None
         self._suppliers_gen: int = 0
         self._po_orders_gen: int = 0
@@ -481,6 +483,7 @@ class PurchaseView(QWidget, Activatable):
         self._history_gen: int = 0
         self._payable_detail_gen: int = 0
         self._payable_detail_switch_gen: int | None = None
+        self._last_requested_payable_supplier_id: int | None = None
         self._grn_gen: int = 0
         self._grn_busy: bool = False
         self._pending_grn_commit: dict[str, Any] | None = None
@@ -609,6 +612,8 @@ class PurchaseView(QWidget, Activatable):
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         if hasattr(self, "_supplier_search_action"):
             self._supplier_search_action.setIcon(Icons.get(Icons.SEARCH, tokens["TEXT_SECONDARY"]))
+        if hasattr(self, "_payable_search_action"):
+            self._payable_search_action.setIcon(Icons.get(Icons.SEARCH, tokens["TEXT_SECONDARY"]))
         if hasattr(self, "btn_remove_line"):
             self.btn_remove_line.setIcon(Icons.get(Icons.DELETE, tokens["DANGER"]))
 
@@ -1277,8 +1282,13 @@ class PurchaseView(QWidget, Activatable):
 
         # Payables tab
         self.payables_header.set_title(_t("purchase.payables_title"))
+        self.payables_header.set_subtitle(_t("purchase.payables_subtitle"))
         self.payable_search.setPlaceholderText(_t("purchase.payable_search_placeholder"))
-        self.btn_payable_back.setText(_t("purchase.payables_back"))
+        self.lbl_payable_list_loading.setText(_t("purchase.payables_loading"))
+        self.btn_payable_list_retry.setText(_t("purchase.payables_retry"))
+        self.payable_detail_header.set_back_text(_t("purchase.payables_back"))
+        self.lbl_payable_detail_loading.setText(_t("purchase.payable_detail_loading"))
+        self.btn_payable_detail_retry.setText(_t("purchase.payables_retry"))
         self.btn_open_payable_supplier.setText(_t("purchase.btn_open_payable_supplier"))
         self.btn_make_payment.setText(_t("purchase.btn_make_payment"))
         self.btn_adjust_payable.setText(_t("purchase.btn_adjust_balance"))
@@ -1286,6 +1296,20 @@ class PurchaseView(QWidget, Activatable):
         self.lbl_pay_to.setText(_t("purchase.to"))
         self.btn_pay_all.setText(_t("purchase.all"))
         self.btn_payable_range_hint_show_all.setText(_t("purchase.all"))
+        if self._payable_suppliers_loaded:
+            self._apply_payable_supplier_filter()
+        if self.selected_payable_supplier is not None:
+            self._update_payable_header(
+                self.selected_payable_supplier,
+                summary=self._payable_summary if self._payable_summary is not None else _MISSING,
+            )
+            self._populate_payable_ledger(self._payable_entries, summary=self._payable_summary)
+        else:
+            self.payable_detail_header.update_metric("payable", "---", label=_t("purchase.payable_metric_label"))
+            self.payable_detail_header.update_metric("overdue", "---", label=_t("purchase.overdue_metric_label"))
+            self.payable_detail_header.update_metric(
+                "last_payment", "---", label=_t("purchase.last_payment_metric_label")
+            )
 
         # Payable table headers
         self.payable_supplier_table.setHorizontalHeaderLabels(
@@ -1326,6 +1350,7 @@ class PurchaseView(QWidget, Activatable):
             "_po_action_bar",
             "_grn_footer_layout",
             "_history_filter_layout",
+            "_payable_filter_layout",
         ):
             flow = getattr(self, layout_name, None)
             if flow is not None:
@@ -2714,15 +2739,43 @@ class PurchaseView(QWidget, Activatable):
         page_layout.setContentsMargins(16, 16, 16, 16)
         page_layout.setSpacing(12)
 
-        # Header
+        # Header (shared PageHeader)
         self.payables_header = PageHeader()
+        self.payables_header.set_icon(Icons.PAY)
         page_layout.addWidget(self.payables_header)
 
         # Search
         self.payable_search = QLineEdit()
         self.payable_search.setObjectName("PayableSearchInput")
+        self.payable_search.setClearButtonEnabled(True)
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self._payable_search_action = self.payable_search.addAction(
+            Icons.get(Icons.SEARCH, tokens["TEXT_SECONDARY"]),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
         self.payable_search.textChanged.connect(self.filter_payable_suppliers)
         page_layout.addWidget(self.payable_search)
+
+        # Loading + inline error banner for Payables list (#970)
+        self.lbl_payable_list_loading = QLabel()
+        self.lbl_payable_list_loading.setObjectName("PayableStatusLabel")
+        self.lbl_payable_list_loading.setVisible(False)
+        page_layout.addWidget(self.lbl_payable_list_loading)
+
+        self.payable_list_error_banner = QFrame()
+        self.payable_list_error_banner.setObjectName("PayableErrorBanner")
+        list_err_layout = QHBoxLayout(self.payable_list_error_banner)
+        list_err_layout.setContentsMargins(10, 6, 10, 6)
+        self.lbl_payable_list_error = QLabel()
+        self.lbl_payable_list_error.setObjectName("PayableErrorLabel")
+        self.lbl_payable_list_error.setWordWrap(True)
+        list_err_layout.addWidget(self.lbl_payable_list_error, 1)
+        self.btn_payable_list_retry = QPushButton()
+        self.btn_payable_list_retry.setProperty("class", "secondary")
+        self.btn_payable_list_retry.clicked.connect(self.load_payable_suppliers)
+        list_err_layout.addWidget(self.btn_payable_list_retry)
+        self.payable_list_error_banner.setVisible(False)
+        page_layout.addWidget(self.payable_list_error_banner)
 
         # Supplier Table (full width)
         self.payable_supplier_table = QTableWidget()
@@ -2733,24 +2786,29 @@ class PurchaseView(QWidget, Activatable):
             {
                 0: QHeaderView.ResizeMode.ResizeToContents,
                 1: QHeaderView.ResizeMode.Stretch,
-                2: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
                 3: QHeaderView.ResizeMode.ResizeToContents,
                 4: QHeaderView.ResizeMode.ResizeToContents,
             },
         )
         self.payable_supplier_table.setColumnHidden(0, True)
         self.payable_supplier_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.payable_supplier_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.payable_supplier_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.payable_supplier_table.setAlternatingRowColors(True)
         self.payable_supplier_table.verticalHeader().setVisible(False)
         self.payable_supplier_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.payable_supplier_table.doubleClicked.connect(self._on_payable_supplier_double_click)
+        self.payable_supplier_table.itemSelectionChanged.connect(self._update_payable_open_state)
+        self.payable_supplier_table.currentCellChanged.connect(self._update_payable_open_state)
         page_layout.addWidget(self.payable_supplier_table, 1)
 
         open_row = QHBoxLayout()
         open_row.addStretch()
         self.btn_open_payable_supplier = QPushButton()
         self.btn_open_payable_supplier.setObjectName("BtnOpenPayableSupplier")
+        self.btn_open_payable_supplier.setProperty("class", "secondary")
+        self.btn_open_payable_supplier.setEnabled(False)
         self.btn_open_payable_supplier.clicked.connect(self._open_selected_payable_supplier)
         open_row.addWidget(self.btn_open_payable_supplier)
         page_layout.addLayout(open_row)
@@ -2765,85 +2823,75 @@ class PurchaseView(QWidget, Activatable):
         self.payable_stack.addWidget(page)
 
     def _build_payable_detail_page(self) -> None:
-        """Build the supplier ledger detail page for payables."""
+        """Build the supplier ledger detail page for payables on shared DetailHeader."""
         page = QWidget()
         page.setObjectName("PayableDetailPage")
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(16, 16, 16, 16)
         page_layout.setSpacing(12)
 
-        # Back button
-        nav_row = QHBoxLayout()
-        self.btn_payable_back = QPushButton()
-        self.btn_payable_back.setObjectName("PayableBackBtn")
-        self.btn_payable_back.clicked.connect(self._payable_go_back)
-        nav_row.addWidget(self.btn_payable_back)
-        nav_row.addStretch()
-        page_layout.addLayout(nav_row)
-
-        # Header Card
-        self.payable_header = QFrame()
-        self.payable_header.setObjectName("PayableHeaderCard")
-        header_layout = QVBoxLayout(self.payable_header)
-        header_layout.setContentsMargins(16, 12, 16, 12)
-        header_layout.setSpacing(8)
-
-        row1 = QHBoxLayout()
-        self.lbl_pay_name = QLabel()
-        self.lbl_pay_name.setObjectName("PayableCustName")
-        self.lbl_pay_phone = QLabel("")
-        self.lbl_pay_phone.setObjectName("PayableCustPhone")
-        row1.addWidget(self.lbl_pay_name)
-        row1.addStretch()
-        row1.addWidget(self.lbl_pay_phone)
-        header_layout.addLayout(row1)
-
-        row2 = QHBoxLayout()
-        row2.setSpacing(16)
-        self.lbl_pay_balance = QLabel()
-        self.lbl_pay_balance.setObjectName("PayableMetricDebt")
-        self.lbl_pay_last = QLabel()
-        self.lbl_pay_last.setObjectName("PayableMetricLast")
-        row2.addWidget(self.lbl_pay_balance)
-        row2.addStretch()
-        row2.addWidget(self.lbl_pay_last)
-        header_layout.addLayout(row2)
-
-        page_layout.addWidget(self.payable_header)
-
-        # Action Buttons
-        action_bar = QFrame()
-        action_bar.setObjectName("PayableActionBar")
-        action_layout = QHBoxLayout(action_bar)
-        action_layout.setContentsMargins(0, 0, 0, 0)
-        action_layout.setSpacing(8)
+        # Shared DetailHeader (Back + Supplier identity + semantic metrics + actions)
+        self.payable_detail_header = DetailHeader()
+        self.payable_detail_header.back_clicked.connect(self._payable_go_back)
+        self.btn_payable_back = self.payable_detail_header._back_btn
 
         self.btn_make_payment = QPushButton()
         self.btn_make_payment.setObjectName("PayablePayBtn")
+        self.btn_make_payment.setProperty("class", "primary")
         self.btn_make_payment.clicked.connect(self.make_payment)
-        action_layout.addWidget(self.btn_make_payment)
+        self.payable_detail_header.add_action(self.btn_make_payment)
 
         self.btn_adjust_payable = QPushButton()
         self.btn_adjust_payable.setObjectName("PayableAdjustBtn")
+        self.btn_adjust_payable.setProperty("class", "secondary")
         self.btn_adjust_payable.clicked.connect(self.adjust_payable)
-        action_layout.addWidget(self.btn_adjust_payable)
+        self.payable_detail_header.add_action(self.btn_adjust_payable)
 
-        action_layout.addStretch()
-        page_layout.addWidget(action_bar)
+        self.payable_detail_header.set_metrics(
+            [
+                MetricSpec("payable", _t("purchase.payable_metric_label"), "---", "neutral"),
+                MetricSpec("overdue", _t("purchase.overdue_metric_label"), "---", "neutral"),
+                MetricSpec("last_payment", _t("purchase.last_payment_metric_label"), "---", "neutral"),
+            ]
+        )
+        self.lbl_pay_balance = self.payable_detail_header._metric_widgets["payable"][1]
+        page_layout.addWidget(self.payable_detail_header)
+
+        # Loading + inline error banner for Payables detail (#970)
+        self.lbl_payable_detail_loading = QLabel()
+        self.lbl_payable_detail_loading.setObjectName("PayableStatusLabel")
+        self.lbl_payable_detail_loading.setVisible(False)
+        page_layout.addWidget(self.lbl_payable_detail_loading)
+
+        self.payable_detail_error_banner = QFrame()
+        self.payable_detail_error_banner.setObjectName("PayableErrorBanner")
+        detail_err_layout = QHBoxLayout(self.payable_detail_error_banner)
+        detail_err_layout.setContentsMargins(10, 6, 10, 6)
+        self.lbl_payable_detail_error = QLabel()
+        self.lbl_payable_detail_error.setObjectName("PayableErrorLabel")
+        self.lbl_payable_detail_error.setWordWrap(True)
+        detail_err_layout.addWidget(self.lbl_payable_detail_error, 1)
+        self.btn_payable_detail_retry = QPushButton()
+        self.btn_payable_detail_retry.setProperty("class", "secondary")
+        self.btn_payable_detail_retry.clicked.connect(self._retry_payable_detail)
+        detail_err_layout.addWidget(self.btn_payable_detail_retry)
+        self.payable_detail_error_banner.setVisible(False)
+        page_layout.addWidget(self.payable_detail_error_banner)
 
         # Date Filters
         filter_bar = QFrame()
         filter_bar.setObjectName("PayableFilterBar")
-        filter_layout = QHBoxLayout(filter_bar)
+        filter_layout = FlowLayout(spacing=BAR_ITEM_SPACING)
         filter_layout.setContentsMargins(0, BAR_MARGIN_V, 0, BAR_MARGIN_V)
-        filter_layout.setSpacing(BAR_ITEM_SPACING)
+        self._payable_filter_layout = filter_layout
+        filter_bar.setLayout(filter_layout)
 
         self.lbl_pay_from = QLabel()
         self.lbl_pay_from.setObjectName("PayableFilterLabel")
         filter_layout.addWidget(self.lbl_pay_from)
         self.pay_date_from = QDateEdit()
         self.pay_date_from.setObjectName("PayableDateEdit")
-        self.pay_date_from.setCalendarPopup(True)
+        configure_calendar_popup(self.pay_date_from)
         self.pay_date_from.setDate(QDate.currentDate().addMonths(-1))
         self.pay_date_from.dateChanged.connect(self.reload_payable_ledger)
         filter_layout.addWidget(self.pay_date_from)
@@ -2853,23 +2901,19 @@ class PurchaseView(QWidget, Activatable):
         filter_layout.addWidget(self.lbl_pay_to)
         self.pay_date_to = QDateEdit()
         self.pay_date_to.setObjectName("PayableDateEdit")
-        self.pay_date_to.setCalendarPopup(True)
+        configure_calendar_popup(self.pay_date_to)
         self.pay_date_to.setDate(QDate.currentDate())
         self.pay_date_to.dateChanged.connect(self.reload_payable_ledger)
         filter_layout.addWidget(self.pay_date_to)
 
         self.btn_pay_all = QPushButton()
         self.btn_pay_all.setObjectName("PayableAllDatesBtn")
+        self.btn_pay_all.setProperty("class", "secondary")
         self.btn_pay_all.clicked.connect(self.show_all_payable_dates)
         filter_layout.addWidget(self.btn_pay_all)
-        filter_layout.addStretch()
         page_layout.addWidget(filter_bar)
 
-        # Range-mismatch hint (#282): current_payable is an unfiltered
-        # running total, but the ledger table honors the selected date
-        # range -- a purchase outside that range can leave the visible
-        # closing balance out of sync with the header balance above, with
-        # nothing on screen explaining why. Shown only when they disagree.
+        # Range-mismatch hint (#282)
         self.payable_range_hint = QFrame()
         self.payable_range_hint.setObjectName("PayableRangeHint")
         hint_layout = QHBoxLayout(self.payable_range_hint)
@@ -2885,7 +2929,7 @@ class PurchaseView(QWidget, Activatable):
         self.payable_range_hint.setVisible(False)
         page_layout.addWidget(self.payable_range_hint)
 
-        # Ledger Table (full width)
+        # Ledger Table (full width, C3 preserved: col 2 stretches, numeric cols right-aligned)
         self.payable_ledger_table = QTableWidget()
         self.payable_ledger_table.setObjectName("PayableLedgerTable")
         self.payable_ledger_table.setColumnCount(6)
@@ -2911,15 +2955,16 @@ class PurchaseView(QWidget, Activatable):
         self.payable_ledger_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         page_layout.addWidget(self.payable_ledger_table, 1)
 
-        # Footer Summary
+        # Neutral Footer Summary (C4 / D20: plain totals never force red/green)
         footer = QFrame()
         footer.setObjectName("PayableLedgerFooter")
         footer_layout = QHBoxLayout(footer)
         footer_layout.setContentsMargins(8, 8, 8, 8)
+        footer_layout.setSpacing(16)
         self.lbl_total_purchases = QLabel()
-        self.lbl_total_purchases.setObjectName("PayableLedgerDebit")
+        self.lbl_total_purchases.setObjectName("PayableLedgerTotal")
         self.lbl_total_payments = QLabel()
-        self.lbl_total_payments.setObjectName("PayableLedgerCredit")
+        self.lbl_total_payments.setObjectName("PayableLedgerTotal")
         self.lbl_closing = QLabel()
         self.lbl_closing.setObjectName("PayableLedgerClosing")
         footer_layout.addWidget(self.lbl_total_purchases)
@@ -2930,8 +2975,24 @@ class PurchaseView(QWidget, Activatable):
 
         self.payable_stack.addWidget(page)
 
+    def _selected_payable_supplier_id(self) -> int | None:
+        row = self.payable_supplier_table.currentRow()
+        if row < 0:
+            return None
+        id_item = self.payable_supplier_table.item(row, 0)
+        if id_item is None:
+            return None
+        text = id_item.text().strip()
+        return int(text) if text.isdigit() else None
+
+    def _update_payable_open_state(self, *_args: Any) -> None:
+        if hasattr(self, "btn_open_payable_supplier"):
+            self.btn_open_payable_supplier.setEnabled(self._selected_payable_supplier_id() is not None)
+
     def load_payable_suppliers(self) -> None:
         """Load suppliers asynchronously into the payables cache and table."""
+        self.payable_list_error_banner.setVisible(False)
+        self.lbl_payable_list_loading.setVisible(True)
         self._payable_suppliers_gen += 1
         gen = self._payable_suppliers_gen
         worker = PurchaseSuppliersLoadWorker(gen)
@@ -2942,10 +3003,16 @@ class PurchaseView(QWidget, Activatable):
         """Update cached payable suppliers and populate table, ignoring stale results."""
         if self._is_destroyed or generation != self._payable_suppliers_gen:
             return
+        self.lbl_payable_list_loading.setVisible(False)
         if error_message or suppliers is None:
             logger.warning("Failed to load payable suppliers: %s", error_message)
+            self.lbl_payable_list_error.setText(
+                _t("purchase.payables_load_error", error=translate_error(error_message or "unknown"))
+            )
+            self.payable_list_error_banner.setVisible(True)
             return
 
+        self.payable_list_error_banner.setVisible(False)
         self._payable_suppliers_cache = list(suppliers)
         self._payable_suppliers_loaded = True
         self._apply_payable_supplier_filter()
@@ -2972,6 +3039,7 @@ class PurchaseView(QWidget, Activatable):
 
     def _populate_payable_table(self, suppliers: list) -> None:
         """Populate the payable supplier table with color-coded status."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         with batch_table_update(self.payable_supplier_table):
             self.payable_supplier_table.setRowCount(0)
 
@@ -2979,10 +3047,11 @@ class PurchaseView(QWidget, Activatable):
                 self.payable_supplier_table.insertRow(0)
                 empty_item = QTableWidgetItem(_t("purchase.payables_empty_state"))
                 empty_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                empty_item.setForeground(QColor("gray"))
+                empty_item.setForeground(QColor(tokens["TEXT_SECONDARY"]))
                 empty_item.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.payable_supplier_table.setItem(0, 0, empty_item)
                 self.payable_supplier_table.setSpan(0, 0, 1, self.payable_supplier_table.columnCount())
+                self._update_payable_open_state()
                 return
 
             table = self.payable_supplier_table
@@ -3024,24 +3093,39 @@ class PurchaseView(QWidget, Activatable):
                 terms_item.setTextAlignment(align_center)
                 set_item(row, 4, terms_item)
 
+        self._update_payable_open_state()
+
     def _on_payable_supplier_double_click(self, index) -> None:
         """Drill into the selected supplier's payable ledger."""
         self._open_payable_supplier_row(index.row())
 
     def _open_selected_payable_supplier(self) -> None:
         """Drill into the currently selected supplier's payable ledger (button/Enter key)."""
-        self._open_payable_supplier_row(self.payable_supplier_table.currentRow())
+        supplier_id = self._selected_payable_supplier_id()
+        if supplier_id is None:
+            return
+        self._load_payable_detail(supplier_id, use_date_range=True, switch_to_detail=True)
 
     def _open_payable_supplier_row(self, row: int) -> None:
         """Drill into the payable ledger for the given table row."""
         if row < 0:
             return
         id_item = self.payable_supplier_table.item(row, 0)
-        if not id_item:
+        if not id_item or not id_item.text().strip().isdigit():
             return
 
-        supplier_id = int(id_item.text())
+        supplier_id = int(id_item.text().strip())
         self._load_payable_detail(supplier_id, use_date_range=True, switch_to_detail=True)
+
+    def _retry_payable_detail(self) -> None:
+        target_id = (
+            self.selected_payable_supplier.id
+            if self.selected_payable_supplier is not None
+            else self._last_requested_payable_supplier_id
+        )
+        if target_id is None:
+            return
+        self._load_payable_detail(target_id, use_date_range=True, switch_to_detail=True)
 
     def _load_payable_detail(
         self,
@@ -3051,6 +3135,13 @@ class PurchaseView(QWidget, Activatable):
         switch_to_detail: bool = False,
     ) -> None:
         """Load payable supplier summary and ledger asynchronously."""
+        self._last_requested_payable_supplier_id = supplier_id
+        self.payable_detail_error_banner.setVisible(False)
+        self.lbl_payable_detail_loading.setVisible(True)
+        if switch_to_detail and (
+            self.selected_payable_supplier is None or self.selected_payable_supplier.id != supplier_id
+        ):
+            self.payable_range_hint.setVisible(False)
         self._payable_detail_gen += 1
         gen = self._payable_detail_gen
         if switch_to_detail:
@@ -3080,18 +3171,39 @@ class PurchaseView(QWidget, Activatable):
         """Apply loaded payable supplier summary and ledger entries, ignoring stale responses."""
         if self._is_destroyed or generation != self._payable_detail_gen:
             return
+        self.lbl_payable_detail_loading.setVisible(False)
         if error_message:
             logger.warning("Failed to load payable detail: %s", error_message)
-            QMessageBox.critical(self, _t("common.error"), translate_error(error_message))
+            self.lbl_payable_detail_error.setText(
+                _t("purchase.payable_detail_load_error", error=translate_error(error_message))
+            )
+            self.payable_detail_error_banner.setVisible(True)
+            if self._payable_detail_switch_gen == generation:
+                self._payable_detail_switch_gen = None
+                self.selected_payable_supplier = None
+                self._payable_summary = None
+                self._payable_entries = []
+                self.payable_detail_header.set_title("---")
+                self.payable_detail_header.set_subtitle("")
+                for metric_key, label_key in (
+                    ("payable", "purchase.payable_metric_label"),
+                    ("overdue", "purchase.overdue_metric_label"),
+                    ("last_payment", "purchase.last_payment_metric_label"),
+                ):
+                    self.payable_detail_header.update_metric(metric_key, "---", meaning="neutral", label=_t(label_key))
+                self.payable_ledger_table.setRowCount(0)
+                self.payable_stack.setCurrentIndex(1)
             return
         if not isinstance(payload, dict) or payload.get("supplier") is None:
             return
 
+        self.payable_detail_error_banner.setVisible(False)
         supplier = payload["supplier"]
         summary = payload.get("summary")
         entries = payload.get("entries") or []
         self.selected_payable_supplier = supplier
         self._payable_summary = summary
+        self._payable_entries = list(entries)
         self._update_payable_header(supplier, summary=summary)
         self._populate_payable_ledger(entries, summary=summary)
         if self._payable_detail_switch_gen == generation:
@@ -3099,38 +3211,82 @@ class PurchaseView(QWidget, Activatable):
             self.payable_stack.setCurrentIndex(1)
 
     def _payable_go_back(self) -> None:
-        """Return to the supplier list."""
+        """Return to the supplier list and clear detail error/hint banners."""
+        self.payable_detail_error_banner.setVisible(False)
+        self.lbl_payable_detail_loading.setVisible(False)
+        self.payable_range_hint.setVisible(False)
         self.payable_stack.setCurrentIndex(0)
         self.load_payable_suppliers()
 
     def _update_payable_header(self, supplier, *, summary: Any = _MISSING) -> None:
-        """Update the payable header card."""
-        self.lbl_pay_name.setText(supplier.company_name)
-        self.lbl_pay_phone.setText(supplier.phone or _t("purchase.no_phone"))
+        """Update shared DetailHeader identity and semantic metrics (#970)."""
+        self.payable_detail_header.set_title(supplier.company_name)
 
         if summary is _MISSING:
             from cbpos.core.services.supplier_payable_service import SupplierPayableService
 
             summary = SupplierPayableService.get_supplier_summary(supplier.id)
 
-        if summary:
-            bal = summary["current_payable"]
-            if bal < 0:
-                self.lbl_pay_balance.setText(_t("supplier.credit_balance", amount=format_currency(abs(bal))))
-            else:
-                self.lbl_pay_balance.setText(_t("purchase.payable_label") + " " + format_currency(bal))
-            if summary["last_payment_date"]:
-                rel_pay = format_relative_time(summary["last_payment_date"])
-                exact_pay = format_date(summary["last_payment_date"])
-                self.lbl_pay_last.setText(_t("purchase.last_payment_label") + " " + rel_pay)
-                self.lbl_pay_last.setToolTip(exact_pay)
-            else:
-                self.lbl_pay_last.setText(_t("purchase.last_payment_label") + " " + _t("purchase.none"))
-                self.lbl_pay_last.setToolTip("")
+        terms = (summary.get("payment_terms") if summary else None) or getattr(supplier, "payment_terms", 0) or 0
+        phone = getattr(supplier, "phone", None) or _t("purchase.no_phone")
+        subtitle_parts = [phone]
+        if terms > 0:
+            subtitle_parts.append(_t("supplier_payment.terms", days=str(terms)))
+        self.payable_detail_header.set_subtitle(" · ".join(subtitle_parts))
 
+        if summary:
+            bal = Decimal(str(summary.get("current_payable") or "0.00"))
+            if bal > Decimal("0.00"):
+                bal_text = format_currency(bal)
+                bal_meaning = "danger"
+            elif bal < Decimal("0.00"):
+                bal_text = _t("supplier.credit_balance", amount=format_currency(abs(bal)))
+                bal_meaning = "success"
+            else:
+                bal_text = format_currency(Decimal("0.00"))
+                bal_meaning = "neutral"
+
+            overdue_days = int(summary.get("overdue_days") or 0)
+            if overdue_days > 0 and bal > Decimal("0.00"):
+                overdue_text = _t("purchase.overdue_days_value", days=overdue_days)
+                overdue_meaning = "danger"
+            else:
+                overdue_text = _t("purchase.overdue_none")
+                overdue_meaning = "neutral"
+
+            last_dt = summary.get("last_payment_date")
+            if last_dt:
+                last_text = format_relative_time(last_dt)
+                last_tooltip = format_date(last_dt)
+            else:
+                last_text = _t("purchase.none")
+                last_tooltip = ""
         else:
-            self.lbl_pay_balance.setText(_t("purchase.payable_label") + " ---")
-            self.lbl_pay_last.setText(_t("purchase.last_payment_label") + " ---")
+            bal_text, bal_meaning = "---", "neutral"
+            overdue_text, overdue_meaning = "---", "neutral"
+            last_text, last_tooltip = "---", ""
+
+        self.payable_detail_header.update_metric(
+            "payable",
+            bal_text,
+            meaning=bal_meaning,
+            label=_t("purchase.payable_metric_label"),
+        )
+        self.payable_detail_header.update_metric(
+            "overdue",
+            overdue_text,
+            meaning=overdue_meaning,
+            label=_t("purchase.overdue_metric_label"),
+        )
+        self.payable_detail_header.update_metric(
+            "last_payment",
+            last_text,
+            meaning="neutral",
+            label=_t("purchase.last_payment_metric_label"),
+        )
+        last_widget = self.payable_detail_header._metric_widgets["last_payment"][1]
+        last_widget.setToolTip(last_tooltip)
+        self.lbl_pay_balance = self.payable_detail_header._metric_widgets["payable"][1]
 
     def reload_payable_ledger(self) -> None:
         """Reload ledger entries asynchronously for the selected supplier."""

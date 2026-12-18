@@ -459,10 +459,28 @@ class SupplierPayableService:
                 .first()
             )
 
+            overdue_days = 0
+            terms = supplier.payment_terms or 0
+            if (supplier.current_payable or Decimal("0.00")) > Decimal("0.00") and terms > 0:
+                entries = (
+                    session.query(SupplierLedgerEntry)
+                    .filter(SupplierLedgerEntry.supplier_id == supplier_id)
+                    .order_by(SupplierLedgerEntry.timestamp.asc())
+                    .all()
+                )
+                oldest = oldest_open_charge(
+                    entries,
+                    charge_types={"PURCHASE", "ADJUSTMENT"},
+                    credit_types={"PAYMENT", "REFUND", "ADJUSTMENT", "CREDIT_NOTE"},
+                )
+                if oldest is not None:
+                    overdue_days = max(0, (date.today() - oldest).days - terms)
+
             return {
                 "current_payable": supplier.current_payable,
                 "payment_terms": supplier.payment_terms,
                 "last_payment_date": last_payment.timestamp if last_payment else None,
                 "total_purchases": Decimal(str(total_purchases)),
                 "total_payments": Decimal(str(total_payments)),
+                "overdue_days": overdue_days,
             }

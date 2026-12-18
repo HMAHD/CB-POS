@@ -1382,53 +1382,53 @@ QLabel#SettingsHeaderTitle {
 QLabel#ManagementHeaderClock,
 QLabel#SettingsHeaderClock {
     color: {{TEXT_SECONDARY}};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     background: transparent;
 }
 
 QToolButton#ManagementHeaderPosBtn,
 QToolButton#SettingsHeaderPosBtn {
-    background-color: {{SUCCESS_BG}};
-    color: {{TEXT}};
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
     border: none;
     border-radius: 6px;
-    padding: 5px 12px;
+    padding: 6px 12px;
     font-size: 12px;
     font-weight: 600;
 }
 
 QToolButton#ManagementHeaderPosBtn:hover,
 QToolButton#SettingsHeaderPosBtn:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{ACCENT_HOVER}};
 }
 
 QToolButton#ManagementHeaderPosBtn:pressed,
 QToolButton#SettingsHeaderPosBtn:pressed {
-    background-color: {{SUCCESS_BG}};
+    background-color: {{ACCENT}};
 }
 
 QToolButton#ManagementHeaderLogoutBtn,
 QToolButton#SettingsHeaderLogoutBtn {
-    background-color: transparent;
-    color: {{DANGER}};
-    border: 1px solid {{DANGER_BG}};
+    background-color: {{SURFACE_2}};
+    color: {{TEXT_SOFT}};
+    border: 1px solid {{BORDER}};
     border-radius: 6px;
-    padding: 5px 10px;
+    padding: 6px 10px;
     font-size: 12px;
     font-weight: 600;
 }
 
 QToolButton#ManagementHeaderLogoutBtn:hover,
 QToolButton#SettingsHeaderLogoutBtn:hover {
-    background-color: {{DANGER}};
+    background-color: {{SURFACE_3}};
     color: {{TEXT}};
-    border-color: {{DANGER}};
+    border-color: {{BORDER_STRONG}};
 }
 
 QToolButton#ManagementHeaderLogoutBtn:pressed,
 QToolButton#SettingsHeaderLogoutBtn:pressed {
-    background-color: {{DANGER}};
+    background-color: {{SURFACE_0}};
     color: {{TEXT}};
 }
 

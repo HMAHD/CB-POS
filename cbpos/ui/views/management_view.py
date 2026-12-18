@@ -1,6 +1,7 @@
 import logging
 
 from PyQt6.QtCore import QDateTime, QEvent, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -19,6 +20,7 @@ from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import activate
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.views.credit_book_view import CreditBookView
 from cbpos.ui.views.dashboard_view import DashboardView
 from cbpos.ui.views.document_view import DocumentBrowserView
@@ -161,10 +163,14 @@ class ManagementView(QWidget):
 
         self.lbl_header_clock = QLabel()
         self.lbl_header_clock.setObjectName("ManagementHeaderClock")
+        clock_font = self.lbl_header_clock.font()
+        clock_font.setFeature(QFont.Tag(b"tnum"), 1)
+        self.lbl_header_clock.setFont(clock_font)
         header_layout.addWidget(self.lbl_header_clock, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_header_pos = QToolButton()
         self.btn_header_pos.setObjectName("ManagementHeaderPosBtn")
+        self.btn_header_pos.setProperty("class", "primary")
         self.btn_header_pos.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_header_pos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_header_pos.clicked.connect(self.request_pos_view.emit)
@@ -172,6 +178,7 @@ class ManagementView(QWidget):
 
         self.btn_header_logout = QToolButton()
         self.btn_header_logout.setObjectName("ManagementHeaderLogoutBtn")
+        self.btn_header_logout.setProperty("class", "secondary")
         self.btn_header_logout.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_header_logout.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_header_logout.clicked.connect(self.logout_requested.emit)
@@ -248,11 +255,10 @@ class ManagementView(QWidget):
         self.lbl_header_clock.setText(now.toString("ddd, dd MMM yyyy  hh:mm:ss"))
 
     def _update_header_icons(self) -> None:
-        """Refresh header icons with theme-appropriate colors (#537)."""
-        is_dark = ThemeService.current_theme.lower() != "light"
-        logout_color = "#EF4444" if is_dark else "#DC2626"
-        self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, "white"))
-        self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, logout_color))
+        """Refresh header icons with theme-appropriate colors (#537, #972)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.btn_header_pos.setIcon(Icons.get(Icons.DRAWER, tokens["ON_ACCENT"]))
+        self.btn_header_logout.setIcon(Icons.get(Icons.LOGOUT, tokens["DANGER"]))
 
     def _update_header_title(self) -> None:
         """Update breadcrumb / section title in the header (#537)."""

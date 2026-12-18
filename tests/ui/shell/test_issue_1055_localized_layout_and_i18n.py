@@ -56,9 +56,9 @@ def test_issue_1055_receipt_preview_reserves_full_height_for_raster_si_ta_rows(q
             for w, h in re.findall(r"<img\b[^>]*width=['\"]?(\d+)['\"]?[^>]*height=['\"]?(\d+)['\"]?", html)
         ]
         assert len(img_dims) == 10
-        paper_px = ReceiptPreviewWidget._PAPER_PX[paper_width]
-        assert all(1 <= w <= paper_px and h > 0 for w, h in img_dims)
-        assert widget._browser.document().size().height() >= sum(h for _w, h in img_dims)
+        max_content_px = ReceiptPreviewWidget._PAPER_PX[paper_width] - 20
+        assert all(1 <= w <= max_content_px and h > 0 for w, h in img_dims)
+        assert widget._browser.height() >= int(widget._browser.document().size().height()) + 8
     finally:
         widget.deleteLater()
         qapp.processEvents()

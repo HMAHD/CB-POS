@@ -74,6 +74,7 @@ def test_issue_1056_restricted_management_and_settings_headers_open_about_dialog
         win.switch_to_management()
         assert win.stack.currentWidget() is win.management_view
         assert not win.management_view.btn_header_help.isHidden()
+        assert "&&" in win.management_view.btn_header_help.text()
 
         with patch("cbpos.ui.dialogs.about_dialog.AboutDialog") as mock_about:
             win.management_view.btn_header_help.click()

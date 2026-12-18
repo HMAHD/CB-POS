@@ -244,8 +244,9 @@ class ManagementView(QWidget):
 
         # Header actions & title (#537)
         self._update_header_title()
-        self.btn_header_help.setText(_t("side_menu.help_about"))
-        self.btn_header_help.setToolTip(f"{_t('side_menu.help_about')} (Shift+F1)")
+        help_label = _t("side_menu.help_about")
+        self.btn_header_help.setText(help_label.replace("&", "&&"))
+        self.btn_header_help.setToolTip(f"{help_label} (Shift+F1)")
         self.btn_header_pos.setText(_t("management.sidebar_pos"))
         self.btn_header_pos.setToolTip(_t("management.sidebar_pos"))
         self.btn_header_logout.setText(_t("management.sidebar_logout"))

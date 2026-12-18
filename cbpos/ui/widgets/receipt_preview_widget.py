@@ -151,18 +151,11 @@ class ReceiptPreviewWidget(QWidget):
         return self._PAPER_PX[self._paper_width] + self._BROWSER_MARGIN_PX
 
     def _resize_to_content(self) -> None:
-        """Grow the browser's height to fit its whole document.
-
-        Without this, the browser keeps whatever height its parent layout
-        happens to hand it and scrolls internally to show the rest of a
-        tall receipt -- cramming the preview into a small window-within-
-        a-window instead of just showing the full paper (the outer page
-        already scrolls for content taller than the window, same as
-        every other settings tab).
-        """
+        """Grow the browser's height to fit its whole document."""
         doc = self._browser.document()
-        doc.setTextWidth(self._browser.width())
-        self._browser.setFixedHeight(int(doc.size().height()) + 4)
+        doc.setTextWidth(self._browser.viewport().width() or self._browser.width())
+        frame = self._browser.frameWidth() * 2
+        self._browser.setFixedHeight(int(doc.size().height()) + frame + 12)
 
     def _render(self) -> None:
         """Convert the command list into styled HTML and display it."""
@@ -174,7 +167,7 @@ class ReceiptPreviewWidget(QWidget):
             "<div style='height:8px;font-size:1px;'>&nbsp;</div>",
             "<table width='%d' cellpadding='0' cellspacing='0'"
             " bgcolor='#ffffff' align='center'>"
-            "<tr><td style='padding:12px 0 0;%s'>" % (px, _FONT),
+            "<tr><td style='padding:12px 0 12px;%s'>" % (px, _FONT),
         ]
 
         for cmd in self._commands:
@@ -231,9 +224,10 @@ class ReceiptPreviewWidget(QWidget):
                 data_uri, raw_w, raw_h = _raster_text_preview(cmd, paper_width, families)
                 if data_uri:
                     paper_px = ReceiptPreviewWidget._PAPER_PX.get(paper_width, 302)
-                    if raw_w > paper_px and raw_w > 0:
-                        disp_w = paper_px
-                        disp_h = max(1, round(raw_h * (paper_px / raw_w)))
+                    max_raster_w = max(1, paper_px - 2 * _PX)
+                    if raw_w > max_raster_w and raw_w > 0:
+                        disp_w = max_raster_w
+                        disp_h = max(1, round(raw_h * (max_raster_w / raw_w)))
                     else:
                         disp_w, disp_h = raw_w, raw_h
                     parts.append(

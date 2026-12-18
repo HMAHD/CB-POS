@@ -25,7 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 4 (`#974`, `#956`) · Branch: `fix/pu-b4-tokens-and-inline-stylesheets` · `main`: `0d3b962a` · Last session: 2026-12-18
+- Phase: U · Batch: Stage 4 Batch 5 (`#1051`, `#1052`, `#1053`) · Branch: `fix/pu-b5-startup-nav-documents-perf` · `main`: `9450181d` · Last session: 2026-12-18
 
 ## Issues
 
@@ -260,10 +260,10 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | B2 (UF-2) | **done** | #1062 | merged `25c119f0` (`50220915317` CI green); verified `CLOSED`; hardened `PageHeader`, added `DetailHeader` + `MetricSpec`, removed `#PayablePageTitle`/`#CreditPageTitle` |
 | #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | B2 (UF-3) | **done** | #1062 | merged `25c119f0` (`50220915317` CI green); verified `CLOSED`; aligned grid, inline `[invalid="true"]` errors, Enter/Esc & multiline keyboard contract |
 | #966 | Extend `DateRangePicker` & shared `FilterBar`/calendar | Gemini | B3 (UF-4) | **done** | #1063 | merged `0d3b962a` (`50225794080` CI green); verified `CLOSED`; half-open `[start, end_exclusive)`, inverted edit clamping, readable `QCalendarWidget`, `QDateEdit::down-arrow`, debounced `FilterBar` |
-| #974 | Classify & migrate semantic UI colours/inline stylesheets (+`#956`) | Gemini | B4 (UM-8) | pr-open | `fix/pu-b4-tokens-and-inline-stylesheets` | zero inline `.setStyleSheet()` (`#956` guardrail green), 27 semantic-hex UI files migrated to theme tokens, shrinking allow-list hex guardrail, theme-aware `PurchaseView.btn_remove_line` & `WarrantyClaimsBoardView` icons/card transparency |
-| #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | U0-R2 | todo | | construct only on first authorized visit |
-| #1052 | Management current-destination no-op activation (`U0-SHARED-001`) | Gemini | U0-R3 | todo | | avoid duplicate SQL reloads on selected click |
-| #1053 | Documents N+1 query fan-out & duplicate init load (`U0-DOCUMENTS-001`) | Gemini | U0-R2 | todo | | bounded queries + single first load |
+| #974 | Classify & migrate semantic UI colours/inline stylesheets (+`#956`) | Gemini | B4 (UM-8) | **done** | #1064 | merged `9450181d` (`50233669819` CI green); verified `CLOSED`; zero inline `.setStyleSheet()` (`#956` guardrail green), 27 semantic-hex UI files migrated to theme tokens, shrinking allow-list hex guardrail, theme-aware `PurchaseView.btn_remove_line` & `WarrantyClaimsBoardView` icons/card transparency |
+| #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | B5 (U0-R2) | pr-open | `fix/pu-b5-startup-nav-documents-perf` | lazy factories & auth-gated construction in `MainWindow` (~371 ms / 3 SQL local startup) |
+| #1052 | Management current-destination no-op activation (`U0-SHARED-001`) | Gemini | B5 (U0-R3) | pr-open | `fix/pu-b5-startup-nav-documents-perf` | early no-op return on re-selecting active tab in `ManagementView.switch_tab` (0 SQL queries) |
+| #1053 | Documents N+1 query fan-out & duplicate init load (`U0-DOCUMENTS-001`) | Gemini | B5 (U0-R2) | pr-open | `fix/pu-b5-startup-nav-documents-perf` | scalar count + `with_polymorphic` eager loading (2 SQL statements) + single first-entry load via `load_on_init=False` |
 | #1054 | Sales Delete-to-Void shortcut (`U0-SALES-002`) & wordmark (`U0-SALES-003`) | Gemini | U0-R2/R3 | todo | | empty-search Del routing + light header contrast |
 | #1055 | Localized 1366×768 UI/i18n (`U0-INVENTORY-001`, `U0-SETTINGS-003`, `U0-WARRANTY-001`) | Gemini | U0-R2/R3 | todo | | Inventory search, SI/TA receipt preview, `common.actions` |
 | #1056 | Global Help & About placement (`U0-SHELL-001`) | Gemini | U0-R3 | todo | | role-independent support + preserve Sales F1 |
@@ -304,7 +304,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 |---|---|---|---|---|
 | #950 | Reports: Run Report wraps below filters; export labels clipped | medium | measuring the suite (2026-10-28) | U / UM-9 (superseded by the rebuild) |
 | #953 | Theme callbacks never unregistered (deleted widgets called) | medium | diagnosing log noise | **done** (PR #954) |
-| #956 | 8 inline setStyleSheet calls (guardrail failing on main) | low | test restructure | pr-open (`fix/pu-b4-tokens-and-inline-stylesheets`) |
+| #956 | 8 inline setStyleSheet calls (guardrail failing on main) | low | test restructure | **done** (PR #1064) |
 | #959 | Management screens show stale data until Refresh | medium | UI review | **done** (PR #960) |
 | #961 | Table column layouts lost on setModel (Suppliers squeezed) | medium | UI review | pr-open (#962) |
 | #948 | CI runs no tests or lint (ci.yml fully commented out) | high | writing the remediation plan (2026-10-28) | 1 / 1.0 |
@@ -357,5 +357,6 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - Guardrail chore & Dependabot unblock: PR `#1061` (`test(guardrails): allow any actions/checkout major version`) merged at `3ffee4b80c8fcd571e3faaa7f7797458d44a1b19` (`CI` [`50120698642`](https://github.com/HMAHD/CB-POS/actions/runs/50120698642) `success`), followed by Dependabot PR [`#1024`](https://github.com/HMAHD/CB-POS/pull/1024) (`actions/checkout@v7` in `.github/workflows/release.yml`) merged at `21e9082b70d7275d366e156cae40ae8d82b3dfc8` (`CI` [`50122623968`](https://github.com/HMAHD/CB-POS/actions/runs/50122623968) `success`).
 - Stage 4 Batch 2 (`#964` `PageHeader`/`DetailHeader` + `#965` `FormDialog`): PR [`#1062`](https://github.com/HMAHD/CB-POS/pull/1062) merged via regular merge commit `25c119f04ec14637469011f9b6b7140c30f7e92b`; post-merge `main` CI [`50220915317`](https://github.com/HMAHD/CB-POS/actions/runs/50220915317) `success`; `#964` and `#965` verified `CLOSED`.
 - Stage 4 Batch 3 (`#966` `DateRangePicker`/`FilterBar`/calendar + `#972` Management & Settings header actions & 13px `tnum` clock): PR [`#1063`](https://github.com/HMAHD/CB-POS/pull/1063) merged via regular merge commit `0d3b962a1af6fbcee606d929bdfdbe4e3bcc121f`; post-merge `main` CI [`50225794080`](https://github.com/HMAHD/CB-POS/actions/runs/50225794080) `success`; `#966` and `#972` verified `CLOSED`.
-- Stage 4 Batch 4 (`#974` semantic hex token migration & `test_no_raw_hex_in_ui.py` guardrail + `#956` zero inline `.setStyleSheet()` across 16 files + theme-aware `PurchaseView.btn_remove_line` and `WarrantyClaimsBoardView` icons/card transparency): open on branch `fix/pu-b4-tokens-and-inline-stylesheets` with 1366×768 dark/light × EN/SI/TA UI gate screenshots (`docs/remediation/screenshots/pu_b4_*.png`).
+- Stage 4 Batch 4 (`#974` semantic hex token migration & `test_no_raw_hex_in_ui.py` guardrail + `#956` zero inline `.setStyleSheet()` across 16 files + theme-aware `PurchaseView.btn_remove_line` and `WarrantyClaimsBoardView` icons/card transparency): PR [`#1064`](https://github.com/HMAHD/CB-POS/pull/1064) merged via regular merge commit `9450181d82d2ca9c1007a7e0ff7493f5fc597b14`; post-merge `main` CI [`50233669819`](https://github.com/HMAHD/CB-POS/actions/runs/50233669819) and Docs [`50233669762`](https://github.com/HMAHD/CB-POS/actions/runs/50233669762) `success`; `#974` and `#956` verified `CLOSED`.
+- Stage 4 Batch 5 (`#1051` startup lazy `ManagementView` & `SettingsView` + `#1052` Management current-destination no-op re-activation + `#1053` Documents bounded polymorphic queries & single first load): open on branch `fix/pu-b5-startup-nav-documents-perf`.
 

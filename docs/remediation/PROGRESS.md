@@ -25,7 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 2 (`#964`, `#965`) · Branch: `fix/pu-b2-headers-and-form-dialog` · `main`: `21e9082` · Last session: 2026-12-17
+- Phase: U · Batch: Stage 4 Batch 3 (`#966`, `#972`) · Branch: `fix/pu-b3-filterbar-calendar-mgmt-header` · `main`: `25c119f0` · Last session: 2026-12-18
 
 ## Issues
 
@@ -257,9 +257,9 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | **done** | #1042 | merged `7964dfc`; R1 `U0-SHELL-002` merged in PR `#1049` (`ab470a9`); `U0-SETTINGS-001` merged in PR `#1048` (`#1043` `ready-for-human`) |
 | #963 | Purchasing → Suppliers: search & selection-aware actions | Gemini | B1 (UF-1a) | **done** | #1060 | merged `71fd953` (`50118729452` CI green); verified `CLOSED`; in-memory supplier search + selection-aware Edit/Deactivate (`A4`/`A5` split) |
 | #1050 | UI foundation: ContextMenu icon builder & QMenu guardrail | Gemini | B1 (UF-1b) | **done** | #1060 | merged `71fd953` (`50118729452` CI green); verified `CLOSED`; shared `build_menu` (`MenuAction`) + AST `QMenu.addAction` icon guardrail (`E2`) |
-| #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | B2 (UF-2) | pr-open | `fix/pu-b2-headers-and-form-dialog` | hardened `PageHeader` (`subtitle`/`actions`), added `DetailHeader` + `MetricSpec`, removed `#PayablePageTitle`/`#CreditPageTitle` |
-| #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | B2 (UF-3) | pr-open | `fix/pu-b2-headers-and-form-dialog` | two-column aligned grid, inline `[invalid="true"]` field errors, Enter/Esc & multiline keyboard contract |
-| #966 | Extend `DateRangePicker` & shared `FilterBar`/calendar | Gemini | UF-4 | todo | | half-open dates + readable dark/light calendar |
+| #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | B2 (UF-2) | **done** | #1062 | merged `25c119f0` (`50220915317` CI green); verified `CLOSED`; hardened `PageHeader`, added `DetailHeader` + `MetricSpec`, removed `#PayablePageTitle`/`#CreditPageTitle` |
+| #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | B2 (UF-3) | **done** | #1062 | merged `25c119f0` (`50220915317` CI green); verified `CLOSED`; aligned grid, inline `[invalid="true"]` errors, Enter/Esc & multiline keyboard contract |
+| #966 | Extend `DateRangePicker` & shared `FilterBar`/calendar | Gemini | B3 (UF-4) | pr-open | `fix/pu-b3-filterbar-calendar-mgmt-header` | half-open `[start, end_exclusive)`, inverted edit clamping, readable `QCalendarWidget`, `QDateEdit::down-arrow`, debounced `FilterBar` |
 | #974 | Classify & migrate semantic UI colours/inline stylesheets (+`#956`) | Gemini | UM-8 | todo | | `523` hex / `100` files & `58` `setStyleSheet` / `16` files at `e6bb35c` |
 | #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | U0-R2 | todo | | construct only on first authorized visit |
 | #1052 | Management current-destination no-op activation (`U0-SHARED-001`) | Gemini | U0-R3 | todo | | avoid duplicate SQL reloads on selected click |
@@ -275,7 +275,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #969 | Supplier payment dialog + `SupplierPayableService.record_payment` | Gemini | UM-3 | todo | | needs `#965` |
 | #970 | Payables list + ledger on shared headers/tables | Gemini | UM-4 | todo | | needs `#964`, `#1059` |
 | #971 | Stock Control section + one PO per supplier | Gemini | UM-5 | todo | | needs `#967` |
-| #972 | Management header semantic actions & `>=13px` clock | Gemini | UM-6 | todo | | `E4` broad `QLabel` rewrite rejected |
+| #972 | Management header semantic actions & `>=13px` clock | Gemini | B3 (UM-6) | pr-open | `fix/pu-b3-filterbar-calendar-mgmt-header` | ACCENT primary `POS/Sales`, neutral secondary `Logout` (danger icon only), 13px `tnum` clock (`ManagementView` & `SettingsView`); `E4` rejected |
 | #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | UM-7 | todo | | needs `#966` |
 | #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | UM-9 | todo | | needs `#966`, `#1055`, U.0 integrity verified |
 
@@ -355,5 +355,6 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - Stage 3 backlog executed on GitHub (`#963`–`#975` updated, `#1050`–`#1059` created under Epic `#1040`).
 - Stage 4 Batch 1 (`#963` Suppliers search & selection-aware actions + `#1050` shared `build_menu` ContextMenu icon builder & AST guardrail): PR [`#1060`](https://github.com/HMAHD/CB-POS/pull/1060) merged via regular merge commit `71fd953a80fdd1880fe3d23c3e75eba41fefb993`; post-merge `main` CI [`50118729452`](https://github.com/HMAHD/CB-POS/actions/runs/50118729452) `success`; `#963` and `#1050` verified `CLOSED`.
 - Guardrail chore & Dependabot unblock: PR `#1061` (`test(guardrails): allow any actions/checkout major version`) merged at `3ffee4b80c8fcd571e3faaa7f7797458d44a1b19` (`CI` [`50120698642`](https://github.com/HMAHD/CB-POS/actions/runs/50120698642) `success`), followed by Dependabot PR [`#1024`](https://github.com/HMAHD/CB-POS/pull/1024) (`actions/checkout@v7` in `.github/workflows/release.yml`) merged at `21e9082b70d7275d366e156cae40ae8d82b3dfc8` (`CI` [`50122623968`](https://github.com/HMAHD/CB-POS/actions/runs/50122623968) `success`).
-- Stage 4 Batch 2 (`#964` `PageHeader`/`DetailHeader` + `#965` `FormDialog`): implemented on `fix/pu-b2-headers-and-form-dialog` with 1366×768 dark/light × EN/SI/TA UI gate screenshots (`docs/remediation/screenshots/pu_b2_*.png`).
+- Stage 4 Batch 2 (`#964` `PageHeader`/`DetailHeader` + `#965` `FormDialog`): PR [`#1062`](https://github.com/HMAHD/CB-POS/pull/1062) merged via regular merge commit `25c119f04ec14637469011f9b6b7140c30f7e92b`; post-merge `main` CI [`50220915317`](https://github.com/HMAHD/CB-POS/actions/runs/50220915317) `success`; `#964` and `#965` verified `CLOSED`.
+- Stage 4 Batch 3 (`#966` `DateRangePicker`/`FilterBar`/calendar + `#972` Management & Settings header actions & 13px `tnum` clock): open on branch `fix/pu-b3-filterbar-calendar-mgmt-header` with 1366×768 dark/light × EN/SI/TA UI gate screenshots (`docs/remediation/screenshots/pu_b3_*.png`).
 

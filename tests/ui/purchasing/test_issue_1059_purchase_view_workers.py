@@ -4,6 +4,7 @@ import threading
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -45,13 +46,25 @@ _PURCHASING_WORKERS = (
 
 
 @pytest.fixture(autouse=True)
-def _real_purchasing_workers(monkeypatch):
-    """Restore genuine QThread execution for all Purchasing workers in this module."""
+def _real_purchasing_workers():
+    """Restore genuine QThread execution for all Purchasing workers without breaking conftest teardown."""
+    saved: dict[type, Any] = {}
     for worker_cls in _PURCHASING_WORKERS:
         if "start" in worker_cls.__dict__:
-            monkeypatch.delattr(worker_cls, "start")
-    yield
-    wait_for_background_jobs(3000)
+            saved[worker_cls] = worker_cls.__dict__["start"]
+            del worker_cls.start
+    try:
+        yield
+    finally:
+        wait_for_background_jobs(3000)
+        for worker_cls, prev in saved.items():
+            worker_cls.start = prev
+
+
+@pytest.fixture(autouse=True)
+def _stub_default_open_orders(monkeypatch):
+    """Avoid real SQLite access when retranslate_ui refreshes open POs during construction."""
+    monkeypatch.setattr(PurchaseOrderService, "get_open_orders", staticmethod(list))
 
 
 def _sample_supplier(sid: int = 1, name: str = "Acme Traders", payable: str = "1500.00"):
@@ -83,13 +96,17 @@ def _sample_product(pid: int = 11, name: str = "Rice 5kg", barcode: str = "RICE5
 
 
 def _sample_purchase(pid: int = 99, doc_no: str = "GRN-0099", company: str = "Acme Traders"):
+    ts = datetime(2026, 12, 18, 10, 0)
     return SimpleNamespace(
         id=pid,
         document_number=doc_no,
+        reference_external="INV-99",
         supplier_invoice_no="INV-99",
-        date_received=datetime(2026, 12, 18, 10, 0),
+        date=ts,
+        date_received=ts,
         supplier=SimpleNamespace(company_name=company),
         items=[],
+        total_cost=Decimal("250.00"),
         total_amount=Decimal("250.00"),
         status="RECEIVED",
     )

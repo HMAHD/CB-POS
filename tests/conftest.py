@@ -226,7 +226,8 @@ def _autocomplete_preload_runs_inline():
         yield
     finally:
         for worker_cls in inline_workers:
-            del worker_cls.start
+            if "start" in worker_cls.__dict__:
+                del worker_cls.start
 
 
 @pytest.fixture(autouse=True)

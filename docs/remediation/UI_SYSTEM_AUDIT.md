@@ -1,8 +1,8 @@
 # UI System Audit — Purchasing, Stock, Dashboard, Reports and Cross-Cutting Design
 
 **Date:** 2026-10-29 · **Source:** owner's screenshots and notes, traced to code on `main` @ `5a45f5b`.
-**U.0 revalidation:** 2026-11-24 against `69fd64a` and delta-verified against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`); detailed evidence, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and final map proposals are in `phase-u/ISSUE_RECONCILIATION.md`.
-**Status:** U.0 discovery and integrity audit complete at `e6bb35c`, awaiting owner approval of the final issue map (and merge of CI-green R1 PR `#1049`). D16–D20 remain locked; D37–D42 gate broad product work on owner approval.
+**U.0 revalidation:** 2026-11-24 against `69fd64a`, delta-verified against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`), and reconciled after Phase U Stage 4 completion on `main` @ `2125eb6a` (PR `#1076`). Detailed discovery evidence and `RETROSPECTIVE_INTEGRITY_AUDIT.md` are in `phase-u/ISSUE_RECONCILIATION.md`.
+**Status:** Phase U Stage 4 complete (`#1041` and all owner-approved Stage 3/4 items merged and verified closed on GitHub; `#1043` remains open with `ready-for-human` for physical printer/cash-drawer verification). D16–D20 and D37–D42 remain locked.
 
 ## The historical root-cause hypothesis
 
@@ -130,40 +130,40 @@ Related open bugs that this rebuild should close: #950 (filter bar layout), #806
 
 _The owner's 2026-10-29 answers are recorded as D16–D20 in `DECISIONS.md`. U.0 must not reopen those locked decisions without new evidence and Stop & Ask._
 
-## U.0 provisional reconciliation
+## Final Phase U reconciliation
 
-The exact current proof, dependencies, acceptance criteria, and owner-decision need for every row are in `phase-u/ISSUE_RECONCILIATION.md`. These dispositions are proposals only; they do not approve the implementation sequence.
+All 31 historical findings are closed at their owner-approved Phase U dispositions (merged PR numbers and verification details recorded in `PROGRESS.md` and `phases/phase-U-ui-system.md`):
 
-| Finding | Provisional disposition | Current target |
-|---|---|---|
-| A1 | already-fixed | #961 / PR #962 column-layout fix |
-| A2 | already-fixed | #961 / PR #962 hidden row header |
-| A3 | already-fixed | #961 / PR #962 hidden internal ID |
-| A4 | split | preserve fixed double-click; supplier-list search under split #963 |
-| A5 | merge | selection-aware supplier actions under split #963 |
-| B1 | merge | retained #965 and narrowed #968 |
-| B2 | already-fixed | #895 / PR #996 GRN date fix |
-| B3 | retain | #967 PO lifecycle and screen |
-| B4 | merge | #967 plus narrowed #968 under D17 |
-| C1 | merge | narrowed #964 and #970 |
-| C2 | merge | narrowed #964 and #970 |
-| C3 | already-fixed | commit `0aff6b37` stretched description column |
-| C4 | merge | #970 neutral totals |
-| C5 | merge | #965 and #969 |
-| C6 | merge | #965 and #969 |
-| C7 | merge | #965 and #969 |
-| C8 | retain | #969 payment truth and preview |
-| C9 | merge | #969 method-kind eligibility |
-| D1 | merge | #971 under D18 |
-| D2 | merge | #971 and #967 |
-| D3 | merge | #971 and #967 |
-| E1 | already-fixed | #959 / PR #960 activation contract |
-| E2 | merge | context-menu half of split #963 |
-| E3 | split | fixed QSS tokens plus classified #974 remainder |
-| E4 | reject | no recurring defect in the 150-cell Task 5 matrix; final-SHA visual delta remains |
-| E5 | merge | #966 shared filter contract |
-| F1 | retain | narrowed #972 semantic header actions |
-| F2 | retain | narrowed #972 readable clock |
-| F3 | retain | #973 background reload on range change |
-| F4 | merge | #966 readable shared calendar |
-| G | replace | replace #975 rebuild with current-architecture hardening (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |
+| Finding | Approved disposition | Issue / PR | Resolution summary |
+|---|---|---|---|
+| A1 | already-fixed | `#961` / PR `#962` | Column-layout helper `configure_table_columns` after `setModel` (`CLOSED`) |
+| A2 | already-fixed | `#961` / PR `#962` | Vertical row-number header hidden (`CLOSED`) |
+| A3 | already-fixed | `#961` / PR `#962` | Internal database ID hidden on supplier table (`CLOSED`) |
+| A4 | split | `#963` / PR `#1060` | Preserved double-click; added in-memory supplier search (`CLOSED`) |
+| A5 | merge | `#963` / PR `#1060` | Selection-aware Edit/Deactivate with secondary destructive weight (`CLOSED`) |
+| B1 | merge | `#965` / PR `#1062` & `#968` / PR `#1071` | Responsive `FormDialog` / 2-to-1 col `FormCard` header (`CLOSED`) |
+| B2 | already-fixed | `#895` / PR `#996` & `#966` / PR `#1063` | Shared `configure_calendar_popup` + wheel guard (`CLOSED`) |
+| B3 | retain | `#967` / PR `#1070` | Purchase Orders tab, lifecycle (`Draft`→`Cancelled`), and receive-to-GRN flow (`CLOSED`) |
+| B4 | merge | `#967` / PR `#1070` & `#968` / PR `#1071` | D17 4-tab Purchasing layout with focused New GRN action (`CLOSED`) |
+| C1 | merge | `#964` / PR `#1062` & `#970` / PR `#1073` | Shared `PageHeader` list header; removed `#PayablePageTitle`/`#CreditPageTitle` (`CLOSED`) |
+| C2 | merge | `#964` / PR `#1062` & `#970` / PR `#1073` | Shared `DetailHeader` on Supplier Ledger (`CLOSED`) |
+| C3 | already-fixed | commit `0aff6b37` & `#970` / PR `#1073` | Description/doc column stretches cleanly on Payables ledger (`CLOSED`) |
+| C4 | merge | `#970` / PR `#1073` | Neutral totals row (`#PayableLedgerTotal`) with danger semantic restricted to `payable > 0` (`CLOSED`) |
+| C5 | merge | `#965` / PR `#1062` & `#969` / PR `#1072` | Single window-title dialog header via `FormDialog` (`CLOSED`) |
+| C6 | merge | `#965` / PR `#1062` & `#969` / PR `#1072` | Uniform grid fields + link-styled Pay Full action (`CLOSED`) |
+| C7 | merge | `#965` / PR `#1062` & `#969` / PR `#1072` | Standard `make_dialog_footer` with primary/cancel weighting (`CLOSED`) |
+| C8 | retain | `#969` / PR `#1072` | Payment date, live after-payment preview, overpay warning, method-aware ref (`CLOSED`) |
+| C9 | merge | `#969` / PR `#1072` | Eligible payment methods filtered by `PaymentMethodKind` (`CLOSED`) |
+| D1 | merge | `#971` / PR `#1074` | Unified Stock Control sidebar entry (`Reorder \| Stock Count \| Adjustments`) (`CLOSED`) |
+| D2 | merge | `#971` / PR `#1074` & `#967` / PR `#1070` | Supplier-grouped `ReorderView` with row actions & prefilled PO creation (`CLOSED`) |
+| D3 | merge | `#971` / PR `#1074` & `#967` / PR `#1070` | Mixed-supplier selection splits cleanly into one PO per supplier (`CLOSED`) |
+| E1 | already-fixed | `#959` / PR `#960` | Shared `Activatable.on_activated` contract enforced by `test_view_activation.py` (`CLOSED`) |
+| E2 | merge | `#1050` / PR `#1060` | Shared `build_menu` (`MenuAction`) + AST `QMenu.addAction` icon guardrail (`CLOSED`) |
+| E3 | split | `#974` + `#956` / PR `#1064` | Zero inline `.setStyleSheet()`, theme tokens, and zero-regression Python hex guardrail (`CLOSED`) |
+| E4 | reject | `#972` / PR `#1063` | No recurring opaque-label defect in U.0 matrix; broad `QLabel` rewrite rejected |
+| E5 | merge | `#966` / PR `#1063` | Extended `DateRangePicker` half-open `[start, end_exclusive)` + shared `FilterBar` (`CLOSED`) |
+| F1 | retain | `#972` / PR `#1063` | Semantic `primary` POS/Sales & `secondary` Logout with danger icon (`CLOSED`) |
+| F2 | retain | `#972` / PR `#1063` | `>= 13px` tabular-numeral header clock (`CLOSED`) |
+| F3 | retain | `#973` / PR `#1075` | `DashboardView` `DateRangePicker` debounced `_PeriodicWorker` auto-reload (`CLOSED`) |
+| F4 | merge | `#966` / PR `#1063` | Shared styled `configure_calendar_popup` across pickers (`CLOSED`) |
+| G | replace | `#975` & `#950` / PR `#1076` | Hardened `ReportRegistry`/`ReportViewer`/`PandasModel`: `_WrappingNavButton`, FlowLayout `#950` fix, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, i18n filters, aligned pinned totals row (`CLOSED`) |

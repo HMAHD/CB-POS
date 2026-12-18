@@ -1,9 +1,9 @@
 # Phase U — UI System: Discovery, Shared Foundations, and Screen Migration
 
 > **Agent:** before anything else, read `docs/remediation/RELEASE_PLAN.md` Part 0 (especially §0.7, the UI gate), `docs/remediation/PHASE_U_DISCOVERY_BRIEF.md`, `docs/remediation/UI_SYSTEM_AUDIT.md`, and decisions D16–D20 plus D37–D42 in `DECISIONS.md`.
-> **Status:** U.0 discovery and integrity audit complete against final Phase 10B `main` `e6bb35c` (`d6879a4`, PR `#1039`; `ad021bc`, PR `#1048`), awaiting explicit owner approval of `../phase-u/ISSUE_RECONCILIATION.md` (and merge of CI-green R1 PR `#1049`). The UF/UM items below remain candidate context until that approval updates GitHub.
+> **Status:** Complete on `main` @ `2125eb6a` (PR `#1076`). All owner-approved Stage 3/4 issues (`#963`–`#975`, `#1050`–`#1059`, `#1041`, `#950`, `#956`) have reached their approved dispositions and are verified `CLOSED`; `#1043` (`U0-SETTINGS-001`, merged in PR `#1048`) stays `OPEN` with `ready-for-human` pending physical printer/cash-drawer verification.
 > **Ownership:** Claude starts every Phase U track under D37. D37 supersedes D19's split; D42 explicitly amends D37(3) so Gemini may continue Phase U from the execution playbook if Claude usage is unavailable, under the same gates.
-> **Discovery gate:** Phase 10B exit gate (`e6bb35c`, `CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042)), final-SHA discovery delta, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and R1 fix (`PR #1049`) are complete; owner approval of the deduplicated map (and PR `#1049` merge) is required before Phase U product-code implementation.
+> **Discovery gate:** Phase 10B exit gate (`e6bb35c`, `CI` [`50094102042`](https://github.com/HMAHD/CB-POS/actions/runs/50094102042)), U.0 discovery (`#1041` / PR `#1042`, `7964dfc`), R1 blocker (`U0-SHELL-002` / PR `#1049`, `ab470a9`), `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and owner-approved Stage 3/4 execution (`PRs #1060, #1062–#1076`) are complete.
 > **Interaction model:** keyboard-first and mouse-friendly. Touch-specific optimization is outside current Phase U scope unless separately approved (D38).
 
 ## Goal
@@ -217,31 +217,37 @@ After final U.0 approval, each retained item must use the approved shared seams,
 
 ---
 
-## Provisional issue map
+## Executed issue map
 
-> This is the Task 7 proposal, not approved scope. Existing issue numbers are preserved for reconciliation only; their current `ready-for-agent` labels do not override D42. Full evidence, dependencies, acceptance criteria, and owner-decision needs are in `../phase-u/ISSUE_RECONCILIATION.md`.
+Every item from the owner-approved Stage 3/4 map (`#1040`) has reached its approved disposition on `main`:
 
-| Historical item | Issue | Task 7 disposition | Evidence-derived proposal |
-|---|---|---|---|
-| UF-1 | #963 | split | Suppliers search/selection state and context-menu declaration/guardrail become separate bounded repairs; no mandatory all-table wrapper |
-| UF-2 | #964 | replace | Reuse existing PageHeader; add only the proven shared detail-header seam and remove payable one-offs |
-| UF-3 | #965 | retain | Shared form/footer/keyboard contract, with Supplier Payment as the pilot |
-| UF-4 | #966 | retain | Extend existing DateRangePicker and add a shared filter-state seam without duplicating date widgets |
-| UM-1 | #967 | retain | D17 Purchase Orders lifecycle and connected receive-to-GRN workflow |
-| UM-2 | #968 | replace | Narrow to focused GRN action/layout; preserve the already-fixed calendar and one receive service |
-| UM-3 | #969 | retain | Payment date, after-balance/overpay truth, method-aware reference, and kind-based filtering |
-| UM-4 | #970 | retain | Shared Payables list/detail headers and neutral totals; preserve the already-fixed description stretch |
-| UM-5 | #971 | retain | D18 Stock Control destination and one PO per supplier through #967 |
-| UM-6 | #972 | split | Retain semantic header actions/readable clock; reject broad E4 unless final-SHA evidence reproduces it |
-| UM-7 | #973 | retain | Reload through the existing background worker on a valid date change |
-| UM-8 | #974 | split | Separate semantic UI literals from justified printed/painted/data colours before migration |
-| UM-9 | #975 | replace | Harden the existing registry/viewer/workers for Decimal, i18n, totals, export, and Tamil layout gaps (`RETROSPECTIVE_INTEGRITY_AUDIT.md` complete) |
+| Track / Item | Issue(s) | Approved disposition | Merged PR | Status & delivered seam |
+|---|---|---|---|---|
+| U.0 | `#1041` | retain | `#1042`, `#1049` | `CLOSED` — U.0 discovery, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, R1 demo seed/reset fix |
+| U0-SETTINGS-001 | `#1043` | retain | `#1048` | Hardware test overlap fix merged (`ad021bc`); `OPEN` (`ready-for-human`) pending physical hardware test |
+| UF-1a / UF-1b | `#963`, `#1050` | split | `#1060` | `CLOSED` — Suppliers search/selection actions + `build_menu` (`MenuAction`) + `QMenu` icon guardrail |
+| UF-2 / UF-3 | `#964`, `#965` | replace / retain | `#1062` | `CLOSED` — `PageHeader`, `DetailHeader`, shared `FormDialog` (`make_dialog_footer`, inline errors, Enter/Esc) |
+| UF-4 | `#966` | retain | `#1063` | `CLOSED` — Half-open `DateRangePicker`, `configure_calendar_popup`, debounced `FilterBar` |
+| UM-8 | `#974`, `#956` | split | `#1064` | `CLOSED` — Zero inline `.setStyleSheet()`, theme token migration, Python hex guardrail |
+| U0-SHELL-003 / SHARED-001 / DOCS-001 | `#1051`, `#1052`, `#1053` | retain | `#1065` | `CLOSED` — Lazy `ManagementView`/`SettingsView`, no-op tab activation, bounded polymorphic Documents queries |
+| U0-SALES-002/003 / INV-001 / SET-003 / WAR-001 / SHELL-001 | `#1054`, `#1055`, `#1056` | retain | `#1066` | `CLOSED` — Sales Delete shortcut & wordmark, Inventory 2-row toolbar, SI/TA receipt block margins, `common.actions`, Help/About + `Shift+F1` |
+| U0-SETTINGS-002 | `#1057` | retain | `#1067` | `CLOSED` — Network PostgreSQL setup, schema check, migration, and PIN workers off UI thread |
+| U0-SALES-001 | `#1058` | retain | `#1068` | `CLOSED` — Normal checkout and Quick Pay commits off UI thread (`CartService.snapshot_for_checkout` + `SaleCheckoutWorker`) |
+| U0-PURCHASE-001 | `#1059` | retain | `#1069` | `CLOSED` — Purchasing tab loads, payable search, GRN commit, and ledger mutations off UI thread |
+| UM-1 | `#967` | retain | `#1070` | `CLOSED` — D17 4-tab Purchasing layout, PO lifecycle schema/service, A4 PDF builder, receive-to-GRN |
+| UM-2 | `#968` | replace | `#1071` | `CLOSED` — Narrowed responsive New GRN form & 10-col fit |
+| UM-3 | `#969` | retain | `#1072` | `CLOSED` — `SupplierPaymentDialog` on `FormDialog`, payment date, preview, overpay alert, `method_kind` filter |
+| UM-4 | `#970` | retain | `#1073` | `CLOSED` — Payables list (`PageHeader`) & ledger (`DetailHeader`, stretched desc, neutral `#PayableLedgerTotal`) |
+| UM-5 | `#971` | retain | `#1074` | `CLOSED` — D18 `StockControlView` (`Reorder \| Stock Count \| Adjustments`), supplier-grouped Reorder, multi-PO split |
+| UM-6 | `#972` | split (`E4` rejected) | `#1063` | `CLOSED` — Semantic header buttons (`POS/Sales` primary, `Logout` secondary + danger icon) & `>=13px` `tnum` clock |
+| UM-7 | `#973` | retain | `#1075` | `CLOSED` — `DashboardView` `DateRangePicker(max_date=today)` + debounced generation-guarded `_PeriodicWorker` |
+| UM-9 | `#975`, `#950` | replace | `#1076` | `CLOSED` — `_WrappingNavButton` (`U0-REPORTS-001`), `#950` FlowLayout fix, KPI `1024px` wrap, `Decimal` guardrail clear, i18n filters, pinned totals & generation guard |
 
 ## Exit gate
 
-- [ ] Phase 10B exit, final `main` SHA/green CI, U.0 delta re-baseline, retrospective integrity audit, and owner approval are recorded.
-- [ ] Every item in the owner-approved post-U.0 map has reached its approved disposition; this provisional map and gate were rewritten to match that map when approval was recorded.
-- [ ] Guardrails green: colour tokens (QSS and Python), menus with icons, views implement `on_activated`.
-- [ ] Remove the strict-xfail markers for #950 and #956.
-- [ ] Screenshots of every migrated screen in both themes plus si/ta attached to its PR.
-- [ ] `UI_SYSTEM_AUDIT.md` updated: every finding records its approved disposition and, when fixed, its PR number.
+- [x] Phase 10B exit (`e6bb35c`), U.0 delta re-baseline, retrospective integrity audit (`#1041` / PR `#1042`), R1 fix (`PR #1049`), and owner approval (`#1040`) recorded.
+- [x] Every item in the owner-approved Stage 3/4 map (`#963`–`#975`, `#1050`–`#1059`) has reached its approved disposition and is verified `CLOSED` (`#1043` stays `OPEN` `ready-for-human` for hardware verification).
+- [x] Guardrails green: colour tokens (`test_colour_tokens.py`, `test_no_raw_hex_in_ui.py`), zero inline stylesheets (`test_no_inline_stylesheets.py`), `QMenu` icons, view `on_activated`, and report `Decimal` (`ALLOWED_LEGACY_FILES = set()`).
+- [x] All strict-xfail markers for `#950` and `#956` removed (`0 xfail` markers remaining across `tests/`).
+- [x] UI gate screenshots (Dark/Light, EN/SI/TA at `1366×768`, plus `1024×768` where applicable) captured, audited, and passed for every UI-touching PR.
+- [x] `UI_SYSTEM_AUDIT.md`, `phase-u/ISSUES_SUMMARY.md`, and `PROGRESS.md` updated with approved dispositions and merged PR numbers (`2125eb6a`).

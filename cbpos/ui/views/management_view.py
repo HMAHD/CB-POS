@@ -28,7 +28,6 @@ from cbpos.ui.views.inventory_view import InventoryView
 from cbpos.ui.views.pricelist_view import PriceListView
 from cbpos.ui.views.promotion_view import PromotionView
 from cbpos.ui.views.purchase_view import PurchaseView
-from cbpos.ui.views.reorder_view import ReorderView
 from cbpos.ui.views.reports.report_viewer import ReportViewer
 from cbpos.ui.views.user_view import UserView
 from cbpos.ui.widgets.collapsible_sidebar import CollapsibleSidebar
@@ -101,10 +100,8 @@ class ManagementView(QWidget):
         self.btn_users = self.sidebar.add_nav_button("", Icons.USERS, 6)
         self.btn_pricelists = self.sidebar.add_nav_button("", Icons.PRICE_LIST, 7)
         self.btn_promotions = self.sidebar.add_nav_button("", Icons.PROMOTION, 8)
-        self.btn_stock_take = self.sidebar.add_nav_button("", Icons.STOCK_TAKE, 9)
-        self.btn_reorder = self.sidebar.add_nav_button("", Icons.REORDER, 10)
-        self.btn_warranty = self.sidebar.add_nav_button("", Icons.WARRANTY, 11)
-        self.btn_warranty.setObjectName("warranty")
+        self.btn_stock_control = self.sidebar.add_nav_button("", Icons.STOCK_TAKE, 9)
+        self.btn_warranty = self.sidebar.add_nav_button("", Icons.WARRANTY, 10)
 
         self.sidebar.finalize()
         main_layout.addWidget(self.sidebar)
@@ -120,8 +117,7 @@ class ManagementView(QWidget):
             "users": self.btn_users,
             "pricelists": self.btn_pricelists,
             "promotions": self.btn_promotions,
-            "stock_take": self.btn_stock_take,
-            "reorder": self.btn_reorder,
+            "stock_control": self.btn_stock_control,
             "warranty": self.btn_warranty,
         }
 
@@ -136,9 +132,8 @@ class ManagementView(QWidget):
             6: "management.sidebar_users",
             7: "management.sidebar_price_lists",
             8: "management.sidebar_promotions",
-            9: "management.sidebar_stock_take",
-            10: "management.sidebar_reorder",
-            11: "management.sidebar_warranty",
+            9: "management.sidebar_stock_control",
+            10: "management.sidebar_warranty",
         }
 
         # --- Content Area ---
@@ -216,9 +211,8 @@ class ManagementView(QWidget):
             6: "user_view",
             7: "pricelist_view",
             8: "promotion_view",
-            9: "stock_take_view",
-            10: "reorder_view",
-            11: "warranty_view",
+            9: "stock_control_view",
+            10: "warranty_view",
         }
 
     def retranslate_ui(self) -> None:
@@ -238,9 +232,8 @@ class ManagementView(QWidget):
         self.btn_users.setText(_t("management.sidebar_users"))
         self.btn_pricelists.setText(_t("management.sidebar_price_lists"))
         self.btn_promotions.setText(_t("management.sidebar_promotions"))
-        self.btn_stock_take.setText(_t("management.sidebar_stock_take"))
-        self.btn_reorder.setText(_t("management.sidebar_reorder"))
-        self.btn_warranty.setText(_t("management.sidebar_warranty"))
+        self.btn_stock_control.setText(_t("management.sidebar_stock_control"))
+        self.btn_warranty.setText(_t("management.sidebar_warranty").replace("&", "&&"))
 
         # Header actions & title (#537)
         self._update_header_title()
@@ -292,9 +285,7 @@ class ManagementView(QWidget):
             current.process_barcode_external(barcode)
 
     def _create_view(self, index: int):
-        """Factory for the view at a given nav index. StockTakeView keeps
-        its existing deferred import here rather than moving it to module
-        level, since that's the pre-existing pattern this file used."""
+        """Factory for the view at a given nav index."""
         if index == 0:
             return DashboardView()
         if index == 1:
@@ -316,18 +307,22 @@ class ManagementView(QWidget):
         if index == 8:
             return PromotionView()
         if index == 9:
-            from cbpos.ui.views.stock_take_view import StockTakeView
+            from cbpos.ui.views.stock_control_view import StockControlView
 
-            return StockTakeView()
-        if index == 10:
-            view = ReorderView()
+            view = StockControlView()
             view.navigate_to_purchase.connect(self._handle_reorder_navigation)
+            view.open_product_requested.connect(self._handle_open_product_from_stock_control)
             return view
-        if index == 11:
+        if index == 10:
             from cbpos.ui.views.warranty_policies_view import WarrantyPoliciesView
 
             return WarrantyPoliciesView()
         raise ValueError(f"No view factory for nav index {index}")
+
+    def _handle_open_product_from_stock_control(self, product_id: int) -> None:
+        """Switch to Inventory and open the selected product's editor dialog."""
+        self.switch_tab(1)
+        self.inventory_view.open_product_by_id(product_id)
 
     def _handle_reorder_navigation(self, items: list, purchase_order_id: int) -> None:
         """Switch to the Purchase tab and pre-fill a new GRN from the Purchase Order just created."""
@@ -346,7 +341,7 @@ class ManagementView(QWidget):
             # These views need the current user as soon as they're
             # created, not just on the next login (set_user() already
             # re-applies to existing views below).
-            if index in (2, 9, 10):
+            if index in (2, 9):
                 if self.user is not None:
                     widget.set_user(self.user)
         return self._view_widgets[index]
@@ -368,10 +363,8 @@ class ManagementView(QWidget):
 
         if hasattr(self, "purchase_view"):
             self.purchase_view.set_user(user)
-        if hasattr(self, "stock_take_view"):
-            self.stock_take_view.set_user(user)
-        if hasattr(self, "reorder_view"):
-            self.reorder_view.set_user(user)
+        if hasattr(self, "stock_control_view"):
+            self.stock_control_view.set_user(user)
 
         if self.isVisible():
             self._check_auto_report_notice()

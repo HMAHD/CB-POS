@@ -58,12 +58,13 @@ class TestCreatePurchaseOrderPersistsARealOrder:
         supplier = Supplier(company_name=f"Reorder Supplier {_counter}")
         db_session.add(supplier)
         db_session.flush()
-        _low_stock_product(db_session, supplier, str(_counter))
+        product = _low_stock_product(db_session, supplier, str(_counter))
 
         view = ReorderView()
         view.set_user(test_user)
         view.load_reorder_items()
-        view.table.selectRow(0)
+        target_row = next(r for r in range(view.table.rowCount()) if view.table.item(r, 0).data(0x0100) == product.id)
+        view.table.selectRow(target_row)
 
         monkeypatch.setattr("cbpos.ui.views.reorder_view.QMessageBox.information", lambda *a, **k: None)
         monkeypatch.setattr("cbpos.ui.views.reorder_view.QMessageBox.warning", lambda *a, **k: None)
@@ -89,17 +90,18 @@ class TestCreatePurchaseOrderPersistsARealOrder:
         supplier_b = Supplier(company_name=f"Reorder Supplier B{_counter}")
         db_session.add_all([supplier_a, supplier_b])
         db_session.flush()
-        _low_stock_product(db_session, supplier_a, f"A{_counter}")
-        _low_stock_product(db_session, supplier_b, f"B{_counter}")
+        product_a = _low_stock_product(db_session, supplier_a, f"A{_counter}")
+        product_b = _low_stock_product(db_session, supplier_b, f"B{_counter}")
 
         view = ReorderView()
         view.set_user(test_user)
         view.load_reorder_items()
-        for row in (0, 1):
-            for col in range(view.table.columnCount()):
-                item = view.table.item(row, col)
-                if item is not None:
-                    item.setSelected(True)
+        for row in range(view.table.rowCount()):
+            if view.table.item(row, 0).data(0x0100) in (product_a.id, product_b.id):
+                for col in range(view.table.columnCount()):
+                    item = view.table.item(row, col)
+                    if item is not None:
+                        item.setSelected(True)
 
         from PyQt6.QtWidgets import QMessageBox
 

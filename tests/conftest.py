@@ -184,6 +184,7 @@ def _autocomplete_preload_runs_inline():
     from cbpos.ui.dialogs.price_board_dialog import PriceBoardLoaderWorker, PriceBoardSaveWorker
     from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
     from cbpos.ui.workers import (
+        AdjustmentProductsLoadWorker,
         AutocompleteLoadWorker,
         CartAutosaveWorker,
         LabelProductLoaderWorker,
@@ -200,7 +201,11 @@ def _autocomplete_preload_runs_inline():
         PurchaseOrderStatusWorker,
         PurchaseProductsLoadWorker,
         PurchaseSuppliersLoadWorker,
+        ReorderBatchPoWorker,
+        ReorderLoadWorker,
+        ReorderPoFormDataWorker,
         SaleCheckoutWorker,
+        StockAdjustmentsLoadWorker,
         SyncTestWorker,
     )
 
@@ -229,6 +234,11 @@ def _autocomplete_preload_runs_inline():
         PayableAdjustmentWorker,
         PriceBoardLoaderWorker,
         PriceBoardSaveWorker,
+        ReorderLoadWorker,
+        ReorderPoFormDataWorker,
+        ReorderBatchPoWorker,
+        StockAdjustmentsLoadWorker,
+        AdjustmentProductsLoadWorker,
     )
     for worker_cls in inline_workers:
         worker_cls.start = worker_cls.run

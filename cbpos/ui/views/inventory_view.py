@@ -349,6 +349,35 @@ class InventoryView(QWidget, Activatable):
         if dialog.exec():
             self.load_data()
 
+    def open_product_by_id(self, product_id: int) -> None:
+        """Filter the inventory table to a specific product and open its editor when permitted (#971)."""
+        product = self.inventory_service.get_product(product_id)
+        if product is None:
+            return
+
+        query = product.barcode or product.name_en or ""
+        self.search_input.blockSignals(True)
+        try:
+            self.search_input.setText(query)
+        finally:
+            self.search_input.blockSignals(False)
+        self.filter_data(query)
+        if self.model.rowCount() > 0:
+            self.table.selectRow(0)
+
+        if catalog_is_read_only():
+            return
+
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.utils.permission_helper import check_permission_with_override
+
+        if not check_permission_with_override(Permissions.INVENTORY_EDIT, self):
+            return
+
+        dialog = ProductEditor(product=product, parent=self)
+        if dialog.exec():
+            self.load_data()
+
     def open_category_dialog(self):
         """Open the category manager and reload products afterward."""
         if catalog_is_read_only():

@@ -2,6 +2,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -18,6 +19,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.logging_service import LoggingService, diff_changes
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.stock_service import StockService
+from cbpos.core.utils.money import round_quantity
 from cbpos.core.utils.terminal_guard import require_catalog_writable
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,23 @@ class ProductFilter:
     category_id: int | None = None
     is_active: bool | None = True
     low_stock: bool | None = None
+
+
+@dataclass(frozen=True)
+class StockAdjustmentRow:
+    """Detached summary row for an inventory adjustment event (#971)."""
+
+    id: int
+    timestamp: datetime
+    product_id: int
+    product_name: str
+    barcode: str
+    is_weighted: bool
+    batch_label: str
+    qty_change: Decimal
+    new_qty: Decimal
+    reason: str
+    username: str
 
 
 class InventoryService:
@@ -562,3 +581,116 @@ class InventoryService:
             for item in items:
                 session.expunge(item)
             return items, total_count
+
+    def list_adjustments(
+        self,
+        search: str = "",
+        reason: str | None = None,
+        limit: int = 200,
+    ) -> list[StockAdjustmentRow]:
+        """List recent manual stock adjustment records for Stock Control -> Adjustments (#971)."""
+        needle = (search or "").strip().lower()
+        reason_filter = (reason or "").strip().upper() or None
+
+        with self.db.get_session() as session:
+            stmt = (
+                select(InventoryLog)
+                .options(
+                    joinedload(InventoryLog.product),
+                    joinedload(InventoryLog.user),
+                    joinedload(InventoryLog.batch),
+                )
+                .order_by(InventoryLog.timestamp.desc(), InventoryLog.id.desc())
+            )
+            if not needle and not reason_filter:
+                stmt = stmt.limit(limit)
+            logs = list(session.scalars(stmt).all())
+
+            rows: list[StockAdjustmentRow] = []
+            for entry in logs:
+                raw_reason = entry.reason or ""
+                if reason_filter:
+                    upper_reason = raw_reason.strip().upper()
+                    if upper_reason != reason_filter and not upper_reason.startswith(f"{reason_filter}:"):
+                        continue
+
+                prod = entry.product
+                prod_name = prod.name_en if prod is not None else f"#{entry.product_id}"
+                barcode = prod.barcode if prod is not None and prod.barcode else ""
+                if needle:
+                    haystack = f"{prod_name} {barcode} {raw_reason}".lower()
+                    if needle not in haystack:
+                        continue
+
+                batch_label = ""
+                if entry.batch is not None:
+                    b_no = entry.batch.batch_no or "-"
+                    if entry.batch.expiry_date is not None:
+                        batch_label = f"{b_no} ({entry.batch.expiry_date.strftime('%Y-%m-%d')})"
+                    else:
+                        batch_label = b_no
+
+                rows.append(
+                    StockAdjustmentRow(
+                        id=entry.id,
+                        timestamp=entry.timestamp,
+                        product_id=entry.product_id,
+                        product_name=prod_name,
+                        barcode=barcode,
+                        is_weighted=bool(getattr(prod, "is_weighted", False)),
+                        batch_label=batch_label,
+                        qty_change=Decimal(str(entry.qty_change)),
+                        new_qty=Decimal(str(entry.new_qty)),
+                        reason=raw_reason,
+                        username=entry.user.username if entry.user is not None else "",
+                    )
+                )
+                if len(rows) >= limit:
+                    break
+            return rows
+
+    def update_reorder_levels(
+        self,
+        product_id: int,
+        *,
+        reorder_point: Decimal,
+        preferred_qty: Decimal,
+        user_id: int,
+    ) -> Product:
+        """Update product reorder point and preferred quantity with permission & audit checks (#971)."""
+        require_catalog_writable()
+
+        rp = round_quantity(Decimal(str(reorder_point)))
+        pq = round_quantity(Decimal(str(preferred_qty)))
+        if rp < Decimal("0") or pq < Decimal("0"):
+            raise ValueError("Reorder point and preferred quantity must be non-negative.")
+
+        with self.db.get_session() as session:
+            user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
+            if not user or not PermissionService.user_has_permission(user, Permissions.INVENTORY_EDIT):
+                raise PermissionError("Permission denied: inventory.edit required")
+
+            product = session.get(Product, product_id)
+            if not product:
+                raise ValueError(f"Product {product_id} not found")
+
+            old_rp = Decimal(str(product.reorder_point or 0))
+            old_pq = Decimal(str(product.preferred_qty or 0))
+            product.reorder_point = rp
+            product.preferred_qty = pq
+
+            session.add(
+                AuditLog(
+                    user_id=user_id,
+                    action="REORDER_LEVEL_UPDATE",
+                    event_type="INVENTORY",
+                    details=(
+                        f"Updated reorder levels for {product.name_en} ({product.barcode}): "
+                        f"reorder_point {old_rp} -> {rp}, preferred_qty {old_pq} -> {pq}"
+                    ),
+                )
+            )
+            session.commit()
+            session.refresh(product)
+            session.expunge(product)
+            return product

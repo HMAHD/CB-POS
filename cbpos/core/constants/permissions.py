@@ -190,6 +190,15 @@ _EVERYONE_IN_MANAGEMENT = (
     Permissions.ADMIN_MANAGE_USERS,
     Permissions.ADMIN_MANAGE_ROLES,
 )
+STOCK_CONTROL_TAB_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    "reorder": _EVERYONE_IN_MANAGEMENT,
+    "stock_count": (Permissions.STOCK_TAKE_VIEW,),
+    "adjustments": (
+        Permissions.INVENTORY_STOCK_ADJUST,
+        Permissions.INVENTORY_VIEW,
+        Permissions.INVENTORY_EDIT,
+    ),
+}
 MANAGEMENT_TAB_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "dashboard": _EVERYONE_IN_MANAGEMENT,
     "inventory": (Permissions.INVENTORY_VIEW, Permissions.INVENTORY_EDIT),
@@ -205,8 +214,11 @@ MANAGEMENT_TAB_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "users": (Permissions.ADMIN_MANAGE_USERS, Permissions.ADMIN_MANAGE_ROLES),
     "pricelists": (Permissions.PRICING_MANAGE,),
     "promotions": (Permissions.PROMOTIONS_MANAGE,),
-    "stock_take": (Permissions.STOCK_TAKE_VIEW,),
-    "reorder": _EVERYONE_IN_MANAGEMENT,
+    "stock_control": (
+        *_EVERYONE_IN_MANAGEMENT,
+        Permissions.STOCK_TAKE_VIEW,
+        Permissions.INVENTORY_STOCK_ADJUST,
+    ),
     "warranty": (
         Permissions.WARRANTY_VIEW,
         Permissions.WARRANTY_EDIT,

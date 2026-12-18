@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QDateEdit,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -71,7 +72,10 @@ from cbpos.ui.dialogs.supplier_dialog import SupplierDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.widgets.date_range_picker import configure_calendar_popup
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
+from cbpos.ui.widgets.flow_layout import FlowLayout
+from cbpos.ui.widgets.form_card import FormCard
 from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import STATUS_MEANING_ROLE, StatusPillDelegate, set_status_pill
@@ -83,6 +87,7 @@ from cbpos.ui.widgets.table_helpers import (
     batch_table_update,
     configure_table_columns,
 )
+from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 from cbpos.ui.workers import (
     PayableAdjustmentWorker,
     PayableDetailLoadWorker,
@@ -546,18 +551,19 @@ class PurchaseView(QWidget, Activatable):
         self.supplier_read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.supplier_read_only_banner)
 
-        # Toolbar
-        toolbar = QHBoxLayout()
+        # Toolbar (FlowLayout prevents long Tamil supplier action labels from clamping narrow viewports)
+        toolbar = FlowLayout(spacing=BAR_ITEM_SPACING)
+        self._supplier_toolbar = toolbar
         self.supplier_search_input = QLineEdit()
         self.supplier_search_input.setClearButtonEnabled(True)
-        self.supplier_search_input.setMinimumWidth(260)
+        self.supplier_search_input.setMinimumWidth(240)
         icon_color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
         self._supplier_search_action = self.supplier_search_input.addAction(
             Icons.get(Icons.SEARCH, icon_color),
             QLineEdit.ActionPosition.LeadingPosition,
         )
         self.supplier_search_input.textChanged.connect(self._apply_supplier_filter)
-        toolbar.addWidget(self.supplier_search_input, 1)
+        toolbar.addWidget(self.supplier_search_input)
 
         self.btn_add_supplier = QPushButton()
         self.btn_add_supplier.setProperty("class", "primary")
@@ -663,17 +669,27 @@ class PurchaseView(QWidget, Activatable):
             "purchase.form_supplier",
             [("purchase.all_suppliers", None)],
         )
+        self.po_status_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.po_status_combo.setMinimumContentsLength(8)
+        self.po_status_combo.setMinimumWidth(0)
+        self.po_supplier_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.po_supplier_combo.setMinimumContentsLength(10)
+        self.po_supplier_combo.setMinimumWidth(0)
+        if self.po_filter_bar.search_input is not None:
+            self.po_filter_bar.search_input.setMinimumWidth(80)
         self.btn_new_po = QPushButton()
         self.btn_new_po.setObjectName("BtnNewPo")
         self.btn_new_po.setProperty("class", "primary")
         self.btn_new_po.clicked.connect(self.new_purchase_order)
         self.po_filter_bar.add_action(self.btn_new_po)
         self.po_filter_bar.filters_changed.connect(self._on_po_filters_changed)
+        # Allow tab widget to shrink below full desktop toolbar width (e.g. 700px narrow GRN reflow)
+        self.po_filter_bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.po_filter_bar)
 
-        action_bar = QHBoxLayout()
+        action_bar = FlowLayout(spacing=BAR_ITEM_SPACING)
         action_bar.setContentsMargins(0, 0, 0, 0)
-        action_bar.setSpacing(BAR_ITEM_SPACING)
+        self._po_action_bar = action_bar
 
         self.btn_po_view = QPushButton()
         self.btn_po_view.setObjectName("BtnPoView")
@@ -717,10 +733,9 @@ class PurchaseView(QWidget, Activatable):
             self.btn_po_receive,
             self.btn_po_print_pdf,
             self.btn_po_cancel,
+            self.btn_refresh_po,
         ):
             action_bar.addWidget(btn)
-        action_bar.addStretch()
-        action_bar.addWidget(self.btn_refresh_po)
         layout.addLayout(action_bar)
 
         self.po_model = PurchaseOrdersTableModel()
@@ -756,64 +771,127 @@ class PurchaseView(QWidget, Activatable):
         self._update_po_action_state()
 
     def setup_grn_tab(self):
-        """Build the New GRN tab: header form, product search, line items grid, and commit footer."""
+        """Build the focused New GRN form: top bar, responsive header card, item grid, and footer (#968)."""
         layout = QVBoxLayout(self.grn_tab)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
+        self._grn_header_columns = 2
+        self._grn_po_locked = False
+        self._linked_po_doc_number: str | None = None
+
+        # Top navigation & context title
         back_row = QHBoxLayout()
+        back_row.setContentsMargins(0, 0, 0, 0)
+        back_row.setSpacing(BAR_ITEM_SPACING)
+
         self.btn_grn_back = QPushButton()
         self.btn_grn_back.setObjectName("BtnBackToGoodsReceived")
         self.btn_grn_back.setProperty("class", "secondary")
         self.btn_grn_back.clicked.connect(self.show_goods_received_list)
+
+        self.lbl_grn_form_title = QLabel()
+        self.lbl_grn_form_title.setObjectName("GrnFormTitle")
+        self.lbl_grn_form_title.setProperty("class", "dialog-title")
+
         back_row.addWidget(self.btn_grn_back)
-        back_row.addStretch()
+        back_row.addSpacing(8)
+        back_row.addWidget(self.lbl_grn_form_title, 1)
         layout.addLayout(back_row)
 
-        # Header Form
-        self.grn_form_layout = form_layout = QHBoxLayout()
+        # Header section inside FormCard with responsive 2-col / 1-col QGridLayout
+        self.grn_header_card = FormCard(parent=self.grn_tab)
+        # Allow parent viewport to shrink past 2-col minWidth so resizeEvent can switch to 1-col (<820px)
+        self.grn_header_card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.grn_form_layout = QGridLayout()
+        self.grn_form_layout.setContentsMargins(0, 0, 0, 0)
+        self.grn_form_layout.setHorizontalSpacing(14)
+        self.grn_form_layout.setVerticalSpacing(8)
+        self.grn_header_card.addLayout(self.grn_form_layout)
 
         self.supplier_combo = QComboBox()
-        # Searchable -- type to filter (#280), same recipe already proven
-        # for payment_dialog.py's customer combo. The QCompleter itself is
-        # (re)built in refresh_suppliers() where the current supplier list
-        # is available.
+        self.supplier_combo.setObjectName("GrnSupplierCombo")
         self.supplier_combo.setEditable(True)
         self.supplier_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.supplier_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.supplier_combo.setMinimumContentsLength(10)
+        self.supplier_combo.setMinimumWidth(0)
+        self.supplier_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
         self.invoice_input = QLineEdit()
+        self.invoice_input.setObjectName("GrnInvoiceInput")
+        self.invoice_input.setMinimumWidth(0)
+        self.invoice_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
         self.date_input = QDateEdit(QDate.currentDate())
-        self.date_input.setCalendarPopup(True)
+        self.date_input.setObjectName("GrnDateInput")
+        configure_calendar_popup(self.date_input)
         self.date_input.setMaximumDate(QDate.currentDate())
+        self.date_input.setMinimumWidth(0)
+        self.date_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        self._grn_po_field_widget = QWidget()
+        self._grn_po_field_widget.setObjectName("GrnPoFieldContainer")
+        self._grn_po_field_widget.setMinimumWidth(0)
+        self._grn_po_field_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._grn_po_stack = QStackedWidget(self._grn_po_field_widget)
+        po_outer = QVBoxLayout(self._grn_po_field_widget)
+        po_outer.setContentsMargins(0, 0, 0, 0)
+        po_outer.addWidget(self._grn_po_stack)
+
+        # Page 0: open PO picker + Load button
+        po_pick_page = QWidget()
+        po_pick_row = QHBoxLayout(po_pick_page)
+        po_pick_row.setContentsMargins(0, 0, 0, 0)
+        po_pick_row.setSpacing(6)
+        self.open_po_combo = QComboBox()
+        self.open_po_combo.setObjectName("GrnOpenPoCombo")
+        self.open_po_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.open_po_combo.setMinimumContentsLength(10)
+        self.open_po_combo.setMinimumWidth(0)
+        self.open_po_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_load_po = QPushButton()
+        self.btn_load_po.setObjectName("BtnLoadPo")
+        self.btn_load_po.setProperty("class", "secondary")
+        self.btn_load_po.clicked.connect(self.load_selected_purchase_order)
+        po_pick_row.addWidget(self.open_po_combo, 1)
+        po_pick_row.addWidget(self.btn_load_po)
+        self._grn_po_stack.addWidget(po_pick_page)
+
+        # Page 1: read-only linked PO display + Change button
+        po_locked_page = QWidget()
+        po_locked_row = QHBoxLayout(po_locked_page)
+        po_locked_row.setContentsMargins(0, 0, 0, 0)
+        po_locked_row.setSpacing(6)
+        self.lbl_linked_po_value = QLineEdit()
+        self.lbl_linked_po_value.setObjectName("GrnLinkedPoReadOnly")
+        self.lbl_linked_po_value.setReadOnly(True)
+        self.lbl_linked_po_value.setMinimumWidth(0)
+        self.btn_unlink_po = QPushButton()
+        self.btn_unlink_po.setObjectName("BtnUnlinkPo")
+        self.btn_unlink_po.setProperty("class", "secondary")
+        self.btn_unlink_po.clicked.connect(self._unlink_purchase_order)
+        po_locked_row.addWidget(self.lbl_linked_po_value, 1)
+        po_locked_row.addWidget(self.btn_unlink_po)
+        self._grn_po_stack.addWidget(po_locked_page)
 
         self.lbl_grn_supplier = QLabel()
         self.lbl_grn_ref = QLabel()
         self.lbl_grn_date = QLabel()
-
-        form_layout.addWidget(self.lbl_grn_supplier)
-        form_layout.addWidget(self.supplier_combo, 2)
-        form_layout.addWidget(self.lbl_grn_ref)
-        form_layout.addWidget(self.invoice_input, 2)
-        form_layout.addWidget(self.lbl_grn_date)
-        form_layout.addWidget(self.date_input, 1)
-
-        layout.addLayout(form_layout)
-
-        # Open Purchase Orders — receive against an existing order (#486),
-        # possibly partially, possibly across more than one GRN over time.
-        po_layout = QHBoxLayout()
         self.lbl_open_po = QLabel()
-        self.open_po_combo = QComboBox()
-        self.btn_load_po = QPushButton()
-        self.btn_load_po.clicked.connect(self.load_selected_purchase_order)
-        po_layout.addWidget(self.lbl_open_po)
-        po_layout.addWidget(self.open_po_combo, 2)
-        po_layout.addWidget(self.btn_load_po)
-        layout.addLayout(po_layout)
+        for lbl in (self.lbl_grn_supplier, self.lbl_grn_ref, self.lbl_grn_date, self.lbl_open_po):
+            lbl.setContentsMargins(0, 0, 4, 0)
 
-        # Product Search
+        self._relayout_grn_header(1000, force=True)
+        layout.addWidget(self.grn_header_card)
+
+        # Product Search + Remove row
         search_layout = QHBoxLayout()
+        search_layout.setContentsMargins(0, 0, 0, 0)
+        search_layout.setSpacing(BAR_ITEM_SPACING)
         self.product_search = QLineEdit()
         self.product_search.returnPressed.connect(self.add_product_to_grid)
 
-        # Completer
         self.products_cache = {}
         self.completer = QCompleter()
         self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -826,6 +904,7 @@ class PurchaseView(QWidget, Activatable):
 
         self.btn_remove_line = QPushButton()
         self.btn_remove_line.setObjectName("BtnRemoveGrnLine")
+        self.btn_remove_line.setProperty("class", "secondary")
         self._update_supplier_search_icon()
         self.btn_remove_line.clicked.connect(self.remove_selected_grn_row)
         search_layout.addWidget(self.btn_remove_line)
@@ -845,6 +924,11 @@ class PurchaseView(QWidget, Activatable):
         self.grn_model = QStandardItemModel(0, cols)
 
         self.grn_table = QTableView()
+        self.grn_table.setObjectName("GrnItemsTable")
+        self.grn_table.verticalHeader().setVisible(False)
+        self.grn_table.setAlternatingRowColors(True)
+        self.grn_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.grn_table.horizontalHeader().setMinimumSectionSize(44)
         self.grn_table.setModel(self.grn_model)
         self._rebuild_grn_table(self._is_unit_conv, self._is_batches)
 
@@ -852,7 +936,7 @@ class PurchaseView(QWidget, Activatable):
         self.shortcut_delete_line.activated.connect(self.remove_selected_grn_row)
 
         self.grn_model.itemChanged.connect(self._on_grn_item_changed)
-        layout.addWidget(self.grn_table)
+        layout.addWidget(self.grn_table, 1)
 
         self.empty_grn_label = EmptyStateWidget(Icons.INVENTORY, self.grn_table.viewport())
         self.empty_grn_label.setVisible(True)
@@ -864,59 +948,176 @@ class PurchaseView(QWidget, Activatable):
         self.grn_model.rowsRemoved.connect(_update_grn_empty)
         self.grn_model.modelReset.connect(_update_grn_empty)
 
-        # Footer
-        footer_layout = QHBoxLayout()
+        # Focused totals + [Receive Goods] [Cancel] footer
+        footer_layout = FlowLayout(spacing=BAR_GROUP_SPACING, align_right=True)
         footer_layout.setContentsMargins(0, BAR_MARGIN_V, 0, BAR_MARGIN_V)
-        footer_layout.setSpacing(BAR_ITEM_SPACING)
+        self._grn_footer_layout = footer_layout
+
+        totals_group = QWidget()
+        self._grn_totals_group = totals_group
+        totals_row = QHBoxLayout(totals_group)
+        totals_row.setContentsMargins(0, 0, 0, 0)
+        totals_row.setSpacing(BAR_ITEM_SPACING)
+
+        self.grn_subtotal_label = QLabel()
+        self.grn_subtotal_label.setObjectName("GrnSubtotalLabel")
 
         self.lbl_grn_input_vat = QLabel()
         self.input_vat_field = QLineEdit()
         self.input_vat_field.setPlaceholderText("0.00")
         self.input_vat_field.setFixedWidth(100)
         self.input_vat_field.setToolTip(_t("purchase.input_vat_tooltip"))
+        self.input_vat_field.textChanged.connect(lambda _t: self.update_total())
 
         self.total_label = QLabel()
         self.total_label.setObjectName("GrnTotalLabel")
+
+        totals_row.addWidget(self.grn_subtotal_label)
+        totals_row.addSpacing(BAR_ITEM_SPACING)
+        totals_row.addWidget(self.lbl_grn_input_vat)
+        totals_row.addWidget(self.input_vat_field)
+        totals_row.addSpacing(BAR_ITEM_SPACING)
+        totals_row.addWidget(self.total_label)
+
+        actions_group = QWidget()
+        self._grn_actions_group = actions_group
+        actions_row = QHBoxLayout(actions_group)
+        actions_row.setContentsMargins(0, 0, 0, 0)
+        actions_row.setSpacing(BAR_ITEM_SPACING)
 
         self.btn_commit = QPushButton()
         self.btn_commit.setObjectName("BtnCommitGrn")
         self.btn_commit.setProperty("class", "primary")
         self.btn_commit.clicked.connect(self.commit_grn)
 
-        footer_layout.addStretch()
-        footer_layout.addWidget(self.lbl_grn_input_vat)
-        footer_layout.addWidget(self.input_vat_field)
-        footer_layout.addSpacing(BAR_GROUP_SPACING)
-        footer_layout.addWidget(self.total_label)
-        footer_layout.addWidget(self.btn_commit)
+        self.btn_grn_cancel = QPushButton()
+        self.btn_grn_cancel.setObjectName("BtnCancelGrn")
+        self.btn_grn_cancel.setProperty("class", "secondary")
+        self.btn_grn_cancel.clicked.connect(self.cancel_grn)
+
+        actions_row.addWidget(self.btn_commit)
+        actions_row.addWidget(self.btn_grn_cancel)
+
+        footer_layout.addWidget(totals_group)
+        footer_layout.addWidget(actions_group)
         layout.addLayout(footer_layout)
+
+        self._shortcut_grn_escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self.grn_tab)
+        self._shortcut_grn_escape.activated.connect(self.cancel_grn)
 
         # Data
         self.grn_items = []  # List of dicts
         self.current_purchase_order_id = None
+        install_wheel_guard(self.grn_tab)
+
+    def _relayout_grn_header(self, width: int, *, force: bool = False) -> None:
+        """Switch GRN header card between 2-column (>=820px) and 1-column (<820px) grids."""
+        if not hasattr(self, "grn_form_layout"):
+            return
+        cols = 2 if width >= 820 else 1
+        if not force and cols == getattr(self, "_grn_header_columns", 2):
+            return
+        self._grn_header_columns = cols
+
+        while self.grn_form_layout.count():
+            self.grn_form_layout.takeAt(0)
+
+        pairs = (
+            (self.lbl_grn_supplier, self.supplier_combo),
+            (self.lbl_grn_ref, self.invoice_input),
+            (self.lbl_grn_date, self.date_input),
+            (self.lbl_open_po, self._grn_po_field_widget),
+        )
+        if cols == 2:
+            self.lbl_grn_ref.setContentsMargins(10, 0, 6, 0)
+            self.lbl_open_po.setContentsMargins(10, 0, 6, 0)
+            self.grn_form_layout.addWidget(pairs[0][0], 0, 0)
+            self.grn_form_layout.addWidget(pairs[0][1], 0, 1)
+            self.grn_form_layout.addWidget(pairs[1][0], 0, 2)
+            self.grn_form_layout.addWidget(pairs[1][1], 0, 3)
+            self.grn_form_layout.addWidget(pairs[2][0], 1, 0)
+            self.grn_form_layout.addWidget(pairs[2][1], 1, 1)
+            self.grn_form_layout.addWidget(pairs[3][0], 1, 2)
+            self.grn_form_layout.addWidget(pairs[3][1], 1, 3)
+            self.grn_form_layout.setColumnStretch(0, 0)
+            self.grn_form_layout.setColumnStretch(1, 2)
+            self.grn_form_layout.setColumnStretch(2, 0)
+            self.grn_form_layout.setColumnStretch(3, 2)
+        else:
+            self.lbl_grn_ref.setContentsMargins(0, 0, 6, 0)
+            self.lbl_open_po.setContentsMargins(0, 0, 6, 0)
+            for row_idx, (lbl, field) in enumerate(pairs):
+                self.grn_form_layout.addWidget(lbl, row_idx, 0)
+                self.grn_form_layout.addWidget(field, row_idx, 1)
+            self.grn_form_layout.setColumnStretch(0, 0)
+            self.grn_form_layout.setColumnStretch(1, 2)
+            self.grn_form_layout.setColumnStretch(2, 0)
+            self.grn_form_layout.setColumnStretch(3, 0)
+
+    def resizeEvent(self, event) -> None:
+        """Reflow GRN header fields cleanly across wide and narrow viewports."""
+        super().resizeEvent(event)
+        if hasattr(self, "grn_tab"):
+            self._relayout_grn_header(self.width())
+
+    def _set_linked_po(self, order_id: int | None, doc_number: str | None = None, *, lock: bool = False) -> None:
+        """Update linked Purchase Order state and read-only lock in New GRN (#968)."""
+        self.current_purchase_order_id = order_id
+        self._grn_po_locked = bool(lock and order_id)
+        self._linked_po_doc_number = doc_number if self._grn_po_locked else None
+
+        if hasattr(self, "_grn_po_stack"):
+            self._grn_po_stack.setCurrentIndex(1 if self._grn_po_locked else 0)
+        if hasattr(self, "lbl_linked_po_value"):
+            self.lbl_linked_po_value.setText(self._linked_po_doc_number or "")
+        if hasattr(self, "open_po_combo"):
+            self.open_po_combo.setEnabled(not self._grn_po_locked and not self._grn_busy)
+        if hasattr(self, "btn_load_po"):
+            self.btn_load_po.setEnabled(not self._grn_po_locked and not self._grn_busy)
+        if hasattr(self, "lbl_grn_form_title"):
+            if self._linked_po_doc_number:
+                self.lbl_grn_form_title.setText(
+                    _t("purchase.grn_form_title_from_po", doc_number=self._linked_po_doc_number)
+                )
+            else:
+                self.lbl_grn_form_title.setText(_t("purchase.grn_form_title"))
+
+    def _unlink_purchase_order(self) -> None:
+        """Unlock the linked PO and restore manual open-PO selection."""
+        if self._grn_busy:
+            return
+        self._set_linked_po(None, None, lock=False)
+        if hasattr(self, "open_po_combo") and self.open_po_combo.count() > 0:
+            self.open_po_combo.setCurrentIndex(0)
 
     def setup_history_tab(self) -> None:
         """Setup the GRN History tab with filters and table."""
         layout = QVBoxLayout(self.history_tab)
 
-        # Filters bar
-        filter_layout = QHBoxLayout()
+        # Filters bar (FlowLayout prevents wide minWidth from blocking <820px GRN reflow)
+        filter_layout = FlowLayout(spacing=BAR_ITEM_SPACING)
         filter_layout.setContentsMargins(0, BAR_MARGIN_V, 0, BAR_MARGIN_V)
-        filter_layout.setSpacing(BAR_ITEM_SPACING)
+        self._history_filter_layout = filter_layout
 
         self.lbl_hist_supplier = QLabel()
         filter_layout.addWidget(self.lbl_hist_supplier)
         self.history_supplier_combo = QComboBox()
         self.history_supplier_combo.setEditable(True)
         self.history_supplier_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.history_supplier_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.history_supplier_combo.setMinimumContentsLength(10)
+        self.history_supplier_combo.setMinimumWidth(0)
         filter_layout.addWidget(self.history_supplier_combo)
 
         self.lbl_hist_status = QLabel()
         filter_layout.addWidget(self.lbl_hist_status)
         self.history_status_combo = QComboBox()
+        self.history_status_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.history_status_combo.setMinimumContentsLength(8)
+        self.history_status_combo.setMinimumWidth(0)
         filter_layout.addWidget(self.history_status_combo)
-
-        filter_layout.addSpacing(BAR_GROUP_SPACING)
 
         self.lbl_hist_from = QLabel()
         filter_layout.addWidget(self.lbl_hist_from)
@@ -932,14 +1133,10 @@ class PurchaseView(QWidget, Activatable):
         self.history_date_to.setDate(QDate.currentDate())
         filter_layout.addWidget(self.history_date_to)
 
-        filter_layout.addSpacing(BAR_GROUP_SPACING)
-
         self.btn_refresh_history = QPushButton()
         self.btn_refresh_history.setProperty("class", "secondary")
         self.btn_refresh_history.clicked.connect(self.refresh_history)
         filter_layout.addWidget(self.btn_refresh_history)
-
-        filter_layout.addStretch()
 
         self.btn_new_grn = QPushButton()
         self.btn_new_grn.setObjectName("BtnNewGrn")
@@ -1027,6 +1224,17 @@ class PurchaseView(QWidget, Activatable):
 
         # GRN tab
         self.btn_grn_back.setText(_t("purchase.btn_grn_back"))
+        if hasattr(self, "lbl_grn_form_title"):
+            if getattr(self, "_linked_po_doc_number", None):
+                self.lbl_grn_form_title.setText(
+                    _t("purchase.grn_form_title_from_po", doc_number=self._linked_po_doc_number)
+                )
+            else:
+                self.lbl_grn_form_title.setText(_t("purchase.grn_form_title"))
+        if hasattr(self, "btn_unlink_po"):
+            self.btn_unlink_po.setText(_t("purchase.btn_unlink_po"))
+        if hasattr(self, "lbl_linked_po_value"):
+            self.lbl_linked_po_value.setPlaceholderText(_t("purchase.select_open_order"))
         self.lbl_grn_supplier.setText(_t("purchase.form_supplier"))
         self.invoice_input.setPlaceholderText(_t("purchase.invoice_placeholder"))
         self.lbl_grn_ref.setText(_t("purchase.form_ref"))
@@ -1040,66 +1248,11 @@ class PurchaseView(QWidget, Activatable):
         self.product_search.setPlaceholderText(_t("purchase.product_search_placeholder"))
         self.btn_remove_line.setText(_t("purchase.remove_line"))
         self.btn_remove_line.setToolTip(_t("purchase.remove_line"))
-        is_conv = getattr(self, "_is_unit_conv", False)
-        is_batch = getattr(self, "_is_batches", False)
-        if is_conv:
-            if is_batch:
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_purchase_qty"),
-                        _t("purchase.grn_header_purchase_unit"),
-                        _t("purchase.grn_header_base_qty"),
-                        _t("purchase.grn_header_purchase_cost"),
-                        _t("purchase.grn_header_batch_no", default="Batch No"),
-                        _t("purchase.grn_header_expiry", default="Expiry (MM/YY)"),
-                        _t("purchase.grn_header_mrp", default="MRP"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 4, 5, 8, 9])
-            else:
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_purchase_qty"),
-                        _t("purchase.grn_header_purchase_unit"),
-                        _t("purchase.grn_header_base_qty"),
-                        _t("purchase.grn_header_purchase_cost"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 4, 5, 6])
-        else:
-            if is_batch:
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_qty"),
-                        _t("purchase.grn_header_cost"),
-                        _t("purchase.grn_header_batch_no", default="Batch No"),
-                        _t("purchase.grn_header_expiry", default="Expiry (MM/YY)"),
-                        _t("purchase.grn_header_mrp", default="MRP"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 3, 6, 7])
-            else:
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_qty"),
-                        _t("purchase.grn_header_cost"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 3, 4])
+        self._apply_grn_headers_and_layout()
         self.btn_commit.setText(_t("purchase.btn_commit_stock"))
-        self.total_label.setText(f"{_t('purchase.total_cost_label')}: 0.00")
+        if hasattr(self, "btn_grn_cancel"):
+            self.btn_grn_cancel.setText(_t("common.cancel"))
+        self.update_total()
 
         # History tab
         self.lbl_hist_supplier.setText(_t("purchase.form_supplier"))
@@ -1156,6 +1309,28 @@ class PurchaseView(QWidget, Activatable):
             ]
         )
         align_numeric_headers(self.payable_ledger_table, [3, 4, 5])
+        self._refresh_flow_layouts()
+
+    def _refresh_flow_layouts(self) -> None:
+        """Recompute FlowLayout toolbars and grouped GRN footer sizes after text or language updates."""
+        for group_name in ("_grn_totals_group", "_grn_actions_group"):
+            group = getattr(self, group_name, None)
+            if group is not None:
+                if group.layout() is not None:
+                    group.layout().invalidate()
+                    group.layout().activate()
+                group.updateGeometry()
+                group.adjustSize()
+        for layout_name in (
+            "_supplier_toolbar",
+            "_po_action_bar",
+            "_grn_footer_layout",
+            "_history_filter_layout",
+        ):
+            flow = getattr(self, layout_name, None)
+            if flow is not None:
+                flow.invalidate()
+                flow.activate()
 
     def refresh_history(self) -> None:
         """Refresh the GRN history table asynchronously with current filters."""
@@ -1676,8 +1851,8 @@ class PurchaseView(QWidget, Activatable):
         self.update_total()
 
     def update_total(self):
-        """Recalculate and display running total cost from the model, the single source of truth (#902, #937)."""
-        total = Decimal("0.00")
+        """Recalculate and display running subtotal and total cost from the model (#902, #937, #968)."""
+        subtotal = Decimal("0.00")
         is_conv = getattr(self, "_is_unit_conv", False)
         cost_col = 5 if is_conv else 3
         for i in range(self.grn_model.rowCount()):
@@ -1687,11 +1862,25 @@ class PurchaseView(QWidget, Activatable):
                 if qty_item and cost_item:
                     qty = Decimal(qty_item.text().strip() or "0")
                     cost = Decimal(cost_item.text().strip() or "0")
-                    total += round_money(qty * cost)
+                    subtotal += round_money(qty * cost)
             except (InvalidOperation, ValueError, AttributeError):
                 pass
-        total_str = format(total, ".2f")
-        self.total_label.setText(f"{_t('purchase.total_cost_label')}: {total_str}")
+        vat_val = Decimal("0.00")
+        if hasattr(self, "input_vat_field"):
+            vat_text = self.input_vat_field.text().strip()
+            if vat_text:
+                try:
+                    parsed_vat = Decimal(vat_text)
+                    if parsed_vat >= Decimal("0.00"):
+                        vat_val = round_money(parsed_vat)
+                except InvalidOperation:
+                    pass
+        grand_total = round_money(subtotal + vat_val)
+        if hasattr(self, "grn_subtotal_label"):
+            self.grn_subtotal_label.setText(f"{_t('purchase.grn_subtotal_label')}: {subtotal:.2f}")
+        if hasattr(self, "total_label"):
+            self.total_label.setText(f"{_t('purchase.total_cost_label')}: {grand_total:.2f}")
+        self._refresh_flow_layouts()
 
     def show_goods_received_list(self) -> None:
         """Show Page 0 (GRN History list) inside the Goods Received tab (#967)."""
@@ -1699,10 +1888,44 @@ class PurchaseView(QWidget, Activatable):
         self.goods_received_stack.setCurrentWidget(self.history_tab)
         self.refresh_history()
 
+    def _reset_grn_form(self) -> None:
+        """Clear GRN inputs, rows, and linked-PO lock."""
+        if hasattr(self, "grn_model"):
+            self.grn_model.removeRows(0, self.grn_model.rowCount())
+        self.grn_items = []
+        if hasattr(self, "invoice_input"):
+            self.invoice_input.clear()
+        if hasattr(self, "date_input"):
+            self.date_input.setDate(QDate.currentDate())
+        if hasattr(self, "input_vat_field"):
+            self.input_vat_field.clear()
+        self._set_linked_po(None, None, lock=False)
+        self.update_total()
+
     def show_new_grn_form(self) -> None:
         """Show Page 1 (New GRN intake form) inside the Goods Received tab (#967)."""
         self.tabs.setCurrentWidget(self.goods_received_tab)
         self.goods_received_stack.setCurrentWidget(self.grn_tab)
+        self._relayout_grn_header(self.width())
+        if not self._grn_po_locked:
+            self._set_linked_po(self.current_purchase_order_id, self._linked_po_doc_number, lock=False)
+
+    def cancel_grn(self) -> None:
+        """Cancel GRN entry (confirming discard if rows were added) and return to Goods Received (#968)."""
+        if self._grn_busy:
+            return
+        if self.grn_model.rowCount() > 0 or self.invoice_input.text().strip():
+            reply = QMessageBox.question(
+                self,
+                _t("purchase.grn_discard_title"),
+                _t("purchase.grn_discard_confirm"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        self._reset_grn_form()
+        self.show_goods_received_list()
 
     def _selected_purchase_order(self):
         """Return the PurchaseOrder for the selected po_table row, or None."""
@@ -2054,7 +2277,7 @@ class PurchaseView(QWidget, Activatable):
         self.show_new_grn_form()
         self.grn_items = []
         self.grn_model.setRowCount(0)
-        self.current_purchase_order_id = purchase_order_id
+        self._set_linked_po(purchase_order_id, None, lock=False)
 
         for item in items:
             product = ProductService.get_by_barcode(item["barcode"])
@@ -2101,7 +2324,7 @@ class PurchaseView(QWidget, Activatable):
         self.show_new_grn_form()
         self.grn_items = []
         self.grn_model.setRowCount(0)
-        self.current_purchase_order_id = order.id
+        self._set_linked_po(order.id, getattr(order, "document_number", None), lock=True)
 
         supplier_index = self.supplier_combo.findData(order.supplier_id)
         if supplier_index >= 0:
@@ -2150,10 +2373,10 @@ class PurchaseView(QWidget, Activatable):
         enabled = not busy
         for widget in (
             self.btn_commit,
+            getattr(self, "btn_grn_cancel", None),
+            getattr(self, "btn_grn_back", None),
             self.grn_table,
             self.supplier_combo,
-            self.open_po_combo,
-            self.btn_load_po,
             self.product_search,
             self.btn_remove_line,
             self.invoice_input,
@@ -2162,6 +2385,12 @@ class PurchaseView(QWidget, Activatable):
         ):
             if widget is not None and not sip.isdeleted(widget):
                 widget.setEnabled(enabled)
+        if hasattr(self, "open_po_combo") and not sip.isdeleted(self.open_po_combo):
+            self.open_po_combo.setEnabled(enabled and not getattr(self, "_grn_po_locked", False))
+        if hasattr(self, "btn_load_po") and not sip.isdeleted(self.btn_load_po):
+            self.btn_load_po.setEnabled(enabled and not getattr(self, "_grn_po_locked", False))
+        if hasattr(self, "btn_unlink_po") and not sip.isdeleted(self.btn_unlink_po):
+            self.btn_unlink_po.setEnabled(enabled)
 
     def commit_grn(self):
         """Validate the GRN form, check discrepancies, and commit received stock off the UI thread."""
@@ -2445,13 +2674,7 @@ class PurchaseView(QWidget, Activatable):
                 _t("common.success"),
                 _t("purchase.grn_committed_msg", doc_number=purchase.document_number),
             )
-            self.grn_model.removeRows(0, self.grn_model.rowCount())
-            self.grn_items = []
-            self.invoice_input.clear()
-            self.date_input.setDate(QDate.currentDate())
-            self.input_vat_field.clear()
-            self.current_purchase_order_id = None
-            self.update_total()
+            self._reset_grn_form()
             self.refresh_open_orders()
             self.refresh_purchase_orders()
             self.refresh_history()
@@ -3138,6 +3361,116 @@ class PurchaseView(QWidget, Activatable):
                 translate_error(error_message or _t("errors.unknown_error")),
             )
 
+    def _apply_grn_headers_and_layout(self) -> None:
+        """Apply GRN table headers, tooltips, column sizing, hidden ID col, and numeric alignment."""
+        is_conv = getattr(self, "_is_unit_conv", False)
+        is_batch = getattr(self, "_is_batches", False)
+        if is_conv and is_batch:
+            resize_modes = {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+                6: QHeaderView.ResizeMode.ResizeToContents,
+                7: QHeaderView.ResizeMode.ResizeToContents,
+                8: QHeaderView.ResizeMode.ResizeToContents,
+                9: QHeaderView.ResizeMode.ResizeToContents,
+            }
+            headers = [
+                _t("purchase.grn_header_id"),
+                _t("purchase.grn_header_product"),
+                _t("purchase.grn_header_purchase_qty"),
+                _t("purchase.grn_header_purchase_unit"),
+                _t("purchase.grn_header_base_qty"),
+                _t("purchase.grn_header_purchase_cost"),
+                _t("purchase.grn_header_batch_no", default="Batch #"),
+                _t("purchase.grn_header_expiry", default="Expiry"),
+                _t("purchase.grn_header_mrp", default="MRP"),
+                _t("purchase.grn_header_total"),
+            ]
+            tooltips = {
+                2: _t("purchase.grn_tooltip_purchase_qty"),
+                4: _t("purchase.grn_tooltip_base_qty"),
+                5: _t("purchase.grn_tooltip_purchase_cost"),
+                7: _t("purchase.grn_tooltip_expiry"),
+            }
+            numeric_cols = [2, 4, 5, 8, 9]
+        elif is_conv:
+            resize_modes = {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+                6: QHeaderView.ResizeMode.ResizeToContents,
+            }
+            headers = [
+                _t("purchase.grn_header_id"),
+                _t("purchase.grn_header_product"),
+                _t("purchase.grn_header_purchase_qty"),
+                _t("purchase.grn_header_purchase_unit"),
+                _t("purchase.grn_header_base_qty"),
+                _t("purchase.grn_header_purchase_cost"),
+                _t("purchase.grn_header_total"),
+            ]
+            tooltips = {
+                2: _t("purchase.grn_tooltip_purchase_qty"),
+                4: _t("purchase.grn_tooltip_base_qty"),
+                5: _t("purchase.grn_tooltip_purchase_cost"),
+            }
+            numeric_cols = [2, 4, 5, 6]
+        elif is_batch:
+            resize_modes = {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+                6: QHeaderView.ResizeMode.ResizeToContents,
+                7: QHeaderView.ResizeMode.ResizeToContents,
+            }
+            headers = [
+                _t("purchase.grn_header_id"),
+                _t("purchase.grn_header_product"),
+                _t("purchase.grn_header_qty"),
+                _t("purchase.grn_header_cost"),
+                _t("purchase.grn_header_batch_no", default="Batch #"),
+                _t("purchase.grn_header_expiry", default="Expiry"),
+                _t("purchase.grn_header_mrp", default="MRP"),
+                _t("purchase.grn_header_total"),
+            ]
+            tooltips = {7: _t("purchase.grn_tooltip_expiry"), 5: _t("purchase.grn_tooltip_expiry")}
+            numeric_cols = [2, 3, 6, 7]
+        else:
+            resize_modes = {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+            }
+            headers = [
+                _t("purchase.grn_header_id"),
+                _t("purchase.grn_header_product"),
+                _t("purchase.grn_header_qty"),
+                _t("purchase.grn_header_cost"),
+                _t("purchase.grn_header_total"),
+            ]
+            tooltips = {}
+            numeric_cols = [2, 3, 4]
+
+        configure_table_columns(self.grn_table.horizontalHeader(), resize_modes)
+        self.grn_model.setHorizontalHeaderLabels(headers)
+        for col, tip in tooltips.items():
+            if col < len(headers):
+                self.grn_model.setHeaderData(col, Qt.Orientation.Horizontal, tip, Qt.ItemDataRole.ToolTipRole)
+        self.grn_table.setColumnHidden(0, True)
+        align_numeric_headers(self.grn_table, numeric_cols)
+
     def _rebuild_grn_table(self, is_unit_conv: bool, is_batches: bool | None = None) -> None:
         """Rebuild GRN table structure, columns, delegates, and headers on feature toggle (#937, #926)."""
         self._is_unit_conv = is_unit_conv
@@ -3169,124 +3502,23 @@ class PurchaseView(QWidget, Activatable):
 
         if is_unit_conv:
             if is_batches:
-                configure_table_columns(
-                    self.grn_table.horizontalHeader(),
-                    {
-                        0: QHeaderView.ResizeMode.ResizeToContents,
-                        1: QHeaderView.ResizeMode.Interactive,
-                        2: QHeaderView.ResizeMode.ResizeToContents,
-                        3: QHeaderView.ResizeMode.ResizeToContents,
-                        4: QHeaderView.ResizeMode.ResizeToContents,
-                        5: QHeaderView.ResizeMode.ResizeToContents,
-                        6: QHeaderView.ResizeMode.ResizeToContents,
-                        7: QHeaderView.ResizeMode.ResizeToContents,
-                        8: QHeaderView.ResizeMode.ResizeToContents,
-                        9: QHeaderView.ResizeMode.ResizeToContents,
-                    },
-                )
-                self.grn_table.setColumnWidth(1, 200)
                 self.grn_table.setItemDelegateForColumn(2, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(5, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(8, self.grn_numeric_delegate)
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_purchase_qty"),
-                        _t("purchase.grn_header_purchase_unit"),
-                        _t("purchase.grn_header_base_qty"),
-                        _t("purchase.grn_header_purchase_cost"),
-                        _t("purchase.grn_header_batch_no", default="Batch No"),
-                        _t("purchase.grn_header_expiry", default="Expiry (MM/YY)"),
-                        _t("purchase.grn_header_mrp", default="MRP"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 4, 5, 8, 9])
             else:
-                configure_table_columns(
-                    self.grn_table.horizontalHeader(),
-                    {
-                        0: QHeaderView.ResizeMode.ResizeToContents,
-                        1: QHeaderView.ResizeMode.Stretch,
-                        2: QHeaderView.ResizeMode.ResizeToContents,
-                        3: QHeaderView.ResizeMode.ResizeToContents,
-                        4: QHeaderView.ResizeMode.ResizeToContents,
-                        5: QHeaderView.ResizeMode.ResizeToContents,
-                        6: QHeaderView.ResizeMode.ResizeToContents,
-                    },
-                )
                 self.grn_table.setItemDelegateForColumn(2, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(5, self.grn_numeric_delegate)
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_purchase_qty"),
-                        _t("purchase.grn_header_purchase_unit"),
-                        _t("purchase.grn_header_base_qty"),
-                        _t("purchase.grn_header_purchase_cost"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 4, 5, 6])
         else:
             if is_batches:
-                configure_table_columns(
-                    self.grn_table.horizontalHeader(),
-                    {
-                        0: QHeaderView.ResizeMode.ResizeToContents,
-                        1: QHeaderView.ResizeMode.Stretch,
-                        2: QHeaderView.ResizeMode.ResizeToContents,
-                        3: QHeaderView.ResizeMode.ResizeToContents,
-                        4: QHeaderView.ResizeMode.ResizeToContents,
-                        5: QHeaderView.ResizeMode.ResizeToContents,
-                        6: QHeaderView.ResizeMode.ResizeToContents,
-                        7: QHeaderView.ResizeMode.ResizeToContents,
-                    },
-                )
                 self.grn_table.setItemDelegateForColumn(2, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(3, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(6, self.grn_numeric_delegate)
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_qty"),
-                        _t("purchase.grn_header_cost"),
-                        _t("purchase.grn_header_batch_no", default="Batch No"),
-                        _t("purchase.grn_header_expiry", default="Expiry (MM/YY)"),
-                        _t("purchase.grn_header_mrp", default="MRP"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 3, 6, 7])
             else:
-                configure_table_columns(
-                    self.grn_table.horizontalHeader(),
-                    {
-                        0: QHeaderView.ResizeMode.ResizeToContents,
-                        1: QHeaderView.ResizeMode.Stretch,
-                        2: QHeaderView.ResizeMode.ResizeToContents,
-                        3: QHeaderView.ResizeMode.ResizeToContents,
-                        4: QHeaderView.ResizeMode.ResizeToContents,
-                    },
-                )
                 self.grn_table.setItemDelegateForColumn(2, self.grn_numeric_delegate)
                 self.grn_table.setItemDelegateForColumn(3, self.grn_numeric_delegate)
-                self.grn_model.setHorizontalHeaderLabels(
-                    [
-                        _t("purchase.grn_header_id"),
-                        _t("purchase.grn_header_product"),
-                        _t("purchase.grn_header_qty"),
-                        _t("purchase.grn_header_cost"),
-                        _t("purchase.grn_header_total"),
-                    ]
-                )
-                align_numeric_headers(self.grn_table, [2, 3, 4])
 
-        if hasattr(self, "total_label"):
-            self.total_label.setText(f"{_t('purchase.total_cost_label')}: 0.00")
+        self._apply_grn_headers_and_layout()
+        self.update_total()
         if hasattr(self, "empty_grn_label"):
             self.empty_grn_label.setVisible(True)
 

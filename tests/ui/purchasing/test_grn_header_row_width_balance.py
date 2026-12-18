@@ -1,12 +1,4 @@
-"""
-#279: New GRN's header row (Supplier combo, Ref# line edit, Date field)
-had no stretch factors and no width constraints at all. QComboBox/
-QLineEdit both grow to fill available space by Qt default, but QDateEdit
-has no size-policy override, so it rendered at its bare natural
-sizeHint -- just wide enough for the date text plus its spin arrows --
-next to two widgets stretching to fill the row, making the Date field
-look like a tiny afterthought.
-"""
+"""#279 / #968: Focused New GRN header layout balancing and responsive 2-col/1-col grid."""
 
 import pytest
 
@@ -16,19 +8,25 @@ pytestmark = pytest.mark.usefixtures("qapp")
 
 
 class TestGrnHeaderRowStretchFactors:
-    def test_supplier_and_ref_get_more_stretch_than_date(self, db_session):
+    def test_two_column_grid_gives_both_field_columns_equal_stretch(self, db_session):
         view = PurchaseView()
+        view._relayout_grn_header(1100, force=True)
         layout = view.grn_form_layout
 
-        supplier_stretch = layout.stretch(layout.indexOf(view.supplier_combo))
-        ref_stretch = layout.stretch(layout.indexOf(view.invoice_input))
-        date_stretch = layout.stretch(layout.indexOf(view.date_input))
+        assert layout.columnStretch(1) > layout.columnStretch(0)
+        assert layout.columnStretch(3) > layout.columnStretch(2)
+        assert layout.columnStretch(1) == layout.columnStretch(3)
 
-        assert supplier_stretch > date_stretch
-        assert ref_stretch > date_stretch
+        assert layout.indexOf(view.supplier_combo) >= 0
+        assert layout.indexOf(view.invoice_input) >= 0
+        assert layout.indexOf(view.date_input) >= 0
+        assert layout.indexOf(view._grn_po_field_widget) >= 0
 
-    def test_date_field_still_gets_some_stretch_not_zero(self, db_session):
+    def test_narrow_width_reflows_to_single_column_with_field_stretch(self, db_session):
         view = PurchaseView()
+        view._relayout_grn_header(700, force=True)
         layout = view.grn_form_layout
-        date_stretch = layout.stretch(layout.indexOf(view.date_input))
-        assert date_stretch >= 1
+
+        assert view._grn_header_columns == 1
+        assert layout.columnStretch(1) >= 1
+        assert layout.columnStretch(3) == 0

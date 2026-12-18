@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.ui.resources.icons import Icons
 
 
@@ -34,7 +35,7 @@ class InfoCard(QFrame):
         self.setMaximumHeight(80)
 
         self._icon_name = icon_name
-        self._color = color or "#00BCEB"
+        self._color = color or ThemeService.get_accent_color()
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 10)

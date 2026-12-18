@@ -427,11 +427,12 @@ class PurchaseView(QWidget, Activatable):
         self._update_supplier_action_state()
 
     def _update_supplier_search_icon(self) -> None:
-        """Refresh the supplier search leading icon colour for the active theme."""
-        if not hasattr(self, "_supplier_search_action"):
-            return
-        icon_color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
-        self._supplier_search_action.setIcon(Icons.get(Icons.SEARCH, icon_color))
+        """Refresh theme-tinted icons in PurchaseView (#963, #968)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        if hasattr(self, "_supplier_search_action"):
+            self._supplier_search_action.setIcon(Icons.get(Icons.SEARCH, tokens["TEXT_SECONDARY"]))
+        if hasattr(self, "btn_remove_line"):
+            self.btn_remove_line.setIcon(Icons.get(Icons.DELETE, tokens["DANGER"]))
 
     def _update_supplier_action_state(self) -> None:
         """Enable supplier row actions only when writable and a supplier row is selected (#963)."""
@@ -516,7 +517,7 @@ class PurchaseView(QWidget, Activatable):
 
         self.btn_remove_line = QPushButton()
         self.btn_remove_line.setObjectName("BtnRemoveGrnLine")
-        self.btn_remove_line.setIcon(Icons.get(Icons.DELETE))
+        self._update_supplier_search_icon()
         self.btn_remove_line.clicked.connect(self.remove_selected_grn_row)
         search_layout.addWidget(self.btn_remove_line)
         layout.addLayout(search_layout)

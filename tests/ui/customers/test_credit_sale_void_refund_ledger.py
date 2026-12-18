@@ -360,6 +360,7 @@ class TestEveryRefundEntryPointStatesTheSplit:
     @staticmethod
     def _expected_html(sale: Sale) -> str:
         from cbpos.core.utils.formatters import format_currency
+        from cbpos.ui.resources.status_colors import DANGER, status_hex
 
         return (
             "<b>Refund Transaction?</b><br><br>"
@@ -367,7 +368,7 @@ class TestEveryRefundEntryPointStatesTheSplit:
             f"Amount: {format_currency(Decimal('200.00'))}<br><br>"
             f"Give back {format_currency(Decimal('120.00'))} to the customer.<br>"
             f"{format_currency(Decimal('80.00'))} will be taken off Credit 715&#x27;s credit.<br><br>"
-            "<b style='color: #FF4136'>Warning:</b> "
+            f"<b style='color: {status_hex(DANGER)}'>Warning:</b> "
             "Stock will be restored. This action cannot be undone."
         )
 

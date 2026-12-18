@@ -57,7 +57,7 @@ class WarrantyClaimResolveDialog(QDialog):
 
         # Claim header info
         lbl_claim_val = QLabel(f"{self.claim.document_number} — {self.claim.product_name}")
-        lbl_claim_val.setStyleSheet("font-weight: bold;")
+        lbl_claim_val.setProperty("class", "bold")
         form.addRow(_t("warranty_claim.claim_no", default="Claim No") + ":", lbl_claim_val)
 
         # Resolution type combo

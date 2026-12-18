@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 
 class EmptyStateWidget(QWidget):
@@ -94,5 +95,5 @@ class EmptyStateWidget(QWidget):
         # (QLabel#EmptyCartLabel/EmptyTableLabel) in each theme -- a
         # qtawesome icon is a baked pixmap, so QSS can't recolor it the
         # way it recolors text; this keeps it in the same palette anyway.
-        color = "#888888" if ThemeService.current_theme.lower() != "light" else "#6C757D"
+        color = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])["TEXT_SECONDARY"]
         self._icon_label.setPixmap(Icons.get(self._icon_name, color).pixmap(64, 64))

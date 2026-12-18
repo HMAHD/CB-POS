@@ -21,10 +21,12 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.loyalty_service import LoyaltyService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.style_helpers import set_status_class
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
 logger = logging.getLogger(__name__)
@@ -78,8 +80,9 @@ class AdjustPointsDialog(QDialog):
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(12)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         lbl_avatar = QLabel()
-        lbl_avatar.setPixmap(Icons.get("fa5s.star", "#F59E0B").pixmap(30, 30))
+        lbl_avatar.setPixmap(Icons.get("fa5s.star", tokens["WARNING"]).pixmap(30, 30))
         card_layout.addWidget(lbl_avatar)
 
         info_layout = QVBoxLayout()
@@ -207,9 +210,10 @@ class AdjustPointsDialog(QDialog):
         btn_box.setSpacing(10)
         btn_box.addStretch()
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_save = QPushButton(_t("adjust_points.confirm"))
         self.btn_save.setProperty("class", "accent")
-        _set_button_icon(self.btn_save, "fa5s.check", "#FFFFFF", pad_right=8, size=13)
+        _set_button_icon(self.btn_save, "fa5s.check", tokens["ON_ACCENT"], pad_right=8, size=13)
         self.btn_save.clicked.connect(self.save)
         btn_box.addWidget(self.btn_save)
 

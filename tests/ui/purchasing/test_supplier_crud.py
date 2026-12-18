@@ -306,3 +306,26 @@ class TestSupplierSearchAndSelectionState:
         assert all(not act.icon().isNull() for act in actions)
         assert actions[0].text() == view.btn_edit_supplier.text()
         assert actions[1].text() == view.btn_deactivate_supplier.text()
+
+
+def test_issue_974_grn_remove_line_button_uses_danger_theme_icon_and_updates_on_theme_change(view, qapp):
+    from cbpos.core.services.theme_service import ThemeService
+
+    original_theme = ThemeService.current_theme
+    try:
+        ThemeService.apply_theme("Dark")
+        qapp.processEvents()
+        dark_icon = view.btn_remove_line.icon()
+        assert not dark_icon.isNull()
+        dark_img = dark_icon.pixmap(16, 16).toImage()
+
+        ThemeService.apply_theme("Light")
+        qapp.processEvents()
+        light_icon = view.btn_remove_line.icon()
+        assert not light_icon.isNull()
+        light_img = light_icon.pixmap(16, 16).toImage()
+
+        assert dark_img != light_img
+    finally:
+        ThemeService.apply_theme(original_theme)
+        qapp.processEvents()

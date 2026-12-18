@@ -98,10 +98,6 @@ class SyncPairingDialog(QDialog):
         if self.re_pair:
             self.lbl_alert = QLabel(_t("sync_pairing.changed"))
             self.lbl_alert.setObjectName("PairingAlert")
-            self.lbl_alert.setStyleSheet(
-                "background-color: rgba(244, 67, 54, 0.15); color: #F44336; border: 1px solid #F44336; "
-                "border-radius: 6px; padding: 10px; font-weight: bold;"
-            )
             self.lbl_alert.setWordWrap(True)
             layout.addWidget(self.lbl_alert)
 
@@ -123,9 +119,6 @@ class SyncPairingDialog(QDialog):
         # Fingerprint card container
         self.card_frame = QFrame()
         self.card_frame.setObjectName("FingerprintCard")
-        self.card_frame.setStyleSheet(
-            "QFrame#FingerprintCard { background-color: rgba(0, 0, 0, 0.1); border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 8px; padding: 16px; }"
-        )
         card_layout = QVBoxLayout(self.card_frame)
         card_layout.setContentsMargins(16, 16, 16, 16)
         card_layout.setSpacing(12)
@@ -140,7 +133,7 @@ class SyncPairingDialog(QDialog):
 
             left_box = QVBoxLayout()
             lbl_prev_title = QLabel(_t("sync_pairing.previous"))
-            lbl_prev_title.setStyleSheet("font-weight: bold; color: #888;")
+            lbl_prev_title.setObjectName("SyncPairingPrevTitle")
             prev_raw = ConfigService.get("sync_pinned_cert_fp") or _t("common.unknown")
             self.lbl_prev_fp = QLabel(_format_fp_display(prev_raw))
             self.lbl_prev_fp.setFont(mono_font)
@@ -151,7 +144,7 @@ class SyncPairingDialog(QDialog):
 
             right_box = QVBoxLayout()
             lbl_pres_title = QLabel(_t("sync_pairing.presented"))
-            lbl_pres_title.setStyleSheet("font-weight: bold; color: #FF9800;")
+            lbl_pres_title.setObjectName("SyncPairingPresTitle")
             self.lbl_presented_fp = QLabel("")
             self.lbl_presented_fp.setFont(mono_font)
             self.lbl_presented_fp.setWordWrap(True)

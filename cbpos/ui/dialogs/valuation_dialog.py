@@ -11,10 +11,12 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.report_service import ReportService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, SUCCESS, status_color
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.layout_helpers import protect_vertical_sizing
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 from cbpos.ui.widgets.table_helpers import (
@@ -54,16 +56,19 @@ class ValuationDialog(QDialog):
         # Cards Layout
         cards_layout = QHBoxLayout()
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         # Card 1: Total Cost Value
-        self.card_cost = self.create_value_card(_t("valuation.cost_value"), format_currency(0), "#003366")
+        self.card_cost = self.create_value_card(_t("valuation.cost_value"), format_currency(0), tokens["SELECTION"])
         cards_layout.addWidget(self.card_cost)
 
         # Card 2: Total Retail Value
-        self.card_retail = self.create_value_card(_t("valuation.retail_value"), format_currency(0), "#003366")
+        self.card_retail = self.create_value_card(_t("valuation.retail_value"), format_currency(0), tokens["SELECTION"])
         cards_layout.addWidget(self.card_retail)
 
         # Card 3: Potential Profit
-        self.card_profit = self.create_value_card(_t("valuation.potential_profit"), format_currency(0), "#39FF14")
+        self.card_profit = self.create_value_card(
+            _t("valuation.potential_profit"), format_currency(0), tokens["SUCCESS"]
+        )
         cards_layout.addWidget(self.card_profit)
 
         layout.addLayout(cards_layout)

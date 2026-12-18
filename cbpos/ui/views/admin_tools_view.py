@@ -43,6 +43,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.error_log_service import ErrorLogService
 from cbpos.core.services.hardware_test_service import HardwareTestResult, HardwareTestService
 from cbpos.core.services.maintenance_service import MaintenanceService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.formatters import format_number, format_relative_time
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.escpos_driver import drawer_pin_setting
@@ -721,7 +722,7 @@ class AdminToolsView(QWidget):
         rcpt_hdr = QHBoxLayout()
         rcpt_hdr.setSpacing(8)
         rcpt_icon = QLabel()
-        rcpt_icon.setPixmap(Icons.get(Icons.PRINT, "#00BCEB").pixmap(20, 20))
+        rcpt_icon.setPixmap(Icons.get(Icons.PRINT, ThemeService.get_accent_color()).pixmap(20, 20))
         rcpt_hdr.addWidget(rcpt_icon)
         self.lbl_hw_receipt_label = QLabel()
         self.lbl_hw_receipt_label.setObjectName("StatLabel")
@@ -729,8 +730,7 @@ class AdminToolsView(QWidget):
         receipt_layout.addLayout(rcpt_hdr)
 
         self.lbl_hw_receipt = QLabel("--")
-        self.lbl_hw_receipt.setObjectName("StatBigValue")
-        self.lbl_hw_receipt.setStyleSheet("font-size: 15px; font-weight: bold; color: #00BCEB;")
+        self.lbl_hw_receipt.setObjectName("AdminHardwareHeading")
         self.lbl_hw_receipt.setMinimumHeight(self.fontMetrics().height() + 8)
         receipt_layout.addWidget(self.lbl_hw_receipt)
 
@@ -772,7 +772,7 @@ class AdminToolsView(QWidget):
         a4_hdr = QHBoxLayout()
         a4_hdr.setSpacing(8)
         a4_icon = QLabel()
-        a4_icon.setPixmap(Icons.get(Icons.DOCUMENTS, "#00BCEB").pixmap(20, 20))
+        a4_icon.setPixmap(Icons.get(Icons.DOCUMENTS, ThemeService.get_accent_color()).pixmap(20, 20))
         a4_hdr.addWidget(a4_icon)
         self.lbl_hw_a4_label = QLabel()
         self.lbl_hw_a4_label.setObjectName("StatLabel")
@@ -780,8 +780,7 @@ class AdminToolsView(QWidget):
         a4_layout.addLayout(a4_hdr)
 
         self.lbl_hw_a4 = QLabel("--")
-        self.lbl_hw_a4.setObjectName("StatBigValue")
-        self.lbl_hw_a4.setStyleSheet("font-size: 15px; font-weight: bold; color: #00BCEB;")
+        self.lbl_hw_a4.setObjectName("AdminHardwareHeading")
         self.lbl_hw_a4.setMinimumHeight(self.fontMetrics().height() + 8)
         a4_layout.addWidget(self.lbl_hw_a4)
 
@@ -804,7 +803,7 @@ class AdminToolsView(QWidget):
         hint_layout.setSpacing(10)
 
         hint_icon = QLabel()
-        hint_icon.setPixmap(Icons.get(Icons.INFO, "#00BCEB").pixmap(18, 18))
+        hint_icon.setPixmap(Icons.get(Icons.INFO, ThemeService.get_accent_color()).pixmap(18, 18))
         hint_layout.addWidget(hint_icon)
 
         self.lbl_hw_config_hint = QLabel()

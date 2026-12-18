@@ -17,6 +17,7 @@ from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.elided_label import ElidedLabel
 
@@ -100,9 +101,8 @@ class ActionBtn(QPushButton):
     def set_icon(self, icon_name: str | None) -> None:
         """Set icon with theme-aware color."""
         if icon_name:
-            is_dark = ThemeService.current_theme.lower() == "dark"
-            icon_color = "white" if is_dark else "#1A1A1A"
-            icon = Icons.get(icon_name, color=icon_color)
+            tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+            icon = Icons.get(icon_name, color=tokens["TEXT"])
             self.lbl_icon.setPixmap(icon.pixmap(28, 28))
 
     def refresh_theme(self) -> None:
@@ -211,9 +211,10 @@ class ActionPanel(QWidget):
         self.btn_cust_select.clicked.connect(self.customer_clicked.emit)
         top_row.addWidget(self.btn_cust_select)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_cust_clear = QPushButton()
         self.btn_cust_clear.setObjectName("BtnCustomerClear")
-        self.btn_cust_clear.setIcon(Icons.get("fa5s.times", "#888888"))
+        self.btn_cust_clear.setIcon(Icons.get("fa5s.times", tokens["TEXT_SECONDARY"]))
         self.btn_cust_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_cust_clear.setFixedSize(24, 24)
         self.btn_cust_clear.setToolTip(_t("action_panel.clear_customer"))
@@ -239,7 +240,7 @@ class ActionPanel(QWidget):
         self.lbl_cust_icon.setObjectName("CustAvatar")
         self.lbl_cust_icon.setFixedSize(38, 38)
         self.lbl_cust_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, "#888888").pixmap(20, 20))
+        self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, tokens["TEXT_SECONDARY"]).pixmap(20, 20))
         self.lbl_cust_icon.setProperty("hasCustomer", False)
         main_info_row.addWidget(self.lbl_cust_icon)
 
@@ -263,7 +264,7 @@ class ActionPanel(QWidget):
 
         self.lbl_points_icon = QLabel()
         self.lbl_points_icon.setObjectName("PointsIcon")
-        self.lbl_points_icon.setPixmap(Icons.get(Icons.POINTS, "#FFDC00").pixmap(11, 11))
+        self.lbl_points_icon.setPixmap(Icons.get(Icons.POINTS, tokens["WARNING"]).pixmap(11, 11))
         points_row_layout.addWidget(self.lbl_points_icon)
 
         self.lbl_points = QLabel("")
@@ -310,7 +311,7 @@ class ActionPanel(QWidget):
         orders_grid.addWidget(self.btn_f4, 1, 0)
         self._action_btns.append(self.btn_f4)
 
-        self.btn_f6 = ActionBtn("F6", "action_panel.btn_hold", Icons.HOLD, "#FFDC00")
+        self.btn_f6 = ActionBtn("F6", "action_panel.btn_hold", Icons.HOLD, "warning")
         self.btn_f6.clicked.connect(self.action_f6.emit)
         orders_grid.addWidget(self.btn_f6, 1, 1)
         self._action_btns.append(self.btn_f6)
@@ -337,14 +338,14 @@ class ActionPanel(QWidget):
         txn_grid.addWidget(self.btn_f8, 0, 1)
         self._action_btns.append(self.btn_f8)
 
-        self.btn_del = ActionBtn("Del", "action_panel.btn_void", Icons.VOID, "#FF4136")
+        self.btn_del = ActionBtn("Del", "action_panel.btn_void", Icons.VOID, "danger")
         self.btn_del.clicked.connect(self.action_del.emit)
         txn_grid.addWidget(self.btn_del, 1, 0)
         self._action_btns.append(self.btn_del)
 
         # No keyboard shortcut for Refund -- the old "Ref" badge looked like
         # a key that doesn't exist.
-        self.btn_ref = ActionBtn("", "action_panel.btn_refund", Icons.HISTORY, "#FF4136")
+        self.btn_ref = ActionBtn("", "action_panel.btn_refund", Icons.HISTORY, "danger")
         self.btn_ref.clicked.connect(self.action_ref.emit)
         txn_grid.addWidget(self.btn_ref, 1, 1)
         self._action_btns.append(self.btn_ref)
@@ -419,7 +420,8 @@ class ActionPanel(QWidget):
             self.lbl_cust_icon.setText(initials)
         else:
             self.lbl_cust_icon.setText("")
-            self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, "#00BCEB").pixmap(20, 20))
+            tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+            self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, tokens["ACCENT"]).pixmap(20, 20))
 
         self.btn_cust_select.setText(_t("action_panel.change_customer"))
         self.btn_cust_select.setProperty("mode", "change")
@@ -445,7 +447,8 @@ class ActionPanel(QWidget):
         self.lbl_phone.setVisible(False)
 
         self.lbl_cust_icon.setText("")
-        self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, "#888888").pixmap(20, 20))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.lbl_cust_icon.setPixmap(Icons.get(Icons.CUSTOMER, tokens["TEXT_SECONDARY"]).pixmap(20, 20))
 
         self.btn_cust_select.setText(_t("action_panel.btn_select_customer"))
         self.btn_cust_select.setProperty("mode", "select")

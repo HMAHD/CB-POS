@@ -13,6 +13,7 @@ import html
 from cbpos.core.services.refund_breakdown import RefundBreakdown
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t
+from cbpos.ui.resources.status_colors import DANGER, status_hex
 
 
 def refund_split_lines(breakdown: RefundBreakdown, done: bool = False) -> list[str]:
@@ -97,7 +98,7 @@ def refund_confirm_html(
         f"{receipt_label}: {html.escape(doc_number)}<br>"
         f"{_t('common.amount')}: {format_currency(breakdown.total)}<br><br>"
         f"{as_html(chr(10).join(refund_split_lines(breakdown)))}<br><br>"
-        f"<b style='color: #FF4136'>{_t('common.warning')}:</b> "
+        f"<b style='color: {status_hex(DANGER)}'>{_t('common.warning')}:</b> "
         f"{warning}"
     )
 

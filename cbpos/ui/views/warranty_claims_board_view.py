@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -31,6 +32,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.warranty_claim_receipt_builder import WarrantyClaimReceiptBuilder
 from cbpos.core.services.warranty_claim_service import WarrantyClaimService
 from cbpos.core.services.warranty_dto import WarrantyClaimDTO
@@ -46,6 +48,8 @@ from cbpos.ui.dialogs.warranty_supplier_dialogs import (
     WarrantySupplierReceiveDialog,
 )
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 from cbpos.ui.widgets.table_helpers import attach_table_empty_state, batch_table_update
 
@@ -67,6 +71,8 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self._search_timer.timeout.connect(self._do_search)
 
         self.init_ui()
+        self._refresh_theme_icons()
+        ThemeService.register_theme_callback(self._refresh_theme_icons, owner=self)
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
         self.load_data()
@@ -127,14 +133,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Refresh button
         self.btn_refresh = QPushButton()
-        self.btn_refresh.setIcon(Icons.get("fa5s.sync-alt"))
         self.btn_refresh.clicked.connect(self.load_data)
         toolbar.addWidget(self.btn_refresh)
 
         # New Claim Button
         self.btn_new_claim = QPushButton()
         self.btn_new_claim.setProperty("class", "primary")
-        self.btn_new_claim.setIcon(Icons.get(Icons.ADD))
         self.btn_new_claim.clicked.connect(self._on_new_claim)
         toolbar.addWidget(self.btn_new_claim)
 
@@ -182,8 +186,8 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self.lbl_empty_detail = QLabel(
             _t("warranty_claim.select_claim_prompt", default="Select a claim to view details and lifecycle history")
         )
+        self.lbl_empty_detail.setObjectName("WarrantyEmptyDetail")
         self.lbl_empty_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_empty_detail.setStyleSheet("color: #757575; font-style: italic; margin-top: 60px;")
         self.detail_layout.addWidget(self.lbl_empty_detail)
 
         # Detail content widget (hidden when nothing selected)
@@ -195,15 +199,17 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         # Header: Document # + Status Badge + Coverage Badge
         hdr_row = QHBoxLayout()
         self.lbl_detail_doc = QLabel()
-        self.lbl_detail_doc.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.lbl_detail_doc.setObjectName("WarrantyDetailTitle")
         hdr_row.addWidget(self.lbl_detail_doc)
 
         hdr_row.addStretch()
 
         self.lbl_coverage_badge = QLabel()
+        self.lbl_coverage_badge.setObjectName("WarrantyStatusBadge")
         hdr_row.addWidget(self.lbl_coverage_badge)
 
         self.lbl_status_badge = QLabel()
+        self.lbl_status_badge.setObjectName("WarrantyStatusBadge")
         hdr_row.addWidget(self.lbl_status_badge)
         detail_form_layout.addLayout(hdr_row)
 
@@ -219,18 +225,18 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Divider
         div1 = QFrame()
+        div1.setObjectName("WarrantyDivider")
         div1.setFrameShape(QFrame.Shape.HLine)
-        div1.setStyleSheet("color: #E0E0E0;")
         detail_form_layout.addWidget(div1)
 
         # Defect Box
         lbl_defect_title = QLabel(_t("warranty_claim.defect", default="Defect Description") + ":")
-        lbl_defect_title.setStyleSheet("font-weight: bold;")
+        lbl_defect_title.setProperty("class", "bold")
         detail_form_layout.addWidget(lbl_defect_title)
 
         self.lbl_defect_val = QLabel()
+        self.lbl_defect_val.setObjectName("WarrantyDefectBox")
         self.lbl_defect_val.setWordWrap(True)
-        self.lbl_defect_val.setStyleSheet("background: #F5F5F5; padding: 8px; border-radius: 4px;")
         detail_form_layout.addWidget(self.lbl_defect_val)
 
         # Condition & Accessories
@@ -240,12 +246,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Resolution details frame
         self.frame_resolution = QFrame()
-        self.frame_resolution.setStyleSheet("background: #E8F5E9; border-radius: 4px; padding: 8px;")
+        self.frame_resolution.setObjectName("WarrantyResolutionCard")
         res_layout = QVBoxLayout(self.frame_resolution)
         res_layout.setContentsMargins(8, 8, 8, 8)
         res_layout.setSpacing(4)
         self.lbl_res_title = QLabel(_t("warranty_claim.resolution_details", default="Resolution Details"))
-        self.lbl_res_title.setStyleSheet("font-weight: bold; color: #2E7D32;")
+        self.lbl_res_title.setObjectName("WarrantyResolutionTitle")
         res_layout.addWidget(self.lbl_res_title)
         self.lbl_res_content = QLabel()
         self.lbl_res_content.setWordWrap(True)
@@ -254,12 +260,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Supplier RMA details frame
         self.frame_supplier = QFrame()
-        self.frame_supplier.setStyleSheet("background: #EDE7F6; border-radius: 4px; padding: 8px;")
+        self.frame_supplier.setObjectName("WarrantySupplierCard")
         supp_layout = QVBoxLayout(self.frame_supplier)
         supp_layout.setContentsMargins(8, 8, 8, 8)
         supp_layout.setSpacing(4)
         self.lbl_supp_title = QLabel(_t("warranty_claim.supplier_rma_section", default="Supplier RMA Details"))
-        self.lbl_supp_title.setStyleSheet("font-weight: bold; color: #512DA8;")
+        self.lbl_supp_title.setObjectName("WarrantySupplierTitle")
         supp_layout.addWidget(self.lbl_supp_title)
         self.lbl_supp_content = QLabel()
         self.lbl_supp_content.setWordWrap(True)
@@ -268,12 +274,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # Lifecycle Timeline
         lbl_events_title = QLabel(_t("warranty_claim.event_history", default="Event History") + ":")
-        lbl_events_title.setStyleSheet("font-weight: bold;")
+        lbl_events_title.setProperty("class", "bold")
         detail_form_layout.addWidget(lbl_events_title)
 
         self.txt_timeline = QTextEdit()
         self.txt_timeline.setReadOnly(True)
-        self.txt_timeline.setFixedHeight(120)
+        self.txt_timeline.setFixedHeight(84)
         detail_form_layout.addWidget(self.txt_timeline)
 
         # Action Buttons Layout
@@ -282,6 +288,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         # State transition buttons row
         self.row_state_actions = QHBoxLayout()
+        self.row_state_actions.setSpacing(6)
         self.btn_inspect = QPushButton(_t("warranty_claim.btn_inspect", default="Begin Inspection"))
         self.btn_inspect.clicked.connect(self._on_begin_inspection)
         self.row_state_actions.addWidget(self.btn_inspect)
@@ -314,45 +321,47 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         self.actions_box.addLayout(self.row_state_actions)
 
-        # Slips & Rejection row
-        self.row_secondary_actions = QHBoxLayout()
+        # Print & slip actions grid (2 columns keeps 1366x768 detail pane free of horizontal overflow)
+        self.row_print_actions = QGridLayout()
+        self.row_print_actions.setSpacing(6)
         self.btn_print_intake = QPushButton(_t("warranty_claim.btn_print_intake", default="Print Intake Slip"))
-        self.btn_print_intake.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_intake.clicked.connect(self._on_print_intake_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_intake)
+        self.row_print_actions.addWidget(self.btn_print_intake, 0, 0)
 
         self.btn_print_collection = QPushButton(
             _t("warranty_claim.btn_print_collection", default="Print Collection Slip")
         )
-        self.btn_print_collection.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_collection.clicked.connect(self._on_print_collection_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_collection)
+        self.row_print_actions.addWidget(self.btn_print_collection, 0, 1)
 
         self.btn_print_supplier_slip = QPushButton(
             _t("warranty_claim.btn_print_supplier_slip", default="Print RMA Slip")
         )
-        self.btn_print_supplier_slip.setIcon(Icons.get(Icons.PRINT))
         self.btn_print_supplier_slip.clicked.connect(self._on_print_supplier_slip)
-        self.row_secondary_actions.addWidget(self.btn_print_supplier_slip)
+        self.row_print_actions.addWidget(self.btn_print_supplier_slip, 1, 0)
 
         self.btn_export_supplier_pdf = QPushButton(
             _t("warranty_claim.btn_supplier_pdf", default="Save RMA Waybill PDF")
         )
-        self.btn_export_supplier_pdf.setIcon(Icons.get(Icons.PRINT))
         self.btn_export_supplier_pdf.clicked.connect(self._on_export_supplier_pdf)
-        self.row_secondary_actions.addWidget(self.btn_export_supplier_pdf)
+        self.row_print_actions.addWidget(self.btn_export_supplier_pdf, 1, 1)
 
+        self.actions_box.addLayout(self.row_print_actions)
+
+        # Rejection & Voiding row
+        self.row_danger_actions = QHBoxLayout()
+        self.row_danger_actions.setSpacing(6)
         self.btn_reject = QPushButton(_t("warranty_claim.btn_reject", default="Reject Claim"))
         self.btn_reject.setProperty("class", "danger")
         self.btn_reject.clicked.connect(self._on_reject_claim)
-        self.row_secondary_actions.addWidget(self.btn_reject)
+        self.row_danger_actions.addWidget(self.btn_reject)
 
         self.btn_void = QPushButton(_t("warranty_claim.btn_void", default="Void Claim"))
         self.btn_void.setProperty("class", "danger")
         self.btn_void.clicked.connect(self._on_void_claim)
-        self.row_secondary_actions.addWidget(self.btn_void)
+        self.row_danger_actions.addWidget(self.btn_void)
 
-        self.actions_box.addLayout(self.row_secondary_actions)
+        self.actions_box.addLayout(self.row_danger_actions)
 
         detail_form_layout.addLayout(self.actions_box)
         detail_form_layout.addStretch()
@@ -366,6 +375,20 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         main_layout.addWidget(splitter, 1)
+
+    def _refresh_theme_icons(self) -> None:
+        """Refresh button icons so Dark and Light themes keep readable contrast."""
+        icon_color = ThemeService.get_icon_color()
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        self.btn_refresh.setIcon(Icons.get("fa5s.sync-alt", icon_color))
+        self.btn_new_claim.setIcon(Icons.get(Icons.ADD, tokens["ON_ACCENT"]))
+        for btn in (
+            self.btn_print_intake,
+            self.btn_print_collection,
+            self.btn_print_supplier_slip,
+            self.btn_export_supplier_pdf,
+        ):
+            btn.setIcon(Icons.get(Icons.PRINT, icon_color))
 
     def retranslate_ui(self) -> None:
         """Update localized text across board view."""
@@ -516,29 +539,22 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         # Coverage Badge
         if claim.is_covered:
             self.lbl_coverage_badge.setText(f" {_t('warranty_claim.covered_yes', default='Covered')} ")
-            self.lbl_coverage_badge.setStyleSheet(
-                "background-color: #E8F5E9; color: #2E7D32; font-weight: bold; border-radius: 4px; padding: 2px 6px;"
-            )
+            self.lbl_coverage_badge.setProperty("meaning", "success")
         else:
             self.lbl_coverage_badge.setText(f" {_t('warranty_claim.covered_no', default='Out of Warranty')} ")
-            self.lbl_coverage_badge.setStyleSheet(
-                "background-color: #FFF3E0; color: #E65100; font-weight: bold; border-radius: 4px; padding: 2px 6px;"
-            )
+            self.lbl_coverage_badge.setProperty("meaning", "warning")
+        refresh_style(self.lbl_coverage_badge)
 
         # Status Badge
         self.lbl_status_badge.setText(f" {claim.claim_status} ")
         if claim.claim_status in ("RESOLVED", "COLLECTED"):
-            self.lbl_status_badge.setStyleSheet(
-                "background-color: #E8F5E9; color: #2E7D32; font-weight: bold; border-radius: 4px; padding: 2px 6px;"
-            )
+            status_meaning = "success"
         elif claim.claim_status in ("REJECTED", "VOID", "CANCELLED"):
-            self.lbl_status_badge.setStyleSheet(
-                "background-color: #FFEBEE; color: #C62828; font-weight: bold; border-radius: 4px; padding: 2px 6px;"
-            )
+            status_meaning = "danger"
         else:
-            self.lbl_status_badge.setStyleSheet(
-                "background-color: #E3F2FD; color: #1565C0; font-weight: bold; border-radius: 4px; padding: 2px 6px;"
-            )
+            status_meaning = "info"
+        self.lbl_status_badge.setProperty("meaning", status_meaning)
+        refresh_style(self.lbl_status_badge)
 
         # Product & Serial
         w_text = f" | {claim.warranty_code}" if claim.warranty_code else ""

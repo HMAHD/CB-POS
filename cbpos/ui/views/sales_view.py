@@ -872,9 +872,11 @@ class SalesView(QWidget):
     def update_cart_display(self):
         """Update cart display with visual indicators (Phase 6)."""
         from cbpos.core.services.theme_service import ThemeService
+        from cbpos.ui.styles.tokens import THEME_TOKENS
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         is_dark = ThemeService.current_theme.lower() == "dark"
-        text_color = QColor("#FFFFFF") if is_dark else QColor("#212529")
+        text_color = QColor(tokens["TEXT"])
         text_brush = QBrush(text_color)
 
         self.cart_table.setRowCount(0)
@@ -1042,7 +1044,7 @@ class SalesView(QWidget):
 
         if has_items:
             last_row = self.cart_table.rowCount() - 1
-            highlight_color = QColor("#00BCEB") if is_dark else QColor("#B3ECFF")
+            highlight_color = QColor(tokens["ACCENT"] if is_dark else tokens["SELECTION"])
             highlight_brush = QBrush(highlight_color)
             for col in range(self.cart_table.columnCount()):
                 cell = self.cart_table.item(last_row, col)
@@ -1624,16 +1626,14 @@ class SalesView(QWidget):
         themes -- e.g. dark theme's checked state is a black icon on a
         cyan background -- so this can't be set once at construction."""
         from cbpos.core.services.theme_service import ThemeService
+        from cbpos.ui.styles.tokens import THEME_TOKENS
 
-        is_dark = ThemeService.current_theme.lower() == "dark"
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         for btn in self.mode_group.buttons():
             icon_name = btn.property("iconName")
             if not icon_name:
                 continue
-            if is_dark:
-                color = "#000000" if btn.isChecked() else "#FFFFFF"
-            else:
-                color = "#FFFFFF" if btn.isChecked() else "#495057"
+            color = tokens["ON_ACCENT"] if btn.isChecked() else tokens["TEXT_SOFT"]
             btn.setIcon(Icons.get(icon_name, color=color))
 
     def set_search_mode(self, mode: str, icon: str):

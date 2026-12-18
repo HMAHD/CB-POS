@@ -16,11 +16,12 @@ from PyQt6.QtCore import QEvent, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
+from cbpos.core.services.theme_service import ThemeService
+
 
 class LoadingOverlay(QWidget):
     """Semi-transparent overlay with animated spinner and optional text."""
 
-    _ACCENT = QColor("#00BCEB")  # Cyan accent from Ceylon Byte theme
     _ARC_WIDTH = 4
     _SPINNER_RADIUS = 24
     _INTERVAL_MS = 30  # ~33 fps
@@ -85,7 +86,12 @@ class LoadingOverlay(QWidget):
         # Spinning arc
         r = self._SPINNER_RADIUS
         rect = QRectF(cx - r, cy - r, r * 2, r * 2)
-        pen = QPen(self._ACCENT, self._ARC_WIDTH, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        pen = QPen(
+            QColor(ThemeService.get_accent_color()),
+            self._ARC_WIDTH,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+        )
         painter.setPen(pen)
         start = int(self._angle * 16)
         span = 270 * 16  # 3/4 arc

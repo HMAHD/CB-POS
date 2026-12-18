@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.customer_credit_service import CustomerCreditService
 from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.statement_service import StatementService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency
@@ -31,6 +32,7 @@ from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import INFO, NEUTRAL, SUCCESS, WARNING
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -87,9 +89,10 @@ class CustomerStatementDialog(QDialog):
         card_layout.setContentsMargins(16, 12, 16, 12)
         card_layout.setSpacing(12)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         # Avatar Icon
         lbl_avatar = QLabel()
-        lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", "#00BCEB").pixmap(36, 36))
+        lbl_avatar.setPixmap(Icons.get("fa5s.user-circle", tokens["ACCENT"]).pixmap(36, 36))
         card_layout.addWidget(lbl_avatar)
 
         # Name and metadata
@@ -112,7 +115,7 @@ class CustomerStatementDialog(QDialog):
         phone_line = QHBoxLayout()
         phone_line.setSpacing(6)
         lbl_phone_icon = QLabel()
-        lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", "#94A3B8").pixmap(12, 12))
+        lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         phone_line.addWidget(lbl_phone_icon)
 
         phone_text = self.customer.phone or "---"
@@ -166,9 +169,10 @@ class CustomerStatementDialog(QDialog):
         self.btn_preset_all.clicked.connect(self._set_preset_all_time)
         filter_layout.addWidget(self.btn_preset_all)
 
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         btn_refresh = QPushButton(_t("common.refresh"))
         btn_refresh.setProperty("class", "accent")
-        _set_button_icon(btn_refresh, "fa5s.sync-alt", "#FFFFFF", pad_right=8, size=12)
+        _set_button_icon(btn_refresh, "fa5s.sync-alt", tokens["ON_ACCENT"], pad_right=8, size=12)
         btn_refresh.clicked.connect(self._load_statement)
         filter_layout.addWidget(btn_refresh)
 
@@ -254,7 +258,7 @@ class CustomerStatementDialog(QDialog):
 
         btn_print = QPushButton(_t("customer_statement.print_statement"))
         btn_print.setProperty("class", "accent")
-        _set_button_icon(btn_print, "fa5s.print", "#FFFFFF", pad_right=8, size=13)
+        _set_button_icon(btn_print, "fa5s.print", tokens["ON_ACCENT"], pad_right=8, size=13)
         btn_print.clicked.connect(self._print_thermal)
         btn_layout.addWidget(btn_print)
 

@@ -128,14 +128,12 @@ class SerialEntryDialog(QDialog):
             # Warning label (Luhn / historical active warranty)
             warn_lbl = QLabel("")
             warn_lbl.setObjectName("SerialWarningLabel")
-            warn_lbl.setStyleSheet("color: #FFB300; font-size: 11px;")
             warn_lbl.setVisible(False)
             row_layout.addWidget(warn_lbl)
 
             # Error label (Duplicate)
             err_lbl = QLabel("")
             err_lbl.setObjectName("SerialErrorLabel")
-            err_lbl.setStyleSheet("color: #DC3545; font-size: 11px; font-weight: bold;")
             err_lbl.setVisible(False)
             row_layout.addWidget(err_lbl)
 

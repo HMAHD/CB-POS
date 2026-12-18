@@ -377,3 +377,33 @@ class TestWarrantyClaimsBoardSupplierRMA:
             # Verify overdue status combo option exists
             overdue_idx = view.cmb_status.findData("OVERDUE_SUPPLIER")
             assert overdue_idx >= 0
+
+    def test_issue_974_board_toolbar_and_print_icons_update_on_theme_change(self, qtbot, qapp):
+        from cbpos.core.services.theme_service import ThemeService
+
+        original_theme = ThemeService.current_theme
+        try:
+            with patch(
+                "cbpos.core.services.warranty_claim_service.WarrantyClaimService.list_claims",
+                return_value=[],
+            ):
+                view = WarrantyClaimsBoardView()
+                qtbot.addWidget(view)
+
+                ThemeService.apply_theme("Dark")
+                qapp.processEvents()
+                dark_refresh = view.btn_refresh.icon().pixmap(16, 16).toImage()
+                dark_new = view.btn_new_claim.icon().pixmap(16, 16).toImage()
+
+                ThemeService.apply_theme("Light")
+                qapp.processEvents()
+                light_refresh = view.btn_refresh.icon().pixmap(16, 16).toImage()
+                light_new = view.btn_new_claim.icon().pixmap(16, 16).toImage()
+
+                assert not dark_refresh.isNull()
+                assert not light_refresh.isNull()
+                assert dark_refresh != light_refresh
+                assert dark_new != light_new
+        finally:
+            ThemeService.apply_theme(original_theme)
+            qapp.processEvents()

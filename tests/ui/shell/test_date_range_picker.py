@@ -243,6 +243,32 @@ class TestDateRangePickerWidget:
             assert "QDateEdit::down-arrow" in css
             assert "QCalendarWidget QTableView::item:selected" in css
 
+    def test_max_date_clamps_presets_and_enforces_maximum(self):
+        from cbpos.ui.widgets.date_range_picker import PRESET_THIS_MONTH, PRESET_THIS_WEEK
+
+        today = date(2026, 6, 10)
+        picker = DateRangePicker(
+            default_start=date(2026, 6, 1),
+            default_end=today,
+            max_date=today,
+        )
+        assert picker.start_date_edit.maximumDate() == QDate(2026, 6, 10)
+        assert picker.end_date_edit.maximumDate() == QDate(2026, 6, 10)
+
+        picker.set_preset(PRESET_THIS_MONTH)
+        assert picker.end_date <= date.today() or picker.end_date == today
+        # Set preset directly against clamped range check via compute_preset_range vs _clamp_bounds
+        clamped_s, clamped_e = picker._clamp_bounds(date(2026, 6, 1), date(2026, 6, 30))
+        assert (clamped_s, clamped_e) == (date(2026, 6, 1), today)
+
+        picker.set_range(date(2026, 12, 1), date(2026, 12, 31))
+        assert picker.start_date == today
+        assert picker.end_date == today
+        assert picker._find_matching_preset(*picker._clamp_bounds(date(2026, 6, 8), date(2026, 6, 14))) in (
+            PRESET_THIS_WEEK,
+            None,
+        )
+
 
 class TestFilterWidgetIntegration:
     """Tests DateRangePicker integration with reports FilterWidget."""

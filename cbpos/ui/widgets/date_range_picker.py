@@ -153,10 +153,12 @@ class DateRangePicker(QWidget):
         default_end: date | None = None,
         default_preset: str | None = None,
         presets: list[str] | None = None,
+        max_date: date | None = None,
     ):
         super().__init__(parent)
         self._presets = list(presets) if presets else list(ALL_PRESETS)
         self._is_updating = False
+        self._max_date: date | None = max_date
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -164,6 +166,7 @@ class DateRangePicker(QWidget):
 
         self.preset_combo = QComboBox(self)
         self.preset_combo.setObjectName("DateRangePresetCombo")
+        self.preset_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
 
         self.start_date_edit = QDateEdit(self)
         self.start_date_edit.setObjectName("DateRangeStartEdit")
@@ -177,6 +180,9 @@ class DateRangePicker(QWidget):
         self.end_date_edit.setObjectName("DateRangeEndEdit")
         self.end_date_edit.setDisplayFormat("yyyy-MM-dd")
         configure_calendar_popup(self.end_date_edit)
+
+        if max_date is not None:
+            self.set_max_date(max_date)
 
         layout.addWidget(self.preset_combo)
         layout.addWidget(self.start_date_edit)
@@ -201,6 +207,29 @@ class DateRangePicker(QWidget):
         else:
             self.set_preset(PRESET_TODAY)
 
+    def _clamp_bounds(self, start: date, end: date) -> tuple[date, date]:
+        """Clamp bounds to optional ``max_date`` and keep ``start <= end``."""
+        if self._max_date is not None:
+            if start > self._max_date:
+                start = self._max_date
+            if end > self._max_date:
+                end = self._max_date
+        if start > end:
+            start = end
+        return start, end
+
+    def set_max_date(self, max_date: date | None) -> None:
+        """Apply or clear upper bound on both date inputs."""
+        self._max_date = max_date
+        if max_date is not None:
+            max_qd = QDate(max_date.year, max_date.month, max_date.day)
+            self.start_date_edit.setMaximumDate(max_qd)
+            self.end_date_edit.setMaximumDate(max_qd)
+        else:
+            max_qd = QDate(9999, 12, 31)
+            self.start_date_edit.setMaximumDate(max_qd)
+            self.end_date_edit.setMaximumDate(max_qd)
+
     def retranslate_ui(self):
         """Populate preset combo items with current language translations."""
         current_key = self.preset_combo.currentData() or PRESET_CUSTOM
@@ -216,6 +245,8 @@ class DateRangePicker(QWidget):
             idx = self.preset_combo.findData(current_key)
             if idx >= 0:
                 self.preset_combo.setCurrentIndex(idx)
+            self.preset_combo.adjustSize()
+            self.preset_combo.updateGeometry()
         finally:
             self._is_updating = False
 
@@ -245,6 +276,7 @@ class DateRangePicker(QWidget):
 
     def set_range(self, start: date, end: date, preset: str | None = None):
         """Sets both date inputs and updates the preset selection."""
+        start, end = self._clamp_bounds(start, end)
         self._is_updating = True
         try:
             self.start_date_edit.setDate(QDate(start.year, start.month, start.day))
@@ -268,7 +300,7 @@ class DateRangePicker(QWidget):
         if idx >= 0:
             self.preset_combo.setCurrentIndex(idx)
         if preset_key != PRESET_CUSTOM:
-            start, end = compute_preset_range(preset_key)
+            start, end = self._clamp_bounds(*compute_preset_range(preset_key))
             self._is_updating = True
             try:
                 self.start_date_edit.setDate(QDate(start.year, start.month, start.day))
@@ -281,7 +313,7 @@ class DateRangePicker(QWidget):
         for p in self._presets:
             if p == PRESET_CUSTOM:
                 continue
-            if compute_preset_range(p) == (start, end):
+            if self._clamp_bounds(*compute_preset_range(p)) == (start, end):
                 return p
         return None
 
@@ -291,7 +323,7 @@ class DateRangePicker(QWidget):
         preset_key = self.preset_combo.itemData(index)
         if preset_key == PRESET_CUSTOM:
             return
-        start, end = compute_preset_range(preset_key)
+        start, end = self._clamp_bounds(*compute_preset_range(preset_key))
         self._is_updating = True
         try:
             self.start_date_edit.setDate(QDate(start.year, start.month, start.day))

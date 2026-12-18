@@ -2889,6 +2889,11 @@ QFrame#PeriodHeader {
     border-radius: 8px;
 }
 
+QFrame#PeriodHeader QWidget#DashboardDateRangePicker,
+QFrame#PeriodHeader QLabel#DateRangeSeparator {
+    background-color: transparent;
+}
+
 /* Compact KPI Stat Cards (#537) */
 QFrame#StatCard {
     background-color: {{ON_ACCENT}};

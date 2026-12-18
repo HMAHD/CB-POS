@@ -9,11 +9,11 @@ Layout:
 """
 
 import logging
+import weakref
 from datetime import date
 
-from PyQt6.QtCore import QDate, QEvent, QObject, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QDateEdit,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.tax_service import TaxService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.formatters import format_currency, format_date, get_currency_symbol
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.widgets.charts import (
@@ -37,6 +38,7 @@ from cbpos.ui.widgets.charts import (
     HorizontalBarChart,
     VerticalBarChart,
 )
+from cbpos.ui.widgets.date_range_picker import DateRangePicker
 from cbpos.ui.widgets.table_helpers import align_numeric_headers, batch_table_update, configure_table_columns
 from cbpos.ui.workers import start_background_job
 
@@ -161,12 +163,20 @@ class _ExpiringBatchesWorker(QThread):
             self.error_occurred.emit(str(e))
 
 
+def _mark_dashboard_destroyed(view_ref: weakref.ref["DashboardView"]) -> None:
+    """Safely mark a dying DashboardView without connecting a lambda to destroyed."""
+    view = view_ref()
+    if view is not None:
+        view._is_destroyed = True
+
+
 class DashboardView(QWidget):
     """Business insights screen: yearly and period-scoped sales charts and stats."""
 
     def __init__(self):
         """Build the panels and set up the loading overlay for the monthly chart."""
         super().__init__()
+        self._is_destroyed = False
         self._current_year = date.today().year
         self._yearly_loading: bool = False
         self._periodic_loading: bool = False
@@ -174,10 +184,17 @@ class DashboardView(QWidget):
         self._expiring_loading: bool = False
         self._yearly_generation: int = 0
         self._periodic_generation: int = 0
+        self._inflight_periodic_range: tuple[date, date] | None = None
         self._yearly_worker: _YearlyWorker | None = None
         self._periodic_worker: _PeriodicWorker | None = None
         self._warranty_worker: _WarrantyTileWorker | None = None
         self._expiring_worker: _ExpiringBatchesWorker | None = None
+
+        self._periodic_debounce_timer = QTimer(self)
+        self._periodic_debounce_timer.setSingleShot(True)
+        self._periodic_debounce_timer.setInterval(150)
+        self._periodic_debounce_timer.timeout.connect(self._on_periodic_debounce_timeout)
+
         self.init_ui()
 
         from cbpos.ui.widgets.loading_overlay import LoadingOverlay
@@ -186,6 +203,7 @@ class DashboardView(QWidget):
 
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        call_on_destroyed(self, _mark_dashboard_destroyed, weakref.ref(self))
 
     # ------------------------------------------------------------------
     # UI construction
@@ -328,6 +346,15 @@ class DashboardView(QWidget):
         parent_layout.addWidget(panel, 1)
 
     # --- Row 2: Period Header ---
+    @staticmethod
+    def _parse_saved_date(raw: object, fallback: date) -> date:
+        if isinstance(raw, str) and raw.strip():
+            try:
+                return date.fromisoformat(raw.strip())
+            except ValueError:
+                pass
+        return fallback
+
     def _build_period_header(self, parent_layout: QVBoxLayout) -> None:
         header = QFrame()
         header.setObjectName("PeriodHeader")
@@ -342,48 +369,38 @@ class DashboardView(QWidget):
 
         hbox.addStretch()
 
-        self.date_from = QDateEdit()
-        self.date_from.setObjectName("PeriodDateEdit")
-        self.date_from.setCalendarPopup(True)
-        self.date_from.setDisplayFormat("dd.MM.yyyy")
-        hbox.addWidget(self.date_from)
+        # Restore the last-used range (clamped to <= today, start <= end),
+        # falling back to Jan 1 -> today on first launch (#271, #973).
+        today = date.today()
+        default_from = date(today.year, 1, 1)
+        init_from = self._parse_saved_date(ConfigService.get("dashboard_periodic_date_from"), default_from)
+        init_to = self._parse_saved_date(ConfigService.get("dashboard_periodic_date_to"), today)
+        if init_from > today:
+            init_from = today
+        if init_to > today:
+            init_to = today
+        if init_from > init_to:
+            init_from = init_to
 
-        dash = QLabel("\u2014")
-        dash.setObjectName("PeriodDash")
-        hbox.addWidget(dash)
+        self.date_range_picker = DateRangePicker(
+            parent=header,
+            default_start=init_from,
+            default_end=init_to,
+            max_date=today,
+        )
+        self.date_range_picker.setObjectName("DashboardDateRangePicker")
+        self.date_range_picker.range_changed.connect(self._on_date_range_changed)
+        hbox.addWidget(self.date_range_picker)
 
-        self.date_to = QDateEdit()
-        self.date_to.setObjectName("PeriodDateEdit")
-        self.date_to.setCalendarPopup(True)
-        self.date_to.setDisplayFormat("dd.MM.yyyy")
-        hbox.addWidget(self.date_to)
-
-        # There's no sales data from the future and a reversed range is
-        # never meaningful, so make both structurally impossible instead
-        # of just unlikely (#271): neither field can go past today, and
-        # each field live-constrains the other so date_from can never
-        # land after date_to (or vice versa).
-        today = QDate.currentDate()
-        self.date_from.setMaximumDate(today)
-        self.date_to.setMaximumDate(today)
-        self.date_from.dateChanged.connect(lambda d: self.date_to.setMinimumDate(d))
-        self.date_to.dateChanged.connect(lambda d: self.date_from.setMaximumDate(min(d, today)))
-
-        # Restore the last-used range so a daily habit (e.g. always
-        # checking "Last Month") doesn't have to be re-picked every
-        # time -- falls back to the existing Jan 1 -> today default when
-        # nothing's been saved yet.
-        saved_from = ConfigService.get("dashboard_periodic_date_from")
-        saved_to = ConfigService.get("dashboard_periodic_date_to")
-        default_from = QDate(date.today().year, 1, 1)
-        self.date_from.setDate(QDate.fromString(saved_from, "yyyy-MM-dd") if saved_from else default_from)
-        self.date_to.setDate(QDate.fromString(saved_to, "yyyy-MM-dd") if saved_to else today)
+        # Preserve attribute aliases for external callers and existing bounds/error tests
+        self.date_from = self.date_range_picker.start_date_edit
+        self.date_to = self.date_range_picker.end_date_edit
 
         self.btn_refresh = QToolButton()
         self.btn_refresh.setText("\u21bb")
         self.btn_refresh.setObjectName("PeriodRefreshBtn")
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_refresh.clicked.connect(self.refresh_periodic)
+        self.btn_refresh.clicked.connect(lambda: self.refresh_periodic(force=True))
         hbox.addWidget(self.btn_refresh)
 
         parent_layout.addWidget(header)
@@ -396,14 +413,17 @@ class DashboardView(QWidget):
         vbox.setContentsMargins(16, 12, 16, 12)
         vbox.setSpacing(8)
 
-        header = QHBoxLayout()
+        header = QVBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(2)
         self.lbl_top_products = QLabel()
         self.lbl_top_products.setObjectName("PanelTitle")
+        self.lbl_top_products.setWordWrap(True)
         header.addWidget(self.lbl_top_products)
-        header.addStretch()
 
         self.lbl_top_products_sub = QLabel()
         self.lbl_top_products_sub.setObjectName("PanelSubtitle")
+        self.lbl_top_products_sub.setWordWrap(True)
         header.addWidget(self.lbl_top_products_sub)
         vbox.addLayout(header)
 
@@ -550,13 +570,16 @@ class DashboardView(QWidget):
         vbox.setContentsMargins(16, 12, 16, 12)
         vbox.setSpacing(8)
 
-        header = QHBoxLayout()
+        header = QVBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(2)
         self.lbl_top_groups = QLabel()
         self.lbl_top_groups.setObjectName("PanelTitle")
+        self.lbl_top_groups.setWordWrap(True)
         header.addWidget(self.lbl_top_groups)
-        header.addStretch()
         self.lbl_top_groups_sub = QLabel()
         self.lbl_top_groups_sub.setObjectName("PanelSubtitle")
+        self.lbl_top_groups_sub.setWordWrap(True)
         header.addWidget(self.lbl_top_groups_sub)
         vbox.addLayout(header)
 
@@ -574,13 +597,16 @@ class DashboardView(QWidget):
         vbox.setContentsMargins(16, 12, 16, 12)
         vbox.setSpacing(8)
 
-        header = QHBoxLayout()
+        header = QVBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(2)
         self.lbl_top_customers = QLabel()
         self.lbl_top_customers.setObjectName("PanelTitle")
+        self.lbl_top_customers.setWordWrap(True)
         header.addWidget(self.lbl_top_customers)
-        header.addStretch()
         self.lbl_top_customers_sub = QLabel()
         self.lbl_top_customers_sub.setObjectName("PanelSubtitle")
+        self.lbl_top_customers_sub.setWordWrap(True)
         header.addWidget(self.lbl_top_customers_sub)
         vbox.addLayout(header)
 
@@ -765,7 +791,14 @@ class DashboardView(QWidget):
         self.lbl_monthly_title.setText(_t("dashboard.monthly_sales", year=self._current_year))
         self.lbl_total_sales_title.setText(_t("dashboard.total_sales"))
         self.lbl_top_month_title.setText(_t("dashboard.top_performing_month"))
-        self.lbl_period.setText(_t("dashboard.periodic_reports"))
+        sd, ed = self.date_range_picker.get_range()
+        self.lbl_period.setText(
+            _t(
+                "dashboard.periodic_reports_range",
+                start=format_date(sd),
+                end=format_date(ed),
+            )
+        )
         self.lbl_top_products.setText(_t("dashboard.top_products"))
         self.lbl_top_products_sub.setText(_t("dashboard.by_revenue"))
         self.products_table.setHorizontalHeaderLabels([_t("dashboard.header_product"), _t("dashboard.header_total")])
@@ -837,15 +870,36 @@ class DashboardView(QWidget):
         worker.error_occurred.connect(self._on_yearly_error)
         start_background_job(worker)
 
-    def refresh_periodic(self) -> None:
-        """Refresh period-scoped data (Rows 3-4) based on the date range."""
-        if self._periodic_loading:
+    def _on_date_range_changed(self, start_d: date, end_d: date) -> None:
+        """Persist the selected range immediately and debounce an automatic background reload (#973)."""
+        ConfigService.set("dashboard_periodic_date_from", start_d.strftime("%Y-%m-%d"))
+        ConfigService.set("dashboard_periodic_date_to", end_d.strftime("%Y-%m-%d"))
+        self.lbl_period.setText(
+            _t(
+                "dashboard.periodic_reports_range",
+                start=format_date(start_d),
+                end=format_date(end_d),
+            )
+        )
+        self._periodic_debounce_timer.start()
+
+    def _on_periodic_debounce_timeout(self) -> None:
+        if self._is_destroyed:
             return
+        self.refresh_periodic(force=True)
+
+    def refresh_periodic(self, *, force: bool = False) -> None:
+        """Refresh period-scoped data (Rows 3-4) based on the active date range."""
+        if self._periodic_debounce_timer.isActive():
+            self._periodic_debounce_timer.stop()
+
+        sd, ed = self.date_range_picker.get_range()
+        if self._periodic_loading and not force and self._inflight_periodic_range == (sd, ed):
+            return
+
         self._periodic_loading = True
         self._periodic_generation += 1
-
-        sd = self.date_from.date().toPyDate()
-        ed = self.date_to.date().toPyDate()
+        self._inflight_periodic_range = (sd, ed)
 
         ConfigService.set("dashboard_periodic_date_from", sd.strftime("%Y-%m-%d"))
         ConfigService.set("dashboard_periodic_date_to", ed.strftime("%Y-%m-%d"))
@@ -859,11 +913,6 @@ class DashboardView(QWidget):
         )
         self.btn_refresh.setEnabled(False)
         self.btn_refresh.setText("\u231b")  # hourglass while loading
-        # Prevent changing the range mid-refresh (#214) -- a rapid second
-        # change would otherwise start a second _PeriodicWorker while the
-        # first is still in flight.
-        self.date_from.setEnabled(False)
-        self.date_to.setEnabled(False)
         self.lbl_avg_order.setText(_t("dashboard.loading"))
 
         worker = _PeriodicWorker(sd, ed, generation=self._periodic_generation)
@@ -920,11 +969,14 @@ class DashboardView(QWidget):
         self, products: list, hourly: list, stats: dict, categories: list, customers: list, tax_summary: dict
     ) -> None:
         """Handle periodic data from worker thread."""
+        if self._is_destroyed:
+            return
         sender = self.sender()
         gen = getattr(sender, "generation", None)
         if gen is not None and gen != self._periodic_generation:
             return
         self._periodic_loading = False
+        self._inflight_periodic_range = None
 
         self.btn_refresh.setEnabled(True)
         self.btn_refresh.setText("\u21bb")
@@ -981,11 +1033,14 @@ class DashboardView(QWidget):
 
     def _on_periodic_error(self, message: str) -> None:
         """Re-enable controls left disabled mid-load when the worker fails (#270)."""
+        if self._is_destroyed:
+            return
         sender = self.sender()
         gen = getattr(sender, "generation", None)
         if gen is not None and gen != self._periodic_generation:
             return
         self._periodic_loading = False
+        self._inflight_periodic_range = None
 
         self.btn_refresh.setEnabled(True)
         self.btn_refresh.setText("↻")

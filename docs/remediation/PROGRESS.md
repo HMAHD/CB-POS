@@ -25,7 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U · Batch: Stage 4 Batch 8 (`#1058`) · Branch: `fix/pu-b8-sales-checkout-workers` · `main`: `2f417858` · Last session: 2026-12-18
+- Phase: U · Batch: Stage 4 Batch 9 (`#1059`) · Branch: `fix/pu-b9-purchasing-workers` · `main`: `0e442ad4` · Last session: 2026-12-18
 
 ## Issues
 
@@ -268,8 +268,8 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #1055 | Localized 1366×768 UI/i18n (`U0-INVENTORY-001`, `U0-SETTINGS-003`, `U0-WARRANTY-001`) | Gemini | B6 (U0-R2/R3) | **done** | #1066 | merged `6d9a52d7` (`50246144529` CI green); verified `CLOSED`; 2-row Inventory toolbar (`search_input >= 260`), explicit SI/TA raster block height/margins in `ReceiptPreviewWidget`, `common.actions` in EN/SI/TA |
 | #1056 | Global Help & About placement (`U0-SHELL-001`) | Gemini | B6 (U0-R3) | **done** | #1066 | merged `6d9a52d7` (`50246144529` CI green); verified `CLOSED`; Sales/Management/Settings header Help buttons (`&&` escaped) + authenticated `Shift+F1`, preserving Sales `F1` shortcuts |
 | #1057 | Network setup off Qt UI thread (`U0-SETTINGS-002`) | Gemini | B7 (U0-R2) | **done** | #1067 | merged `2f417858` (`50252212729` CI green); verified `CLOSED`; `SchemaMigrationService` PG setup helpers + `NetworkConnectionTestWorker`/`NetworkInitEmptyWorker`/`NetworkUpgradeSchemaWorker`/`NetworkMigrationWorker` via `start_background_job`, credential redaction & `call_on_destroyed` |
-| #1058 | Sales normal & Quick Pay checkout off UI thread (`U0-SALES-001`) | Gemini | B8 (U0-R2) | pr-open | `fix/pu-b8-sales-checkout-workers` | `CartService.snapshot_for_checkout`, `SaleCheckoutWorker`, `PaymentDialog` async committing lock, and single-in-flight `SalesView` normal/Quick Pay workers |
-| #1059 | Purchasing tab loads, payable search & GRN commit off UI thread (`U0-PURCHASE-001`) | Gemini | U0-R2 | todo | | async GRN/payable + debounced search |
+| #1058 | Sales normal & Quick Pay checkout off UI thread (`U0-SALES-001`) | Gemini | B8 (U0-R2) | **done** | #1068 | merged `0e442ad4` (`50261628678` CI green); verified `CLOSED`; `CartService.snapshot_for_checkout`, `SaleCheckoutWorker`, `PaymentDialog` async committing lock, and single-in-flight `SalesView` normal/Quick Pay workers |
+| #1059 | Purchasing tab loads, payable search & GRN commit off UI thread (`U0-PURCHASE-001`) | Gemini | B9 (U0-R2) | pr-open | `fix/pu-b9-purchasing-workers` | 8 async Purchasing workers (`start_background_job` + gen guards), in-memory payable search, off-thread GRN discrepancy/commit (`GrnRequest`) & payable ledger/adjustments, `call_on_destroyed` |
 | #967 | Purchase Orders screen + D17 Purchasing tabs | Gemini | UM-1 | todo | | needs `#963`, `#965`, `#1059` |
 | #968 | Narrowed focused New GRN form | Gemini | UM-2 | todo | | needs `#965`, `#967`, `#1059` |
 | #969 | Supplier payment dialog + `SupplierPayableService.record_payment` | Gemini | UM-3 | todo | | needs `#965` |

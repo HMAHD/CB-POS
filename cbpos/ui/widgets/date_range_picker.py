@@ -18,10 +18,11 @@ Fully localized in English, Sinhala, and Tamil.
 from __future__ import annotations
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QDate, pyqtSignal
+from PyQt6.QtCore import QDate, QSize, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCalendarWidget,
     QComboBox,
     QDateEdit,
     QHBoxLayout,
@@ -29,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cbpos.core.utils.date_ranges import range_for
 from cbpos.i18n import _t, register_language_callback
 
 PRESET_TODAY = "today"
@@ -52,6 +54,17 @@ ALL_PRESETS = [
     PRESET_LAST_30_DAYS,
     PRESET_CUSTOM,
 ]
+
+
+def configure_calendar_popup(date_edit: QDateEdit, min_size: tuple[int, int] = (320, 260)) -> QCalendarWidget:
+    """Enable and configure a readable, keyboard-friendly QCalendarWidget popup."""
+    date_edit.setCalendarPopup(True)
+    cal = date_edit.calendarWidget()
+    cal.setGridVisible(True)
+    cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+    cal.setNavigationBarVisible(True)
+    cal.setMinimumSize(QSize(*min_size))
+    return cal
 
 
 def compute_preset_range(preset: str, ref_date: date | None = None) -> tuple[date, date]:
@@ -124,16 +137,16 @@ class DateRangePicker(QWidget):
 
         self.start_date_edit = QDateEdit(self)
         self.start_date_edit.setObjectName("DateRangeStartEdit")
-        self.start_date_edit.setCalendarPopup(True)
         self.start_date_edit.setDisplayFormat("yyyy-MM-dd")
+        configure_calendar_popup(self.start_date_edit)
 
         self.separator_label = QLabel("-", self)
         self.separator_label.setObjectName("DateRangeSeparator")
 
         self.end_date_edit = QDateEdit(self)
         self.end_date_edit.setObjectName("DateRangeEndEdit")
-        self.end_date_edit.setCalendarPopup(True)
         self.end_date_edit.setDisplayFormat("yyyy-MM-dd")
+        configure_calendar_popup(self.end_date_edit)
 
         layout.addWidget(self.preset_combo)
         layout.addWidget(self.start_date_edit)
@@ -189,6 +202,12 @@ class DateRangePicker(QWidget):
     def get_range(self) -> tuple[date, date]:
         """Returns the (start_date, end_date) tuple."""
         return self.start_date, self.end_date
+
+    def get_datetime_range(self) -> tuple[datetime, datetime]:
+        """Return half-open [start_inclusive, end_exclusive) datetime bounds."""
+        start_dt, end_dt = range_for(self.start_date, self.end_date)
+        assert start_dt is not None and end_dt is not None
+        return start_dt, end_dt
 
     def get_preset(self) -> str:
         """Returns the active preset key, or 'custom'."""
@@ -256,6 +275,12 @@ class DateRangePicker(QWidget):
             return
         self._is_updating = True
         try:
+            sender = self.sender()
+            if self.start_date > self.end_date:
+                if sender is self.end_date_edit:
+                    self.start_date_edit.setDate(self.end_date_edit.date())
+                else:
+                    self.end_date_edit.setDate(self.start_date_edit.date())
             idx = self.preset_combo.findData(PRESET_CUSTOM)
             if idx >= 0 and self.preset_combo.currentIndex() != idx:
                 self.preset_combo.setCurrentIndex(idx)

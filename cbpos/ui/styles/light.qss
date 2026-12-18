@@ -155,10 +155,14 @@ QCalendarWidget {
     color: {{TEXT}};
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 4px;
+    min-width: 320px;
+    min-height: 260px;
 }
 
 QCalendarWidget QWidget#qt_calendar_navigationbar {
     background-color: {{SURFACE_0}};
+    min-height: 32px;
+    padding: 2px 4px;
 }
 
 QCalendarWidget QToolButton {
@@ -192,6 +196,7 @@ QCalendarWidget QAbstractItemView:enabled {
     color: {{TEXT}};
     selection-background-color: {{ACCENT}};
     selection-color: {{ON_ACCENT}};
+    font-size: 13px;
     outline: none;
 }
 
@@ -5421,6 +5426,35 @@ QDoubleSpinBox[invalid="true"],
 QTextEdit[invalid="true"],
 QPlainTextEdit[invalid="true"] {
     border: 1px solid {{DANGER}};
+}
+
+/* ===================================================================
+   FILTER BAR — Shared Debounced Search, DateRangePicker & Choices (#966, Light)
+   =================================================================== */
+
+QFrame#SharedFilterBar {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame#SharedFilterBar QLabel {
+    color: {{TEXT_SOFT}};
+    font-size: 12px;
+    font-weight: 600;
+    background-color: transparent;
+}
+
+QLineEdit#SharedFilterSearchInput {
+    background-color: {{ON_ACCENT}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    padding: 6px 10px;
+    min-width: 180px;
+}
+
+QLineEdit#SharedFilterSearchInput:focus {
+    border-color: {{ACCENT}};
 }
 
 

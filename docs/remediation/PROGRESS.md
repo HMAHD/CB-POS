@@ -25,11 +25,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-<<<<<<< HEAD
-- Phase: U · Batch: U.0 discovery and re-baselining (#1041) · Branch: docs/phase-u-u0 · PR: #1042 (draft) · Last session: 2026-11-22
-=======
-- Phase: 10B · Batch: 10B.4 · Branch: feat/p10b-b4-expiry-batches · PR: #1039 · Last session: 2026-11-22
->>>>>>> origin/main
+- Phase: U · Batch: Stage 4 Batch 2 (`#964`, `#965`) · Branch: `fix/pu-b2-headers-and-form-dialog` · `main`: `21e9082` · Last session: 2026-12-17
 
 ## Issues
 
@@ -259,10 +255,10 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | # | Title | Owner | Item | Status | PR | Notes |
 |---|---|---|---|---|---|---|
 | #1041 | Discovery, integrity audit, and final re-baselining | Gemini | U.0 | **done** | #1042 | merged `7964dfc`; R1 `U0-SHELL-002` merged in PR `#1049` (`ab470a9`); `U0-SETTINGS-001` merged in PR `#1048` (`#1043` `ready-for-human`) |
-| #963 | Purchasing → Suppliers: search & selection-aware actions | Gemini | B1 (UF-1a) | pr-open | `fix/pu-b1-suppliers-context-menus` | in-memory supplier search + selection-aware Edit/Deactivate (`A4`/`A5` split) |
-| #1050 | UI foundation: ContextMenu icon builder & QMenu guardrail | Gemini | B1 (UF-1b) | pr-open | `fix/pu-b1-suppliers-context-menus` | shared `build_menu` (`MenuAction`) + AST `QMenu.addAction` icon guardrail (`E2`) |
-| #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | UF-2 | todo | | replaces `#PayablePageTitle`/`#CreditPageTitle` |
-| #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | UF-3 | todo | | piloted by `#969`, reused by `#967`/`#968` |
+| #963 | Purchasing → Suppliers: search & selection-aware actions | Gemini | B1 (UF-1a) | **done** | #1060 | merged `71fd953` (`50118729452` CI green); verified `CLOSED`; in-memory supplier search + selection-aware Edit/Deactivate (`A4`/`A5` split) |
+| #1050 | UI foundation: ContextMenu icon builder & QMenu guardrail | Gemini | B1 (UF-1b) | **done** | #1060 | merged `71fd953` (`50118729452` CI green); verified `CLOSED`; shared `build_menu` (`MenuAction`) + AST `QMenu.addAction` icon guardrail (`E2`) |
+| #964 | Reuse `PageHeader` & add minimal shared `DetailHeader` | Gemini | B2 (UF-2) | pr-open | `fix/pu-b2-headers-and-form-dialog` | hardened `PageHeader` (`subtitle`/`actions`), added `DetailHeader` + `MetricSpec`, removed `#PayablePageTitle`/`#CreditPageTitle` |
+| #965 | Shared `FormDialog` contract (`make_dialog_footer`) | Gemini | B2 (UF-3) | pr-open | `fix/pu-b2-headers-and-form-dialog` | two-column aligned grid, inline `[invalid="true"]` field errors, Enter/Esc & multiline keyboard contract |
 | #966 | Extend `DateRangePicker` & shared `FilterBar`/calendar | Gemini | UF-4 | todo | | half-open dates + readable dark/light calendar |
 | #974 | Classify & migrate semantic UI colours/inline stylesheets (+`#956`) | Gemini | UM-8 | todo | | `523` hex / `100` files & `58` `setStyleSheet` / `16` files at `e6bb35c` |
 | #1051 | Startup lazy `ManagementView` & `SettingsView` (`U0-SHELL-003`) | Gemini | U0-R2 | todo | | construct only on first authorized visit |
@@ -357,5 +353,7 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - PR `#1042` (`7964dfc`): Phase U.0 discovery, `RETROSPECTIVE_INTEGRITY_AUDIT.md`, and reconciled issue map merged; `#1041` verified closed.
 - Dependabot PR `#1047` (`d11bac7`, `ruff-pre-commit` v0.17.7) & PR `#1046` (`497bceb`, `setup-uv` v10.4.2) merged. Dependabot PR `#1024` left unmerged (`tests/guardrails/test_legal_and_notices.py:85` checks literal `actions/checkout@v4`); ImgBot PR `#1036` left unmerged.
 - Stage 3 backlog executed on GitHub (`#963`–`#975` updated, `#1050`–`#1059` created under Epic `#1040`).
-- Stage 4 Batch 1 (`#963` Suppliers search & selection-aware actions + `#1050` shared `build_menu` ContextMenu icon builder & AST guardrail) open on branch `fix/pu-b1-suppliers-context-menus`.
+- Stage 4 Batch 1 (`#963` Suppliers search & selection-aware actions + `#1050` shared `build_menu` ContextMenu icon builder & AST guardrail): PR [`#1060`](https://github.com/HMAHD/CB-POS/pull/1060) merged via regular merge commit `71fd953a80fdd1880fe3d23c3e75eba41fefb993`; post-merge `main` CI [`50118729452`](https://github.com/HMAHD/CB-POS/actions/runs/50118729452) `success`; `#963` and `#1050` verified `CLOSED`.
+- Guardrail chore & Dependabot unblock: PR `#1061` (`test(guardrails): allow any actions/checkout major version`) merged at `3ffee4b80c8fcd571e3faaa7f7797458d44a1b19` (`CI` [`50120698642`](https://github.com/HMAHD/CB-POS/actions/runs/50120698642) `success`), followed by Dependabot PR [`#1024`](https://github.com/HMAHD/CB-POS/pull/1024) (`actions/checkout@v7` in `.github/workflows/release.yml`) merged at `21e9082b70d7275d366e156cae40ae8d82b3dfc8` (`CI` [`50122623968`](https://github.com/HMAHD/CB-POS/actions/runs/50122623968) `success`).
+- Stage 4 Batch 2 (`#964` `PageHeader`/`DetailHeader` + `#965` `FormDialog`): implemented on `fix/pu-b2-headers-and-form-dialog` with 1366×768 dark/light × EN/SI/TA UI gate screenshots (`docs/remediation/screenshots/pu_b2_*.png`).
 

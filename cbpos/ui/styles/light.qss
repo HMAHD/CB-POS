@@ -3823,13 +3823,6 @@ QPushButton#ReportFavoriteBtn:hover {
    CREDIT BOOK VIEW — Drill-down Navigation (Light)
    ================================================================ */
 
-QLabel#CreditPageTitle, QLabel#PayablePageTitle {
-    font-size: 22px;
-    font-weight: bold;
-    color: {{ACCENT}};
-    background-color: transparent;
-}
-
 QLineEdit#CreditSearchInput, QLineEdit#PayableSearchInput {
     padding: 8px 12px;
     font-size: 13px;
@@ -4294,6 +4287,88 @@ QLabel#PageHeaderTitle {
     font-weight: bold;
     color: {{ACCENT}};
     background-color: transparent;
+}
+
+QLabel#PageHeaderSubtitle {
+    font-size: 12px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+/* ===================================================================
+   DETAIL HEADER — Shared Back + Identity + Semantic Metrics Strip (Light)
+   =================================================================== */
+
+QFrame#DetailHeader {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+}
+
+QPushButton#DetailHeaderBackBtn {
+    padding: 6px 12px;
+}
+
+QLabel#DetailHeaderBadge {
+    font-size: 11px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    background-color: {{ACCENT_BG}};
+    border: 1px solid {{BORDER}};
+    border-radius: 10px;
+    padding: 3px 10px;
+}
+
+QLabel#DetailHeaderTitle {
+    font-size: 20px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background-color: transparent;
+}
+
+QLabel#DetailHeaderSubtitle {
+    font-size: 13px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+QWidget#DetailHeaderMetrics {
+    background-color: transparent;
+}
+
+QFrame#DetailHeaderMetric {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+}
+
+QLabel#DetailHeaderMetricLabel {
+    font-size: 11px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+QLabel#DetailHeaderMetricValue {
+    font-size: 16px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background-color: transparent;
+}
+
+QLabel#DetailHeaderMetricValue[meaning="neutral"] {
+    color: {{TEXT}};
+}
+
+QLabel#DetailHeaderMetricValue[meaning="success"] {
+    color: {{SUCCESS}};
+}
+
+QLabel#DetailHeaderMetricValue[meaning="danger"] {
+    color: {{DANGER}};
+}
+
+QLabel#DetailHeaderMetricValue[meaning="warning"] {
+    color: {{WARNING}};
 }
 
 /* ===================================================================
@@ -5302,6 +5377,50 @@ QLabel#LblOverrideWarning {
     font-size: 13px;
     font-weight: bold;
     margin-bottom: 8px;
+}
+
+/* ===================================================================
+   FORM DIALOG — Shared Form Layout & Inline Validation (#965, Light)
+   =================================================================== */
+
+QDialog#FormDialog {
+    background-color: {{SURFACE_0}};
+}
+
+QLabel#FormSectionHeading {
+    font-size: 13px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    padding-top: 6px;
+    padding-bottom: 2px;
+    background-color: transparent;
+}
+
+QLabel#FormFieldLabel {
+    font-size: 13px;
+    color: {{TEXT}};
+    background-color: transparent;
+}
+
+QLabel#FormFieldHint {
+    font-size: 11px;
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
+}
+
+QLabel#FormFieldError {
+    font-size: 11px;
+    color: {{DANGER}};
+    background-color: transparent;
+}
+
+QLineEdit[invalid="true"],
+QComboBox[invalid="true"],
+QSpinBox[invalid="true"],
+QDoubleSpinBox[invalid="true"],
+QTextEdit[invalid="true"],
+QPlainTextEdit[invalid="true"] {
+    border: 1px solid {{DANGER}};
 }
 
 

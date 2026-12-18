@@ -45,3 +45,45 @@ def test_every_cached_management_view_takes_part_in_the_lifecycle(db_session):
         if isinstance(widget, DashboardView) or view._view_attr_names[index] == "reports_view":
             continue
         assert isinstance(widget, Activatable), f"{type(widget).__name__} must mix in Activatable"
+
+
+def test_issue_1052_clicking_current_destination_skips_duplicate_activation(db_session, monkeypatch):
+    from sqlalchemy import event
+
+    view = ManagementView()
+    try:
+        view.switch_tab(INVENTORY)
+        inv = view._view_widgets[INVENTORY]
+
+        activations: list[int] = []
+        orig_on_activated = inv.on_activated
+
+        def wrapped_on_activated():
+            activations.append(1)
+            return orig_on_activated()
+
+        monkeypatch.setattr(inv, "on_activated", wrapped_on_activated)
+
+        sql_statements: list[str] = []
+        engine = db_session.get_bind()
+
+        def _count_sql(conn, cursor, statement, parameters, context, executemany):
+            sql_statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _count_sql)
+        try:
+            # Clicking or re-activating the already-selected Inventory destination is a no-op
+            view.btn_inventory.click()
+            view.switch_tab(INVENTORY)
+            assert activations == []
+            assert sql_statements == []
+
+            # Switching away and returning activates once to refresh stale data
+            view.btn_purchasing.click()
+            assert activations == []
+            view.btn_inventory.click()
+            assert len(activations) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", _count_sql)
+    finally:
+        view.deleteLater()

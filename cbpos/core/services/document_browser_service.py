@@ -2,7 +2,8 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy import func
+from sqlalchemy.orm import joinedload, raiseload, with_polymorphic
 
 from cbpos.core.database import Database
 from cbpos.core.models import (
@@ -25,6 +26,40 @@ class DocumentBrowserService:
     """Service for unified cross-type document search and detail retrieval."""
 
     @staticmethod
+    def _build_filters(
+        doc_cls: Any,
+        doc_type: str | None,
+        status: str | None,
+        date_from: datetime | None,
+        date_to: datetime | None,
+        search_term: str | None,
+    ) -> list[Any]:
+        """Build shared Document filter predicates for count and polymorphic queries."""
+        filters: list[Any] = []
+        type_map = {
+            "SALE": "sale",
+            "PURCHASE": "purchase",
+            "PROFORMA": "proforma",
+        }
+        if doc_type and doc_type in type_map:
+            filters.append(doc_cls.type == type_map[doc_type])
+
+        if status:
+            filters.append(doc_cls.status == status)
+
+        start_dt, end_dt = range_for(date_from, date_to)
+        if start_dt:
+            filters.append(doc_cls.date >= start_dt)
+        if end_dt:
+            filters.append(doc_cls.date < end_dt)
+
+        if search_term:
+            escaped = escape_like(search_term)
+            filters.append(doc_cls.document_number.like(f"%{escaped}%"))
+
+        return filters
+
+    @staticmethod
     def search_documents(
         doc_type: str | None = None,
         status: str | None = None,
@@ -42,45 +77,31 @@ class DocumentBrowserService:
         """
         db = Database()
         with db.get_session() as session:
-            # Base query on Document with polymorphic + relationship loading
-            query = session.query(Document).options(
-                joinedload(Document.user),
-                joinedload(Sale.customer),
-                joinedload(Purchase.supplier),
-                joinedload(Proforma.customer),
+            # Total count via scalar aggregate without triggering subclass/relationship loads (#1053)
+            count_filters = DocumentBrowserService._build_filters(
+                Document, doc_type, status, date_from, date_to, search_term
+            )
+            total = int(session.query(func.count(Document.id)).filter(*count_filters).scalar() or 0)
+
+            # Single bounded polymorphic query eager-loading only displayed fields (#1053)
+            poly_doc = with_polymorphic(Document, [Sale, Purchase, Proforma])
+            poly_filters = DocumentBrowserService._build_filters(
+                poly_doc, doc_type, status, date_from, date_to, search_term
+            )
+            query = (
+                session.query(poly_doc)
+                .options(
+                    joinedload(poly_doc.user),
+                    joinedload(poly_doc.Sale.customer),
+                    joinedload(poly_doc.Purchase.supplier),
+                    joinedload(poly_doc.Proforma.customer),
+                    raiseload(poly_doc.Sale.warranties),
+                )
+                .filter(*poly_filters)
             )
 
-            # Type filter — map friendly names to polymorphic identities
-            type_map = {
-                "SALE": "sale",
-                "PURCHASE": "purchase",
-                "PROFORMA": "proforma",
-            }
-            if doc_type and doc_type in type_map:
-                query = query.filter(Document.type == type_map[doc_type])
-
-            # Status filter
-            if status:
-                query = query.filter(Document.status == status)
-
-            # Date range
-            start_dt, end_dt = range_for(date_from, date_to)
-            if start_dt:
-                query = query.filter(Document.date >= start_dt)
-            if end_dt:
-                query = query.filter(Document.date < end_dt)
-
-            # Search term — search document_number
-            if search_term:
-                escaped = escape_like(search_term)
-                like_pattern = f"%{escaped}%"
-                query = query.filter(Document.document_number.like(like_pattern))
-
-            # Total count before pagination
-            total = query.count()
-
             # Order and paginate
-            query = query.order_by(Document.date.desc())
+            query = query.order_by(poly_doc.date.desc())
             offset = (page - 1) * per_page
             docs = query.offset(offset).limit(per_page).all()
 

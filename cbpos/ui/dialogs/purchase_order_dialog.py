@@ -91,18 +91,12 @@ class PurchaseOrderDialog(FormDialog):
 
         self.total_label = QLabel()
         self.total_label.setObjectName("PoDialogTotalLabel")
+        self.total_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_save_draft = QPushButton(_t("purchase.po_btn_save_draft"))
         self.btn_save_draft.setObjectName("BtnSavePoDraft")
         self.btn_save_draft.setProperty("class", "secondary")
         self.btn_save_draft.setAutoDefault(False)
-
-        footer_left = QWidget()
-        left_row = QHBoxLayout(footer_left)
-        left_row.setContentsMargins(0, 0, 0, 0)
-        left_row.setSpacing(12)
-        left_row.addWidget(self.btn_save_draft)
-        left_row.addWidget(self.total_label)
 
         title = (
             _t("purchase.po_edit_dialog_title", doc_number=order.document_number)
@@ -115,11 +109,11 @@ class PurchaseOrderDialog(FormDialog):
             cancel_key="common.cancel",
             primary_object_name="BtnSavePoOrdered",
             cancel_object_name="BtnCancel",
-            min_width=760,
-            left_widget=footer_left,
+            min_width=860,
+            left_widget=self.btn_save_draft,
             parent=parent,
         )
-        self.resize(820, 560)
+        self.resize(920, 580)
 
         self.btn_primary.clicked.disconnect()
         self.btn_primary.clicked.connect(self._submit_as_ordered)
@@ -225,6 +219,7 @@ class PurchaseOrderDialog(FormDialog):
         attach_table_empty_state(self.items_table, Icons.PURCHASE, "purchase.po_dialog_empty_items")
         self.items_table.itemChanged.connect(self._on_table_item_changed)
         items_layout.addWidget(self.items_table)
+        items_layout.addWidget(self.total_label)
 
         self.add_field("items", _t("purchase.po_field_items"), items_container, required=True)
 

@@ -37,6 +37,8 @@ class ReorderRow:
     preferred_qty: Decimal
     supplier_id: int | None
     supplier_name: str | None
+    cost: Decimal = Decimal("0.00")
+    is_weighted: bool = False
 
     @property
     def id(self) -> int:
@@ -238,8 +240,11 @@ class StockService:
                         preferred_qty=Decimal(str(p.preferred_qty)),
                         supplier_id=supplier.id if supplier else None,
                         supplier_name=supplier.company_name if supplier else None,
+                        cost=Decimal(str(p.cost or 0)),
+                        is_weighted=bool(p.is_weighted),
                     )
                 )
+            rows.sort(key=lambda r: (r.supplier_id is None, (r.supplier_name or "").lower(), r.name_en.lower()))
             return rows
 
     @staticmethod

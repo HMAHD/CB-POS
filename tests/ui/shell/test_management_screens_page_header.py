@@ -14,6 +14,7 @@ from cbpos.ui.views.pricelist_view import PriceListView
 from cbpos.ui.views.promotion_view import PromotionView
 from cbpos.ui.views.purchase_view import PurchaseView
 from cbpos.ui.views.reports.report_viewer import ReportViewer
+from cbpos.ui.views.stock_control_view import StockControlView
 from cbpos.ui.views.stock_take_view import StockTakeView
 from cbpos.ui.views.user_view import UserView
 
@@ -27,6 +28,7 @@ class TestManagementScreensNoPageHeader:
             InventoryView(),
             PurchaseView(),
             UserView(),
+            StockControlView(),
             StockTakeView(),
             ReportViewer(),
             PriceListView(),

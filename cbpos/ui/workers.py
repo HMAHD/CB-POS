@@ -15,6 +15,7 @@ import shutil
 import tempfile
 import threading
 import time
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -1897,6 +1898,182 @@ class PurchaseOrderPdfWorker(QThread):
         except Exception as e:
             logger.exception("PurchaseOrderPdfWorker failed: %s", e)
             self.finished_result.emit(False, "", str(e))
+
+
+class ReorderLoadWorker(QThread):
+    """Load low-stock reorder rows with resolved suppliers off the Qt UI thread (#971)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch reorder rows from StockService."""
+        from cbpos.core.services.stock_service import StockService
+
+        try:
+            rows = StockService.get_reorder_rows()
+            self.finished_result.emit(self.generation, rows, "")
+        except Exception as e:
+            logger.exception("ReorderLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class ReorderPoFormDataWorker(QThread):
+    """Load suppliers and products needed by PurchaseOrderDialog off UI thread (#971)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch active suppliers and non-service products."""
+        from cbpos.core.services.inventory_service import InventoryService
+        from cbpos.core.services.supplier_service import SupplierService
+
+        try:
+            suppliers = SupplierService.get_all_suppliers()
+            products, _total = InventoryService().list_products(page=0, page_size=5000)
+            stock_products = [p for p in products if not getattr(p, "is_service", False)]
+            self.finished_result.emit(
+                self.generation,
+                {"suppliers": suppliers, "products": stock_products},
+                "",
+            )
+        except Exception as e:
+            logger.exception("ReorderPoFormDataWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class ReorderBatchPoWorker(QThread):
+    """Create one Purchase Order per supplier from Reorder selection off UI thread (#971)."""
+
+    finished_result = pyqtSignal(object, object)
+
+    def __init__(
+        self,
+        *,
+        supplier_groups: list[dict[str, Any]],
+        user_id: int,
+        approved_by: int | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.supplier_groups = supplier_groups
+        self.user_id = user_id
+        self.approved_by = approved_by
+
+    def run(self) -> None:
+        """Persist one PO per supplier, capturing any per-supplier failure truthfully."""
+        from cbpos.core.services.purchase_order_service import PurchaseOrderService
+
+        created: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+
+        for group in self.supplier_groups:
+            supplier_id = group["supplier_id"]
+            supplier_name = group.get("supplier_name") or str(supplier_id)
+            items = group.get("items") or []
+            try:
+                po_items = [
+                    {
+                        "product_id": item["product_id"],
+                        "qty_ordered": item["order_qty"] if item["order_qty"] > 0 else Decimal("1.000"),
+                    }
+                    for item in items
+                ]
+                order = PurchaseOrderService.create_purchase_order(
+                    supplier_id=supplier_id,
+                    user_id=self.user_id,
+                    items=po_items,
+                    approved_by=self.approved_by,
+                )
+                created.append(
+                    {
+                        "supplier_id": supplier_id,
+                        "supplier_name": supplier_name,
+                        "items": items,
+                        "order": order,
+                    }
+                )
+            except Exception as e:
+                logger.exception("ReorderBatchPoWorker failed for supplier %s: %s", supplier_id, e)
+                failed.append(
+                    {
+                        "supplier_id": supplier_id,
+                        "supplier_name": supplier_name,
+                        "error": str(e),
+                    }
+                )
+
+        self.finished_result.emit(created, failed)
+
+
+class StockAdjustmentsLoadWorker(QThread):
+    """Load stock adjustment history rows off the Qt UI thread (#971)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        *,
+        search: str = "",
+        reason: str | None = None,
+        limit: int = 200,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.search = search
+        self.reason = reason
+        self.limit = limit
+
+    def run(self) -> None:
+        """Fetch recent InventoryLog adjustments."""
+        from cbpos.core.services.inventory_service import InventoryService
+
+        try:
+            rows = InventoryService().list_adjustments(
+                search=self.search,
+                reason=self.reason,
+                limit=self.limit,
+            )
+            self.finished_result.emit(self.generation, rows, "")
+        except Exception as e:
+            logger.exception("StockAdjustmentsLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
+
+
+class AdjustmentProductsLoadWorker(QThread):
+    """Load active non-service products for the stock adjustment picker off UI thread (#971)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch stock-tracked products for manual adjustment selection."""
+        from cbpos.core.services.inventory_service import InventoryService
+
+        try:
+            products, _total = InventoryService().list_products(page=0, page_size=5000)
+            stock_products = [p for p in products if not getattr(p, "is_service", False)]
+            self.finished_result.emit(self.generation, stock_products, "")
+        except Exception as e:
+            logger.exception("AdjustmentProductsLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, None, str(e))
 
 
 def __getattr__(name: str):

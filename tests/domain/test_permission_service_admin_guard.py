@@ -29,18 +29,20 @@ def test_saving_admin_with_no_permissions_keeps_critical_ones(db_session):
 
 
 def test_issue_858_manager_sees_stock_take_tab(db_session):
-    """Manager role has STOCK_TAKE_VIEW so it can access the stock_take tab in MANAGEMENT_TAB_PERMISSIONS."""
-    from cbpos.core.constants.permissions import MANAGEMENT_TAB_PERMISSIONS, Permissions
+    """Manager role has STOCK_TAKE_VIEW so it can access Stock Control and its Stock Count tab (#858, #971)."""
+    from cbpos.core.constants.permissions import MANAGEMENT_TAB_PERMISSIONS, STOCK_CONTROL_TAB_PERMISSIONS, Permissions
 
-    stock_take_required = MANAGEMENT_TAB_PERMISSIONS["stock_take"]
-    assert Permissions.STOCK_TAKE_VIEW in stock_take_required
-    assert Permissions.ADMIN_MANAGE_USERS not in stock_take_required
+    stock_control_required = MANAGEMENT_TAB_PERMISSIONS["stock_control"]
+    stock_count_required = STOCK_CONTROL_TAB_PERMISSIONS["stock_count"]
+    assert Permissions.STOCK_TAKE_VIEW in stock_control_required
+    assert Permissions.STOCK_TAKE_VIEW in stock_count_required
+    assert Permissions.ADMIN_MANAGE_USERS not in stock_count_required
 
     # Check that Manager groups include Stock Take permissions
     groups = Permissions.get_groups()
     stock_take_codes = groups.get("Stock Take", [])
     assert Permissions.STOCK_TAKE_VIEW in stock_take_codes
-    assert any(code in stock_take_codes for code in stock_take_required)
+    assert any(code in stock_take_codes for code in stock_count_required)
 
 
 def test_issue_858_manager_sees_pricing_and_promotions_tabs(db_session):

@@ -13,7 +13,7 @@ import pytest
 from cbpos.core.models import Product
 from cbpos.ui.views.management_view import ManagementView
 from cbpos.ui.views.purchase_view import PurchaseView
-from cbpos.ui.views.reorder_view import ReorderView
+from cbpos.ui.views.stock_control_view import StockControlView
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -35,11 +35,15 @@ def low_stock_product(db_session):
 
 
 class TestReorderSidebarEntry:
-    def test_nav_index_10_creates_a_reorder_view(self, db_session):
-        view = ManagementView()
-        widget = view._get_or_create_view(10)
+    def test_nav_index_9_creates_stock_control_and_index_10_creates_warranty(self, db_session):
+        from cbpos.ui.views.warranty_policies_view import WarrantyPoliciesView
 
-        assert isinstance(widget, ReorderView)
+        view = ManagementView()
+        widget = view._get_or_create_view(9)
+        warranty = view._get_or_create_view(10)
+
+        assert isinstance(widget, StockControlView)
+        assert isinstance(warranty, WarrantyPoliciesView)
 
 
 class TestReorderNavigatesToPurchaseWithPrefill:

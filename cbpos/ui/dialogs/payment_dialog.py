@@ -46,7 +46,7 @@ class PaymentDialog(QDialog):
         total_amount: Decimal,
         parent=None,
         customer=None,
-        on_finish: Callable[["PaymentDialog"], bool] | None = None,
+        on_finish: Callable[["PaymentDialog"], bool | None] | None = None,
     ):
         """Initialize the dialog for the given total, load payment methods, and disable the parent's Enter
         shortcuts while this dialog is open."""
@@ -55,6 +55,7 @@ class PaymentDialog(QDialog):
         self.customer = customer
         self.customer_id = customer.id if customer else None
         self._on_finish = on_finish
+        self._committing = False
         self._loyalty_points_redeemed = 0
         self._loyalty_discount_value = Decimal("0.00")
         self._tax_invoice_details: dict | None = None
@@ -89,6 +90,42 @@ class PaymentDialog(QDialog):
             shortcut.setEnabled(True)
         self._disabled_shortcuts.clear()
         super().done(result)
+
+    def reject(self) -> None:
+        """Ignore Escape / Cancel dismissal while a background checkout commit is running."""
+        if self._committing:
+            return
+        super().reject()
+
+    def closeEvent(self, event) -> None:
+        """Keep dialog open while an async checkout commit is in flight."""
+        if self._committing:
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def set_committing(self, committing: bool) -> None:
+        """Lock/unlock dialog controls while the sale commit runs off the UI thread."""
+        self._committing = committing
+        enabled = not committing
+        self.btn_cancel.setEnabled(enabled)
+        self.btn_add.setEnabled(enabled)
+        self.txt_amount.setEnabled(enabled)
+        self.list_payments.setEnabled(enabled)
+        for btn, _ in getattr(self, "_method_buttons", []):
+            btn.setEnabled(enabled)
+        if committing:
+            self.btn_finish.setEnabled(False)
+        else:
+            self.update_balance()
+
+    def complete_commit(self, success: bool) -> None:
+        """Finalize an async ``_on_finish`` commit on the UI thread."""
+        self._committing = False
+        if success:
+            self.accept()
+        else:
+            self.set_committing(False)
 
     def load_payment_methods(self):
         """Load the active payment methods from PaymentService."""
@@ -905,20 +942,23 @@ class PaymentDialog(QDialog):
             self.txt_amount.setText(current + ".")
 
     def _finish_sale(self) -> None:
-        """Disable finish button to prevent double-click, execute on_finish, then accept on success."""
-        self.btn_finish.setEnabled(False)
+        """Disable controls, invoke on_finish, and accept on sync True or wait on async None."""
+        if self._committing:
+            return
+        self.set_committing(True)
         if self._on_finish is not None:
             try:
-                success = self._on_finish(self)
+                result = self._on_finish(self)
             except Exception:
-                self.btn_finish.setEnabled(True)
+                self.set_committing(False)
                 raise
-            if success:
-                self.accept()
-            else:
-                self.btn_finish.setEnabled(True)
+            if result is True:
+                self.complete_commit(True)
+            elif result is False:
+                self.complete_commit(False)
+            # None means an async worker is running and will call complete_commit().
         else:
-            self.accept()
+            self.complete_commit(True)
 
     @property
     def loyalty_points_redeemed(self) -> int:

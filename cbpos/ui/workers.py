@@ -1292,6 +1292,107 @@ class NetworkMigrationWorker(QThread):
             self.finished_result.emit("error", safe_error, None)
 
 
+@dataclasses.dataclass(frozen=True)
+class SaleCheckoutResult:
+    """Detached outcome emitted by ``SaleCheckoutWorker`` (#1058)."""
+
+    outcome: (
+        str  # "ok" | "empty" | "expired_batch" | "insufficient_stock" | "value_error" | "operational_error" | "error"
+    )
+    sale: Any = None
+    error: BaseException | None = None
+    proforma_converted: bool = False
+    tax_invoice_serial: str | None = None
+
+
+class SaleCheckoutWorker(QThread):
+    """Persists a completed POS sale from an immutable cart snapshot off the UI thread (#1058)."""
+
+    finished_result = pyqtSignal(object)  # SaleCheckoutResult
+
+    def __init__(
+        self,
+        cart_snapshot: Any,
+        payments: list[dict[str, Any]],
+        customer_id: int | None,
+        loyalty_points_redeemed: int = 0,
+        tax_invoice_details: dict[str, Any] | None = None,
+        proforma_id: int | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.cart_snapshot = cart_snapshot
+        self.payments = [dict(p) for p in payments]
+        self.customer_id = customer_id
+        self.loyalty_points_redeemed = int(loyalty_points_redeemed or 0)
+        self.tax_invoice_details = dict(tax_invoice_details) if isinstance(tax_invoice_details, dict) else None
+        self.proforma_id = proforma_id
+
+    def run(self) -> None:
+        """Execute ``TransactionService.process_sale`` and follow-up DB writes off the UI thread."""
+        from sqlalchemy.exc import OperationalError
+
+        from cbpos.core.services.batch_service import ExpiredBatchError, InsufficientStockError
+        from cbpos.core.services.transaction_service import TransactionService
+
+        try:
+            kwargs: dict[str, Any] = {}
+            if self.loyalty_points_redeemed:
+                kwargs["loyalty_points_redeemed"] = self.loyalty_points_redeemed
+            if self.tax_invoice_details is not None:
+                kwargs["tax_invoice_details"] = self.tax_invoice_details
+
+            sale = TransactionService.process_sale(
+                self.cart_snapshot,
+                self.payments,
+                self.customer_id,
+                **kwargs,
+            )
+            if not sale:
+                self.finished_result.emit(SaleCheckoutResult(outcome="empty"))
+                return
+
+            proforma_converted = False
+            if self.proforma_id:
+                from cbpos.core.services.proforma_service import ProformaService
+
+                ProformaService.mark_converted(self.proforma_id, sale.id)
+                proforma_converted = True
+
+            tax_invoice_serial: str | None = None
+            if self.tax_invoice_details:
+                from cbpos.core.services.tax_invoice_service import TaxInvoiceService
+
+                ti = TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id)
+                if ti:
+                    tax_invoice_serial = ti.serial_number
+
+            self.finished_result.emit(
+                SaleCheckoutResult(
+                    outcome="ok",
+                    sale=sale,
+                    proforma_converted=proforma_converted,
+                    tax_invoice_serial=tax_invoice_serial,
+                )
+            )
+        except ExpiredBatchError as e:
+            logger.warning("Checkout blocked by expired batch: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="expired_batch", error=e))
+        except InsufficientStockError as e:
+            logger.warning("Checkout blocked by insufficient stock: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="insufficient_stock", error=e))
+        except ValueError as e:
+            logger.warning("Payment validation failed: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="value_error", error=e))
+        except OperationalError as e:
+            logger.exception("Database operational error during sale: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="operational_error", error=e))
+        except Exception as e:
+            logger.exception("Transaction processing failed: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="error", error=e))
+
+
 def __getattr__(name: str):
     if name == "ReceiptWorker":
         from cbpos.infrastructure.hardware.escpos_driver import PrintWorker

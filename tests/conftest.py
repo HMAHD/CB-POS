@@ -183,7 +183,13 @@ def _autocomplete_preload_runs_inline():
     from cbpos.core.services.scheduler_service import AutoReportWorker
     from cbpos.ui.dialogs.price_board_dialog import PriceBoardLoaderWorker, PriceBoardSaveWorker
     from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
-    from cbpos.ui.workers import AutocompleteLoadWorker, CartAutosaveWorker, LabelProductLoaderWorker, SyncTestWorker
+    from cbpos.ui.workers import (
+        AutocompleteLoadWorker,
+        CartAutosaveWorker,
+        LabelProductLoaderWorker,
+        SaleCheckoutWorker,
+        SyncTestWorker,
+    )
 
     inline_workers = (
         AutocompleteLoadWorker,
@@ -194,6 +200,7 @@ def _autocomplete_preload_runs_inline():
         AutoReportWorker,
         LabelProductLoaderWorker,
         CartAutosaveWorker,
+        SaleCheckoutWorker,
         PriceBoardLoaderWorker,
         PriceBoardSaveWorker,
     )

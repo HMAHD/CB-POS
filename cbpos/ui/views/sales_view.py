@@ -1,7 +1,10 @@
+import dataclasses
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QDateTime, QEasingCurve, QEvent, QPoint, QPropertyAnimation, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
@@ -24,11 +27,10 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy.exc import OperationalError
 
 from cbpos.config import Config
 from cbpos.core.services.auth_service import AuthService
-from cbpos.core.services.batch_service import ExpiredBatchError, InsufficientStockError
+from cbpos.core.services.batch_service import ExpiredBatchError
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_service import CustomerService
@@ -39,7 +41,7 @@ from cbpos.core.services.scale_service import ScaleService
 from cbpos.core.services.sound_service import SoundService
 from cbpos.core.services.suspended_transaction_service import SuspendedTransactionService
 from cbpos.core.services.theme_service import ThemeService
-from cbpos.core.services.transaction_service import TransactionService
+from cbpos.core.services.transaction_service import TransactionService  # noqa: F401
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t, register_language_callback
@@ -63,6 +65,26 @@ from cbpos.ui.widgets.order_bar import OrderBar
 from cbpos.ui.widgets.side_menu import SideMenu
 
 logger = logging.getLogger(__name__)
+
+
+def _mark_sales_view_destroyed(flag: list[bool]) -> None:
+    """Record QObject destruction without creating a reference cycle."""
+    flag[0] = True
+
+
+@dataclasses.dataclass
+class _ActiveSaleCheckout:
+    """Track a single in-flight background checkout operation (#1058)."""
+
+    mode: str  # "payment" | "quick_pay"
+    payments: list[dict[str, Any]]
+    customer_id: int | None
+    loyalty_points_redeemed: int = 0
+    tax_invoice_details: dict[str, Any] | None = None
+    proforma_id: int | None = None
+    dialog_ref: Any = None
+    remaining_attempts: int = 1
+    completed: bool = False
 
 
 def _cleanup_sales_view_autosave(weak_view_ref) -> None:
@@ -108,6 +130,8 @@ class SalesView(QWidget):
         self.current_search_mode = ConfigService.get("default_search_mode") or "ALL"
         self._undo_data = None
         self._processing: bool = False
+        self._active_checkout: _ActiveSaleCheckout | None = None
+        self._destroyed_flag = [False]
         self._pending_proforma_id: int | None = None
 
         # Power-cut autosave debounce & generation tracking (#932)
@@ -129,6 +153,7 @@ class SalesView(QWidget):
         self._autosave_retry_timer.setSingleShot(True)
         self._autosave_retry_timer.timeout.connect(self._on_autosave_retry_fired)
 
+        call_on_destroyed(self, _mark_sales_view_destroyed, self._destroyed_flag)
         call_on_destroyed(self, _cleanup_sales_view_autosave, weakref.ref(self))
 
         # Listen for print/drawer failures for the rest of the app's
@@ -159,6 +184,125 @@ class SalesView(QWidget):
 
         # Register for language changes
         register_language_callback(self.retranslate_ui, owner=self)
+
+    @property
+    def _is_destroyed(self) -> bool:
+        """Whether the underlying QWidget has been destroyed."""
+        return self._destroyed_flag[0]
+
+    def _set_checkout_busy(self, busy: bool) -> None:
+        """Lock/unlock cart & action controls so only one checkout commit runs at a time."""
+        self._processing = busy
+        enabled = not busy
+        for widget in (self.action_panel, self.barcode_input, self.cart_table, self.order_bar):
+            if widget is not None and not sip.isdeleted(widget):
+                widget.setEnabled(enabled)
+
+    def _checkout_dialog_parent(self, dialog_ref: Any) -> QWidget:
+        """Return a live dialog parent if available, else self."""
+        if isinstance(dialog_ref, QWidget) and not sip.isdeleted(dialog_ref):
+            return dialog_ref
+        return self
+
+    def _complete_dialog_commit(self, dialog_ref: Any, success: bool) -> None:
+        """Safely finish or unlock PaymentDialog after worker completion."""
+        if dialog_ref is None:
+            return
+        if isinstance(dialog_ref, QWidget) and sip.isdeleted(dialog_ref):
+            return
+        if hasattr(dialog_ref, "complete_commit"):
+            dialog_ref.complete_commit(success)
+
+    def _start_sale_checkout_attempt(self, ctx: _ActiveSaleCheckout) -> None:
+        """Snapshot cart state and run ``TransactionService.process_sale`` off the UI thread."""
+        from cbpos.ui.workers import SaleCheckoutWorker, start_background_job
+
+        ctx.remaining_attempts -= 1
+        cart_snapshot = self.cart_service.snapshot_for_checkout()
+        worker = SaleCheckoutWorker(
+            cart_snapshot=cart_snapshot,
+            payments=ctx.payments,
+            customer_id=ctx.customer_id,
+            loyalty_points_redeemed=ctx.loyalty_points_redeemed,
+            tax_invoice_details=ctx.tax_invoice_details,
+            proforma_id=ctx.proforma_id,
+        )
+        worker.finished_result.connect(self._on_sale_checkout_finished)
+        start_background_job(worker)
+
+    def _finish_checkout_failure(self, ctx: _ActiveSaleCheckout) -> None:
+        """Restore UI controls cleanly after a failed or aborted checkout commit."""
+        self._active_checkout = None
+        self._set_checkout_busy(False)
+        self._complete_dialog_commit(ctx.dialog_ref, False)
+        if ctx.mode == "quick_pay":
+            self._focus_search()
+
+    def _on_sale_checkout_finished(self, result: object) -> None:
+        """Apply background checkout commit outcome on the Qt UI thread."""
+        if self._is_destroyed:
+            return
+        ctx = self._active_checkout
+        if ctx is None:
+            return
+
+        dialog_parent = self._checkout_dialog_parent(ctx.dialog_ref)
+        outcome = getattr(result, "outcome", "error")
+
+        if outcome == "expired_batch":
+            err = getattr(result, "error", None)
+            if isinstance(err, ExpiredBatchError) and ctx.remaining_attempts > 0:
+                if self._handle_expired_batch_override(err, dialog_parent):
+                    self._start_sale_checkout_attempt(ctx)
+                    return
+            self._finish_checkout_failure(ctx)
+            return
+
+        sale = getattr(result, "sale", None)
+        if outcome == "ok" and sale:
+            ctx.completed = True
+            self._active_checkout = None
+            self._set_checkout_busy(False)
+            if getattr(result, "proforma_converted", False):
+                self._pending_proforma_id = None
+            self._complete_dialog_commit(ctx.dialog_ref, True)
+            tax_serial = getattr(result, "tax_invoice_serial", None)
+            if tax_serial:
+                QMessageBox.information(
+                    self,
+                    _t("tax_invoice.serial_label"),
+                    _t("tax_invoice.issued_success", serial=tax_serial),
+                )
+            self._finalize_sale(sale)
+            return
+
+        err = getattr(result, "error", None)
+        if outcome == "empty":
+            QMessageBox.critical(
+                dialog_parent,
+                _t("common.error"),
+                _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
+            )
+        elif outcome == "insufficient_stock":
+            QMessageBox.warning(dialog_parent, _t("sales.validation_error"), str(err))
+        elif outcome == "value_error":
+            QMessageBox.warning(dialog_parent, _t("sales.validation_error"), translate_error(str(err)))
+        elif outcome == "operational_error":
+            reason = _t("errors.db_connection_lost")
+            QMessageBox.critical(
+                dialog_parent,
+                _t("common.error"),
+                _t("sales.transaction_failed", reason=reason),
+            )
+        else:
+            reason = translate_error(str(err)) if err is not None else _t("errors.unknown_error")
+            QMessageBox.critical(
+                dialog_parent,
+                _t("common.error"),
+                _t("sales.transaction_failed", reason=reason),
+            )
+
+        self._finish_checkout_failure(ctx)
 
     def init_ui(self):
         """Build the header, cart/totals panel, action panel, and keyboard shortcuts."""
@@ -1342,7 +1486,7 @@ class SalesView(QWidget):
 
     def process_payment(self):
         """Open the payment dialog and complete the sale on confirmation (F5/F10)."""
-        if self._processing:
+        if self._processing or self._active_checkout is not None:
             return
         totals = self.cart_service.get_totals()
         if totals["subtotal"] <= 0:
@@ -1365,96 +1509,48 @@ class SalesView(QWidget):
         if self.side_menu.isVisible():
             self.toggle_side_menu()
 
-        sale_completed = False
+        last_checkout: _ActiveSaleCheckout | None = None
 
-        def _on_payment_finish(dialog_ref: PaymentDialog) -> bool:
-            nonlocal sale_completed
+        def _on_payment_finish(dialog_ref: PaymentDialog) -> bool | None:
+            nonlocal last_checkout
+            if self._processing or self._active_checkout is not None:
+                return None
+
             payments, dialog_customer_id = dialog_ref.payment_data
             customer_id = dialog_customer_id or (self.customer.id if self.customer else None)
             if dialog_customer_id and (not self.customer or self.customer.id != dialog_customer_id):
                 chosen_customer = self.customer_service.get_customer_by_id(dialog_customer_id)
                 if chosen_customer:
                     self.set_customer(chosen_customer)
-            redeemed_points = getattr(dialog_ref, "loyalty_points_redeemed", 0)
 
-            self._processing = True
-            try:
-                tax_invoice_details = getattr(dialog_ref, "tax_invoice_details", None)
-                if not isinstance(tax_invoice_details, dict):
-                    tax_invoice_details = None
-                sale = None
-                for _attempt in range(len(self.cart_service.items) + 1):
-                    try:
-                        sale = TransactionService.process_sale(
-                            self.cart_service,
-                            payments,
-                            customer_id,
-                            loyalty_points_redeemed=redeemed_points,
-                            tax_invoice_details=tax_invoice_details,
-                        )
-                        break
-                    except ExpiredBatchError as e:
-                        logger.warning("Checkout blocked by expired batch: %s", e)
-                        if not self._handle_expired_batch_override(e, dialog_ref):
-                            return False
-                if sale:
-                    # Mark proforma as converted if this was a proforma-to-sale conversion
-                    proforma_id = self._pending_proforma_id
-                    if proforma_id:
-                        from cbpos.core.services.proforma_service import ProformaService
+            redeemed_raw = getattr(dialog_ref, "loyalty_points_redeemed", 0)
+            redeemed_points = (
+                redeemed_raw if isinstance(redeemed_raw, int) and not isinstance(redeemed_raw, bool) else 0
+            )
+            tax_invoice_details = getattr(dialog_ref, "tax_invoice_details", None)
+            if not isinstance(tax_invoice_details, dict):
+                tax_invoice_details = None
 
-                        ProformaService.mark_converted(proforma_id, sale.id)
-                        self._pending_proforma_id = None
+            ctx = _ActiveSaleCheckout(
+                mode="payment",
+                payments=[dict(p) for p in payments],
+                customer_id=customer_id,
+                loyalty_points_redeemed=redeemed_points,
+                tax_invoice_details=dict(tax_invoice_details) if tax_invoice_details is not None else None,
+                proforma_id=self._pending_proforma_id,
+                dialog_ref=dialog_ref,
+                remaining_attempts=len(self.cart_service.items) + 1,
+            )
+            last_checkout = ctx
+            self._active_checkout = ctx
+            self._set_checkout_busy(True)
+            self._start_sale_checkout_attempt(ctx)
 
-                    if tax_invoice_details:
-                        from cbpos.core.services.tax_invoice_service import TaxInvoiceService
-
-                        ti = TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id)
-                        if ti:
-                            QMessageBox.information(
-                                self,
-                                _t("tax_invoice.serial_label"),
-                                _t("tax_invoice.issued_success", serial=ti.serial_number),
-                            )
-
-                    self._finalize_sale(sale)
-                    sale_completed = True
-                    return True
-                else:
-                    QMessageBox.critical(
-                        dialog_ref,
-                        _t("common.error"),
-                        _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
-                    )
-                    return False
-            except InsufficientStockError as e:
-                logger.warning("Checkout blocked by insufficient stock: %s", e)
-                QMessageBox.warning(dialog_ref, _t("sales.validation_error"), str(e))
+            if ctx.completed:
+                return True
+            if self._active_checkout is None:
                 return False
-            except ValueError as e:
-                logger.warning("Payment validation failed: %s", e)
-                QMessageBox.warning(dialog_ref, _t("sales.validation_error"), translate_error(str(e)))
-                return False
-            except OperationalError as e:
-                logger.exception("Database operational error during sale: %s", e)
-                reason = _t("errors.db_connection_lost")
-                QMessageBox.critical(
-                    dialog_ref,
-                    _t("common.error"),
-                    _t("sales.transaction_failed", reason=reason),
-                )
-                return False
-            except Exception as e:
-                logger.exception("Transaction processing failed: %s", e)
-                reason = translate_error(str(e))
-                QMessageBox.critical(
-                    dialog_ref,
-                    _t("common.error"),
-                    _t("sales.transaction_failed", reason=reason),
-                )
-                return False
-            finally:
-                self._processing = False
+            return None
 
         dialog = PaymentDialog(
             totals["final_total"],
@@ -1463,7 +1559,7 @@ class SalesView(QWidget):
             on_finish=_on_payment_finish,
         )
         accepted = dialog.exec()
-        if accepted and not sale_completed:
+        if accepted and not (last_checkout and last_checkout.completed):
             _on_payment_finish(dialog)
         self._focus_search()
 
@@ -2571,7 +2667,7 @@ class SalesView(QWidget):
 
     def quick_pay(self) -> None:
         """Quick close with full cash payment, skipping the payment dialog (F12)."""
-        if self._processing:
+        if self._processing or self._active_checkout is not None:
             return
         # Check if quick pay is enabled in settings
         if not ConfigService.get("quick_pay_enabled"):
@@ -2602,53 +2698,15 @@ class SalesView(QWidget):
             self._autosave_timer.stop()
             self._on_autosave_timer_fired()
 
-        self._processing = True
-        try:
-            sale = None
-            aborted = False
-            for _attempt in range(len(self.cart_service.items) + 1):
-                try:
-                    sale = TransactionService.process_sale(self.cart_service, payments, customer_id)
-                    break
-                except ExpiredBatchError as e:
-                    logger.warning("Quick cash blocked by expired batch: %s", e)
-                    if not self._handle_expired_batch_override(e, self):
-                        aborted = True
-                        break
-            if aborted:
-                return
-            if sale:
-                self._finalize_sale(sale)
-            else:
-                QMessageBox.critical(
-                    self,
-                    _t("common.error"),
-                    _t("sales.transaction_failed", reason=_t("errors.unknown_error")),
-                )
-        except InsufficientStockError as e:
-            logger.warning("Quick cash blocked by insufficient stock: %s", e)
-            QMessageBox.warning(self, _t("sales.validation_error"), str(e))
-        except ValueError as e:
-            logger.warning("Quick cash validation failed: %s", e)
-            QMessageBox.warning(self, _t("sales.validation_error"), translate_error(str(e)))
-        except OperationalError as e:
-            logger.exception("Database operational error during quick cash: %s", e)
-            reason = _t("errors.db_connection_lost")
-            QMessageBox.critical(
-                self,
-                _t("common.error"),
-                _t("sales.transaction_failed", reason=reason),
-            )
-        except Exception as e:
-            logger.exception("Quick cash transaction failed: %s", e)
-            reason = translate_error(str(e))
-            QMessageBox.critical(
-                self,
-                _t("common.error"),
-                _t("sales.transaction_failed", reason=reason),
-            )
-        finally:
-            self._processing = False
+        ctx = _ActiveSaleCheckout(
+            mode="quick_pay",
+            payments=payments,
+            customer_id=customer_id,
+            remaining_attempts=len(self.cart_service.items) + 1,
+        )
+        self._active_checkout = ctx
+        self._set_checkout_busy(True)
+        self._start_sale_checkout_attempt(ctx)
         self._focus_search()
 
     def select_first_cart_item(self) -> None:

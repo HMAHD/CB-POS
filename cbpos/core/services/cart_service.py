@@ -1,4 +1,5 @@
 import logging
+import types
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -588,3 +589,46 @@ class CartService:
             "count": len(self.items),
             "item_count": sum(item["qty"] for item in self.items),
         }
+
+    def snapshot_for_checkout(self) -> "CartService":
+        """Build a detached CartService snapshot for off-UI-thread checkout (#1058)."""
+        snapshot = CartService()
+        snapshot.cart_discount_type = self.cart_discount_type
+        snapshot.cart_discount_value = self.cart_discount_value
+        snapshot.loyalty_points_redeemed = self.loyalty_points_redeemed
+
+        if self._customer is not None:
+            snapshot._customer = types.SimpleNamespace(
+                id=getattr(self._customer, "id", None),
+                name=getattr(self._customer, "name", ""),
+                price_list_id=getattr(self._customer, "price_list_id", None),
+                customer_type=getattr(self._customer, "customer_type", None),
+            )
+
+        for item in self.items:
+            prod = item["product"]
+            detached_prod = types.SimpleNamespace(
+                id=getattr(prod, "id", None),
+                name_en=getattr(prod, "name_en", ""),
+                name_si=getattr(prod, "name_si", ""),
+                name_ta=getattr(prod, "name_ta", ""),
+                barcode=getattr(prod, "barcode", ""),
+                cost=getattr(prod, "cost", None),
+                price=getattr(prod, "price", Decimal("0.00")),
+                stock_qty=getattr(prod, "stock_qty", Decimal("0.000")),
+                tracks_batches=bool(getattr(prod, "tracks_batches", False))
+                if not callable(getattr(prod, "tracks_batches", None))
+                else False,
+                serial_mode=getattr(prod, "serial_mode", "OFF"),
+                is_service=bool(getattr(prod, "is_service", False)),
+                is_warranty_plan=bool(getattr(prod, "is_warranty_plan", False)),
+                category_id=getattr(prod, "category_id", None),
+                vat_exempt=bool(getattr(prod, "vat_exempt", False)),
+                sscl_exempt=bool(getattr(prod, "sscl_exempt", False)),
+            )
+            copied_item = dict(item)
+            copied_item["product"] = detached_prod
+            copied_item["serials"] = list(item.get("serials", []))
+            snapshot.items.append(copied_item)
+
+        return snapshot

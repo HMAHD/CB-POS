@@ -33,6 +33,7 @@ from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.i18n import _t
 from cbpos.ui.dialogs.warranty_correction_dialog import WarrantyCorrectionDialog
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 from cbpos.ui.widgets.table_helpers import (
     attach_table_empty_state,
@@ -149,7 +150,7 @@ class WarrantyLookupDialog(QDialog):
         table_layout.addWidget(self.table)
 
         self.lbl_result_count = QLabel("")
-        self.lbl_result_count.setStyleSheet("color: #6C757D; font-size: 11px;")
+        self.lbl_result_count.setObjectName("WarrantyResultCount")
         table_layout.addWidget(self.lbl_result_count)
 
         self.splitter.addWidget(table_container)
@@ -167,8 +168,8 @@ class WarrantyLookupDialog(QDialog):
 
         # Empty State for Detail
         self.lbl_empty_detail = QLabel(_t("warranty_lookup.select_to_view_details"))
+        self.lbl_empty_detail.setObjectName("WarrantyEmptyDetail")
         self.lbl_empty_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_empty_detail.setStyleSheet("color: #6C757D; padding: 40px;")
         self.lbl_empty_detail.setWordWrap(True)
         self.detail_layout.addWidget(self.lbl_empty_detail)
 
@@ -181,7 +182,7 @@ class WarrantyLookupDialog(QDialog):
         # Header: Code + Status Badge
         header_row = QHBoxLayout()
         self.lbl_detail_code = QLabel()
-        self.lbl_detail_code.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.lbl_detail_code.setObjectName("WarrantyDetailTitle")
         header_row.addWidget(self.lbl_detail_code)
         header_row.addStretch()
 
@@ -218,7 +219,7 @@ class WarrantyLookupDialog(QDialog):
 
         # Terms & Exclusions Snapshot
         lbl_terms_head = QLabel(_t("warranty.terms_label"))
-        lbl_terms_head.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        lbl_terms_head.setObjectName("WarrantySectionHeading")
         detail_form_layout.addWidget(lbl_terms_head)
 
         self.txt_terms = QTextEdit()
@@ -227,7 +228,7 @@ class WarrantyLookupDialog(QDialog):
         detail_form_layout.addWidget(self.txt_terms)
 
         lbl_exclusions_head = QLabel(_t("warranty.exclusions_label"))
-        lbl_exclusions_head.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        lbl_exclusions_head.setObjectName("WarrantySectionHeading")
         detail_form_layout.addWidget(lbl_exclusions_head)
 
         self.txt_exclusions = QTextEdit()
@@ -393,22 +394,13 @@ class WarrantyLookupDialog(QDialog):
         # Style status badge
         badge_text = self._format_status_label(dto.effective_status, dto.days_remaining)
         self.lbl_detail_badge.setText(f" {badge_text} ")
-        if dto.effective_status == "ACTIVE":
-            self.lbl_detail_badge.setStyleSheet(
-                "background-color: #E8F5E9; color: #2E7D32; font-weight: bold; border-radius: 4px; padding: 4px 8px;"
-            )
-        elif dto.effective_status == "EXPIRING":
-            self.lbl_detail_badge.setStyleSheet(
-                "background-color: #FFF3E0; color: #EF6C00; font-weight: bold; border-radius: 4px; padding: 4px 8px;"
-            )
-        elif dto.effective_status == "EXPIRED":
-            self.lbl_detail_badge.setStyleSheet(
-                "background-color: #FFEBEE; color: #C62828; font-weight: bold; border-radius: 4px; padding: 4px 8px;"
-            )
-        else:
-            self.lbl_detail_badge.setStyleSheet(
-                "background-color: #EEEEEE; color: #616161; font-weight: bold; border-radius: 4px; padding: 4px 8px;"
-            )
+        meaning_map = {
+            "ACTIVE": "success",
+            "EXPIRING": "warning",
+            "EXPIRED": "danger",
+        }
+        self.lbl_detail_badge.setProperty("meaning", meaning_map.get(dto.effective_status, "neutral"))
+        refresh_style(self.lbl_detail_badge)
 
         self.lbl_val_product.setText(dto.product_name)
         self.lbl_val_serial.setText(dto.serial_number or "-")

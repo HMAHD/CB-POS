@@ -49,7 +49,7 @@ class WarrantyCorrectionDialog(QDialog):
 
         # Read-only Warranty Code & Product
         lbl_code_val = QLabel(self.warranty.code)
-        lbl_code_val.setStyleSheet("font-weight: bold;")
+        lbl_code_val.setProperty("class", "bold")
         form.addRow(_t("warranty_lookup.code_label") + ":", lbl_code_val)
 
         lbl_prod_val = QLabel(self.warranty.product_name)

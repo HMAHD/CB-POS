@@ -79,7 +79,7 @@ class BuyerDetailsDialog(QDialog):
 
         # Inline error display
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet("color: #DC3545; font-size: 11px;")
+        self.error_label.setObjectName("BuyerErrorLabel")
         self.error_label.setVisible(False)
         self.error_label.setWordWrap(True)
         layout.addWidget(self.error_label)

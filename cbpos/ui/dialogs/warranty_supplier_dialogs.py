@@ -66,7 +66,7 @@ class WarrantySupplierDispatchDialog(QDialog):
 
         # Claim info
         lbl_info = QLabel(f"{self.claim.document_number} — {self.claim.product_name}")
-        lbl_info.setStyleSheet("font-weight: bold;")
+        lbl_info.setProperty("class", "bold")
         form.addRow(_t("warranty_claim.claim_no", default="Claim No") + ":", lbl_info)
 
         if self.claim.item_serial:
@@ -258,7 +258,7 @@ class WarrantySupplierReceiveDialog(QDialog):
         form.setSpacing(10)
 
         lbl_info = QLabel(f"{self.claim.document_number} — {self.claim.product_name}")
-        lbl_info.setStyleSheet("font-weight: bold;")
+        lbl_info.setProperty("class", "bold")
         form.addRow(_t("warranty_claim.claim_no", default="Claim No") + ":", lbl_info)
 
         if self.claim.supplier_name:
@@ -360,7 +360,7 @@ class WarrantySupplierOutcomeDialog(QDialog):
         form.setSpacing(10)
 
         lbl_info = QLabel(f"{self.claim.document_number} — {self.claim.product_name}")
-        lbl_info.setStyleSheet("font-weight: bold;")
+        lbl_info.setProperty("class", "bold")
         form.addRow(_t("warranty_claim.claim_no", default="Claim No") + ":", lbl_info)
 
         if self.claim.supplier_name:

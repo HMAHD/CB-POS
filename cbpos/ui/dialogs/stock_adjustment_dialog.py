@@ -65,8 +65,8 @@ class StockAdjustmentDialog(QDialog):
 
         # In stock header
         self.lbl_in_stock = QLabel(_t("stock_adjust.in_stock", qty=self._format_qty(self.product.stock_qty)))
+        self.lbl_in_stock.setObjectName("StockAdjustInStock")
         self.lbl_in_stock.setProperty("class", "metric-value")
-        self.lbl_in_stock.setStyleSheet("font-size: 14px; font-weight: bold;")
         layout.addWidget(self.lbl_in_stock)
 
         form_layout = QFormLayout()
@@ -157,13 +157,11 @@ class StockAdjustmentDialog(QDialog):
         # Live preview
         self.lbl_will_be = QLabel()
         self.lbl_will_be.setObjectName("LblWillBe")
-        self.lbl_will_be.setStyleSheet("font-weight: 500;")
         form_layout.addRow("", self.lbl_will_be)
 
         # Warning label
         self.lbl_warning = QLabel()
         self.lbl_warning.setObjectName("LblWarning")
-        self.lbl_warning.setStyleSheet("color: #FF4136; font-size: 12px;")
         self.lbl_warning.setWordWrap(True)
         self.lbl_warning.hide()
         form_layout.addRow("", self.lbl_warning)

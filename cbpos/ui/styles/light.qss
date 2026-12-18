@@ -693,6 +693,11 @@ QLabel[status="info"], QLabel[class="status-info"] {
     font-weight: bold;
 }
 
+QLabel[status="warning"], QLabel[class="status-warn"] {
+    color: {{WARNING}};
+    font-weight: bold;
+}
+
 QLabel#PriceListStatusBadge {
     padding: 2px 8px;
     border-radius: 4px;
@@ -5481,6 +5486,216 @@ QLineEdit#SharedFilterSearchInput {
 
 QLineEdit#SharedFilterSearchInput:focus {
     border-color: {{ACCENT}};
+}
+
+/* ===================================================================
+   INLINE STYLESHEET MIGRATION — Token-based Dialog & View Rules (#956, Light)
+   =================================================================== */
+
+QLabel#BuyerErrorLabel,
+QLabel#SerialErrorLabel,
+QLabel#LblWarning {
+    color: {{DANGER}};
+    font-size: 11px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QLabel#LabelFallbackWarning,
+QLabel#SerialWarningLabel {
+    color: {{WARNING}};
+    font-size: 11px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QLabel#LabelReceiptNote,
+QLabel#WarrantyResultCount,
+QLabel#MaintenanceStatSub {
+    color: {{TEXT_SECONDARY}};
+    font-size: 11px;
+    background: transparent;
+}
+
+QLabel#StockAdjustInStock {
+    font-size: 14px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    background: transparent;
+}
+
+QLabel#LblWillBe {
+    font-weight: 500;
+    background: transparent;
+}
+
+QLabel#PairingAlert {
+    background-color: {{DANGER_BG}};
+    color: {{DANGER}};
+    border: 1px solid {{DANGER}};
+    border-radius: 6px;
+    padding: 10px;
+    font-weight: bold;
+}
+
+QFrame#FingerprintCard {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+    padding: 16px;
+}
+
+QLabel#SyncPairingPrevTitle {
+    font-weight: bold;
+    color: {{TEXT_SECONDARY}};
+    background: transparent;
+}
+
+QLabel#SyncPairingPresTitle {
+    font-weight: bold;
+    color: {{WARNING}};
+    background: transparent;
+}
+
+QLabel#WarrantyEmptyDetail {
+    color: {{TEXT_SECONDARY}};
+    font-style: italic;
+    padding: 40px;
+    background: transparent;
+}
+
+QLabel#WarrantyDetailTitle {
+    font-size: 16px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background: transparent;
+}
+
+QLabel#WarrantySectionHeading {
+    font-weight: bold;
+    margin-top: 6px;
+    color: {{TEXT}};
+    background: transparent;
+}
+
+QFrame#WarrantyDivider {
+    color: {{BORDER}};
+}
+
+QLabel#WarrantyDefectBox {
+    background-color: {{SURFACE_2}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER}};
+    border-radius: 4px;
+    padding: 8px;
+}
+
+QFrame#WarrantyResolutionCard {
+    background-color: {{SUCCESS_BG}};
+    border: 1px solid {{BORDER}};
+    border-radius: 4px;
+    padding: 8px;
+}
+
+QLabel#WarrantyResolutionTitle {
+    font-weight: bold;
+    color: {{SUCCESS}};
+    background: transparent;
+}
+
+QFrame#WarrantySupplierCard {
+    background-color: {{ACCENT_BG}};
+    border: 1px solid {{BORDER}};
+    border-radius: 4px;
+    padding: 8px;
+}
+
+QLabel#WarrantySupplierTitle {
+    font-weight: bold;
+    color: {{ACCENT}};
+    background: transparent;
+}
+
+QLabel#WarrantyStatusBadge {
+    font-weight: bold;
+    border-radius: 4px;
+    padding: 3px 8px;
+    background-color: {{SURFACE_2}};
+    color: {{TEXT_SOFT}};
+}
+
+QLabel#WarrantyStatusBadge[meaning="success"] {
+    background-color: {{SUCCESS_BG}};
+    color: {{SUCCESS}};
+}
+
+QLabel#WarrantyStatusBadge[meaning="warning"] {
+    background-color: {{WARNING_BG}};
+    color: {{WARNING}};
+}
+
+QLabel#WarrantyStatusBadge[meaning="danger"] {
+    background-color: {{DANGER_BG}};
+    color: {{DANGER}};
+}
+
+QLabel#WarrantyStatusBadge[meaning="info"] {
+    background-color: {{ACCENT_BG}};
+    color: {{ACCENT}};
+}
+
+QLabel#WarrantyStatusBadge[meaning="neutral"] {
+    background-color: {{SURFACE_2}};
+    color: {{TEXT_SOFT}};
+}
+
+QLabel#AdminHardwareHeading {
+    font-size: 15px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    background: transparent;
+}
+
+QLabel#MaintenanceStatLabel {
+    font-size: 12px;
+    font-weight: bold;
+    color: {{TEXT_SECONDARY}};
+    background: transparent;
+}
+
+QLabel#MaintenanceStatValue {
+    font-size: 22px;
+    font-weight: bold;
+    color: {{ACCENT}};
+    background: transparent;
+}
+
+QLabel#NetworkNoticeBody {
+    font-size: 13px;
+    background: transparent;
+}
+
+QFrame#SyncCodeBox,
+QFrame#SyncPairingBox,
+QFrame#RegisteredTerminalsBox {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+    padding: 12px;
+}
+
+QLabel#NetworkPairingCardTitle {
+    font-weight: bold;
+    font-size: 13px;
+    color: {{TEXT}};
+    background: transparent;
+}
+
+QFrame#NetworkPairingCodeBox {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+    padding: 8px;
 }
 
 

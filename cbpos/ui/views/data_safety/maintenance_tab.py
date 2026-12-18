@@ -55,18 +55,16 @@ class MaintenanceTabWidget(QWidget):
             icon_lbl = QLabel()
             icon_lbl.setPixmap(Icons.get(icon_name, "#00BCEB").pixmap(20, 20))
             hdr.addWidget(icon_lbl)
-            title_lbl.setObjectName("StatLabel")
-            title_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #94A3B8;")
+            title_lbl.setObjectName("MaintenanceStatLabel")
             hdr.addWidget(title_lbl, 1)
             card_layout.addLayout(hdr)
 
-            val_lbl.setObjectName("StatBigValue")
-            val_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #00BCEB;")
+            val_lbl.setObjectName("MaintenanceStatValue")
             card_layout.addWidget(val_lbl)
 
             sub = QLabel(subtitle_text)
+            sub.setObjectName("MaintenanceStatSub")
             sub.setProperty("class", "muted")
-            sub.setStyleSheet("font-size: 11px;")
             card_layout.addWidget(sub)
 
             return card
@@ -111,7 +109,6 @@ class MaintenanceTabWidget(QWidget):
         optimize_info.setSpacing(2)
         self.lbl_opt_title = QLabel()
         self.lbl_opt_title.setProperty("class", "bold")
-        self.lbl_opt_title.setStyleSheet("font-size: 13px; font-weight: bold;")
         optimize_info.addWidget(self.lbl_opt_title)
         self.lbl_opt_desc = QLabel()
         self.lbl_opt_desc.setProperty("class", "muted")
@@ -140,7 +137,6 @@ class MaintenanceTabWidget(QWidget):
         integrity_info.setSpacing(2)
         self.lbl_int_title = QLabel()
         self.lbl_int_title.setProperty("class", "bold")
-        self.lbl_int_title.setStyleSheet("font-size: 13px; font-weight: bold;")
         integrity_info.addWidget(self.lbl_int_title)
         self.lbl_int_desc = QLabel()
         self.lbl_int_desc.setProperty("class", "muted")

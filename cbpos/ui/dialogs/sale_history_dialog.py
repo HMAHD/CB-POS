@@ -33,7 +33,8 @@ from cbpos.core.utils.formatters import format_currency, format_datetime, format
 from cbpos.i18n import _t
 from cbpos.ui.refund_messages import refund_confirm_text, refund_done_text
 from cbpos.ui.resources.icons import Icons
-from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color, status_hex
+from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
+from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.receipt_preview_widget import ReceiptPreviewWidget
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -634,7 +635,8 @@ class SaleHistoryDialog(QDialog):
             meaning = NEUTRAL
 
         self.lbl_info_status.setText(status_text)
-        self.lbl_info_status.setStyleSheet(f"color: {status_hex(meaning)}; font-weight: bold;")
+        self.lbl_info_status.setProperty("status", meaning)
+        refresh_style(self.lbl_info_status)
 
         # Date & relative time
         if getattr(sale, "date", None):

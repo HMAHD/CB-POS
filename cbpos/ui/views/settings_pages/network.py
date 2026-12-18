@@ -483,15 +483,12 @@ class NetworkPage(SettingsPage):
         # Main PC Sync Code Card
         self.main_code_card = QFrame()
         self.main_code_card.setObjectName("SyncCodeBox")
-        self.main_code_card.setStyleSheet(
-            "QFrame#SyncCodeBox { background-color: rgba(0, 0, 0, 0.08); border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 8px; padding: 12px; }"
-        )
         main_code_layout = QVBoxLayout(self.main_code_card)
         main_code_layout.setContentsMargins(14, 12, 14, 12)
         main_code_layout.setSpacing(8)
 
         self.lbl_main_code_title = QLabel()
-        self.lbl_main_code_title.setStyleSheet("font-weight: bold; font-size: 13px;")
+        self.lbl_main_code_title.setObjectName("NetworkPairingCardTitle")
         main_code_layout.addWidget(self.lbl_main_code_title)
 
         self.lbl_main_code_desc = QLabel()
@@ -500,9 +497,7 @@ class NetworkPage(SettingsPage):
         main_code_layout.addWidget(self.lbl_main_code_desc)
 
         code_box = QFrame()
-        code_box.setStyleSheet(
-            "background-color: rgba(0, 0, 0, 0.12); border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 6px; padding: 8px;"
-        )
+        code_box.setObjectName("NetworkPairingCodeBox")
         code_box_layout = QHBoxLayout(code_box)
         code_box_layout.setContentsMargins(10, 8, 10, 8)
 
@@ -525,15 +520,12 @@ class NetworkPage(SettingsPage):
         # Terminal Pairing Card
         self.terminal_pairing_card = QFrame()
         self.terminal_pairing_card.setObjectName("SyncPairingBox")
-        self.terminal_pairing_card.setStyleSheet(
-            "QFrame#SyncPairingBox { background-color: rgba(0, 0, 0, 0.08); border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 8px; padding: 12px; }"
-        )
         tp_layout = QVBoxLayout(self.terminal_pairing_card)
         tp_layout.setContentsMargins(14, 12, 14, 12)
         tp_layout.setSpacing(8)
 
         self.lbl_tp_title = QLabel()
-        self.lbl_tp_title.setStyleSheet("font-weight: bold; font-size: 13px;")
+        self.lbl_tp_title.setObjectName("NetworkPairingCardTitle")
         tp_layout.addWidget(self.lbl_tp_title)
 
         self.lbl_tp_status = QLabel()
@@ -554,15 +546,12 @@ class NetworkPage(SettingsPage):
         # Registered Terminals Card (Main PC mode, #866, #867)
         self.registered_terminals_card = QFrame()
         self.registered_terminals_card.setObjectName("RegisteredTerminalsBox")
-        self.registered_terminals_card.setStyleSheet(
-            "QFrame#RegisteredTerminalsBox { background-color: rgba(0, 0, 0, 0.08); border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 8px; padding: 12px; }"
-        )
         rt_layout = QVBoxLayout(self.registered_terminals_card)
         rt_layout.setContentsMargins(14, 12, 14, 12)
         rt_layout.setSpacing(8)
 
         self.lbl_rt_title = QLabel()
-        self.lbl_rt_title.setStyleSheet("font-weight: bold; font-size: 13px;")
+        self.lbl_rt_title.setObjectName("NetworkPairingCardTitle")
         rt_layout.addWidget(self.lbl_rt_title)
 
         self.lbl_rt_desc = QLabel()

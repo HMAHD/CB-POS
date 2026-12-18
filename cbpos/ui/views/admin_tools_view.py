@@ -729,8 +729,7 @@ class AdminToolsView(QWidget):
         receipt_layout.addLayout(rcpt_hdr)
 
         self.lbl_hw_receipt = QLabel("--")
-        self.lbl_hw_receipt.setObjectName("StatBigValue")
-        self.lbl_hw_receipt.setStyleSheet("font-size: 15px; font-weight: bold; color: #00BCEB;")
+        self.lbl_hw_receipt.setObjectName("AdminHardwareHeading")
         self.lbl_hw_receipt.setMinimumHeight(self.fontMetrics().height() + 8)
         receipt_layout.addWidget(self.lbl_hw_receipt)
 
@@ -780,8 +779,7 @@ class AdminToolsView(QWidget):
         a4_layout.addLayout(a4_hdr)
 
         self.lbl_hw_a4 = QLabel("--")
-        self.lbl_hw_a4.setObjectName("StatBigValue")
-        self.lbl_hw_a4.setStyleSheet("font-size: 15px; font-weight: bold; color: #00BCEB;")
+        self.lbl_hw_a4.setObjectName("AdminHardwareHeading")
         self.lbl_hw_a4.setMinimumHeight(self.fontMetrics().height() + 8)
         a4_layout.addWidget(self.lbl_hw_a4)
 

@@ -40,9 +40,9 @@ class NetworkModeNoticeCard(QFrame):
         text_layout.addWidget(self.lbl_title)
 
         self.lbl_body = QLabel()
+        self.lbl_body.setObjectName("NetworkNoticeBody")
         self.lbl_body.setProperty("class", "muted")
         self.lbl_body.setWordWrap(True)
-        self.lbl_body.setStyleSheet("font-size: 13px; line-height: 1.4;")
         text_layout.addWidget(self.lbl_body)
 
         layout.addLayout(text_layout, 1)

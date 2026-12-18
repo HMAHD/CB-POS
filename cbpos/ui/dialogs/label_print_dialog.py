@@ -326,7 +326,7 @@ class LabelPrintDialog(QDialog):
 
         # Fallback warning
         self.lbl_fallback_warning = QLabel(_t("labels.fallback_warning"))
-        self.lbl_fallback_warning.setStyleSheet("color: #D97706; font-weight: bold;")
+        self.lbl_fallback_warning.setObjectName("LabelFallbackWarning")
         self.lbl_fallback_warning.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_fallback_warning.setWordWrap(True)
         self.lbl_fallback_warning.setVisible(False)
@@ -334,8 +334,8 @@ class LabelPrintDialog(QDialog):
 
         # Receipt printer precision note
         lbl_receipt_note = QLabel(_t("labels.receipt_note"))
+        lbl_receipt_note.setObjectName("LabelReceiptNote")
         lbl_receipt_note.setProperty("class", "secondary")
-        lbl_receipt_note.setStyleSheet("font-size: 11px; color: #71717A;")
         lbl_receipt_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_receipt_note.setWordWrap(True)
         preview_layout.addWidget(lbl_receipt_note)

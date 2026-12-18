@@ -55,7 +55,7 @@ class WarrantyClaimIntakeDialog(QDialog):
         # Warranty code header (if linked)
         if self.warranty:
             lbl_code_val = QLabel(f"{self.warranty.code} ({self.warranty.product_name})")
-            lbl_code_val.setStyleSheet("font-weight: bold;")
+            lbl_code_val.setProperty("class", "bold")
             form.addRow(_t("warranty_lookup.code_label", default="Warranty Code") + ":", lbl_code_val)
 
         # Customer details

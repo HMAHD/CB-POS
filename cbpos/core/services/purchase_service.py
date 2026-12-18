@@ -288,6 +288,8 @@ class PurchaseService:
             if request.purchase_order_id:
                 order = session.get(PurchaseOrder, request.purchase_order_id)
                 if order:
+                    if order.status in ("DRAFT", "CANCELLED"):
+                        raise ValueError(f"Cannot receive goods against a {order.status.lower()} purchase order")
                     order_items_by_product = {item.product_id: item for item in order.items}
 
             is_unit_conv_on = FeatureFlags.is_on(Features.UNIT_CONVERSION)
@@ -535,6 +537,8 @@ class PurchaseService:
             if purchase.purchase_order_id:
                 order = session.get(PurchaseOrder, purchase.purchase_order_id)
                 if order:
+                    if order.status in ("DRAFT", "CANCELLED"):
+                        raise ValueError(f"Cannot receive goods against a {order.status.lower()} purchase order")
                     order_items_by_product = {item.product_id: item for item in order.items}
 
             total_purchase_cost = Decimal("0.00")

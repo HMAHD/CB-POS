@@ -288,6 +288,8 @@ class PurchaseOrder(Document):
 
     id: Mapped[int] = mapped_column(ForeignKey("documents.id"), primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     supplier: Mapped["Supplier"] = relationship("Supplier")
     items: Mapped[list["PurchaseOrderItem"]] = relationship(
@@ -297,6 +299,13 @@ class PurchaseOrder(Document):
     __mapper_args__ = {
         "polymorphic_identity": "purchase_order",
     }
+
+    @property
+    def total_amount(self) -> Decimal:
+        """Expected total amount across all order lines, rounded via round_money."""
+        from cbpos.core.utils.money import round_money
+
+        return round_money(sum((item.line_total for item in (self.items or [])), Decimal("0.00")))
 
 
 class Proforma(Document):
@@ -732,9 +741,21 @@ class PurchaseOrderItem(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     qty_ordered: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
     qty_received: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=0)
+    expected_cost: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
 
     purchase_order: Mapped["PurchaseOrder"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship("Product")
+
+    @property
+    def line_total(self) -> Decimal:
+        """Expected total for this order line (qty_ordered * expected_cost)."""
+        from cbpos.core.utils.money import round_money
+
+        qty = Decimal(str(self.qty_ordered if self.qty_ordered is not None else 0))
+        cost = Decimal(str(self.expected_cost if self.expected_cost is not None else 0))
+        return round_money(qty * cost)
 
 
 class StockMovement(Base):

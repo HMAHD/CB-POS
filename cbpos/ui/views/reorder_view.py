@@ -16,8 +16,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.services.purchase_order_service import PurchaseOrderService
 from cbpos.core.services.stock_service import StockService
+from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.resources.icons import Icons
@@ -237,6 +239,10 @@ class ReorderView(QWidget, Activatable):
             )
             return
 
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_PO, self)
+        if not approver:
+            return
+
         if len(by_supplier) > 1:
             confirm_msg = _t("reorder.split_confirm", count=len(by_supplier))
             if no_supplier_items:
@@ -260,10 +266,11 @@ class ReorderView(QWidget, Activatable):
             )
 
         created_orders = []
+        actor_id = self.user.id if getattr(self, "user", None) is not None else approver.id
         for s_id, items in by_supplier.items():
             order = PurchaseOrderService.create_purchase_order(
                 supplier_id=s_id,
-                user_id=self.user.id,
+                user_id=actor_id,
                 items=[
                     {
                         "product_id": item["product_id"],
@@ -271,6 +278,7 @@ class ReorderView(QWidget, Activatable):
                     }
                     for item in items
                 ],
+                approved_by=approver.id,
             )
             created_orders.append((items, order))
 

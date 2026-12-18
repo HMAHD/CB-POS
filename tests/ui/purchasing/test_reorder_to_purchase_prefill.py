@@ -61,7 +61,8 @@ class TestReorderNavigatesToPurchaseWithPrefill:
 
         assert isinstance(purchase_view, PurchaseView)
         assert management_view.stack.currentWidget() is purchase_view
-        assert purchase_view.tabs.currentWidget() is purchase_view.grn_tab
+        assert purchase_view.tabs.currentWidget() is purchase_view.goods_received_tab
+        assert purchase_view.goods_received_stack.currentWidget() is purchase_view.grn_tab
         assert len(purchase_view.grn_items) == 1
         assert purchase_view.grn_items[0]["product"].id == low_stock_product.id
         assert purchase_view.grn_items[0]["qty"] == Decimal("18.000")

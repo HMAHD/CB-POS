@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QCompleter,
     QDateEdit,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -58,8 +59,14 @@ from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.components.context_menu import MenuAction, build_menu
+from cbpos.ui.components.filter_bar import FilterBar
 from cbpos.ui.constants import BAR_GROUP_SPACING, BAR_ITEM_SPACING, BAR_MARGIN_V
 from cbpos.ui.dialogs.grn_detail_dialog import GRNDetailDialog
+from cbpos.ui.dialogs.purchase_order_dialog import (
+    CancelPurchaseOrderDialog,
+    PurchaseOrderDetailDialog,
+    PurchaseOrderDialog,
+)
 from cbpos.ui.dialogs.supplier_dialog import SupplierDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
@@ -83,6 +90,10 @@ from cbpos.ui.workers import (
     PurchaseGrnDiscrepancyWorker,
     PurchaseHistoryLoadWorker,
     PurchaseOpenOrdersLoadWorker,
+    PurchaseOrderPdfWorker,
+    PurchaseOrderSaveWorker,
+    PurchaseOrdersLoadWorker,
+    PurchaseOrderStatusWorker,
     PurchaseProductsLoadWorker,
     PurchaseSuppliersLoadWorker,
     start_background_job,
@@ -301,6 +312,98 @@ class PurchaseHistoryModel(QAbstractTableModel):
         return None
 
 
+_PO_STATUS_MEANINGS = {
+    "DRAFT": NEUTRAL,
+    "ORDERED": INFO,
+    "PARTIALLY_RECEIVED": WARNING,
+    "RECEIVED": SUCCESS,
+    "CANCELLED": DANGER,
+}
+
+
+class PurchaseOrdersTableModel(QAbstractTableModel):
+    """Table model for the Purchase Orders list (#967)."""
+
+    def __init__(self, orders: list | None = None):
+        super().__init__()
+        self.orders = list(orders or [])
+        self._rows: list[tuple[str, str, str, str, str, str, str, str, str]] = []
+        for order in self.orders:
+            status_code = (getattr(order, "status", None) or "ORDERED").upper()
+            status_label = _t(f"purchase.po_status_{status_code.lower()}", default=status_code)
+            date_val = getattr(order, "date", None)
+            date_rel = format_relative_time(date_val) if date_val else ""
+            date_exact = format_datetime(date_val) if date_val else ""
+            supplier_name = order.supplier.company_name if getattr(order, "supplier", None) else ""
+            items = getattr(order, "items", None) or []
+            total = getattr(order, "total_amount", Decimal("0.00"))
+            self._rows.append(
+                (
+                    getattr(order, "document_number", "") or "",
+                    supplier_name,
+                    date_rel,
+                    status_label,
+                    str(len(items)),
+                    format_currency(total),
+                    date_exact,
+                    _PO_STATUS_MEANINGS.get(status_code, NEUTRAL),
+                    status_code,
+                )
+            )
+
+    def rowCount(self, parent=None):
+        """Return the number of purchase orders."""
+        return len(self._rows)
+
+    def columnCount(self, parent=None):
+        """Return the fixed column count (6)."""
+        return 6
+
+    def data(self, index, role):
+        """Return display, tooltip, alignment, or status pill data for a PO cell."""
+        if not index.isValid():
+            return None
+        row = self._rows[index.row()]
+        col = index.column()
+        if role == Qt.ItemDataRole.DisplayRole:
+            if col == 3:
+                return _t(f"purchase.po_status_{row[8].lower()}", default=row[8])
+            if 0 <= col <= 5:
+                return row[col]
+        elif role == Qt.ItemDataRole.ToolTipRole:
+            if col == 2 and row[6]:
+                return row[6]
+        elif role == Qt.ItemDataRole.TextAlignmentRole:
+            if col in (4, 5):
+                return NUMERIC_ALIGNMENT
+        elif role == STATUS_MEANING_ROLE and col == 3:
+            return row[7]
+        return None
+
+    def headerData(self, section, orientation, role):
+        """Return translated column header labels."""
+        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
+            headers = [
+                _t("purchase.po_header_number"),
+                _t("purchase.po_header_supplier"),
+                _t("purchase.po_header_date"),
+                _t("purchase.po_header_status"),
+                _t("purchase.po_header_items"),
+                _t("purchase.po_header_total"),
+            ]
+            return headers[section]
+        if role == Qt.ItemDataRole.TextAlignmentRole and orientation == Qt.Orientation.Horizontal:
+            if section in (4, 5):
+                return NUMERIC_ALIGNMENT
+        return None
+
+    def get_order(self, row: int):
+        """Return the PurchaseOrder object at the given row, or None."""
+        if 0 <= row < len(self.orders):
+            return self.orders[row]
+        return None
+
+
 class GrnNumericDelegate(QStyledItemDelegate):
     """Validator delegate for Qty (col 2) and Unit Cost (col 3) in GRN grid (#902)."""
 
@@ -345,18 +448,28 @@ def _mark_purchase_view_destroyed(flag: list[bool]) -> None:
 
 
 class PurchaseView(QWidget, Activatable):
-    """Purchases view with Suppliers, New GRN, GRN History, and Payables tabs."""
+    """Purchases view with Suppliers, Purchase Orders, Goods Received, and Payables tabs."""
+
+    TAB_SUPPLIERS = 0
+    TAB_PURCHASE_ORDERS = 1
+    TAB_GOODS_RECEIVED = 2
+    TAB_PAYABLES = 3
 
     def __init__(self):
         """Build the UI, wire the language callback, and load initial supplier and product data."""
         super().__init__()
         self.suppliers: list = []
         self._filtered_suppliers: list = []
+        self._all_products: list = []
         self._payable_suppliers_cache: list = []
         self._payable_suppliers_loaded: bool = False
         self._payable_summary: dict | None = None
         self.selected_payable_supplier = None
         self._suppliers_gen: int = 0
+        self._po_orders_gen: int = 0
+        self._po_detail_gen: int = 0
+        self._po_busy: bool = False
+        self._pending_po_detail_action: str | None = None
         self._payable_suppliers_gen: int = 0
         self._products_gen: int = 0
         self._open_orders_gen: int = 0
@@ -383,28 +496,41 @@ class PurchaseView(QWidget, Activatable):
         return self._destroyed_flag[0]
 
     def init_ui(self):
-        """Build the page header and the four purchase tabs."""
+        """Build the four D17 purchase tabs: Suppliers, Purchase Orders, Goods Received, Payables."""
         layout = QVBoxLayout(self)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
 
-        # Tab 1: Suppliers
+        # Tab 0: Suppliers
         self.supplier_tab = QWidget()
         self.setup_supplier_tab()
         self.tabs.addTab(self.supplier_tab, "")
 
-        # Tab 2: New GRN
-        self.grn_tab = QWidget()
-        self.setup_grn_tab()
-        self.tabs.addTab(self.grn_tab, "")
+        # Tab 1: Purchase Orders
+        self.purchase_orders_tab = QWidget()
+        self.setup_purchase_orders_tab()
+        self.tabs.addTab(self.purchase_orders_tab, "")
 
-        # Tab 3: GRN History
+        # Tab 2: Goods Received (List page 0 -> New GRN form page 1)
+        self.goods_received_tab = QWidget()
+        gr_layout = QVBoxLayout(self.goods_received_tab)
+        gr_layout.setContentsMargins(0, 0, 0, 0)
+        self.goods_received_stack = QStackedWidget()
+        self.goods_received_stack.setObjectName("GoodsReceivedStack")
+        gr_layout.addWidget(self.goods_received_stack)
+
         self.history_tab = QWidget()
         self.setup_history_tab()
-        self.tabs.addTab(self.history_tab, "")
+        self.goods_received_stack.addWidget(self.history_tab)
 
-        # Tab 4: Payables
+        self.grn_tab = QWidget()
+        self.setup_grn_tab()
+        self.goods_received_stack.addWidget(self.grn_tab)
+
+        self.tabs.addTab(self.goods_received_tab, "")
+
+        # Tab 3: Payables
         self.payables_tab = QWidget()
         self.setup_payables_tab()
         self.tabs.addTab(self.payables_tab, "")
@@ -501,9 +627,146 @@ class PurchaseView(QWidget, Activatable):
         self.btn_deactivate_supplier.setToolTip(tip)
         self._update_supplier_action_state()
 
+    def setup_purchase_orders_tab(self) -> None:
+        """Build the Purchase Orders tab: header, filter bar, actions, and table (#967)."""
+        layout = QVBoxLayout(self.purchase_orders_tab)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        self.po_read_only_banner = ReadOnlyBanner()
+        layout.addWidget(self.po_read_only_banner)
+
+        self.po_header = PageHeader()
+        self.po_header.set_icon(Icons.PURCHASE)
+        layout.addWidget(self.po_header)
+
+        self.po_filter_bar = FilterBar(
+            self,
+            search_placeholder_key="purchase.po_search_placeholder",
+            debounce_ms=250,
+            show_clear=True,
+        )
+        self.po_status_combo = self.po_filter_bar.add_choice(
+            "status",
+            "purchase.history_status_label",
+            [
+                ("purchase.all_statuses", None),
+                ("purchase.po_status_draft", PurchaseOrderService.STATUS_DRAFT),
+                ("purchase.po_status_ordered", PurchaseOrderService.STATUS_ORDERED),
+                ("purchase.po_status_partially_received", PurchaseOrderService.STATUS_PARTIALLY_RECEIVED),
+                ("purchase.po_status_received", PurchaseOrderService.STATUS_RECEIVED),
+                ("purchase.po_status_cancelled", PurchaseOrderService.STATUS_CANCELLED),
+            ],
+        )
+        self.po_supplier_combo = self.po_filter_bar.add_choice(
+            "supplier",
+            "purchase.form_supplier",
+            [("purchase.all_suppliers", None)],
+        )
+        self.btn_new_po = QPushButton()
+        self.btn_new_po.setObjectName("BtnNewPo")
+        self.btn_new_po.setProperty("class", "primary")
+        self.btn_new_po.clicked.connect(self.new_purchase_order)
+        self.po_filter_bar.add_action(self.btn_new_po)
+        self.po_filter_bar.filters_changed.connect(self._on_po_filters_changed)
+        layout.addWidget(self.po_filter_bar)
+
+        action_bar = QHBoxLayout()
+        action_bar.setContentsMargins(0, 0, 0, 0)
+        action_bar.setSpacing(BAR_ITEM_SPACING)
+
+        self.btn_po_view = QPushButton()
+        self.btn_po_view.setObjectName("BtnPoView")
+        self.btn_po_view.setProperty("class", "secondary")
+        self.btn_po_view.clicked.connect(self.view_selected_purchase_order)
+
+        self.btn_po_edit = QPushButton()
+        self.btn_po_edit.setObjectName("BtnPoEdit")
+        self.btn_po_edit.setProperty("class", "secondary")
+        self.btn_po_edit.clicked.connect(self.edit_selected_purchase_order)
+
+        self.btn_po_mark_ordered = QPushButton()
+        self.btn_po_mark_ordered.setObjectName("BtnPoMarkOrdered")
+        self.btn_po_mark_ordered.setProperty("class", "secondary")
+        self.btn_po_mark_ordered.clicked.connect(self.mark_selected_po_ordered)
+
+        self.btn_po_receive = QPushButton()
+        self.btn_po_receive.setObjectName("BtnPoReceive")
+        self.btn_po_receive.setProperty("class", "secondary")
+        self.btn_po_receive.clicked.connect(self.receive_selected_po)
+
+        self.btn_po_print_pdf = QPushButton()
+        self.btn_po_print_pdf.setObjectName("BtnPoPrintPdf")
+        self.btn_po_print_pdf.setProperty("class", "secondary")
+        self.btn_po_print_pdf.clicked.connect(self.print_selected_po_pdf)
+
+        self.btn_po_cancel = QPushButton()
+        self.btn_po_cancel.setObjectName("BtnPoCancel")
+        self.btn_po_cancel.setProperty("class", "danger")
+        self.btn_po_cancel.clicked.connect(self.cancel_selected_po)
+
+        self.btn_refresh_po = QPushButton()
+        self.btn_refresh_po.setObjectName("BtnPoRefresh")
+        self.btn_refresh_po.setProperty("class", "secondary")
+        self.btn_refresh_po.clicked.connect(self.refresh_purchase_orders)
+
+        for btn in (
+            self.btn_po_view,
+            self.btn_po_edit,
+            self.btn_po_mark_ordered,
+            self.btn_po_receive,
+            self.btn_po_print_pdf,
+            self.btn_po_cancel,
+        ):
+            action_bar.addWidget(btn)
+        action_bar.addStretch()
+        action_bar.addWidget(self.btn_refresh_po)
+        layout.addLayout(action_bar)
+
+        self.po_model = PurchaseOrdersTableModel()
+        self.po_table = QTableView()
+        self.po_table.setObjectName("PurchaseOrdersTable")
+        self.po_table.setModel(self.po_model)
+        self.po_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.po_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.po_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.po_table.setAlternatingRowColors(True)
+        self.po_table.verticalHeader().setVisible(False)
+        configure_table_columns(
+            self.po_table.horizontalHeader(),
+            {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+            },
+        )
+        self.po_table.setItemDelegateForColumn(3, StatusPillDelegate(self.po_table))
+        self.po_table.doubleClicked.connect(self._on_po_double_click)
+        self.po_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.po_table.customContextMenuRequested.connect(self._show_po_context_menu)
+        QShortcut(QKeySequence(Qt.Key.Key_Return), self.po_table).activated.connect(self.view_selected_purchase_order)
+        QShortcut(QKeySequence(Qt.Key.Key_Enter), self.po_table).activated.connect(self.view_selected_purchase_order)
+        layout.addWidget(self.po_table, 1)
+
+        self.empty_po_label = EmptyStateWidget(Icons.PURCHASE, self.po_table.viewport())
+        self.empty_po_label.setVisible(False)
+        self._update_po_action_state()
+
     def setup_grn_tab(self):
         """Build the New GRN tab: header form, product search, line items grid, and commit footer."""
         layout = QVBoxLayout(self.grn_tab)
+
+        back_row = QHBoxLayout()
+        self.btn_grn_back = QPushButton()
+        self.btn_grn_back.setObjectName("BtnBackToGoodsReceived")
+        self.btn_grn_back.setProperty("class", "secondary")
+        self.btn_grn_back.clicked.connect(self.show_goods_received_list)
+        back_row.addWidget(self.btn_grn_back)
+        back_row.addStretch()
+        layout.addLayout(back_row)
 
         # Header Form
         self.grn_form_layout = form_layout = QHBoxLayout()
@@ -672,11 +935,18 @@ class PurchaseView(QWidget, Activatable):
         filter_layout.addSpacing(BAR_GROUP_SPACING)
 
         self.btn_refresh_history = QPushButton()
-        self.btn_refresh_history.setProperty("class", "primary")
+        self.btn_refresh_history.setProperty("class", "secondary")
         self.btn_refresh_history.clicked.connect(self.refresh_history)
         filter_layout.addWidget(self.btn_refresh_history)
 
         filter_layout.addStretch()
+
+        self.btn_new_grn = QPushButton()
+        self.btn_new_grn.setObjectName("BtnNewGrn")
+        self.btn_new_grn.setProperty("class", "primary")
+        self.btn_new_grn.clicked.connect(self.show_new_grn_form)
+        filter_layout.addWidget(self.btn_new_grn)
+
         layout.addLayout(filter_layout)
 
         # Table
@@ -686,6 +956,7 @@ class PurchaseView(QWidget, Activatable):
         self.history_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.history_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history_table.setAlternatingRowColors(True)
+        self.history_table.verticalHeader().setVisible(False)
         configure_table_columns(
             self.history_table.horizontalHeader(),
             {
@@ -712,17 +983,36 @@ class PurchaseView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all translatable strings."""
-        # Tabs
-        self.tabs.setTabText(0, _t("purchase.tab_suppliers"))
-        self.tabs.setTabText(1, _t("purchase.tab_new_grn"))
-        self.tabs.setTabText(2, _t("purchase.tab_grn_history"))
-        self.tabs.setTabText(3, _t("purchase.tab_payables"))
+        # Tabs (D17: Suppliers | Purchase Orders | Goods Received | Payables)
+        self.tabs.setTabText(self.TAB_SUPPLIERS, _t("purchase.tab_suppliers"))
+        self.tabs.setTabText(self.TAB_PURCHASE_ORDERS, _t("purchase.tab_purchase_orders"))
+        self.tabs.setTabText(self.TAB_GOODS_RECEIVED, _t("purchase.tab_goods_received"))
+        self.tabs.setTabText(self.TAB_PAYABLES, _t("purchase.tab_payables"))
         self.empty_history_label.set_title(_t("purchase.grn_history_empty_state"))
         self.empty_history_label.set_subtitle(_t("purchase.empty_history_subtitle"))
         self.empty_supplier_label.set_title(_t("purchase.empty_suppliers_title"))
         self.empty_supplier_label.set_subtitle(_t("purchase.empty_suppliers_subtitle"))
         self.empty_grn_label.set_title(_t("purchase.empty_grn_items_title"))
         self.empty_grn_label.set_subtitle(_t("purchase.empty_grn_items_subtitle"))
+
+        # Purchase Orders tab
+        if hasattr(self, "po_header"):
+            self.po_read_only_banner.retranslate_ui()
+            self.po_header.set_title(_t("purchase.po_title"))
+            self.po_header.set_subtitle(_t("purchase.po_subtitle"))
+            self.btn_new_po.setText(_t("purchase.po_btn_new"))
+            self.btn_po_view.setText(_t("purchase.po_btn_view"))
+            self.btn_po_edit.setText(_t("purchase.po_btn_edit"))
+            self.btn_po_mark_ordered.setText(_t("purchase.po_btn_mark_ordered"))
+            self.btn_po_receive.setText(_t("purchase.po_btn_receive"))
+            self.btn_po_print_pdf.setText(_t("purchase.po_btn_print_pdf"))
+            self.btn_po_cancel.setText(_t("purchase.po_btn_cancel"))
+            self.btn_refresh_po.setText(_t("purchase.btn_refresh"))
+            self.empty_po_label.set_title(_t("purchase.po_empty_title"))
+            self.empty_po_label.set_subtitle(_t("purchase.po_empty_subtitle"))
+            self.po_model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.po_model.columnCount() - 1)
+            self.po_model.layoutChanged.emit()
+            self._update_po_read_only_state()
 
         # Supplier tab
         if hasattr(self, "supplier_search_input"):
@@ -736,6 +1026,7 @@ class PurchaseView(QWidget, Activatable):
         self.btn_refresh_suppliers.setText(_t("purchase.btn_refresh"))
 
         # GRN tab
+        self.btn_grn_back.setText(_t("purchase.btn_grn_back"))
         self.lbl_grn_supplier.setText(_t("purchase.form_supplier"))
         self.invoice_input.setPlaceholderText(_t("purchase.invoice_placeholder"))
         self.lbl_grn_ref.setText(_t("purchase.form_ref"))
@@ -816,6 +1107,7 @@ class PurchaseView(QWidget, Activatable):
         self.lbl_hist_from.setText(_t("purchase.from"))
         self.lbl_hist_to.setText(_t("purchase.to"))
         self.btn_refresh_history.setText(_t("purchase.btn_refresh"))
+        self.btn_new_grn.setText(_t("purchase.btn_new_grn"))
 
         # Repopulate status combo with translations
         current_status = self.history_status_combo.currentData()
@@ -1019,6 +1311,25 @@ class PurchaseView(QWidget, Activatable):
                         self.history_supplier_combo.setCurrentIndex(i)
                         break
 
+        # Sync Purchase Orders supplier filter combo without firing spurious reloads
+        if hasattr(self, "po_supplier_combo") and hasattr(self, "po_filter_bar"):
+            sup_choice = next((c for c in self.po_filter_bar._choices if c.key == "supplier"), None)
+            if sup_choice is not None:
+                sup_choice.items = [("purchase.all_suppliers", None), *((s.company_name, s.id) for s in self.suppliers)]
+            current_po_sup = self.po_supplier_combo.currentData()
+            self.po_supplier_combo.blockSignals(True)
+            try:
+                self.po_supplier_combo.clear()
+                self.po_supplier_combo.addItem(_t("purchase.all_suppliers"), None)
+                for s in self.suppliers:
+                    self.po_supplier_combo.addItem(s.company_name, s.id)
+                if current_po_sup is not None:
+                    idx = self.po_supplier_combo.findData(current_po_sup)
+                    if idx >= 0:
+                        self.po_supplier_combo.setCurrentIndex(idx)
+            finally:
+                self.po_supplier_combo.blockSignals(False)
+
         # Reuse loaded suppliers for Payables Tab (avoids redundant DB query)
         if hasattr(self, "payable_supplier_table"):
             self._payable_suppliers_cache = list(self.suppliers)
@@ -1129,6 +1440,7 @@ class PurchaseView(QWidget, Activatable):
             return
 
         names = []
+        self._all_products = list(products)
         self.products_cache = {}
         for p in products:
             key = f"{p.name_en} [{p.barcode}]"
@@ -1381,21 +1693,365 @@ class PurchaseView(QWidget, Activatable):
         total_str = format(total, ".2f")
         self.total_label.setText(f"{_t('purchase.total_cost_label')}: {total_str}")
 
+    def show_goods_received_list(self) -> None:
+        """Show Page 0 (GRN History list) inside the Goods Received tab (#967)."""
+        self.tabs.setCurrentWidget(self.goods_received_tab)
+        self.goods_received_stack.setCurrentWidget(self.history_tab)
+        self.refresh_history()
+
+    def show_new_grn_form(self) -> None:
+        """Show Page 1 (New GRN intake form) inside the Goods Received tab (#967)."""
+        self.tabs.setCurrentWidget(self.goods_received_tab)
+        self.goods_received_stack.setCurrentWidget(self.grn_tab)
+
+    def _selected_purchase_order(self):
+        """Return the PurchaseOrder for the selected po_table row, or None."""
+        if not hasattr(self, "po_table"):
+            return None
+        sel_model = self.po_table.selectionModel()
+        if sel_model is not None:
+            selected_rows = sel_model.selectedRows()
+            if selected_rows:
+                return self.po_model.get_order(selected_rows[0].row())
+            current = self.po_table.currentIndex()
+            if current.isValid() and sel_model.isSelected(current):
+                return self.po_model.get_order(current.row())
+            return None
+        current = self.po_table.currentIndex()
+        return self.po_model.get_order(current.row()) if current.isValid() else None
+
+    def _update_po_read_only_state(self) -> None:
+        if not hasattr(self, "po_read_only_banner"):
+            return
+        is_ro = self.po_read_only_banner.refresh_visibility()
+        tip = _t("catalog.read_only_tooltip") if is_ro else ""
+        for btn in (
+            self.btn_new_po,
+            self.btn_po_edit,
+            self.btn_po_mark_ordered,
+            self.btn_po_receive,
+            self.btn_po_cancel,
+        ):
+            btn.setToolTip(tip)
+        self._update_po_action_state()
+
+    def _set_po_busy(self, busy: bool) -> None:
+        self._po_busy = busy
+        self._update_po_action_state()
+
+    def _update_po_action_state(self) -> None:
+        if not hasattr(self, "po_table"):
+            return
+        is_ro = catalog_is_read_only() or (
+            hasattr(self, "po_read_only_banner") and not self.po_read_only_banner.isHidden()
+        )
+        busy = self._po_busy
+        order = self._selected_purchase_order()
+        status = (getattr(order, "status", "") or "").upper() if order is not None else ""
+
+        self.btn_new_po.setEnabled(not is_ro and not busy)
+        self.btn_refresh_po.setEnabled(not busy)
+        self.btn_po_view.setEnabled(order is not None and not busy)
+        self.btn_po_print_pdf.setEnabled(order is not None and not busy)
+        self.btn_po_edit.setEnabled(status == "DRAFT" and not is_ro and not busy)
+        self.btn_po_mark_ordered.setEnabled(status == "DRAFT" and not is_ro and not busy)
+        self.btn_po_receive.setEnabled(status in ("ORDERED", "PARTIALLY_RECEIVED") and not is_ro and not busy)
+        self.btn_po_cancel.setEnabled(status in ("DRAFT", "ORDERED", "PARTIALLY_RECEIVED") and not is_ro and not busy)
+
+    def _on_po_filters_changed(self, _state: dict) -> None:
+        self.refresh_purchase_orders()
+
+    def refresh_purchase_orders(self) -> None:
+        """Load filtered Purchase Orders off the Qt UI thread (#967)."""
+        if not hasattr(self, "po_filter_bar"):
+            return
+        state = self.po_filter_bar.get_state()
+        self._po_orders_gen += 1
+        gen = self._po_orders_gen
+        worker = PurchaseOrdersLoadWorker(
+            gen,
+            status=state.get("status"),
+            supplier_id=state.get("supplier"),
+            search=state.get("search"),
+        )
+        worker.finished_result.connect(self._on_purchase_orders_loaded)
+        start_background_job(worker)
+
+    def _on_purchase_orders_loaded(self, generation: int, orders: object, error_message: str) -> None:
+        """Apply loaded Purchase Orders to po_table, ignoring stale generations."""
+        if self._is_destroyed or generation != self._po_orders_gen:
+            return
+        if error_message or orders is None:
+            logger.warning("Failed to load purchase orders: %s", error_message)
+            return
+
+        orders_list = list(orders)
+        self.po_model = PurchaseOrdersTableModel(orders_list)
+        self.po_table.setModel(self.po_model)
+        sel_model = self.po_table.selectionModel()
+        if sel_model is not None:
+            sel_model.selectionChanged.connect(self._update_po_action_state)
+        self.empty_po_label.setVisible(not orders_list)
+        if not orders_list:
+            self.empty_po_label.resize(self.po_table.viewport().size())
+        self._update_po_action_state()
+
+    def _show_po_context_menu(self, position) -> None:
+        index = self.po_table.indexAt(position)
+        if not index.isValid():
+            return
+        self.po_table.selectRow(index.row())
+        order = self._selected_purchase_order()
+        if order is None:
+            return
+        is_ro = catalog_is_read_only() or (
+            hasattr(self, "po_read_only_banner") and not self.po_read_only_banner.isHidden()
+        )
+        status = (order.status or "").upper()
+        menu = build_menu(
+            [
+                MenuAction(
+                    label=_t("purchase.po_btn_view"),
+                    icon=Icons.DOCUMENTS,
+                    callback=self.view_selected_purchase_order,
+                ),
+                MenuAction(
+                    label=_t("purchase.po_btn_edit"),
+                    icon=Icons.EDIT,
+                    enabled=status == "DRAFT" and not is_ro,
+                    callback=self.edit_selected_purchase_order,
+                ),
+                MenuAction(
+                    label=_t("purchase.po_btn_mark_ordered"),
+                    icon=Icons.SUCCESS,
+                    enabled=status == "DRAFT" and not is_ro,
+                    callback=self.mark_selected_po_ordered,
+                ),
+                MenuAction(
+                    label=_t("purchase.po_btn_receive"),
+                    icon=Icons.PURCHASE,
+                    enabled=status in ("ORDERED", "PARTIALLY_RECEIVED") and not is_ro,
+                    callback=self.receive_selected_po,
+                ),
+                MenuAction(
+                    label=_t("purchase.po_btn_print_pdf"),
+                    icon=Icons.PRINT,
+                    callback=self.print_selected_po_pdf,
+                ),
+                MenuAction(
+                    label=_t("purchase.po_btn_cancel"),
+                    icon=Icons.CANCEL,
+                    danger=True,
+                    enabled=status in ("DRAFT", "ORDERED", "PARTIALLY_RECEIVED") and not is_ro,
+                    callback=self.cancel_selected_po,
+                ),
+            ],
+            parent=self,
+        )
+        menu.exec(self.po_table.viewport().mapToGlobal(position))
+
+    def _on_po_double_click(self, index) -> None:
+        if index.isValid():
+            self.po_table.selectRow(index.row())
+            self.view_selected_purchase_order()
+
+    def _current_acting_user_id(self, fallback_user_id: int | None = None) -> int | None:
+        user = AuthService.get_current_user() or getattr(self, "user", None)
+        if user is not None:
+            return user.id
+        return fallback_user_id
+
+    def new_purchase_order(self) -> None:
+        """Open the FormDialog-based New PO dialog and persist off UI thread (#967)."""
+        if self._po_busy or catalog_is_read_only():
+            return
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_PO, self)
+        if not approver:
+            return
+
+        dialog = PurchaseOrderDialog(
+            suppliers=self.suppliers,
+            products=self._all_products,
+            parent=self,
+        )
+        if not dialog.exec():
+            return
+        payload = dialog.get_payload()
+        actor_id = self._current_acting_user_id(approver.id)
+        self._set_po_busy(True)
+        worker = PurchaseOrderSaveWorker(
+            order_id=None,
+            supplier_id=payload["supplier_id"],
+            items=payload["items"],
+            notes=payload["notes"],
+            mark_ordered=payload["mark_ordered"],
+            user_id=actor_id,
+            approved_by=approver.id,
+        )
+        worker.finished_result.connect(self._on_po_mutation_finished)
+        start_background_job(worker)
+
+    def edit_selected_purchase_order(self) -> None:
+        """Open Edit PO dialog for the selected DRAFT Purchase Order."""
+        order = self._selected_purchase_order()
+        if order is None or (order.status or "").upper() != "DRAFT" or self._po_busy or catalog_is_read_only():
+            return
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_PO, self)
+        if not approver:
+            return
+
+        dialog = PurchaseOrderDialog(
+            suppliers=self.suppliers,
+            products=self._all_products,
+            order=order,
+            parent=self,
+        )
+        if not dialog.exec():
+            return
+        payload = dialog.get_payload()
+        actor_id = self._current_acting_user_id(approver.id)
+        self._set_po_busy(True)
+        worker = PurchaseOrderSaveWorker(
+            order_id=order.id,
+            supplier_id=payload["supplier_id"],
+            items=payload["items"],
+            notes=payload["notes"],
+            mark_ordered=payload["mark_ordered"],
+            user_id=actor_id,
+            approved_by=approver.id,
+        )
+        worker.finished_result.connect(self._on_po_mutation_finished)
+        start_background_job(worker)
+
+    def mark_selected_po_ordered(self) -> None:
+        """Transition selected DRAFT PO to ORDERED off the UI thread."""
+        order = self._selected_purchase_order()
+        if order is None or (order.status or "").upper() != "DRAFT" or self._po_busy or catalog_is_read_only():
+            return
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_PO, self)
+        if not approver:
+            return
+
+        actor_id = self._current_acting_user_id(approver.id)
+        self._set_po_busy(True)
+        worker = PurchaseOrderStatusWorker(
+            order_id=order.id,
+            action="mark_ordered",
+            user_id=actor_id,
+            approved_by=approver.id,
+        )
+        worker.finished_result.connect(self._on_po_mutation_finished)
+        start_background_job(worker)
+
+    def cancel_selected_po(self) -> None:
+        """Cancel the selected PO with a required audit reason off the UI thread."""
+        order = self._selected_purchase_order()
+        if (
+            order is None
+            or (order.status or "").upper() not in ("DRAFT", "ORDERED", "PARTIALLY_RECEIVED")
+            or self._po_busy
+            or catalog_is_read_only()
+        ):
+            return
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_PO, self)
+        if not approver:
+            return
+
+        dialog = CancelPurchaseOrderDialog(order.document_number, parent=self)
+        if not dialog.exec():
+            return
+        actor_id = self._current_acting_user_id(approver.id)
+        self._set_po_busy(True)
+        worker = PurchaseOrderStatusWorker(
+            order_id=order.id,
+            action="cancel",
+            reason=dialog.get_reason(),
+            user_id=actor_id,
+            approved_by=approver.id,
+        )
+        worker.finished_result.connect(self._on_po_mutation_finished)
+        start_background_job(worker)
+
+    def _on_po_mutation_finished(self, ok: bool, order: object, error_message: str) -> None:
+        if self._is_destroyed:
+            return
+        self._set_po_busy(False)
+        if ok and order is not None:
+            self.refresh_purchase_orders()
+            self.refresh_open_orders()
+            return
+        QMessageBox.critical(
+            self,
+            _t("common.error"),
+            translate_error(error_message or _t("errors.unknown_error")),
+        )
+
+    def view_selected_purchase_order(self) -> None:
+        """Open read-only PurchaseOrderDetailDialog for the selected PO."""
+        order = self._selected_purchase_order()
+        if order is None:
+            return
+        can_receive = not catalog_is_read_only()
+        dialog = PurchaseOrderDetailDialog(
+            order,
+            on_print_pdf=self._export_po_pdf,
+            on_receive=self.receive_purchase_order,
+            can_receive=can_receive,
+            parent=self,
+        )
+        dialog.exec()
+
+    def receive_selected_po(self) -> None:
+        """Open New GRN prefilled with outstanding quantities from the selected PO."""
+        order = self._selected_purchase_order()
+        if order is None or (order.status or "").upper() not in ("ORDERED", "PARTIALLY_RECEIVED"):
+            return
+        self.receive_purchase_order(order)
+
+    def receive_purchase_order(self, order) -> None:
+        """Switch to Goods Received -> New GRN prefilled from ``order``."""
+        if order is None:
+            return
+        self._populate_grn_from_order(order)
+
+    def print_selected_po_pdf(self) -> None:
+        """Prompt for a PDF path and export the selected Purchase Order off the UI thread."""
+        order = self._selected_purchase_order()
+        if order is None:
+            return
+        self._export_po_pdf(order)
+
+    def _export_po_pdf(self, order) -> None:
+        default_name = f"{order.document_number or 'PO'}.pdf"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            _t("purchase.po_save_pdf_title"),
+            default_name,
+            "PDF Files (*.pdf)",
+        )
+        if not path:
+            return
+        self._set_po_busy(True)
+        worker = PurchaseOrderPdfWorker(order.id, path)
+        worker.finished_result.connect(self._on_po_pdf_finished)
+        start_background_job(worker)
+
+    def _on_po_pdf_finished(self, ok: bool, path: str, error_message: str) -> None:
+        if self._is_destroyed:
+            return
+        self._set_po_busy(False)
+        if ok:
+            QMessageBox.information(self, _t("common.success"), _t("purchase.po_pdf_saved_msg", path=path))
+            return
+        QMessageBox.critical(
+            self,
+            _t("common.error"),
+            translate_error(error_message or _t("errors.unknown_error")),
+        )
+
     def prefill_grn_items(self, items: list[dict], purchase_order_id: int | None = None) -> None:
-        """Switch to the New GRN tab and pre-fill it from Reorder's selected items.
-
-        Each item is {product_id, product_name, barcode, current_stock,
-        order_qty} (see ReorderView.create_purchase_order). Looks products
-        up by barcode -- the same lookup used for manual product search --
-        and skips any that no longer resolve (e.g. deactivated since the
-        reorder list was built) rather than failing the whole batch.
-
-        Args:
-            purchase_order_id: the Purchase Order these items were ordered
-                against, if any (#486) -- tracked so commit_grn() can flag
-                received-vs-ordered discrepancies.
-        """
-        self.tabs.setCurrentWidget(self.grn_tab)
+        """Switch to Goods Received -> New GRN form and pre-fill it from Reorder's selected items."""
+        self.show_new_grn_form()
         self.grn_items = []
         self.grn_model.setRowCount(0)
         self.current_purchase_order_id = purchase_order_id
@@ -1440,18 +2096,9 @@ class PurchaseView(QWidget, Activatable):
             supplier_name = order.supplier.company_name if order.supplier else ""
             self.open_po_combo.addItem(f"{order.document_number} — {supplier_name}", order.id)
 
-    def load_selected_purchase_order(self) -> None:
-        """Load the Open Purchase Orders combo's current selection into the GRN grid,
-        pre-filling each line with its outstanding (not yet received) quantity (#486)."""
-        order_id = self.open_po_combo.currentData()
-        if not order_id:
-            return
-
-        order = PurchaseOrderService.get_order(order_id)
-        if not order:
-            return
-
-        self.tabs.setCurrentWidget(self.grn_tab)
+    def _populate_grn_from_order(self, order) -> None:
+        """Switch to Goods Received -> New GRN and populate outstanding PO lines."""
+        self.show_new_grn_form()
         self.grn_items = []
         self.grn_model.setRowCount(0)
         self.current_purchase_order_id = order.id
@@ -1464,20 +2111,34 @@ class PurchaseView(QWidget, Activatable):
             outstanding = item.qty_ordered - item.qty_received
             if outstanding <= 0:
                 continue
+            expected = getattr(item, "expected_cost", None)
+            if expected is not None and Decimal(str(expected)) > Decimal("0"):
+                base_cost = Decimal(str(expected))
+            else:
+                base_cost = item.product.cost if item.product.cost is not None else Decimal("0.00")
             if getattr(self, "_is_unit_conv", False) and _product_has_conversion(item.product):
                 factor = _get_product_purchase_factor(item.product)
                 candidate_p_qty = round_quantity(outstanding / factor)
-                base_cost = item.product.cost if item.product.cost is not None else Decimal("0.00")
                 if candidate_p_qty > Decimal("0") and round_quantity(candidate_p_qty * factor) == outstanding:
                     p_cost = round_money(base_cost * factor)
                     self._add_grn_row(item.product, candidate_p_qty, p_cost, mode="PURCHASE")
                 else:
                     self._add_grn_row(item.product, outstanding, base_cost, mode="BASE")
             else:
-                base_cost = item.product.cost if item.product.cost is not None else Decimal("0.00")
                 self._add_grn_row(item.product, outstanding, base_cost, mode="BASE")
 
         self.update_total()
+
+    def load_selected_purchase_order(self) -> None:
+        """Load the Open Purchase Orders combo's current selection into the GRN grid (#486)."""
+        order_id = self.open_po_combo.currentData()
+        if not order_id:
+            return
+
+        order = PurchaseOrderService.get_order(order_id)
+        if not order:
+            return
+        self._populate_grn_from_order(order)
 
     def set_user(self, user):
         """Store the logged-in user for use when committing a GRN."""
@@ -1792,6 +2453,8 @@ class PurchaseView(QWidget, Activatable):
             self.current_purchase_order_id = None
             self.update_total()
             self.refresh_open_orders()
+            self.refresh_purchase_orders()
+            self.refresh_history()
             return
 
         QMessageBox.critical(
@@ -2652,14 +3315,16 @@ class PurchaseView(QWidget, Activatable):
     def on_activated(self) -> None:
         """Reload the visible tab when Purchasing is shown or the user switches tabs."""
         self._update_supplier_read_only_state()
+        self._update_po_read_only_state()
         self._check_unit_conversion_mode()
         index = self.tabs.currentIndex()
-        if index == 0:
+        if index == self.TAB_SUPPLIERS:
             self.refresh_suppliers()
-        elif index == 1:
+        elif index == self.TAB_PURCHASE_ORDERS:
+            self.refresh_purchase_orders()
+        elif index == self.TAB_GOODS_RECEIVED:
+            self.refresh_history()
             self.refresh_open_orders()
             self.load_products_for_completer()
-        elif index == 2:
-            self.refresh_history()
-        elif index == 3:
+        elif index == self.TAB_PAYABLES:
             self.load_payable_suppliers()

@@ -10,7 +10,7 @@ or none) each screen already uses for its own content (#316).
 
 from collections.abc import Sequence
 
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.ui.resources.icons import Icons
@@ -61,11 +61,11 @@ class PageHeader(QWidget):
         self._subtitle_label = QLabel()
         self._subtitle_label.setObjectName("PageHeaderSubtitle")
         self._subtitle_label.setWordWrap(True)
+        self._subtitle_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self._subtitle_label.setVisible(False)
         text_col.addWidget(self._subtitle_label)
 
-        layout.addLayout(text_col)
-        layout.addStretch(1)
+        layout.addLayout(text_col, 1)
 
         self._actions_layout = QHBoxLayout()
         self._actions_layout.setContentsMargins(0, 0, 0, 0)

@@ -124,6 +124,7 @@ class FilterBar(QFrame):
         lbl.setObjectName("SharedFilterLabel")
         combo = QComboBox(self)
         combo.setObjectName(f"SharedFilterChoice_{key}")
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         entry = _ChoiceEntry(
             key=key,
             label_key=label_key,
@@ -202,6 +203,8 @@ class FilterBar(QFrame):
             idx = entry.combo.findData(current_data)
             if idx >= 0:
                 entry.combo.setCurrentIndex(idx)
+        entry.combo.adjustSize()
+        entry.combo.updateGeometry()
 
     def _on_search_text_changed(self, _text: str) -> None:
         if self._is_resetting:

@@ -22,10 +22,11 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | 10B | written |
 | 10C | written |
 | U | done |
+| U2 | written |
 
 ## Current position
 
-- Phase: U · Batch: Exit Gate Complete · `main`: `2125eb6a` · Last session: 2026-12-18
+- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.1 (`#1078`, `#1079`, `#1080`) in-progress · `main`: `87523c4a` · Last session: 2026-12-19
 
 ## Issues
 
@@ -279,6 +280,22 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #973 | Dashboard date filter auto-reload via `_PeriodicWorker` | Gemini | B15 (UM-7) | **done** | #1075 | merged `148c50acb139ca47657b9f9ef700ad9583fdc4d2` (`CI` `50334562686` & `Documentation` `50334562530` green); verified `CLOSED`; `DateRangePicker(max_date=today)`, debounced generation-guarded `_PeriodicWorker`, `dashboard_periodic_date_*` persistence, stacked wrapped panel titles & theme-aware bar labels |
 | #975 | Reports hardening (supersedes `#950`; no rebuild) | Gemini | B16 (UM-9) | **done** | #1076 | merged `2125eb6a1b5c5e7a6792bf63739a7a2bff79ef30` (`CI` `50345117972` & `Documentation` `50345117952` green); verified `CLOSED`; `_WrappingNavButton` (`U0-REPORTS-001`), `#950` FlowLayout/compact filter & export layout (all 10 strict xfails removed), KPI `FlowLayout` at 1024px, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` pinned totals row & worker generation guard |
 
+### Phase U2 — [spec](phases/phase-U2-post-u-stabilization-polish.md)
+
+> Post-Phase-U stabilization, schema drift reconciliation, main-thread responsiveness, and UI/UX polish across 12 owner-reported findings (`2026-12-19`, Decisions `D55`–`D58`, under Epic `#1040`).
+
+| # | User # | Title | Sev | Batch | Status | PR | Notes |
+|---|---|---|---|---|---|---|---|
+| #1078 | #6, #10 | Reconcile `inventory_logs.synced` schema drift, stop eager hidden `StockAdjustmentsTab` load, and translate worker SQL errors | critical | U2.1 | in-progress | | Alembic `e6f7a8b9c0d1` + `StockAdjustmentsTab(load_on_init=False)` + `translate_error` |
+| #1079 | #1 | Remove `ModalDimmer` backdrop scrim that stays stuck after C++-owned modal dialogs close | high | U2.1 | todo | | D55: remove `ModalDimmer` scrim; keep table/tree alternating-row enforcement |
+| #1080 | #11 | Eliminate 1.85 s main-thread stall (`IMKClient Stall detected`) via lazy `SettingsView` tool pages, signal-blocked `DocumentPage.load`, and cached collapsed logos | medium | U2.1 | todo | | `SettingsView` lazy tool pages + `DocumentPage` signal block + downscaled `01.png`/`02.png` cache |
+| #1081 | #8 | Fix `FeaturesPage` dark label background, reconcile built-in/existing feature flags on upgrade/seed, and close `SideMenu` / `Cheque` gating gaps | high | U2.2 | todo | | D56: `QLabel#FeatureName` transparent bg + evidence/D36 backfill + `SideMenu.btn_receive_payment` & `Payments` badge |
+| #1083 | #7, #9 | Add bordered `#SettingsPaneFrame` to `PaymentMethodsView` and remove dark background on `QLabel#SidebarLogo` | low | U2.2 | todo | | `PaymentMethodsView` `SURFACE_1` border frame + `QLabel#SidebarLogo` transparent bg |
+| #1082 | #3, #5 | Remove duplicate `SideMenu` Help tile, unify primary green button white text/icon contrast, fix `AboutDialog` blue icons, and add button icon-to-text spacing | medium | U2.3 | todo | | D57: drop `side_menu.btn_help`; emerald `PRIMARY_BTN` + `#FFFFFF` text/icons; `Icons.button_icon` gap helper |
+| #1084 | #2 | Replace `DatabaseSetupDialog` i18n emojis (`📊`, `🎪`) with vector `qtawesome` icons and fix `#BtnSave` button hierarchy | medium | U2.3 | todo | | Remove `db_setup.empty_icon`/`demo_icon` emojis from EN/SI/TA; primary vs secondary buttons |
+| #1085 | #4 | Overhaul `CategoryManagerDialog` and `UnitManagerDialog` UX, QSS alternating rows, quiet saves, status pills, and till read-only guards | medium | U2.4 | todo | | 2-pane master-detail, inline errors, no success `QMessageBox`, `StatusPillDelegate`, `ReadOnlyBanner` |
+| #1086 | #12 | Roll out shared `PageHeader` (icon + title + description) across standard `ManagementView` screens and subtabs | medium | U2.5 | todo | | D58: Suppliers, GRN list, Inventory, Customers + `DetailHeader`, Documents, Users, Promotions, Stock Control, Warranty |
+
 ### Tracking epics
 
 | # | Title | Closes when |
@@ -297,6 +314,10 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | Q2 | #812 | Partial-refund VAT proportional to value now, switching to line-level once #797 stores the per-line taxable flag? (Recommended: yes) | 2026-10-28 (plan) | 2026-11-05 → D24 (resolved in Phase 6.1 by #797) |
 | Q3 | #817 | D8 says GPLv3 (publish source) but product notes say free + closed code. Choose GPLv3 / PyQt6 commercial licence / PySide6 migration (lawyer review) | 2026-10-28 (plan) | 2026-11-12 → D27 |
 | Q4 | #831 | VAT-exempt items: SSCL on full MRP unless the category is also SSCL-exempt? (Recommended: yes, independent flags; accountant to confirm) | 2026-10-28 (plan) | 2026-11-08 → D25 |
+| Q5 | #1079 (#1) | Fix and harden `ModalDimmer` (`sip.unwrapinstance` C++ pointer keys + live visible-modal pruning) or remove the modal backdrop scrim completely? | 2026-12-19 | 2026-12-19 → D55 (Option B: remove scrim) |
+| Q6 | #1081 (#8) | Reconcile unconfigured `feature_flags` on upgraded DBs from existing shop data + D36 `power_cut_autosave`, gate `SideMenu` "Receive Payment" on `Features.CREDIT_BOOK`, and show a "Disabled in Features" badge on Cheque/Credit in `Settings → Payments`? | 2026-12-19 | 2026-12-19 → D56 (Option A) |
+| Q7 | #1082 (#3, #5) | Use an emerald green button fill (`#16A34A` / `#198754`) for primary green buttons in Dark theme so white `#FFFFFF` text and white icons achieve `>= 4.5:1` contrast (keeping neon `#39FF14` for money/totals text on dark surfaces)? | 2026-12-19 | 2026-12-19 → D57 (Option A) |
+| Q8 | #1086 (#12) | Roll out `PageHeader` (icon + title + 1-line description) to all standard list/tabbed Management screens (+ `DetailHeader` on Customer Ledger) while keeping compact full-height splitters on Reports/Price Lists and Dashboard's overview bar? | 2026-12-19 | 2026-12-19 → D58 (Option A) |
 
 ## Discovered during remediation (§0.9)
 
@@ -371,4 +392,5 @@ Phase U Stage 1–3 prerequisites are landed on `main` @ `497bceb6caa1e20806bd82
 - Stage 4 Batch 15 (`#973` Dashboard `DateRangePicker` auto-reload via `_PeriodicWorker` + stacked wrapped panel titles + Light bar-label contrast): PR [`#1075`](https://github.com/HMAHD/CB-POS/pull/1075) merged via regular merge commit `148c50acb139ca47657b9f9ef700ad9583fdc4d2`; post-merge `main` `CI` [`50334562686`](https://github.com/HMAHD/CB-POS/actions/runs/50334562686) and `Documentation` [`50334562530`](https://github.com/HMAHD/CB-POS/actions/runs/50334562530) `success`; `#973` verified `CLOSED`.
 - Stage 4 Batch 16 (`#975` / `#950` Reports hardening: `_WrappingNavButton` Tamil wrapping + literal `&`, `#950` FlowLayout & KPI 1024px wrap + removal of all 10 strict xfails, `Decimal` guardrail `ALLOWED_LEGACY_FILES = set()`, localized filters/months/quarters, aligned `#ReportTotalsView` & generation guard): PR [`#1076`](https://github.com/HMAHD/CB-POS/pull/1076) merged via regular merge commit `2125eb6a1b5c5e7a6792bf63739a7a2bff79ef30`; post-merge `main` `CI` [`50345117972`](https://github.com/HMAHD/CB-POS/actions/runs/50345117972) and `Documentation` [`50345117952`](https://github.com/HMAHD/CB-POS/actions/runs/50345117952) `success`; `#975` and `#950` verified `CLOSED`.
 - **Phase U Exit Gate verified (`2125eb6a`):** all approved Stage 3/4 issues (`#963`–`#975`, `#1050`–`#1059`, `#1041`, `#950`, `#956`) verified `CLOSED`; `0 xfail` markers remaining across `tests/`; guardrails, `validate_translations.py --strict`, and Sphinx docs green. Remaining human-only verification before public release: `#1043` physical printer/cash drawer, `#911`, `#731`, `#878`, `#877`, `#819`, `#824` Windows hardware printing, `#814`/`#817` statutory & legal review, Windows/DPI scaling, live PostgreSQL/LAN runtime, and native Sinhala/Tamil merchant review.
+- **Phase U2 diagnosed & planned (`2026-12-19`):** Root causes verified across all 12 post-Phase-U owner findings (`PU2-01`–`PU2-09`) and recorded in [`docs/remediation/phases/phase-U2-post-u-stabilization-polish.md`](phases/phase-U2-post-u-stabilization-polish.md). Ready to create GitHub issues under Epic `#1040`, record decisions `D55`–`D58` for `Q5`–`Q8`, and start Batch `U2.1` (`fix/pu2-b1-schema-dimmer-perf`) from fresh `origin/main` once `docs/phase-u-exit-gate` lands and owner confirms `Q5`–`Q8`.
 

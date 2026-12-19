@@ -210,3 +210,22 @@ Approve Option A: dispose the four remaining Phase 10B issues so Phase U can pro
 3. **#936 Size/colour variants and exchange:** defer until after Phase U and validation with real clothing shops. Preserve it in `#943` and close `#936` as parked for the current release scope.
 4. **#941 Deposits and empties:** park in `#943` and close `#941`. Do not build it without evidence from real shops.
 
+## 2026-12-19 — Phase U2 Post-Phase-U Stabilization & UI/UX Polish
+
+**D55 — 2026-12-19 — #1079 — Remove `ModalDimmer` backdrop scrim overlay (Option B).**
+Remove the `ModalDimmer` backdrop scrim overlay completely rather than maintaining cross-platform event-filter window dimming (eliminating the stuck-scrim failure mode caused by transient PyQt6 SIP wrapper churn on C++-owned dialogs such as `QMessageBox.information/warning/question`, `QFileDialog`, and `QColorDialog`). Retain lightweight automatic alternating-row-color enforcement (`_enable_alternating_colors`) on dialog `QTableWidget`, `QTableView`, `QTreeWidget`, and `QTreeView` instances.
+
+**D56 — 2026-12-19 — #1081 — Evidence-based `feature_flags` backfill on upgrade and consistent Credit/Cheque UI gating (Option A).**
+1. Style `QLabel#FeatureName` in `dark.qss` and `light.qss` with `background-color: transparent;` (removing Python-side `QFont` point-size mutation).
+2. Reconcile unconfigured `feature_flags` rows on existing/upgraded databases via an idempotent forward Alembic migration without overwriting any row that already exists in `feature_flags`: enable `power_cut_autosave` when the shop database already contains users/setup data (fulfilling D36(4)), and enable `warranty`, `credit_book`, `cheques`, `batches`, `expiry_dates`, `price_board`, and `unit_conversion` when matching active records/usage already exist in the database.
+3. Gate `SideMenu.btn_receive_payment` ("Receive Payment") on `feature_visible(Features.CREDIT_BOOK)`.
+4. Show a clear translated badge/hint on `Cheque` and `Credit` cards in `Settings → Payments` (`PaymentMethodsView`) when their corresponding feature toggle is OFF in `Settings → Features`.
+
+**D57 — 2026-12-19 — #1082 — Emerald green primary button tokens with white text/icons, `SideMenu` Help removal, and button icon spacing (Option A, amending D20 for primary button fill).**
+1. Remove the duplicate `Help & About` tile (`btn_help`) from the POS `SideMenu` (superseded by `#1056` top-header `Help & About` buttons and `Shift+F1`).
+2. Add dedicated primary-green button tokens (`PRIMARY_BTN` / `PRIMARY_BTN_HOVER` using legible emerald green `#198754` / `#16A34A` and `ON_PRIMARY = "#FFFFFF"` with `>= 4.5:1` contrast) in both Dark and Light themes so all green primary action buttons render crisp white `#FFFFFF` text and matching white `#FFFFFF` icons, while retaining neon `#39FF14` (`SUCCESS`) for positive money, totals, and status figures on dark surfaces.
+3. Provide a shared `Icons.button_icon(...)` right-padded pixmap helper so QSS-styled `QPushButton` controls (`AboutDialog`, `UserView`, `Pay`, etc.) maintain consistent horizontal spacing between icon and label text.
+
+**D58 — 2026-12-19 — #1086 — Roll out `PageHeader` (and `DetailHeader`) across standard `ManagementView` screens and tabs (Option A).**
+Add `PageHeader` (icon + bold title + 1-line description, plus right-aligned primary actions where applicable) across all standard list and tabbed `ManagementView` destinations (`Purchasing → Suppliers`, `Purchasing → Goods Received`, `Inventory`, `Customers` list + `DetailHeader` on Customer Ledger, `Documents`, `Users → Users` & `Activity Log`, `Promotions`, `Stock Control → Reorder / Stock Count / Adjustments`, and `Warranty` tabs), while preserving compact full-height splitters on `Reports` and `Price Lists` and preserving `Dashboard`'s overview bar so 1366×768 vertical table density is maintained.
+

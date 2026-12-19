@@ -54,4 +54,8 @@ def translate_error(error_msg: str | Exception) -> str:
             translated = _t(key)
             if translated != key:  # Translation exists
                 return translated
+    if "[SQL:" in msg_str or "sqlite3." in msg_str or "psycopg" in msg_str:
+        fallback = _t("common.unknown_error")
+        if fallback != "common.unknown_error":
+            return fallback
     return msg_str

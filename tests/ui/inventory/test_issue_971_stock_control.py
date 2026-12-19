@@ -466,3 +466,54 @@ def test_issue_971_open_product_routes_to_inventory_tab(db_session, monkeypatch)
         assert opened_products == [prod.id]
     finally:
         mgmt.deleteLater()
+
+
+def test_issue_1078_stock_control_defers_adjustments_load_and_sanitizes_sql_errors(db_session, monkeypatch):
+    """StockControlView must not query inventory_logs until Adjustments tab activates, and workers must never leak raw SQL (#1078)."""
+    from sqlalchemy.exc import OperationalError
+
+    from cbpos.ui.views.stock_control_view import StockAdjustmentsTab
+    from cbpos.ui.workers import StockAdjustmentsLoadWorker
+
+    calls: list[str] = []
+    orig_load = StockAdjustmentsTab.load_adjustments
+
+    def _spy_load(self):
+        calls.append("load_adjustments")
+        return orig_load(self)
+
+    monkeypatch.setattr(StockAdjustmentsTab, "load_adjustments", _spy_load)
+
+    sc = StockControlView()
+    try:
+        # On initial StockControlView open (Tab 0 = Reorder), hidden Adjustments tab must not fire DB load
+        assert sc.tabs.currentIndex() == 0
+        assert calls == []
+
+        # Switching to Tab 2 (Adjustments) triggers on_activated -> load_adjustments
+        sc.tabs.setCurrentIndex(2)
+        assert calls == ["load_adjustments"]
+    finally:
+        sc.deleteLater()
+
+    # Simulate SQLite OperationalError inside StockAdjustmentsLoadWorker
+    def _boom(*_args, **_kwargs):
+        raise OperationalError(
+            "SELECT inventory_logs.id, inventory_logs.synced FROM inventory_logs",
+            {},
+            Exception("no such column: inventory_logs.synced"),
+        )
+
+    monkeypatch.setattr("cbpos.core.services.inventory_service.InventoryService.list_adjustments", _boom)
+
+    emitted: list[tuple[int, object, str]] = []
+    worker = StockAdjustmentsLoadWorker(1)
+    worker.finished_result.connect(lambda gen, rows, err: emitted.append((gen, rows, err)))
+    worker.run()
+
+    assert len(emitted) == 1
+    _gen, rows, err_msg = emitted[0]
+    assert rows is None
+    assert err_msg
+    assert "SELECT " not in err_msg
+    assert "inventory_logs.synced" not in err_msg

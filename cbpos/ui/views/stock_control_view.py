@@ -28,6 +28,7 @@ from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.destroy_hooks import call_on_destroyed
+from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_datetime, format_quantity, format_signed
 from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
@@ -179,7 +180,12 @@ class StockAdjustmentsTab(QWidget, Activatable):
 
     adjustment_recorded = pyqtSignal()
 
-    def __init__(self, inventory_service: InventoryService | None = None) -> None:
+    def __init__(
+        self,
+        inventory_service: InventoryService | None = None,
+        *,
+        load_on_init: bool = True,
+    ) -> None:
         super().__init__()
         self.user = None
         self.inventory_service = inventory_service or InventoryService()
@@ -209,7 +215,8 @@ class StockAdjustmentsTab(QWidget, Activatable):
         ThemeService.register_theme_callback(_on_theme_changed, owner=self)
         call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         call_on_destroyed(self, _mark_tab_destroyed, self_ref)
-        self.load_adjustments()
+        if load_on_init:
+            self.load_adjustments()
 
     def _update_theme_icons(self) -> None:
         """Refresh button icons with current theme tokens."""
@@ -365,7 +372,8 @@ class StockAdjustmentsTab(QWidget, Activatable):
         if self._is_destroyed or generation != self._load_gen:
             return
         if error_message or rows is None:
-            QMessageBox.warning(self, _t("common.error"), error_message or _t("errors.unknown_error"))
+            msg = translate_error(error_message) if error_message else _t("common.unknown_error")
+            QMessageBox.warning(self, _t("common.error"), msg)
             return
         self._rows = list(rows)
         self._populate_table(self._rows)
@@ -445,7 +453,8 @@ class StockAdjustmentsTab(QWidget, Activatable):
         self._update_action_states()
 
         if error_message or products is None:
-            QMessageBox.warning(self, _t("common.error"), error_message or _t("errors.unknown_error"))
+            msg = translate_error(error_message) if error_message else _t("common.unknown_error")
+            QMessageBox.warning(self, _t("common.error"), msg)
             return
 
         product_list = list(products)
@@ -505,7 +514,7 @@ class StockControlView(QWidget, Activatable):
         self.stock_take_view = StockTakeView()
         self.tabs.addTab(self.stock_take_view, "")
 
-        self.adjustments_view = StockAdjustmentsTab()
+        self.adjustments_view = StockAdjustmentsTab(load_on_init=False)
         self.tabs.addTab(self.adjustments_view, "")
 
         self.tabs.currentChanged.connect(self._on_tab_changed)

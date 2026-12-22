@@ -17,6 +17,8 @@ class DocumentPage(SettingsPage):
 
     def init_ui(self):
         """Build the document numbering tab (terminal ID, reset period, number formats)."""
+        # Previews hit the DB; stay silent until load() supplies real values (#1080).
+        self._loaded = False
         _, self.tabs = self._create_page_layout("", "")
 
         self._tab_docs, self._form_docs = self._build_form_tab()
@@ -85,6 +87,7 @@ class DocumentPage(SettingsPage):
 
         # Re-populate reset period combo preserving selection
         current_data = self.combo_reset_period.currentData()
+        blocked = self.combo_reset_period.blockSignals(True)
         self.combo_reset_period.clear()
         self.combo_reset_period.addItem(_t("settings.documents.reset_yearly"), "YEARLY")
         self.combo_reset_period.addItem(_t("settings.documents.reset_monthly"), "MONTHLY")
@@ -93,6 +96,7 @@ class DocumentPage(SettingsPage):
             idx = self.combo_reset_period.findData(current_data)
             if idx >= 0:
                 self.combo_reset_period.setCurrentIndex(idx)
+        self.combo_reset_period.blockSignals(blocked)
 
         self._lbl_sale_fmt.setText(_t("settings.documents.sale_format"))
         self.input_fmt_sale.setPlaceholderText(_t("settings.documents.sale_format_placeholder"))
@@ -101,7 +105,8 @@ class DocumentPage(SettingsPage):
         self._lbl_return_fmt.setText(_t("settings.documents.return_format"))
         self.input_fmt_return.setPlaceholderText(_t("settings.documents.return_format_placeholder"))
         self._lbl_fmt_legend.setText(_t("settings.documents.fmt_legend"))
-        self._update_previews()
+        if self._loaded:
+            self._update_previews()
         self.equalize_form_labels()
 
     def _add_preview_row(self) -> QLabel:
@@ -118,6 +123,8 @@ class DocumentPage(SettingsPage):
         Returns:
             The number of invalid formats.
         """
+        if not self._loaded:
+            return 0
         terminal_id = self.input_terminal_id.text().strip() or "TERM-01"
         reset_period = self.combo_reset_period.currentData() or "YEARLY"
         invalid = 0
@@ -155,14 +162,23 @@ class DocumentPage(SettingsPage):
 
     def load(self, settings: dict):
         """Populate terminal ID, reset period and document number formats from the settings dict."""
-        self.input_terminal_id.setText(settings.get("terminal_id", "TERM-01"))
-        period = settings.get("doc_reset_period", "YEARLY")
-        idx = self.combo_reset_period.findData(period)
-        if idx >= 0:
-            self.combo_reset_period.setCurrentIndex(idx)
-        self.input_fmt_sale.setText(settings.get("doc_format_sale", "INV-{Y}-{seq:05d}"))
-        self.input_fmt_purchase.setText(settings.get("doc_format_purchase", "GRN-{Y}-{seq:05d}"))
-        self.input_fmt_return.setText(settings.get("doc_format_return", "CN-{Y}-{seq:05d}"))
+        # Block signals so the five inputs trigger one preview refresh, not six (#1080).
+        widgets = [self.input_terminal_id, self.combo_reset_period, *(f for f, *_ in self._fmt_fields)]
+        previous = [w.blockSignals(True) for w in widgets]
+        try:
+            self.input_terminal_id.setText(settings.get("terminal_id", "TERM-01"))
+            period = settings.get("doc_reset_period", "YEARLY")
+            idx = self.combo_reset_period.findData(period)
+            if idx >= 0:
+                self.combo_reset_period.setCurrentIndex(idx)
+            self.input_fmt_sale.setText(settings.get("doc_format_sale", "INV-{Y}-{seq:05d}"))
+            self.input_fmt_purchase.setText(settings.get("doc_format_purchase", "GRN-{Y}-{seq:05d}"))
+            self.input_fmt_return.setText(settings.get("doc_format_return", "CN-{Y}-{seq:05d}"))
+        finally:
+            for w, was_blocked in zip(widgets, previous, strict=True):
+                w.blockSignals(was_blocked)
+        self._loaded = True
+        self._update_previews()
 
     def save(self) -> dict:
         """Return terminal ID, reset period and document number formats as a settings dict."""

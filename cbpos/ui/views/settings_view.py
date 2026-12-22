@@ -74,6 +74,7 @@ class SettingsView(QWidget):
         self._saved_snapshot: dict = {}
         self._page_snapshots: list[dict | None] = []
         self._dirty_pages: list[int] = []
+        self._current_user = None
         self.init_ui()
         self.load_settings()
         self._watch_page_edits()
@@ -157,24 +158,17 @@ class SettingsView(QWidget):
         # Money spin boxes follow the currency symbol as it is typed (#555).
         self.pages[0].input_currency.textChanged.connect(self.pages[1].set_currency_symbol)
 
-        # Operational views (self-contained, no load/save)
-        from cbpos.ui.views.admin_tools_view import AdminToolsView
-        from cbpos.ui.views.data_safety_view import DataSafetyView
-        from cbpos.ui.views.payment_methods_view import PaymentMethodsView
-
+        # Operational views (self-contained, no load/save) are built on first
+        # visit, not on Settings open: they cost ~300 ms of UI-thread time (#1080).
         # Each sits in a scroll area: Admin Tools alone needs ~770px, which
         # pushed Settings past a 1366x768 screen and clipped POS/Logout (#591).
-        self.payment_methods_view = PaymentMethodsView()
-        self.stack.addWidget(self._scrollable(self.payment_methods_view))
-
-        self.data_safety_view = DataSafetyView()
-        self.stack.addWidget(self._scrollable(self.data_safety_view))
-
-        self.admin_tools_view = AdminToolsView()
-        self.stack.addWidget(self._scrollable(self.admin_tools_view))
-
-        self.features_page = FeaturesPage()
-        self.stack.addWidget(self._scrollable(self.features_page))
+        self._tool_scrolls: dict[int, QScrollArea] = {}
+        self._tool_views: dict[int, QWidget] = {}
+        for index in self._TOOL_FACTORIES:
+            scroll = self._scrollable(QWidget())
+            self._tool_scrolls[index] = scroll
+            self.stack.addWidget(scroll)
+        self.stack.currentChanged.connect(self._ensure_tool)
 
         self._page_title_keys = {
             0: "settings.sidebar_shop_info",
@@ -275,6 +269,69 @@ class SettingsView(QWidget):
         self.stack.currentChanged.connect(self._update_header_title)
 
     @staticmethod
+    def _make_payment_methods() -> QWidget:
+        from cbpos.ui.views.payment_methods_view import PaymentMethodsView
+
+        return PaymentMethodsView()
+
+    @staticmethod
+    def _make_data_safety() -> QWidget:
+        from cbpos.ui.views.data_safety_view import DataSafetyView
+
+        return DataSafetyView()
+
+    @staticmethod
+    def _make_admin_tools() -> QWidget:
+        from cbpos.ui.views.admin_tools_view import AdminToolsView
+
+        return AdminToolsView()
+
+    @staticmethod
+    def _make_features() -> QWidget:
+        return FeaturesPage()
+
+    _TOOL_FACTORIES = {
+        7: "_make_payment_methods",
+        8: "_make_data_safety",
+        9: "_make_admin_tools",
+        10: "_make_features",
+    }
+
+    def _ensure_tool(self, index: int) -> QWidget | None:
+        """Build the operational view for stack *index* on first use and mount it."""
+        factory_name = self._TOOL_FACTORIES.get(index)
+        if factory_name is None:
+            return None
+        view = self._tool_views.get(index)
+        if view is None:
+            view = getattr(self, factory_name)()
+            self._tool_views[index] = view
+            self._tool_scrolls[index].setWidget(view)
+            if index == 10 and self._current_user is not None:
+                view.set_user(self._current_user)
+        return view
+
+    @property
+    def payment_methods_view(self):
+        """Payments view, built lazily."""
+        return self._ensure_tool(7)
+
+    @property
+    def data_safety_view(self):
+        """Data Safety view, built lazily."""
+        return self._ensure_tool(8)
+
+    @property
+    def admin_tools_view(self):
+        """Admin Tools view, built lazily."""
+        return self._ensure_tool(9)
+
+    @property
+    def features_page(self):
+        """Features page, built lazily."""
+        return self._ensure_tool(10)
+
+    @staticmethod
     def _scrollable(page: QWidget) -> QScrollArea:
         """Wrap a tool page so a short screen scrolls it instead of growing Settings."""
         scroll = QScrollArea()
@@ -361,6 +418,7 @@ class SettingsView(QWidget):
         Edits on other pages are kept (their sidebar items show the unsaved
         marker), so several pages can be edited and saved together.
         """
+        self._ensure_tool(index)
         self.stack.setCurrentIndex(index)
         self.sidebar.highlight(index)
         self._update_header_title()
@@ -472,8 +530,10 @@ class SettingsView(QWidget):
         for page, button in self._page_buttons.items():
             button.setVisible(page in visible)
 
-        if hasattr(self, "features_page") and hasattr(self.features_page, "set_user"):
-            self.features_page.set_user(user)
+        self._current_user = user
+        features = self._tool_views.get(10)
+        if features is not None:
+            features.set_user(user)
 
         for i, button in enumerate(self.sidebar.nav_buttons):
             if not button.isHidden():

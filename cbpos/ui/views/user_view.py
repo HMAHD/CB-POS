@@ -34,6 +34,7 @@ from cbpos.ui.dialogs.user_dialog import UserDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, SUCCESS, WARNING, is_light_theme, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -82,6 +83,8 @@ class UserView(QWidget, Activatable):
         self.init_log_tab()
         self.tabs.addTab(self.log_tab, "")
 
+        self._page_header = self.users_header
+
         # Load data
         self.load_users()
         self.load_logs()
@@ -92,6 +95,9 @@ class UserView(QWidget, Activatable):
     def init_user_tab(self):
         """Build the user tab's toolbar (add/permissions/roles) and the user table."""
         layout = QVBoxLayout(self.user_tab)
+
+        self.users_header = PageHeader(Icons.USERS)
+        layout.addWidget(self.users_header)
 
         self.read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.read_only_banner)
@@ -111,7 +117,7 @@ class UserView(QWidget, Activatable):
 
         self._refresh_icons()
 
-        toolbar.addWidget(self.btn_add)
+        self.users_header.add_action(self.btn_add)
         toolbar.addWidget(self.btn_perms)
         toolbar.addWidget(self.btn_roles)
         toolbar.addStretch()
@@ -155,6 +161,9 @@ class UserView(QWidget, Activatable):
     def init_log_tab(self):
         """Build the activity log tab's filter bar (event type, date range) and log table."""
         layout = QVBoxLayout(self.log_tab)
+
+        self.activity_header = PageHeader(Icons.HISTORY)
+        layout.addWidget(self.activity_header)
 
         # Filter Bar
         filter_frame = QFrame()
@@ -244,6 +253,10 @@ class UserView(QWidget, Activatable):
 
     def retranslate_ui(self):
         """Update all widget text, table headers, and event-type filter options from the translation system."""
+        self.users_header.set_title(_t("user.tab_users"))
+        self.users_header.set_subtitle(_t("user.subtitle"))
+        self.activity_header.set_title(_t("user.tab_activity_log"))
+        self.activity_header.set_subtitle(_t("user.activity_log_subtitle"))
         self.read_only_banner.retranslate_ui()
         self._update_read_only_state()
         self.tabs.setTabText(0, _t("user.tab_users"))

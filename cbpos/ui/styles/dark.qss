@@ -3373,16 +3373,6 @@ QPushButton#BtnMigrate:disabled {
    CREDIT BOOK VIEW - Transparent Labels
    ================================================================ */
 
-/* Credit Header Card - All labels transparent */
-QFrame#CreditHeaderCard QLabel {
-    background-color: transparent;
-}
-
-/* Credit Book - Filter bar labels */
-QWidget#CreditBookView QLabel {
-    background-color: transparent;
-}
-
 /* ===================================================================
    DOCUMENT BROWSER VIEW - Transparent Labels
    ================================================================ */
@@ -4341,19 +4331,6 @@ QLabel#CreditViewBadge {
     letter-spacing: 0.6px;
 }
 
-/* Customer Header / Hero Card */
-QFrame#CreditHeaderCard {
-    background-color: {{SURFACE_1}};
-    border: 1px solid {{SURFACE_3}};
-    border-radius: 10px;
-}
-
-QFrame#CreditHeaderCard QWidget#MetaContainer,
-QFrame#CreditHeaderCard QLabel {
-    background-color: transparent;
-    border: none;
-}
-
 QLabel#CreditAvatarIcon {
     background-color: rgba(0, 188, 235, 0.12);
     border: 1px solid rgba(0, 188, 235, 0.28);
@@ -4589,6 +4566,12 @@ QFrame#DetailHeader {
     background-color: {{SURFACE_1}};
     border: 1px solid {{BORDER}};
     border-radius: 8px;
+}
+
+QFrame#DetailHeader QWidget#MetaContainer,
+QFrame#DetailHeader QLabel {
+    background-color: transparent;
+    border: none;
 }
 
 QPushButton#DetailHeaderBackBtn {

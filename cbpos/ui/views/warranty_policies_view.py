@@ -31,6 +31,7 @@ from cbpos.ui.components.activation import Activatable
 from cbpos.ui.dialogs.warranty_policy_dialog import WarrantyPolicyDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.table_helpers import (
     attach_table_empty_state,
@@ -45,7 +46,7 @@ POLICY_ID_ROLE = Qt.ItemDataRole.UserRole
 class WarrantyPoliciesView(QWidget, Activatable):
     """View displaying and managing warranty policies."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, load_on_init: bool = True):
         super().__init__(parent)
         self._policies: list[WarrantyPolicy] = []
         self.init_ui()
@@ -60,13 +61,18 @@ class WarrantyPoliciesView(QWidget, Activatable):
 
         ThemeService.register_theme_callback(_on_theme_changed, owner=self)
         call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
-        self.load_data()
+        if load_on_init:
+            self.load_data()
 
     def init_ui(self) -> None:
         """Initialize table layout, search filter, and action toolbar."""
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
         main_layout.setSpacing(12)
+
+        self._page_header = PageHeader(Icons.WARRANTY)
+        self.lbl_title = self._page_header._title_label
+        main_layout.addWidget(self._page_header)
 
         # Till banner if read-only
         if catalog_is_read_only():
@@ -76,17 +82,13 @@ class WarrantyPoliciesView(QWidget, Activatable):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
 
-        self.lbl_title = QLabel()
-        self.lbl_title.setProperty("class", "heading-2")
-        toolbar.addWidget(self.lbl_title)
-
-        toolbar.addStretch()
-
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(_t("common.search"))
         self.search_input.setFixedWidth(240)
         self.search_input.textChanged.connect(self._filter_table)
         toolbar.addWidget(self.search_input)
+
+        toolbar.addStretch()
 
         self.btn_lookup = QPushButton()
         self.btn_lookup.setProperty("class", "secondary")
@@ -101,7 +103,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.btn_new = QPushButton()
         self.btn_new.setProperty("class", "primary")
         self.btn_new.clicked.connect(self._on_new_policy)
-        toolbar.addWidget(self.btn_new)
+        self._page_header.add_action(self.btn_new)
 
         self._refresh_icons()
 
@@ -129,6 +131,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.setAlternatingRowColors(True)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -151,7 +154,8 @@ class WarrantyPoliciesView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update localized text for view components."""
-        self.lbl_title.setText(_t("warranty.policies"))
+        self._page_header.set_title(_t("warranty.policies"))
+        self._page_header.set_subtitle(_t("warranty.policies_subtitle"))
         self.search_input.setPlaceholderText(_t("common.search"))
         self.btn_lookup.setText(_t("warranty.btn_lookup"))
         self.btn_claims.setText(_t("warranty_claim.btn_claims_board", default="Claims"))

@@ -14,7 +14,6 @@ _KNOWN_DARK_ONLY = {
     "QDoubleSpinBox#DiscountValueInput:focus",
     "QGroupBox#NetworkCredentialsGroup",
     "QGroupBox#NetworkCredentialsGroup::title",
-    "QWidget#CreditBookView QLabel",
     "QWidget#Sidebar",
 }
 _KNOWN_LIGHT_ONLY = {

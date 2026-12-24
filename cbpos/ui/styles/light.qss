@@ -4151,19 +4151,6 @@ QLabel#CreditViewBadge {
     letter-spacing: 0.6px;
 }
 
-/* Customer Header / Hero Card */
-QFrame#CreditHeaderCard {
-    background-color: {{ON_ACCENT}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 10px;
-}
-
-QFrame#CreditHeaderCard QWidget#MetaContainer,
-QFrame#CreditHeaderCard QLabel {
-    background-color: transparent;
-    border: none;
-}
-
 QLabel#CreditAvatarIcon {
     background-color: rgba(2, 132, 199, 0.1);
     border: 1px solid rgba(2, 132, 199, 0.25);
@@ -4399,6 +4386,12 @@ QFrame#DetailHeader {
     background-color: {{SURFACE_1}};
     border: 1px solid {{BORDER}};
     border-radius: 8px;
+}
+
+QFrame#DetailHeader QWidget#MetaContainer,
+QFrame#DetailHeader QLabel {
+    background-color: transparent;
+    border: none;
 }
 
 QPushButton#DetailHeaderBackBtn {

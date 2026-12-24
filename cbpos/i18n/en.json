@@ -1015,7 +1015,8 @@
     "context_stock_history": "View Stock History",
     "btn_adjust_stock": "Adjust Stock",
     "context_adjust_stock": "Adjust stock\tCtrl+J",
-    "service_item_no_stock": "Service items do not have inventory stock."
+    "service_item_no_stock": "Service items do not have inventory stock.",
+    "subtitle": "Search products, check stock levels, adjust quantities, and manage categories or units."
   },
   "credit_book": {
     "title": "Customers",
@@ -1082,7 +1083,8 @@
     "kpi_limit": "CREDIT LIMIT",
     "kpi_points": "LOYALTY POINTS",
     "kpi_last_payment": "LAST PAYMENT",
-    "btn_view_all": "View All Time"
+    "btn_view_all": "View All Time",
+    "subtitle": "Track customer credit balances, limits, loyalty points, and ledgers."
   },
   "grn": {
     "qty_positive": "Quantity must be more than 0.",
@@ -1304,7 +1306,9 @@
     "empty_suppliers_subtitle": "Click '+ Add Supplier' above to create your first supplier",
     "empty_grn_items_title": "No items in this purchase order",
     "empty_grn_items_subtitle": "Search or scan products above to add items to this GRN",
-    "empty_history_subtitle": "Click 'New Purchase' above to record incoming inventory"
+    "empty_history_subtitle": "Click '+ New GRN' above to record incoming inventory.",
+    "suppliers_subtitle": "Manage supplier contacts, payment terms, and active status.",
+    "grn_history_subtitle": "Review received stock notes, supplier invoices, and past GRNs."
   },
   "void_reason_dialog": {
     "reason": "Reason",
@@ -1314,7 +1318,7 @@
   },
   "document_browser": {
     "title": "Document Browser",
-    "subtitle": "Search and reprint any document your business has created -- invoices, quotations, purchase orders, and more, all in one place.",
+    "subtitle": "Search and reprint any document your business has created — invoices, quotations, purchase orders, and more, all in one place.",
     "btn_new_proforma": "+ New Proforma",
     "filter_type": "Type:",
     "filter_status": "Status:",
@@ -3335,7 +3339,9 @@
     "event_transaction": "Transaction",
     "event_credit": "Credit",
     "event_purchase": "Purchase",
-    "event_pricing": "Pricing"
+    "event_pricing": "Pricing",
+    "subtitle": "Add staff accounts, assign roles, and control what each person can access.",
+    "activity_log_subtitle": "Review logins, overrides, stock changes, and other staff activity."
   },
   "promotion": {
     "title": "Promotions & Campaigns",
@@ -3396,7 +3402,8 @@
     "context_deactivate": "Deactivate",
     "context_delete": "Delete",
     "confirm_delete_title": "Delete Promotion",
-    "confirm_delete_msg": "Delete promotion \"{name}\"? This cannot be undone."
+    "confirm_delete_msg": "Delete promotion \"{name}\"? This cannot be undone.",
+    "subtitle": "Create and manage percentage, fixed-amount, and scheduled discounts."
   },
   "reorder": {
     "title": "Reorder Report - Low Stock Items",
@@ -3444,7 +3451,9 @@
     "btn_select_product": "Adjust Selected",
     "pick_product_search": "Type product name or barcode...",
     "pick_product_required": "Please select a product.",
-    "no_products_to_adjust": "No stock-tracked products are available to adjust."
+    "no_products_to_adjust": "No stock-tracked products are available to adjust.",
+    "stock_take_subtitle": "Count stock on hand, review variances, and approve adjustments.",
+    "adjustments_subtitle": "Record damaged, expired, theft, found, or manual stock corrections."
   },
   "import": {
     "map_title": "Check the columns",
@@ -3966,7 +3975,8 @@
     "type_extended": "Extended",
     "covers_base": "Covers",
     "starts_after_base": "after base warranty",
-    "starts_from_sale": "from sale date"
+    "starts_from_sale": "from sale date",
+    "policies_subtitle": "Define warranty duration, coverage terms, and repair or replacement rules."
   },
   "serial_entry": {
     "title": "Enter Serial / IMEI Numbers",
@@ -4140,7 +4150,8 @@
     "supplier_dispatch_slip_title": "SUPPLIER RMA DISPATCH NOTE",
     "dispatched_by": "Dispatched By",
     "acknowledged_by": "Received By Supplier/Courier",
-    "status_open": "Open Claims"
+    "status_open": "Open Claims",
+    "board_subtitle": "Track warranty intakes, supplier dispatches, repairs, and collections."
   },
   "presets": {
     "shop_type": {

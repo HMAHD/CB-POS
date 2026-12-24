@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -9,6 +10,7 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.style_helpers import refresh_style
 
@@ -74,6 +76,9 @@ class DetailHeader(QFrame):
         self._title_label.setWordWrap(True)
         root.addWidget(self._title_label)
 
+        self._root_layout = root
+        self._meta_widget: QWidget | None = None
+
         self._subtitle_label = QLabel()
         self._subtitle_label.setObjectName("DetailHeaderSubtitle")
         self._subtitle_label.setWordWrap(True)
@@ -92,7 +97,15 @@ class DetailHeader(QFrame):
         self._metric_widgets: dict[str, tuple[QLabel, QLabel]] = {}
 
         self._refresh_back_icon()
-        ThemeService.register_theme_callback(self._on_theme_changed, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            widget = self_ref()
+            if widget is not None:
+                widget._on_theme_changed()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
 
     def set_back_text(self, text: str) -> None:
         """Set translated Back button text."""
@@ -111,6 +124,19 @@ class DetailHeader(QFrame):
         """Set or hide the optional top-right section badge."""
         self._badge_label.setText(text)
         self._badge_label.setVisible(bool(text))
+
+    def set_meta_widget(self, widget: QWidget) -> None:
+        """Mount or replace a compact metadata strip between subtitle and metrics."""
+        if self._meta_widget is not None:
+            self._root_layout.removeWidget(self._meta_widget)
+            self._meta_widget.setParent(None)
+            self._meta_widget.deleteLater()
+        self._meta_widget = widget
+        insert_idx = self._root_layout.indexOf(self._metrics_container)
+        if insert_idx < 0:
+            self._root_layout.addWidget(widget)
+        else:
+            self._root_layout.insertWidget(insert_idx, widget)
 
     def add_action(self, widget: QWidget) -> None:
         """Append an action control on the right side of the header bar."""
@@ -206,7 +232,13 @@ class DetailHeader(QFrame):
         self.updateGeometry()
 
     def _refresh_back_icon(self) -> None:
-        self._back_btn.setIcon(Icons.get("fa5s.arrow-left", ThemeService.get_icon_color()))
+        Icons.apply_button_icon(
+            self._back_btn,
+            "fa5s.arrow-left",
+            ThemeService.get_icon_color(),
+            size=14,
+            gap=8,
+        )
 
     def _on_theme_changed(self) -> None:
         self._refresh_back_icon()

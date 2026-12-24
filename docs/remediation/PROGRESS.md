@@ -26,7 +26,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.1 (`#1078`, `#1079`, `#1080`) PR `#1088` open · `main`: `87523c4a` · Last session: 2026-12-24
+- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.2 (`#1081`, `#1083`) PR `#1089` open · `main`: `01958411` · Last session: 2026-12-24
 
 ## Issues
 
@@ -286,11 +286,11 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 | # | User # | Title | Sev | Batch | Status | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| #1078 | #6, #10 | Reconcile `inventory_logs.synced` schema drift, stop eager hidden `StockAdjustmentsTab` load, and translate worker SQL errors | critical | U2.1 | pr-open | #1088 | Alembic `e6f7a8b9c0d1` + `StockAdjustmentsTab(load_on_init=False)` + `translate_error` |
-| #1079 | #1 | Remove `ModalDimmer` backdrop scrim that stays stuck after C++-owned modal dialogs close | high | U2.1 | pr-open | #1088 | D55: remove `ModalDimmer` scrim; keep table/tree alternating-row enforcement |
-| #1080 | #11 | Eliminate 1.85 s main-thread stall (`IMKClient Stall detected`) via lazy `SettingsView` tool pages, signal-blocked `DocumentPage.load`, and cached collapsed logos | medium | U2.1 | pr-open | #1088 | `SettingsView` lazy tool pages + `DocumentPage` signal block + downscaled `01.png`/`02.png` cache |
-| #1081 | #8 | Fix `FeaturesPage` dark label background, reconcile built-in/existing feature flags on upgrade/seed, and close `SideMenu` / `Cheque` gating gaps | high | U2.2 | todo | | D56: `QLabel#FeatureName` transparent bg + evidence/D36 backfill + `SideMenu.btn_receive_payment` & `Payments` badge |
-| #1083 | #7, #9 | Add bordered `#SettingsPaneFrame` to `PaymentMethodsView` and remove dark background on `QLabel#SidebarLogo` | low | U2.2 | todo | | `PaymentMethodsView` `SURFACE_1` border frame + `QLabel#SidebarLogo` transparent bg |
+| #1078 | #6, #10 | Reconcile `inventory_logs.synced` schema drift, stop eager hidden `StockAdjustmentsTab` load, and translate worker SQL errors | critical | U2.1 | **done** | #1088 | merged `01958411`, verified `CLOSED`; Alembic `e6f7a8b9c0d1` + `StockAdjustmentsTab(load_on_init=False)` + `translate_error` |
+| #1079 | #1 | Remove `ModalDimmer` backdrop scrim that stays stuck after C++-owned modal dialogs close | high | U2.1 | **done** | #1088 | merged `01958411`, verified `CLOSED`; D55: remove `ModalDimmer` scrim; keep table/tree alternating-row enforcement |
+| #1080 | #11 | Eliminate 1.85 s main-thread stall (`IMKClient Stall detected`) via lazy `SettingsView` tool pages, signal-blocked `DocumentPage.load`, and cached collapsed logos | medium | U2.1 | **done** | #1088 | merged `01958411`, verified `CLOSED`; warm `SettingsView()` `103.9 ms` + `DocumentPage` signal block + downscaled `01.png`/`02.png` cache |
+| #1081 | #8 | Fix `FeaturesPage` dark label background, reconcile built-in/existing feature flags on upgrade/seed, and close `SideMenu` / `Cheque` gating gaps | high | U2.2 | pr-open | #1089 | D56: `QWidget#SettingsContent QLabel#FeatureName` transparent QSS + `f7a8b9c0d1e2` backfill + `WarrantyService` fail-closed + live `SideMenu`/`ManagementView` gating + `Payments` `WARNING_TEXT` badge/hint + TA `sidebar_payments` clipping fix |
+| #1083 | #7, #9 | Add bordered `#SettingsPaneFrame` to `PaymentMethodsView` and remove dark background on `QLabel#SidebarLogo` | low | U2.2 | pr-open | #1089 | `PaymentMethodsView` flattened inside `SURFACE_1` `#SettingsPaneFrame` + `#SidebarLogo`/`#AboutLogo` transparent bg + Light `#PMCard` `SURFACE_0` separation |
 | #1082 | #3, #5 | Remove duplicate `SideMenu` Help tile, unify primary green button white text/icon contrast, fix `AboutDialog` blue icons, and add button icon-to-text spacing | medium | U2.3 | todo | | D57: drop `side_menu.btn_help`; emerald `PRIMARY_BTN` + `#FFFFFF` text/icons; `Icons.button_icon` gap helper |
 | #1084 | #2 | Replace `DatabaseSetupDialog` i18n emojis (`📊`, `🎪`) with vector `qtawesome` icons and fix `#BtnSave` button hierarchy | medium | U2.3 | todo | | Remove `db_setup.empty_icon`/`demo_icon` emojis from EN/SI/TA; primary vs secondary buttons |
 | #1085 | #4 | Overhaul `CategoryManagerDialog` and `UnitManagerDialog` UX, QSS alternating rows, quiet saves, status pills, and till read-only guards | medium | U2.4 | todo | | 2-pane master-detail, inline errors, no success `QMessageBox`, `StatusPillDelegate`, `ReadOnlyBanner` |

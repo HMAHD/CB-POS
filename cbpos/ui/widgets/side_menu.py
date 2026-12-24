@@ -484,16 +484,31 @@ class SideMenu(QWidget):
             # By permission, never by role name: renaming a role must not change access (#549)
             self.btn_management.setVisible(PermissionService.can_open_management(user))
             self.btn_settings.setVisible(PermissionService.can_open_settings(user))
-
-            from cbpos.core.services.warranty_service import WarrantyService
-
-            self.btn_warranty.setVisible(WarrantyService.is_enabled())
         else:
             self.lbl_username.setText(_t("side_menu.guest"))
             self.lbl_role.setText(_t("side_menu.not_logged_in"))
             self.btn_management.setVisible(False)
             self.btn_settings.setVisible(False)
+        self.refresh_feature_visibility()
+
+    def refresh_feature_visibility(self) -> None:
+        """Re-evaluate feature- and permission-gated menu tiles live (#1081)."""
+        if not self._user:
+            self.btn_management.setVisible(False)
             self.btn_warranty.setVisible(False)
+            self.btn_receive_payment.setVisible(False)
+            return
+        from cbpos.core.constants.features import Features
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.services.feature_flags import feature_visible
+        from cbpos.core.services.warranty_service import WarrantyService
+
+        self.btn_management.setVisible(PermissionService.can_open_management(self._user))
+        self.btn_warranty.setVisible(WarrantyService.is_enabled())
+        self.btn_receive_payment.setVisible(
+            feature_visible(Features.CREDIT_BOOK)
+            and PermissionService.user_has_permission(self._user, Permissions.CREDIT_RECEIVE_PAYMENT)
+        )
 
     def clear_active(self) -> None:
         """Reset all nav tiles to inactive state."""

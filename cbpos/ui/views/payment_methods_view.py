@@ -13,11 +13,13 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from cbpos.core.constants.features import Features
+from cbpos.core.models import PaymentMethodKind
+from cbpos.core.services.feature_flags import feature_visible
 from cbpos.core.services.payment_service import PaymentMethodInUseError, PaymentService, ShortcutConflictError
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
@@ -104,6 +106,22 @@ class _MethodCard(QFrame):
         name_row.setSpacing(8)
         name_row.addWidget(name_label)
         name_row.addWidget(self._status_pill())
+
+        kind_flag = {
+            PaymentMethodKind.CHEQUE: Features.CHEQUES,
+            PaymentMethodKind.CREDIT: Features.CREDIT_BOOK,
+        }.get(getattr(self.method, "kind", None))
+        feature_off = kind_flag is not None and not feature_visible(kind_flag)
+        self.feature_disabled_badge = None
+        self.feature_disabled_hint = None
+        if feature_off:
+            hint_text = _t("payment_methods.feature_disabled_hint")
+            self.feature_disabled_badge = QLabel(_t("payment_methods.feature_disabled_badge"))
+            self.feature_disabled_badge.setObjectName("PMFeatureDisabledBadge")
+            self.feature_disabled_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.feature_disabled_badge.setToolTip(hint_text)
+            name_row.addWidget(self.feature_disabled_badge)
+
         name_row.addStretch()
         info_layout.addLayout(name_row)
 
@@ -124,6 +142,12 @@ class _MethodCard(QFrame):
             tag_label = QLabel(" \u00b7 ".join(tags))
             tag_label.setObjectName("PMCardTags")
             info_layout.addWidget(tag_label)
+
+        if feature_off:
+            self.feature_disabled_hint = QLabel(_t("payment_methods.feature_disabled_hint"))
+            self.feature_disabled_hint.setObjectName("PMFeatureDisabledHint")
+            self.feature_disabled_hint.setWordWrap(True)
+            info_layout.addWidget(self.feature_disabled_hint)
 
         layout.addLayout(info_layout, 1)
 
@@ -209,6 +233,14 @@ class PaymentMethodsView(QWidget):
         self._subtitle.setProperty("class", "muted")
         layout.addWidget(self._subtitle)
 
+        # Framed pane matching QTabWidget::pane on config pages (#1083);
+        # SettingsView._scrollable already handles scrolling.
+        self.pane_frame = QFrame()
+        self.pane_frame.setObjectName("SettingsPaneFrame")
+        pane_layout = QVBoxLayout(self.pane_frame)
+        pane_layout.setContentsMargins(16, 16, 16, 16)
+        pane_layout.setSpacing(12)
+
         # Action bar
         action_bar = QHBoxLayout()
         action_bar.addStretch()
@@ -219,28 +251,24 @@ class PaymentMethodsView(QWidget):
         self.btn_add.clicked.connect(self._add_method)
         action_bar.addWidget(self.btn_add)
 
-        layout.addLayout(action_bar)
-
-        # Scrollable card list
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setObjectName("PMCardScroll")
+        pane_layout.addLayout(action_bar)
 
         self._list_container = QWidget()
+        self._list_container.setObjectName("PMCardListContainer")
         self._list_layout = QVBoxLayout(self._list_container)
         self._list_layout.setContentsMargins(0, 0, 0, 0)
-        self._list_layout.setSpacing(2)
+        self._list_layout.setSpacing(8)
         self._list_layout.addStretch()
 
-        self.scroll.setWidget(self._list_container)
-        layout.addWidget(self.scroll, 1)
+        pane_layout.addWidget(self._list_container, 1)
 
         # Hint
         self._hint = QLabel()
         self._hint.setProperty("class", "muted")
-        layout.addWidget(self._hint)
+        self._hint.setWordWrap(True)
+        pane_layout.addWidget(self._hint)
+
+        layout.addWidget(self.pane_frame, 1)
 
     def _update_read_only_state(self) -> None:
         """Update action buttons and tooltip based on terminal catalog read-only state."""

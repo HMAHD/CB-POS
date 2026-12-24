@@ -219,15 +219,15 @@ Remove the `ModalDimmer` backdrop scrim overlay completely rather than maintaini
 1. Style `QLabel#FeatureName` in both `dark.qss` and `light.qss` with `background-color: transparent;` and QSS typography (removing Python-side `QFont` point-size mutation).
 2. Reconcile unconfigured `feature_flags` rows on existing/upgraded databases via an idempotent forward Alembic migration (revising `e6f7a8b9c0d1`, no-op downgrade) without overwriting any row that already exists in `feature_flags`. Use **transactional evidence only** — never `payment_methods.is_active`, template `warranty_policies`, or raw `units` row count (all seeded by `DatabaseSetupService.create_empty_database()`):
    - `power_cut_autosave`: `EXISTS (SELECT 1 FROM users)` (fulfilling D36(4)).
-   - `warranty`: `EXISTS` in `warranties` OR `warranty_claims` OR `warranty_policies WHERE is_active IS TRUE AND is_template IS FALSE` OR `products.warranty_policy_id IS NOT NULL` OR `categories.default_warranty_policy_id IS NOT NULL`.
-   - `serial_tracking`: `EXISTS (SELECT 1 FROM warranties WHERE serial_number IS NOT NULL AND serial_number != '')`.
-   - `credit_book`: `EXISTS` in `customer_credit_ledger` OR `customers WHERE credit_balance != 0 OR credit_limit > 0` OR `payments` joined to `payment_methods` where `kind = 'CREDIT'`.
-   - `cheques`: `EXISTS` in `cheques` OR `payments` joined to `payment_methods` where `kind = 'CHEQUE'`.
-   - `batches`: `EXISTS (SELECT 1 FROM product_batches WHERE batch_no IS NOT NULL)`.
+   - `warranty`: `EXISTS` in `warranties` OR `warranty_claims` OR `warranty_policies WHERE is_active IS TRUE OR is_template IS FALSE` OR `products.warranty_policy_id IS NOT NULL` OR `products.plan_policy_id IS NOT NULL` OR `categories.default_warranty_policy_id IS NOT NULL` (matching `#821` / `WarrantyService.is_enabled()`).
+   - `serial_tracking`: `EXISTS (SELECT 1 FROM warranties WHERE serial_number IS NOT NULL AND TRIM(serial_number) != '')`.
+   - `credit_book`: `EXISTS` in `customer_ledger` OR `customer_payments` OR `customers WHERE current_debt != 0 OR credit_limit > 0` OR `sale_payments WHERE method_kind = 'CREDIT'`.
+   - `cheques`: `EXISTS` in `sale_payments WHERE method_kind = 'CHEQUE' OR LOWER(TRIM(payment_method)) IN ('cheque', 'check')` OR `customer_payments WHERE LOWER(TRIM(payment_method)) IN ('cheque', 'check')`.
+   - `batches`: `EXISTS (SELECT 1 FROM product_batches WHERE batch_no IS NOT NULL AND TRIM(batch_no) != '')`.
    - `expiry_dates`: `EXISTS (SELECT 1 FROM product_batches WHERE expiry_date IS NOT NULL)`.
    - `price_board`: `EXISTS (SELECT 1 FROM products WHERE price_changes_often IS TRUE)`.
    - `unit_conversion`: `EXISTS (SELECT 1 FROM products WHERE purchase_unit_id IS NOT NULL)` OR `EXISTS (SELECT 1 FROM purchase_items WHERE purchase_unit_id IS NOT NULL)`.
-3. Gate `SideMenu.btn_receive_payment` ("Receive Payment") on both `feature_visible(Features.CREDIT_BOOK)` and `Permissions.CREDIT_RECEIVE_PAYMENT`; make `WarrantyService.is_enabled()` honor an explicit `feature_flags.warranty` DB row (never falling through to `ConfigService` or active policies when explicitly `False`); refresh `SideMenu` and `ManagementView` feature visibility live when opened/shown; call `FeatureFlags.invalidate_cache()` in `sync_apply_service.py` after applying synced `feature_flags` rows.
+3. Gate `SideMenu.btn_receive_payment` ("Receive Payment") on both `feature_visible(Features.CREDIT_BOOK)` and `Permissions.CREDIT_RECEIVE_PAYMENT`; make `WarrantyService.is_enabled()` honor an explicit `feature_flags.warranty` DB row (never falling through to `ConfigService` or active policies when explicitly `False`, and failing closed on DB errors); refresh `SideMenu` (including `btn_management`) and `ManagementView` feature visibility live when opened/shown; cache invalidation on till catalog pull already lives in `cbpos/infrastructure/sync_client.py:1133`.
 4. Show a clear translated warning badge/hint on `Cheque` and `Credit` cards in `Settings → Payments` (`PaymentMethodsView`) when their corresponding feature toggle is OFF in `Settings → Features`.
 
 **D57 — 2026-12-19 — #1082 — Emerald green primary button tokens with white text/icons, `SideMenu` Help removal, and button icon spacing (Option A, amending D20; refined after EGM audit 2026-12-24).**

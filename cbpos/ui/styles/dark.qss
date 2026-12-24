@@ -1210,9 +1210,14 @@ QPushButton#IconButton:pressed {
 }
 
 QLabel#SidebarLogo {
-    color: white;
+    color: {{TEXT}};
+    background-color: transparent;
     font-weight: bold;
     font-size: 20px;  /* Larger for better visibility */
+}
+
+QLabel#AboutLogo {
+    background-color: transparent;
 }
 
 QToolButton#SidebarToggle {
@@ -4915,9 +4920,15 @@ QSplitter#PriceListSplitter::handle {
     width: 1px;
 }
 
-/* ── Payment Methods Card List ── */
-#PMCardScroll {
-    background: transparent;
+/* ── Settings Pane Frame & Payment Methods Card List ── */
+QFrame#SettingsPaneFrame {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+}
+
+QWidget#PMCardListContainer {
+    background-color: transparent;
 }
 
 #PMCard {
@@ -4958,6 +4969,21 @@ QLabel#PMCardStatus[class="pm-active"] {
 QLabel#PMCardStatus[class="pm-inactive"] {
     background-color: {{SURFACE_1}};
     color: {{DANGER}};
+}
+
+QWidget#SettingsContent QLabel#PMFeatureDisabledBadge {
+    background-color: {{WARNING_BG}};
+    color: {{WARNING_TEXT}};
+    font-size: 11px;
+    font-weight: bold;
+    border-radius: 10px;
+    padding: 3px 10px;
+}
+
+QWidget#SettingsContent QLabel#PMFeatureDisabledHint {
+    background-color: transparent;
+    color: {{WARNING_TEXT}};
+    font-size: 11px;
 }
 
 QPushButton#PMCardBtn {
@@ -5443,6 +5469,13 @@ QFrame#FeatureCard {
     border: 1px solid {{BORDER}};
     border-radius: 8px;
     padding: 14px;
+}
+
+QWidget#SettingsContent QLabel#FeatureName {
+    background-color: transparent;
+    color: {{TEXT}};
+    font-size: 13px;
+    font-weight: bold;
 }
 
 /* Autosave Recovery Dialog (#932) */

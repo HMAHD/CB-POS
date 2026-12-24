@@ -889,6 +889,7 @@ class SalesView(QWidget):
             self.menu_animation.finished.connect(_on_hidden)
             self.menu_animation.start()
         else:
+            self.side_menu.refresh_feature_visibility()
             self.side_menu.clear_active()
             self.side_menu.setVisible(True)
             self.side_menu.raise_()

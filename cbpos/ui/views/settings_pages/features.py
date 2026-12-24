@@ -85,10 +85,6 @@ class FeaturesPage(QWidget):
 
             lbl_name = QLabel()
             lbl_name.setObjectName("FeatureName")
-            name_font = lbl_name.font()
-            name_font.setBold(True)
-            name_font.setPointSize(name_font.pointSize() + 1)
-            lbl_name.setFont(name_font)
 
             lbl_desc = QLabel()
             lbl_desc.setObjectName("FeatureDesc")

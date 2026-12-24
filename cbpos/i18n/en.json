@@ -1745,7 +1745,9 @@
     "name_locked_hint": "Already used in past sales, so the name can't be changed. That keeps old sales and reports linked to it.",
     "rename_blocked": "\"{name}\" is already used in past sales, so it can't be renamed. Add a new method instead, and deactivate this one if you no longer need it.",
     "deactivated_instead_title": "Deactivated Instead",
-    "deactivated_instead_message": "\"{name}\" is used in past sales, so it was deactivated instead of deleted. Its sales history is kept."
+    "deactivated_instead_message": "\"{name}\" is used in past sales, so it was deactivated instead of deleted. Its sales history is kept.",
+    "feature_disabled_badge": "Disabled in Features",
+    "feature_disabled_hint": "Hidden at checkout because this module is turned off in Settings → Features."
   },
   "reports": {
     "sidebar_title": "REPORTS",

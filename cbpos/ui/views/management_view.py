@@ -346,12 +346,11 @@ class ManagementView(QWidget):
                     widget.set_user(self.user)
         return self._view_widgets[index]
 
-    def set_user(self, user) -> None:
-        """Store the logged-in user, apply admin-only nav visibility, and propagate to created views."""
-        self.user = user
-
-        # Same definition the side menu uses to offer Management (#728)
-        visible = PermissionService.management_tabs(user)
+    def _refresh_tab_visibility(self) -> None:
+        """Recompute feature- and permission-gated sidebar tabs for the active user (#1081)."""
+        if self.user is None:
+            return
+        visible = PermissionService.management_tabs(self.user)
         for tab, button in self._tab_buttons.items():
             button.setVisible(tab in visible)
 
@@ -360,6 +359,13 @@ class ManagementView(QWidget):
                 if self.sidebar.nav_buttons[self._current_tab_index].isHidden():
                     self.switch_tab(i)
                 break
+
+    def set_user(self, user) -> None:
+        """Store the logged-in user, apply admin-only nav visibility, and propagate to created views."""
+        self.user = user
+
+        # Same definition the side menu uses to offer Management (#728)
+        self._refresh_tab_visibility()
 
         if hasattr(self, "purchase_view"):
             self.purchase_view.set_user(user)
@@ -434,6 +440,7 @@ class ManagementView(QWidget):
     def showEvent(self, event) -> None:
         """Recompute layout and refresh the visible page when switching back to this view."""
         super().showEvent(event)
+        self._refresh_tab_visibility()
         QTimer.singleShot(0, self._check_auto_report_notice)
         activate(self.stack.currentWidget())
         w = self.width()

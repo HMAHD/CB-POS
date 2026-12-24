@@ -95,8 +95,9 @@ class WarrantyService:
         from cbpos.core.constants.features import Features
         from cbpos.core.services.feature_flags import FeatureFlags
 
-        if FeatureFlags.is_on(Features.WARRANTY):
-            return True
+        explicit = FeatureFlags.get_explicit(Features.WARRANTY, session=session)
+        if explicit is not None:
+            return explicit
 
         cfg = ConfigService.get("warranty_enabled")
         if cfg is True or str(cfg).lower() in ("true", "1", "yes"):

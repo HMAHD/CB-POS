@@ -65,6 +65,23 @@ class FeatureFlags:
         return dict(rows)
 
     @classmethod
+    def get_explicit(cls, name: str, session: Session | None = None) -> bool | None:
+        """Return the explicit DB value for *name*, or None if no row exists."""
+        if session is not None:
+            row = session.execute(select(FeatureFlag.enabled).where(FeatureFlag.name == name)).first()
+            return bool(row[0]) if row is not None else None
+        with cls._lock:
+            if cls._cache is None:
+                try:
+                    db = Database()
+                    with db.get_session() as s:
+                        cls._cache = cls._load_cache(s)
+                except Exception as e:
+                    logger.debug("Failed to load feature flags from DB: %s", e)
+                    return None
+            return cls._cache.get(name)
+
+    @classmethod
     def is_on(cls, name: str) -> bool:
         """Return True if the feature flag is enabled in the database.
 

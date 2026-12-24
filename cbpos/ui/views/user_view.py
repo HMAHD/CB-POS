@@ -1,5 +1,7 @@
 """User management view: accounts, roles, permissions, and activity log."""
 
+import weakref
+
 from PyQt6.QtCore import QDate
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
@@ -21,6 +23,7 @@ from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.user_service import UserService
 from cbpos.core.utils.audit_format import format_audit_action, format_audit_details, format_log_time
 from cbpos.core.utils.date_ranges import range_for
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.display_labels import display_role_name, event_type_label
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
@@ -52,7 +55,15 @@ class UserView(QWidget, Activatable):
 
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
-        ThemeService.register_theme_callback(self._refresh_icons, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            view = self_ref()
+            if view is not None:
+                view._refresh_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
 
     def init_ui(self):
         """Build the page header and the Users/Activity Log tabs, then load their initial data."""

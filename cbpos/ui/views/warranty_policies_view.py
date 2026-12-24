@@ -1,6 +1,7 @@
 """Warranty Policies view for managing warranty coverage rules (#821)."""
 
 import logging
+import weakref
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -22,6 +23,7 @@ from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.warranty_service import WarrantyService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
@@ -49,7 +51,15 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
-        ThemeService.register_theme_callback(self._refresh_icons, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            view = self_ref()
+            if view is not None:
+                view._refresh_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         self.load_data()
 
     def init_ui(self) -> None:

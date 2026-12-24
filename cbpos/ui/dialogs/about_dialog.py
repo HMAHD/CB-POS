@@ -245,10 +245,23 @@ class AboutDialog(QDialog):
         root_layout.addWidget(footer_widget)
 
         # Size to fit localized 2-column button rows without horizontal clipping (#1082)
-        content_w = container.sizeHint().width()
-        min_w = max(480, min(content_w + 16, 760))
-        self.setMinimumSize(min_w, 560)
-        self.resize(max(520, min_w), 680)
+        self._fit_width_to_content()
+
+    def _fit_width_to_content(self) -> None:
+        """Ensure dialog width accommodates localized 2-column button rows after polish."""
+        content_w = self._container.sizeHint().width()
+        min_w = max(480, min(content_w + 24, 760))
+        if min_w > self.minimumWidth():
+            self.setMinimumSize(min_w, 560)
+        else:
+            self.setMinimumSize(max(480, min_w), 560)
+        if self.width() < min_w:
+            self.resize(max(520, min_w), self.height() if self.height() >= 560 else 680)
+
+    def showEvent(self, event) -> None:
+        """Re-fit dialog width once stylesheets and fonts are applied."""
+        super().showEvent(event)
+        self._fit_width_to_content()
 
     def _setup_tab_order(self) -> None:
         """Establish clean keyboard Tab order from top to bottom."""

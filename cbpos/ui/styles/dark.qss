@@ -3480,17 +3480,6 @@ QDialog#UnitManagerDialog QTableWidget::item:selected:hover {
     color: {{TEXT}};
 }
 
-QDialog#UnitManagerDialog QHeaderView::section,
-QDialog#CategoryManagerDialog QHeaderView::section {
-    background-color: {{SURFACE_2}};
-    color: {{TEXT_SOFT}};
-    border: none;
-    border-bottom: 1px solid {{BORDER}};
-    padding: 6px 8px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
 QScrollArea#CrudDetailScroll {
     background-color: transparent;
     border: none;

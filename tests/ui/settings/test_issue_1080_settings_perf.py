@@ -111,6 +111,30 @@ def test_issue_1080_document_page_batches_previews_during_init_and_load():
             page.deleteLater()
 
 
+def test_issue_1080_document_page_validate_runs_before_load():
+    """DocumentPage.validate() must still reject invalid formats when called before load() (#1080)."""
+    page = DocumentPage()
+    try:
+        page.input_fmt_sale.setText("INV-{Y}")
+        with pytest.raises(ValueError):
+            page.validate()
+    finally:
+        page.deleteLater()
+
+
+def test_issue_1080_receipt_page_load_stops_debounce_timer():
+    """ReceiptPage.load() must leave its debounce timer stopped so previews don't rebuild twice (#1080)."""
+    from cbpos.ui.views.settings_pages.receipt import ReceiptPage
+
+    page = ReceiptPage()
+    try:
+        page.load({"receipt_header": "My Shop", "receipt_footer": "Thank you"})
+        assert page._refresh_timer.isActive() is False
+    finally:
+        page._refresh_timer.stop()
+        page.deleteLater()
+
+
 def test_issue_1080_collapsed_logo_assets_are_pre_sized_and_sidebar_caches_pixmaps():
     """01.png and 02.png must be pre-sized RGBA marks (<=1024px) and CollapsibleSidebar must cache scaled pixmaps."""
     for filename in ("01.png", "02.png"):

@@ -514,6 +514,7 @@ def test_issue_1078_stock_control_defers_adjustments_load_and_sanitizes_sql_erro
     assert len(emitted) == 1
     _gen, rows, err_msg = emitted[0]
     assert rows is None
-    assert err_msg
+    assert err_msg == _t("common.unknown_error")
+    assert _t("errors.db_connection_lost") not in err_msg
     assert "SELECT " not in err_msg
     assert "inventory_logs.synced" not in err_msg

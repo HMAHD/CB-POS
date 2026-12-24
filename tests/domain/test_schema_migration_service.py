@@ -306,3 +306,19 @@ def test_issue_1078_reconciles_drifted_head_missing_inventory_logs_synced(tmp_pa
         assert diffs == []
     finally:
         engine.dispose()
+
+    # Second run must be an idempotent no-op
+    SchemaMigrationService.migrate_to_head(db_uri)
+    assert SchemaMigrationService.current_revision(db_uri) == "e6f7a8b9c0d1"
+
+    # Downgrade to d5e6f7a8b9c0 must be a safe no-op that preserves inventory_logs.synced
+    from alembic import command
+
+    cfg = SchemaMigrationService._get_alembic_config(db_uri)
+    command.downgrade(cfg, "d5e6f7a8b9c0")
+    engine = create_engine(db_uri)
+    try:
+        inv_cols = {c["name"] for c in inspect(engine).get_columns("inventory_logs")}
+        assert "synced" in inv_cols
+    finally:
+        engine.dispose()

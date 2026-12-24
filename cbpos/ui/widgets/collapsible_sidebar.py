@@ -3,6 +3,7 @@ from typing import ClassVar
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -50,11 +51,13 @@ class CollapsibleSidebar(QFrame):
 
     # Scaled logo pixmaps keyed by (path, collapsed): never re-decode PNGs on collapse/theme change (#1080).
     _logo_cache: ClassVar[dict[tuple[str, bool], QPixmap]] = {}
+    _quit_hook_installed: ClassVar[bool] = False
 
     @classmethod
     def clear_logo_cache(cls) -> None:
         """Drop cached logo pixmaps (tests, asset changes)."""
         cls._logo_cache.clear()
+        cls._quit_hook_installed = False
 
     @classmethod
     def _scaled_logo(cls, path: str, collapsed: bool) -> QPixmap:
@@ -71,6 +74,11 @@ class CollapsibleSidebar(QFrame):
             else:
                 pix = source.scaledToHeight(32, Qt.TransformationMode.SmoothTransformation)
             cls._logo_cache[key] = pix
+            if not cls._quit_hook_installed:
+                qapp = QApplication.instance()
+                if qapp is not None:
+                    qapp.aboutToQuit.connect(cls.clear_logo_cache)
+                    cls._quit_hook_installed = True
         return pix
 
     def __init__(self, parent: QWidget | None = None) -> None:

@@ -42,9 +42,15 @@ class ModalDimmerManager(QObject):
         return cls._instance
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        """Enable alternating row colors when a ``QDialog`` is shown."""
-        if isinstance(obj, QDialog) and event.type() == QEvent.Type.Show:
+        """Enable alternating row colors once when a ``QDialog`` is first shown."""
+        if (
+            isinstance(obj, QDialog)
+            and event.type() == QEvent.Type.Show
+            and not event.spontaneous()
+            and not obj.property("_cbpos_alt_rows_applied")
+        ):
             self._enable_alternating_colors(obj)
+            obj.setProperty("_cbpos_alt_rows_applied", True)
         return super().eventFilter(obj, event)
 
     @staticmethod

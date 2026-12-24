@@ -32,9 +32,6 @@ class SettingsPage(QWidget):
     # the Settings view can treat them as saved (no stale unsaved marker).
     defaults_restored = pyqtSignal()
 
-    # Opt-in: pages with costly label metrics defer equalization to showEvent (#1080).
-    DEFER_LABEL_EQUALIZE = False
-
     def __init__(self):
         """Build the page UI by calling init_ui()."""
         super().__init__()
@@ -42,12 +39,6 @@ class SettingsPage(QWidget):
 
     def init_ui(self):
         """Initialize the UI. Override in subclasses."""
-
-    def showEvent(self, event) -> None:
-        """Run any label equalization deferred while the page was hidden (#1080)."""
-        super().showEvent(event)
-        if getattr(self, "_labels_need_equalize", False):
-            self.equalize_form_labels()
 
     def load(self, settings: dict):
         """Load settings into UI. Override in subclasses."""
@@ -248,11 +239,6 @@ class SettingsPage(QWidget):
         start at the exact same X coordinate on the page regardless of how many
         sections or separate forms the page is composed of (#573).
         """
-        # Font metrics for hidden pages cost ~400 ms on first Settings open; defer to showEvent (#1080).
-        if self.DEFER_LABEL_EQUALIZE and not self.isVisible():
-            self._labels_need_equalize = True
-            return
-        self._labels_need_equalize = False
         target = container or self
         forms = target.findChildren(QFormLayout)
         if not forms:

@@ -117,13 +117,13 @@ class DocumentPage(SettingsPage):
         self._form_docs.addRow("", label)
         return label
 
-    def _update_previews(self) -> int:
+    def _update_previews(self, *, force: bool = False) -> int:
         """Refresh each format's preview or inline error.
 
         Returns:
             The number of invalid formats.
         """
-        if not self._loaded:
+        if not self._loaded and not force:
             return 0
         terminal_id = self.input_terminal_id.text().strip() or "TERM-01"
         reset_period = self.combo_reset_period.currentData() or "YEARLY"
@@ -153,7 +153,7 @@ class DocumentPage(SettingsPage):
         Raises:
             ValueError: naming the first invalid field and why.
         """
-        if not self._update_previews():
+        if not self._update_previews(force=True):
             return
         for field, label, preview, _doc_type in self._fmt_fields:
             if preview.property("class") == "error":

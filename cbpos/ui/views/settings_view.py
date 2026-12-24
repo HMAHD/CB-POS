@@ -418,8 +418,10 @@ class SettingsView(QWidget):
         Edits on other pages are kept (their sidebar items show the unsaved
         marker), so several pages can be edited and saved together.
         """
-        self._ensure_tool(index)
-        self.stack.setCurrentIndex(index)
+        if self.stack.currentIndex() == index:
+            self._ensure_tool(index)
+        else:
+            self.stack.setCurrentIndex(index)
         self.sidebar.highlight(index)
         self._update_header_title()
         if subtab_index is not None and 0 <= index < len(self.pages):

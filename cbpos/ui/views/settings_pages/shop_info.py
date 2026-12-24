@@ -27,7 +27,6 @@ class ShopInfoPage(SettingsPage):
     TAB_BANKING = 1
     TAB_EMAIL = 2
     TAB_APPEARANCE = 3
-    DEFER_LABEL_EQUALIZE = True
 
     def init_ui(self):
         """Build the Business, Banking, Email and Appearance tabs."""

@@ -43,7 +43,8 @@ def upgrade() -> None:
         sync_uqs = {uq["name"] for uq in insp.get_unique_constraints("sync_id_map") if uq.get("name")}
         needs_col = "origin_db_instance_id" not in sync_cols
         needs_uq = "uq_sync_id_map_origin_instance_local" not in sync_uqs
-        if needs_col or needs_uq:
+        has_old_uq = "uq_sync_id_map_origin_local" in sync_uqs
+        if needs_col or needs_uq or has_old_uq:
             with op.batch_alter_table("sync_id_map", schema=None) as batch_op:
                 if needs_col:
                     batch_op.add_column(
@@ -54,7 +55,7 @@ def upgrade() -> None:
                             server_default="legacy",
                         )
                     )
-                if "uq_sync_id_map_origin_local" in sync_uqs:
+                if has_old_uq:
                     batch_op.drop_constraint("uq_sync_id_map_origin_local", type_="unique")
                 if needs_uq:
                     batch_op.create_unique_constraint(
@@ -71,10 +72,12 @@ def upgrade() -> None:
 
     # 4. warranties self-FK indexes (#827/#829)
     if "warranties" in existing_tables:
-        warr_indexes = {idx["name"] for idx in sa.inspect(conn).get_indexes("warranties")}
-        if "ix_warranties_covers_warranty_id" not in warr_indexes:
+        warr_insp = sa.inspect(conn)
+        warr_cols = {col["name"] for col in warr_insp.get_columns("warranties")}
+        warr_indexes = {idx["name"] for idx in warr_insp.get_indexes("warranties")}
+        if "covers_warranty_id" in warr_cols and "ix_warranties_covers_warranty_id" not in warr_indexes:
             op.create_index("ix_warranties_covers_warranty_id", "warranties", ["covers_warranty_id"], unique=False)
-        if "ix_warranties_replaces_warranty_id" not in warr_indexes:
+        if "replaces_warranty_id" in warr_cols and "ix_warranties_replaces_warranty_id" not in warr_indexes:
             op.create_index("ix_warranties_replaces_warranty_id", "warranties", ["replaces_warranty_id"], unique=False)
 
 

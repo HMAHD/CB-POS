@@ -737,7 +737,8 @@ class ReceiptPage(SettingsPage):
         if idx >= 0:
             self.combo_preview_width.setCurrentIndex(idx)
 
-        # Single refresh after all fields loaded
+        # Single refresh after all fields loaded; stop debounce timer so assignments don't rebuild twice (#1080).
+        self._refresh_timer.stop()
         self._refresh_preview()
 
     def save(self) -> dict:

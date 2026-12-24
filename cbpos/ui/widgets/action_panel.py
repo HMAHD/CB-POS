@@ -178,6 +178,8 @@ class ActionPanel(QWidget):
         """Re-tint every action tile's icon for the current theme."""
         for btn in self._action_btns:
             btn.refresh_theme()
+        if hasattr(self, "btn_pay"):
+            self._apply_pay_icon()
 
     def init_ui(self):
         """Lay out the customer card, action button grids, and pay button."""
@@ -373,9 +375,9 @@ class ActionPanel(QWidget):
         layout.addWidget(self.btn_pay)
 
     def _apply_pay_icon(self) -> None:
-        """Set pay button icon."""
-        icon = Icons.get("fa5s.cash-register", "white")
-        self.btn_pay.setIcon(icon)
+        """Set pay button icon using ON_PRIMARY with trailing gap (#1082)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        Icons.apply_button_icon(self.btn_pay, "fa5s.cash-register", tokens["ON_PRIMARY"], size=22, gap=8)
 
     def retranslate_ui(self) -> None:
         """Update all translatable widget text (called on language change)."""

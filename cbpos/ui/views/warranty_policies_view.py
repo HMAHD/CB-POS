@@ -20,6 +20,7 @@ from cbpos.core.constants.permissions import Permissions
 from cbpos.core.models import WarrantyPolicy
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.permission_service import PermissionService
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.warranty_service import WarrantyService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
@@ -27,6 +28,7 @@ from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.dialogs.warranty_policy_dialog import WarrantyPolicyDialog
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.table_helpers import (
     attach_table_empty_state,
@@ -47,6 +49,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        ThemeService.register_theme_callback(self._refresh_icons, owner=self)
         self.load_data()
 
     def init_ui(self) -> None:
@@ -77,21 +80,20 @@ class WarrantyPoliciesView(QWidget, Activatable):
 
         self.btn_lookup = QPushButton()
         self.btn_lookup.setProperty("class", "secondary")
-        self.btn_lookup.setIcon(Icons.get(Icons.SEARCH))
         self.btn_lookup.clicked.connect(self._on_lookup)
         toolbar.addWidget(self.btn_lookup)
 
         self.btn_claims = QPushButton()
         self.btn_claims.setProperty("class", "secondary")
-        self.btn_claims.setIcon(Icons.get("fa5s.clipboard-list"))
         self.btn_claims.clicked.connect(self._on_claims_board)
         toolbar.addWidget(self.btn_claims)
 
         self.btn_new = QPushButton()
         self.btn_new.setProperty("class", "primary")
-        self.btn_new.setIcon(Icons.get(Icons.ADD))
         self.btn_new.clicked.connect(self._on_new_policy)
         toolbar.addWidget(self.btn_new)
+
+        self._refresh_icons()
 
         main_layout.addLayout(toolbar)
 
@@ -128,6 +130,14 @@ class WarrantyPoliciesView(QWidget, Activatable):
         )
 
         main_layout.addWidget(self.table)
+
+    def _refresh_icons(self, *_args) -> None:
+        """Refresh toolbar button icons for the active theme with spacing (#1082)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        icon_color = ThemeService.get_icon_color()
+        Icons.apply_button_icon(self.btn_lookup, Icons.SEARCH, icon_color, size=16, gap=6)
+        Icons.apply_button_icon(self.btn_claims, "fa5s.clipboard-list", icon_color, size=16, gap=6)
+        Icons.apply_button_icon(self.btn_new, Icons.ADD, tokens["ON_PRIMARY"], size=16, gap=6)
 
     def retranslate_ui(self) -> None:
         """Update localized text for view components."""

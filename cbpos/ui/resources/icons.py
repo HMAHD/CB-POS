@@ -1,14 +1,41 @@
 from functools import lru_cache
 
 import qtawesome as qta
-from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QRect, QSize, Qt
+from PyQt6.QtGui import QIcon, QPainter, QPixmap
+from PyQt6.QtWidgets import QAbstractButton, QApplication
 
 
 @lru_cache(maxsize=256)
 def _cached_qta_icon(icon_name: str, color_hex: str) -> QIcon:
     """Cached instantiation of QIcon via qtawesome."""
     return qta.icon(icon_name, color=color_hex)
+
+
+def _render_padded_button_icon(icon_name: str, color_hex: str, size: int, gap: int) -> QIcon:
+    """Render a 2x HiDPI icon with transparent trailing horizontal gap."""
+    base_icon = (
+        _cached_qta_icon(icon_name, color_hex)
+        if QApplication.instance() is not None
+        else qta.icon(icon_name, color=color_hex)
+    )
+    if gap <= 0:
+        return base_icon
+    dpr = 2
+    src = base_icon.pixmap(size * dpr, size * dpr)
+    canvas = QPixmap((size + gap) * dpr, size * dpr)
+    canvas.fill(Qt.GlobalColor.transparent)
+    canvas.setDevicePixelRatio(float(dpr))
+    painter = QPainter(canvas)
+    painter.drawPixmap(QRect(0, 0, size, size), src)
+    painter.end()
+    return QIcon(canvas)
+
+
+@lru_cache(maxsize=256)
+def _cached_button_icon(icon_name: str, color_hex: str, size: int, gap: int) -> QIcon:
+    """Cached HiDPI button QIcon with trailing horizontal gap."""
+    return _render_padded_button_icon(icon_name, color_hex, size, gap)
 
 
 class Icons:
@@ -86,6 +113,39 @@ class Icons:
         return qta.icon(name, color=resolved_color)
 
     @classmethod
+    def button_icon(
+        cls,
+        name: str,
+        color: str | None = None,
+        *,
+        size: int = 18,
+        gap: int = 6,
+    ) -> tuple[QIcon, QSize]:
+        """Return a HiDPI-padded ``(QIcon, QSize)`` pair with trailing icon-to-text gap (#1082)."""
+        resolved_color = color if color is not None else "white"
+        safe_gap = max(gap, 0)
+        icon_size = QSize(size + safe_gap, size)
+        if QApplication.instance() is not None:
+            return _cached_button_icon(name, resolved_color, size, safe_gap), icon_size
+        return _render_padded_button_icon(name, resolved_color, size, safe_gap), icon_size
+
+    @classmethod
+    def apply_button_icon(
+        cls,
+        btn: QAbstractButton,
+        name: str,
+        color: str | None = None,
+        *,
+        size: int = 18,
+        gap: int = 6,
+    ) -> None:
+        """Apply a HiDPI-padded icon AND matching ``iconSize`` so Qt preserves the gap (#1082)."""
+        icon, icon_size = cls.button_icon(name, color, size=size, gap=gap)
+        btn.setIcon(icon)
+        btn.setIconSize(icon_size)
+
+    @classmethod
     def clear_cache(cls) -> None:
         """Clear cached QIcon instances (e.g. on theme switch)."""
         _cached_qta_icon.cache_clear()
+        _cached_button_icon.cache_clear()

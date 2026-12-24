@@ -558,13 +558,13 @@ QPushButton#SaleHistoryReprint:focus {
 
 /* Primary Action Button (Green) */
 QPushButton#BtnSave, QPushButton#PayBtn, QPushButton[class="primary"] {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     border: none;
 }
 
 QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 /* Danger Button (Red) */
@@ -1939,8 +1939,8 @@ QPushButton#ActionGridBtn[btnColor="danger"] { border-bottom: 2px solid {{DANGER
 
 /* Pay Button */
 QPushButton#BtnPay {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-size: 24px;
     font-weight: bold;
     border: none;
@@ -1950,18 +1950,18 @@ QPushButton#BtnPay {
 }
 
 QPushButton#BtnPay:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnPay:pressed {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnPay QLabel#lblShortcut {
     font-size: 10pt;
     font-weight: bold;
-    color: {{TEXT}};
-    background-color: rgba(0, 0, 0, 0.6);
+    color: {{ON_PRIMARY}};
+    background-color: rgba(0, 0, 0, 0.45);
     border-radius: 4px;
     padding: 1px 6px;
 }
@@ -2255,12 +2255,12 @@ QPushButton#BtnFinishSale {
 }
 
 QPushButton#BtnFinishSale:enabled {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
 }
 
 QPushButton#BtnFinishSale:enabled:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QLabel#PaymentMethodsHeader {
@@ -2547,8 +2547,8 @@ QPushButton[class="PresetBtn"]:disabled {
 
 
 QPushButton#BtnApplyDiscount {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-weight: bold;
     font-size: 15px;
     border: none;
@@ -2563,11 +2563,11 @@ QLabel#GrnTotalLabel {
 }
 
 QPushButton#BtnApplyDiscount:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnApplyDiscount:pressed {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 /* Customer Editor */
@@ -4323,8 +4323,8 @@ QLabel#CreditMetricLast {
 
 /* Action Buttons */
 QPushButton#CreditPayBtn {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-weight: bold;
     padding: 8px 18px;
     border-radius: 6px;
@@ -4333,7 +4333,7 @@ QPushButton#CreditPayBtn {
 }
 
 QPushButton#CreditPayBtn:hover {
-    background-color: {{SUCCESS_BG}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#CreditPrintBtn, QPushButton#CreditAdjustBtn, QPushButton#CreditAdjustPointsBtn, QPushButton#CreditEditBtn {

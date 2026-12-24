@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
@@ -33,6 +33,7 @@ from cbpos.i18n import _t
 from cbpos.ui.dialogs.text_viewer_dialog import TextViewerDialog
 from cbpos.ui.dialogs.update_dialog import check_for_updates_async
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 
 logger = logging.getLogger(__name__)
@@ -265,9 +266,9 @@ class AboutDialog(QDialog):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        icon_color = ThemeService.get_accent_color() if primary else ThemeService.get_icon_color()
-        btn.setIcon(Icons.get(icon_name, icon_color))
-        btn.setIconSize(QSize(18, 18))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        icon_color = tokens["ON_PRIMARY"] if primary else ThemeService.get_icon_color()
+        Icons.apply_button_icon(btn, icon_name, icon_color, size=18, gap=6)
 
         if primary:
             btn.setProperty("class", "primary")

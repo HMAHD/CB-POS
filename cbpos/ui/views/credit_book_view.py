@@ -382,7 +382,7 @@ class CreditBookView(QWidget, Activatable):
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_receive_payment = QPushButton()
         self.btn_receive_payment.setObjectName("CreditPayBtn")
-        _set_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_ACCENT"], pad_right=8, size=14)
+        Icons.apply_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_PRIMARY"], size=14, gap=8)
         self.btn_receive_payment.clicked.connect(self.receive_payment)
         action_layout.addWidget(self.btn_receive_payment)
 

@@ -1722,10 +1722,12 @@ QFrame#ReadOnlyCatalogBanner {
     border-radius: 6px;
     margin-bottom: 4px;
 }
+QFrame#ReadOnlyCatalogBanner QLabel,
 QLabel#ReadOnlyCatalogBannerText {
     color: {{TEXT}};
     font-size: 13px;
-    background: transparent;
+    background-color: transparent;
+    border: none;
 }
 
 /* Total Widget (#536: distinct enclosed card panel) */
@@ -5157,29 +5159,134 @@ QFrame#SetupCard QLabel#SetupCardIcon {
 
 QDialog#CategoryManagerDialog,
 QDialog#UnitManagerDialog {
-    background-color: {{ON_ACCENT}};
+    background-color: {{SURFACE_0}};
 }
 
+QDialog#CategoryManagerDialog QLabel#CrudHeaderSubtitle,
+QDialog#UnitManagerDialog QLabel#CrudHeaderSubtitle {
+    color: {{TEXT_SOFT}};
+    font-size: 12px;
+    background-color: transparent;
+}
 
-QDialog#CategoryManagerDialog QTreeWidget {
-    background-color: {{ON_ACCENT}};
-    alternate-background-color: {{SURFACE_0}};
-    border: 1px solid {{SURFACE_2}};
+QDialog#CategoryManagerDialog QLabel#CrudCountBadge,
+QDialog#UnitManagerDialog QLabel#CrudCountBadge {
+    color: {{TEXT_SOFT}};
+    font-size: 12px;
+    font-weight: 600;
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 10px;
+    padding: 2px 10px;
+}
+
+QDialog#CategoryManagerDialog QTreeWidget,
+QDialog#UnitManagerDialog QTableWidget {
+    background-color: {{SURFACE_1}};
+    alternate-background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
     border-radius: 6px;
 }
 
 QDialog#CategoryManagerDialog QTreeWidget::item {
-    padding: 6px;
+    padding: 6px 8px;
     border: none;
 }
 
-QDialog#CategoryManagerDialog QTreeWidget::item:selected {
-    background-color: {{SURFACE_2}};
-    color: {{ACCENT}};
+QDialog#CategoryManagerDialog QTreeWidget::item:hover:!selected {
+    background-color: {{SURFACE_3}};
 }
 
-QDialog#CategoryManagerDialog QTreeWidget::item:hover {
-    background-color: {{SURFACE_0}};
+QDialog#CategoryManagerDialog QTreeWidget::item:selected,
+QDialog#CategoryManagerDialog QTreeWidget::item:selected:hover {
+    background-color: {{SELECTION}};
+    color: {{TEXT}};
+}
+
+QDialog#UnitManagerDialog QTableWidget::item:hover:!selected {
+    background-color: {{SURFACE_3}};
+}
+
+QDialog#UnitManagerDialog QTableWidget::item:selected,
+QDialog#UnitManagerDialog QTableWidget::item:selected:hover {
+    background-color: {{SELECTION}};
+    color: {{TEXT}};
+}
+
+QScrollArea#CrudDetailScroll {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea#CrudDetailScroll > QWidget > QWidget {
+    background-color: transparent;
+}
+
+QFrame#CrudDetailCard {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+}
+
+QFrame#CrudDetailCard QLabel,
+QFrame#CrudDetailCard QCheckBox {
+    background-color: transparent;
+}
+
+QFrame#CrudDetailCard QLabel#CrudModeHeading {
+    font-size: 14px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background-color: transparent;
+}
+
+QFrame#CrudDetailCard QLabel#CrudInlineError {
+    font-size: 12px;
+    color: {{TEXT}};
+    background-color: {{DANGER_BG}};
+    border: 1px solid {{DANGER}};
+    border-radius: 4px;
+    padding: 6px 8px;
+}
+
+QFrame#CrudDetailCard QLabel#CrudStatusFeedback {
+    font-size: 12px;
+    font-weight: 600;
+    color: {{TEXT}};
+    background-color: {{SUCCESS_BG}};
+    border: 1px solid {{SUCCESS}};
+    border-radius: 4px;
+    padding: 6px 8px;
+}
+
+QFrame#CrudDivider {
+    background-color: {{BORDER}};
+    border: none;
+    max-height: 1px;
+}
+
+QLabel#CrudColorHex {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background-color: transparent;
+}
+
+QDialog#CategoryManagerDialog QLineEdit,
+QDialog#CategoryManagerDialog QComboBox,
+QDialog#UnitManagerDialog QLineEdit,
+QDialog#UnitManagerDialog QSpinBox {
+    min-height: 22px;
+    padding: 3px 10px;
+    font-size: 13px;
+}
+
+QFrame#CrudDetailCard QPushButton {
+    padding: 5px 12px;
+    font-size: 13px;
+}
+
+QFrame#CrudDetailCard QCheckBox {
+    font-size: 13px;
 }
 
 /* ===================================================================

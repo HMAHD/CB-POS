@@ -25,7 +25,6 @@ JUSTIFIED_HEX_FILES: frozenset[str] = frozenset(
         "cbpos/ui/widgets/receipt_preview_widget.py",
         "cbpos/ui/workers.py",
         "cbpos/ui/dialogs/category_dialog.py",
-        "cbpos/ui/dialogs/category_manager.py",
         "cbpos/ui/dialogs/product_editor.py",
         "cbpos/ui/views/user_view.py",
     }

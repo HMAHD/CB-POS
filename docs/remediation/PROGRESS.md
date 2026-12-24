@@ -26,7 +26,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.4 (`#1085`) PR `#1091` open · `main`: `f6a3dadf` · Last session: 2026-12-24
+- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.5 (`#1086`) in progress · `main`: `c906ecf5` · Last session: 2026-12-25
 
 ## Issues
 
@@ -293,8 +293,8 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #1083 | #7, #9 | Add bordered `#SettingsPaneFrame` to `PaymentMethodsView` and remove dark background on `QLabel#SidebarLogo` | low | U2.2 | **done** | #1089 | merged `6084c4b6`, verified `CLOSED`; `PaymentMethodsView` flattened inside `SURFACE_1` `#SettingsPaneFrame` + `#SidebarLogo`/`#AboutLogo` transparent bg + Light `#PMCard` `SURFACE_0` separation |
 | #1082 | #3, #5 | Remove duplicate `SideMenu` Help tile, unify primary green button white text/icon contrast, fix `AboutDialog` blue icons, and add button icon-to-text spacing | medium | U2.3 | **done** | #1090 | merged `f6a3dadf`, verified `CLOSED`; D57: `PRIMARY_BTN`/`PRIMARY_BTN_HOVER`/`ON_PRIMARY` tokens + QSS `:focus`/`:pressed` + `Icons.apply_button_icon` + `SideMenu.btn_help` removed + `AboutDialog` auto-fit + weakref theme callbacks; 16/16 Visual QA PASS |
 | #1084 | #2 | Replace `DatabaseSetupDialog` i18n emojis (`📊`, `🎪`) with vector `qtawesome` icons and fix `#BtnSave` button hierarchy | medium | U2.3 | **done** | #1090 | merged `f6a3dadf`, verified `CLOSED`; Removed `db_setup.empty_icon`/`demo_icon` emojis from EN/SI/TA; HiDPI 40×40 circular vector badges; equal-column `QGridLayout`; `BtnStartFresh` primary vs `BtnLoadDemo` secondary; 16/16 Visual QA PASS |
-| #1085 | #4 | Overhaul `CategoryManagerDialog` and `UnitManagerDialog` UX, QSS alternating rows, quiet saves, status pills, and till read-only guards | medium | U2.4 | pr-open | #1091 | `UnitService` fail-closed + `set_active` + `AuditLog`; 2-pane `QSplitter` CRUD + `CrudDetailCard` + `StatusPillDelegate` + `ReadOnlyBanner` + zero raw hexes + `impeccable critique` + 16/16 Visual QA PASS |
-| #1086 | #12 | Roll out shared `PageHeader` (icon + title + description) across standard `ManagementView` screens and subtabs | medium | U2.5 | todo | | D58: Suppliers, GRN list, Inventory, Customers + `DetailHeader`, Documents, Users, Promotions, Stock Control, Warranty |
+| #1085 | #4 | Overhaul `CategoryManagerDialog` and `UnitManagerDialog` UX, QSS alternating rows, quiet saves, status pills, and till read-only guards | medium | U2.4 | **done** | #1091 | merged `c906ecf5`, verified `CLOSED`; `UnitService` fail-closed + `set_active` + `AuditLog`; 2-pane `QSplitter` CRUD + `CrudDetailCard` + `StatusPillDelegate` + `ReadOnlyBanner` + zero raw hexes + `impeccable critique` + 16/16 Visual QA PASS |
+| #1086 | #12 | Roll out shared `PageHeader` (icon + title + description) across standard `ManagementView` screens and subtabs | medium | U2.5 | in-progress | | D58: Suppliers, GRN list, Inventory, Customers + `DetailHeader`, Documents, Users, Promotions, Stock Control, Warranty (`fix/pu2-b5-management-page-headers`) |
 
 ### Tracking epics
 

@@ -2049,8 +2049,10 @@ class StockAdjustmentsLoadWorker(QThread):
             )
             self.finished_result.emit(self.generation, rows, "")
         except Exception as e:
+            from cbpos.core.utils.error_messages import translate_error
+
             logger.exception("StockAdjustmentsLoadWorker failed: %s", e)
-            self.finished_result.emit(self.generation, None, str(e))
+            self.finished_result.emit(self.generation, None, translate_error(e))
 
 
 class AdjustmentProductsLoadWorker(QThread):
@@ -2072,8 +2074,10 @@ class AdjustmentProductsLoadWorker(QThread):
             stock_products = [p for p in products if not getattr(p, "is_service", False)]
             self.finished_result.emit(self.generation, stock_products, "")
         except Exception as e:
+            from cbpos.core.utils.error_messages import translate_error
+
             logger.exception("AdjustmentProductsLoadWorker failed: %s", e)
-            self.finished_result.emit(self.generation, None, str(e))
+            self.finished_result.emit(self.generation, None, translate_error(e))
 
 
 def __getattr__(name: str):

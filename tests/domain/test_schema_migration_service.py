@@ -209,3 +209,116 @@ def test_issue_799_upgrade_with_lock_sqlite(tmp_path):
     SchemaMigrationService.upgrade_with_lock(db_uri, user_id=1)
     head = SchemaMigrationService.head_revision(db_uri)
     assert SchemaMigrationService.current_revision(db_uri) == head
+
+
+@pytest.mark.domain
+def test_issue_1078_reconciles_drifted_head_missing_inventory_logs_synced(tmp_path):
+    """A database stamped at d5e6f7a8b9c0 with rebased pre-release schema drift reconciles cleanly (#1078)."""
+    db_file = tmp_path / "drifted_prerelease.db"
+    db_uri = f"sqlite:///{db_file}"
+    engine = create_engine(db_uri)
+    Base.metadata.create_all(engine)
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        # 1. Simulate inventory_logs missing synced column
+        conn.exec_driver_sql("DROP TABLE inventory_logs")
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE inventory_logs (
+                id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL,
+                qty_change NUMERIC(10, 3) NOT NULL,
+                new_qty NUMERIC(10, 3) NOT NULL,
+                reason VARCHAR(200) NOT NULL,
+                user_id INTEGER NOT NULL,
+                timestamp DATETIME NOT NULL,
+                batch_id INTEGER,
+                PRIMARY KEY (id),
+                CONSTRAINT fk_inventory_logs_batch_id FOREIGN KEY(batch_id) REFERENCES product_batches (id) ON DELETE RESTRICT,
+                FOREIGN KEY(user_id) REFERENCES users (id),
+                FOREIGN KEY(product_id) REFERENCES products (id)
+            )
+            """
+        )
+        conn.exec_driver_sql("CREATE INDEX ix_inventory_logs_batch_id ON inventory_logs (batch_id)")
+
+        # 2. Simulate sync_id_map missing origin_db_instance_id
+        conn.exec_driver_sql("DROP TABLE sync_id_map")
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE sync_id_map (
+                id INTEGER NOT NULL PRIMARY KEY,
+                origin_terminal_id VARCHAR(50) NOT NULL,
+                table_name VARCHAR(50) NOT NULL,
+                local_id INTEGER NOT NULL,
+                server_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                CONSTRAINT uq_sync_id_map_origin_local UNIQUE (origin_terminal_id, table_name, local_id)
+            )
+            """
+        )
+        conn.exec_driver_sql("CREATE INDEX ix_sync_id_map_table_server ON sync_id_map (table_name, server_id)")
+
+        # 3. Simulate audit_logs with user_id NOT NULL
+        conn.exec_driver_sql("DROP TABLE audit_logs")
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE audit_logs (
+                id INTEGER NOT NULL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                action VARCHAR(100) NOT NULL,
+                event_type VARCHAR(50) NOT NULL,
+                terminal_id VARCHAR(50),
+                details VARCHAR,
+                timestamp DATETIME NOT NULL,
+                synced BOOLEAN DEFAULT '0' NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql("CREATE INDEX ix_audit_logs_synced ON audit_logs (synced)")
+
+        # 4. Simulate missing warranty self-FK indexes
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_warranties_covers_warranty_id")
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_warranties_replaces_warranty_id")
+
+        # 5. Stamp at d5e6f7a8b9c0 (pre-U2 head)
+        conn.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+        conn.exec_driver_sql("INSERT INTO alembic_version (version_num) VALUES ('d5e6f7a8b9c0')")
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    engine.dispose()
+
+    SchemaMigrationService.migrate_to_head(db_uri)
+
+    engine = create_engine(db_uri)
+    try:
+        insp = inspect(engine)
+        inv_cols = {c["name"] for c in insp.get_columns("inventory_logs")}
+        assert "synced" in inv_cols
+        sync_cols = {c["name"] for c in insp.get_columns("sync_id_map")}
+        assert "origin_db_instance_id" in sync_cols
+        audit_cols = {c["name"]: c["nullable"] for c in insp.get_columns("audit_logs")}
+        assert audit_cols["user_id"] is True
+
+        with engine.connect() as conn:
+            mc = MigrationContext.configure(conn)
+            diffs = compare_metadata(mc, Base.metadata)
+        assert diffs == []
+    finally:
+        engine.dispose()
+
+    # Second run must be an idempotent no-op
+    SchemaMigrationService.migrate_to_head(db_uri)
+    assert SchemaMigrationService.current_revision(db_uri) == "e6f7a8b9c0d1"
+
+    # Downgrade to d5e6f7a8b9c0 must be a safe no-op that preserves inventory_logs.synced
+    from alembic import command
+
+    cfg = SchemaMigrationService._get_alembic_config(db_uri)
+    command.downgrade(cfg, "d5e6f7a8b9c0")
+    engine = create_engine(db_uri)
+    try:
+        inv_cols = {c["name"] for c in inspect(engine).get_columns("inventory_logs")}
+        assert "synced" in inv_cols
+    finally:
+        engine.dispose()

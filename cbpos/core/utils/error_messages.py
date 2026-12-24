@@ -30,6 +30,10 @@ _ERROR_MAP = [
 ]
 
 
+_LOCAL_SCHEMA_SQL_MARKERS = ("no such column", "no such table", "sqlite3.")
+_RAW_SQL_MARKERS = ("[SQL:", "sqlite3.", "psycopg", "sqlalchemy.", "ProgrammingError")
+
+
 def translate_error(error_msg: str | Exception) -> str:
     """Attempt to translate a service error message using i18n keys.
 
@@ -43,15 +47,24 @@ def translate_error(error_msg: str | Exception) -> str:
     Returns:
         Translated error message, or the original if no translation found.
     """
+    msg_str = str(error_msg)
+    if any(marker in msg_str for marker in _LOCAL_SCHEMA_SQL_MARKERS):
+        fallback = _t("common.unknown_error")
+        if fallback != "common.unknown_error":
+            return fallback
+
     if isinstance(error_msg, OperationalError):
         translated = _t("errors.db_connection_lost")
         if translated != "errors.db_connection_lost":
             return translated
 
-    msg_str = str(error_msg)
     for pattern, key in _ERROR_MAP:
         if pattern in msg_str:
             translated = _t(key)
             if translated != key:  # Translation exists
                 return translated
+    if any(marker in msg_str for marker in _RAW_SQL_MARKERS):
+        fallback = _t("common.unknown_error")
+        if fallback != "common.unknown_error":
+            return fallback
     return msg_str

@@ -1,6 +1,9 @@
+from typing import ClassVar
+
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -45,6 +48,38 @@ class CollapsibleSidebar(QFrame):
     """
 
     nav_clicked = pyqtSignal(int)
+
+    # Scaled logo pixmaps keyed by (path, collapsed): never re-decode PNGs on collapse/theme change (#1080).
+    _logo_cache: ClassVar[dict[tuple[str, bool], QPixmap]] = {}
+    _quit_hook_installed: ClassVar[bool] = False
+
+    @classmethod
+    def clear_logo_cache(cls) -> None:
+        """Drop cached logo pixmaps (tests, asset changes)."""
+        cls._logo_cache.clear()
+        cls._quit_hook_installed = False
+
+    @classmethod
+    def _scaled_logo(cls, path: str, collapsed: bool) -> QPixmap:
+        key = (path, collapsed)
+        pix = cls._logo_cache.get(key)
+        if pix is None:
+            source = QPixmap(path)
+            if source.isNull():
+                return source
+            if collapsed:
+                pix = source.scaled(
+                    44, 32, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            else:
+                pix = source.scaledToHeight(32, Qt.TransformationMode.SmoothTransformation)
+            cls._logo_cache[key] = pix
+            if not cls._quit_hook_installed:
+                qapp = QApplication.instance()
+                if qapp is not None:
+                    qapp.aboutToQuit.connect(cls.clear_logo_cache)
+                    cls._quit_hook_installed = True
+        return pix
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Build the header and collapse animation.
@@ -346,16 +381,9 @@ class CollapsibleSidebar(QFrame):
         """Load full brand banner when expanded or theme-specific mark (01.png / 02.png) when collapsed."""
         if self.is_collapsed:
             icon_path = ThemeService.get_collapsed_logo_path()
-            pix = QPixmap(icon_path)
+            pix = self._scaled_logo(icon_path, True)
             if not pix.isNull():
-                self.lbl_logo.setPixmap(
-                    pix.scaled(
-                        44,
-                        32,
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
-                )
+                self.lbl_logo.setPixmap(pix)
                 self.lbl_logo.setText("")
             else:
                 self.lbl_logo.setPixmap(QPixmap())
@@ -365,9 +393,9 @@ class CollapsibleSidebar(QFrame):
             self.lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         else:
             logo_path = ThemeService.get_logo_path()
-            pix = QPixmap(logo_path)
+            pix = self._scaled_logo(logo_path, False)
             if not pix.isNull():
-                self.lbl_logo.setPixmap(pix.scaledToHeight(32, Qt.TransformationMode.SmoothTransformation))
+                self.lbl_logo.setPixmap(pix)
                 self.lbl_logo.setText("")
             else:
                 self.lbl_logo.setPixmap(QPixmap())

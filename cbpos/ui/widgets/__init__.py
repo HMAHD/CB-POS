@@ -17,7 +17,6 @@ from cbpos.ui.widgets.date_range_picker import (
 from cbpos.ui.widgets.dialog_footer import make_close_footer, make_dialog_footer
 from cbpos.ui.widgets.form_card import FormCard
 from cbpos.ui.widgets.modal_dimmer import (
-    ModalDimmer,
     ModalDimmerManager,
     install_modal_dimmer_filter,
     uninstall_modal_dimmer_filter,
@@ -50,7 +49,6 @@ __all__ = [
     "STATUS_MEANING_ROLE",
     "DateRangePicker",
     "FormCard",
-    "ModalDimmer",
     "ModalDimmerManager",
     "RelativeTimeTableWidgetItem",
     "StatusPillDelegate",

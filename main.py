@@ -290,6 +290,8 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("CB POS")
+    app.setOrganizationName("Ceylon Byte")
+    app.setOrganizationDomain("ceybyte.com")
 
     # One CB POS per user: a second launch brings the running one to the
     # front and exits here, before any slow startup work (#691).

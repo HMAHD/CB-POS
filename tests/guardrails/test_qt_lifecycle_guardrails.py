@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QDialog, QMainWindow
+from PyQt6.QtWidgets import QDialog, QMainWindow, QTableWidget, QWidget
 
-from cbpos.ui.widgets.modal_dimmer import install_modal_dimmer_filter
+from cbpos.ui.widgets.modal_dimmer import install_modal_dimmer_filter, uninstall_modal_dimmer_filter
 
 CBPOS_ROOT = Path(__file__).resolve().parents[2] / "cbpos"
 UI_ROOT = CBPOS_ROOT / "ui"
@@ -71,10 +71,9 @@ def test_every_register_language_callback_in_ui_passes_owner():
     )
 
 
-def test_modal_dimmer_lifecycle_restores_dimmer_state(qapp, qtbot):
-    """ModalDimmer dims target window on modal show, hides on close, and safely cleans up (#918)."""
-    manager = install_modal_dimmer_filter(qapp)
-
+def test_issue_1079_modal_filter_enforces_alternating_rows_without_backdrop_scrim(qapp, qtbot):
+    """Under D55 (#1079), modal filter enables alternating rows on dialog tables without mounting a ModalDimmer scrim."""
+    install_modal_dimmer_filter(qapp)
     main_win = QMainWindow()
     main_win.resize(800, 600)
     main_win.show()
@@ -82,23 +81,17 @@ def test_modal_dimmer_lifecycle_restores_dimmer_state(qapp, qtbot):
 
     dialog = QDialog(main_win)
     dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
-    dialog.resize(300, 200)
+    table = QTableWidget(dialog)
+    assert table.alternatingRowColors() is False
 
-    # 1. Show modal dialog
-    dialog.show()
-    qtbot.waitUntil(lambda: len(manager._active_modals) > 0, timeout=2000)
-
-    target_key = id(main_win) if id(main_win) in manager._dimmers else main_win
-    dimmer = manager._dimmers.get(target_key)
-    assert dimmer is not None
-    assert dimmer.isVisible()
-
-    # 2. Hide / close modal dialog
-    dialog.accept()
-    qtbot.waitUntil(lambda: not dimmer.isVisible(), timeout=2000)
-    assert not dimmer.isVisible()
-
-    # 3. Destroy dialog and window cleanly
-    dialog.deleteLater()
-    main_win.close()
-    main_win.deleteLater()
+    try:
+        dialog.show()
+        qtbot.waitUntil(lambda: dialog.isVisible(), timeout=2000)
+        assert table.alternatingRowColors() is True
+        assert main_win.findChildren(QWidget, "ModalDimmer") == []
+        dialog.accept()
+    finally:
+        uninstall_modal_dimmer_filter(qapp)
+        dialog.deleteLater()
+        main_win.close()
+        main_win.deleteLater()

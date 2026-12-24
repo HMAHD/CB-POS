@@ -3976,7 +3976,8 @@
     "covers_base": "Covers",
     "starts_after_base": "after base warranty",
     "starts_from_sale": "from sale date",
-    "policies_subtitle": "Define warranty duration, coverage terms, and repair or replacement rules."
+    "policies_subtitle": "Define warranty duration, coverage terms, and repair or replacement rules.",
+    "serial_number": "Serial"
   },
   "serial_entry": {
     "title": "Enter Serial / IMEI Numbers",

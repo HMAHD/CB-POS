@@ -131,7 +131,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(46)
+        self.table.verticalHeader().setDefaultSectionSize(52)
         self.table.setAlternatingRowColors(True)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -270,8 +270,10 @@ class WarrantyPoliciesView(QWidget, Activatable):
                 # 6: Actions widget
                 actions_widget = self._create_actions_widget(policy)
                 self.table.setCellWidget(row_idx, 6, actions_widget)
-                needed_w = max(self.table.columnWidth(6), actions_widget.sizeHint().width() + 12)
+                hint = actions_widget.sizeHint()
+                needed_w = max(self.table.columnWidth(6), hint.width() + 12)
                 self.table.setColumnWidth(6, needed_w)
+                self.table.setRowHeight(row_idx, max(52, hint.height() + 8))
 
     def _create_actions_widget(self, policy: WarrantyPolicy) -> QWidget:
         """Create inline Edit and Activate/Deactivate action buttons."""

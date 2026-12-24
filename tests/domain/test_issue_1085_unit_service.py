@@ -107,8 +107,15 @@ def test_issue_1085_unit_set_active_audits_and_fails_closed_without_actor(db_ses
         UnitService.set_active(unit.id, False, acting_user_id=editor.id)
     reloaded = db_session.get(Unit, unit.id)
     assert reloaded is not None and reloaded.is_active is True
+    assert (
+        db_session.query(AuditLog).filter(AuditLog.action == "unit_deactivated", AuditLog.user_id == editor.id).count()
+        == 2
+    )
 
-    # 7. Till terminal read-only guard blocks set_active
+    # 7. Till terminal read-only guard blocks set_active without mutating state or AuditLog
+    audit_count_before = db_session.query(AuditLog).filter(AuditLog.user_id == editor.id).count()
     monkeypatch.setattr(ConfigService, "get", lambda k: "terminal" if k == "terminal_mode" else None)
     with pytest.raises(CatalogReadOnlyError):
-        UnitService.set_active(unit.id, True, acting_user_id=editor.id)
+        UnitService.set_active(unit.id, False, acting_user_id=editor.id)
+    assert db_session.get(Unit, unit.id).is_active is True
+    assert db_session.query(AuditLog).filter(AuditLog.user_id == editor.id).count() == audit_count_before

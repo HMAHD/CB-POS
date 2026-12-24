@@ -24,8 +24,8 @@ from cbpos.ui.resources.status_colors import pill_colors
 
 STATUS_MEANING_ROLE = Qt.ItemDataRole.UserRole + 50
 
-_PAD_X = 10
-_PAD_Y = 2
+_PAD_X = 12
+_PAD_Y = 5
 _MARGIN = 6
 
 
@@ -91,4 +91,5 @@ class StatusPillDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)  # the font paint() will use
         metrics = QFontMetrics(self._font(opt))
         width = metrics.horizontalAdvance(opt.text) + 2 * (_PAD_X + _MARGIN) + 2
-        return QSize(max(hint.width(), width), hint.height())
+        height = metrics.height() + 2 * _PAD_Y + 8
+        return QSize(max(hint.width(), width), max(hint.height(), height))

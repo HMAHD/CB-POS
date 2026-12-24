@@ -110,9 +110,24 @@ def test_issue_1085_category_manager_search_inline_validation_and_readonly_guard
     ro_dlg = CategoryManagerDialog()
     qtbot.addWidget(ro_dlg)
     assert not ro_dlg.read_only_banner.isHidden()
-    for w in (ro_dlg.txt_name, ro_dlg.btn_save, ro_dlg.btn_delete, ro_dlg.btn_new, ro_dlg.btn_pick_color):
+    for w in (
+        ro_dlg.txt_name,
+        ro_dlg.combo_parent,
+        ro_dlg.chk_vat_exempt,
+        ro_dlg.chk_sscl_exempt,
+        ro_dlg.btn_save,
+        ro_dlg.btn_clear,
+        ro_dlg.btn_delete,
+        ro_dlg.btn_new,
+        ro_dlg.btn_pick_color,
+    ):
         assert not w.isEnabled()
         assert w.toolTip() == _t("catalog.read_only_tooltip")
+
+    # Ctrl+N / _clear_form() must be a no-op on a read-only till
+    ro_dlg.txt_name.setText("KeepMe")
+    ro_dlg._clear_form()
+    assert ro_dlg.txt_name.text() == "KeepMe"
 
 
 def test_issue_1085_unit_manager_quiet_save_status_pill_reactivate_and_readonly_guard(qtbot, db_session, monkeypatch):
@@ -199,24 +214,53 @@ def test_issue_1085_unit_manager_quiet_save_status_pill_reactivate_and_readonly_
     ro_dlg = UnitManagerDialog()
     qtbot.addWidget(ro_dlg)
     assert not ro_dlg.read_only_banner.isHidden()
-    for w in (ro_dlg.txt_name, ro_dlg.txt_abbr, ro_dlg.spin_decimals, ro_dlg.btn_save, ro_dlg.btn_new):
+    for w in (
+        ro_dlg.txt_name,
+        ro_dlg.txt_abbr,
+        ro_dlg.spin_decimals,
+        ro_dlg.btn_save,
+        ro_dlg.btn_clear,
+        ro_dlg.btn_delete,
+        ro_dlg.btn_reactivate,
+        ro_dlg.btn_new,
+    ):
         assert not w.isEnabled()
         assert w.toolTip() == _t("catalog.read_only_tooltip")
+
+    # Ctrl+N / _clear_form() must be a no-op on a read-only till
+    ro_dlg.txt_name.setText("KeepUnit")
+    ro_dlg._clear_form()
+    assert ro_dlg.txt_name.text() == "KeepUnit"
 
 
 def test_issue_1085_crud_dialog_qss_parity_in_both_themes(qapp):
     """Dark and Light QSS must style Category/Unit views with distinct alternating rows and CRUD card rules."""
+    import re
+
     for theme in ("Dark", "Light"):
         qss = ThemeService.render_stylesheet(theme).lower()
         tokens = THEME_TOKENS[theme]
-        assert f"background-color: {tokens['SURFACE_1'].lower()}" in qss
-        assert f"alternate-background-color: {tokens['SURFACE_2'].lower()}" in qss
+        m = re.search(
+            r"qdialog#categorymanagerdialog qtreewidget,\s*qdialog#unitmanagerdialog qtablewidget\s*\{([^}]*)\}",
+            qss,
+        )
+        assert m is not None, f"{theme} QSS missing combined Category/Unit list rule"
+        body = m.group(1)
+        assert f"background-color: {tokens['SURFACE_1'].lower()}" in body
+        assert f"alternate-background-color: {tokens['SURFACE_2'].lower()}" in body
         for token in (
-            "qdialog#categorymanagerdialog qtreewidget",
-            "qdialog#unitmanagerdialog qtablewidget",
+            "qframe#readonlycatalogbanner qlabel",
+            "qscrollarea#cruddetailscroll",
             "qframe#cruddetailcard",
+            "qframe#cruddivider",
+            "qlabel#crudcountbadge",
+            "qlabel#crudheadersubtitle",
+            "qlabel#crudcolorhex",
             "qlabel#crudmodeheading",
             "qlabel#crudstatusfeedback",
             "qlabel#crudinlineerror",
+            "qdialog#categorymanagerdialog qtreewidget::item:hover:!selected",
+            "qdialog#unitmanagerdialog qtablewidget::item:hover:!selected",
+            'qlineedit[error="true"]',
         ):
             assert token in qss, f"{theme} QSS missing {token}"

@@ -1681,10 +1681,12 @@ QFrame#ReadOnlyCatalogBanner {
     border-radius: 6px;
     margin-bottom: 4px;
 }
+QFrame#ReadOnlyCatalogBanner QLabel,
 QLabel#ReadOnlyCatalogBannerText {
     color: {{TEXT}};
     font-size: 13px;
-    background: transparent;
+    background-color: transparent;
+    border: none;
 }
 
 /* Total Widget (#536: distinct enclosed card panel) */
@@ -3436,7 +3438,7 @@ QDialog#UnitManagerDialog QLabel#CrudHeaderSubtitle {
 
 QDialog#CategoryManagerDialog QLabel#CrudCountBadge,
 QDialog#UnitManagerDialog QLabel#CrudCountBadge {
-    color: {{TEXT_SECONDARY}};
+    color: {{TEXT_SOFT}};
     font-size: 12px;
     font-weight: 600;
     background-color: {{SURFACE_2}};
@@ -3458,16 +3460,22 @@ QDialog#CategoryManagerDialog QTreeWidget::item {
     border: none;
 }
 
-QDialog#CategoryManagerDialog QTreeWidget::item:selected {
+QDialog#CategoryManagerDialog QTreeWidget::item:hover:!selected {
+    background-color: {{SURFACE_3}};
+}
+
+QDialog#CategoryManagerDialog QTreeWidget::item:selected,
+QDialog#CategoryManagerDialog QTreeWidget::item:selected:hover {
     background-color: {{SELECTION}};
     color: {{TEXT}};
 }
 
-QDialog#CategoryManagerDialog QTreeWidget::item:hover {
+QDialog#UnitManagerDialog QTableWidget::item:hover:!selected {
     background-color: {{SURFACE_3}};
 }
 
-QDialog#UnitManagerDialog QTableWidget::item:selected {
+QDialog#UnitManagerDialog QTableWidget::item:selected,
+QDialog#UnitManagerDialog QTableWidget::item:selected:hover {
     background-color: {{SELECTION}};
     color: {{TEXT}};
 }
@@ -3475,7 +3483,7 @@ QDialog#UnitManagerDialog QTableWidget::item:selected {
 QDialog#UnitManagerDialog QHeaderView::section,
 QDialog#CategoryManagerDialog QHeaderView::section {
     background-color: {{SURFACE_2}};
-    color: {{TEXT_SECONDARY}};
+    color: {{TEXT_SOFT}};
     border: none;
     border-bottom: 1px solid {{BORDER}};
     padding: 6px 8px;
@@ -3512,15 +3520,21 @@ QFrame#CrudDetailCard QLabel#CrudModeHeading {
 
 QFrame#CrudDetailCard QLabel#CrudInlineError {
     font-size: 12px;
-    color: {{DANGER}};
-    background-color: transparent;
+    color: {{TEXT}};
+    background-color: {{DANGER_BG}};
+    border: 1px solid {{DANGER}};
+    border-radius: 4px;
+    padding: 6px 8px;
 }
 
 QFrame#CrudDetailCard QLabel#CrudStatusFeedback {
     font-size: 12px;
     font-weight: 600;
-    color: {{SUCCESS}};
-    background-color: transparent;
+    color: {{TEXT}};
+    background-color: {{SUCCESS_BG}};
+    border: 1px solid {{SUCCESS}};
+    border-radius: 4px;
+    padding: 6px 8px;
 }
 
 QFrame#CrudDivider {
@@ -3539,7 +3553,18 @@ QDialog#CategoryManagerDialog QLineEdit,
 QDialog#CategoryManagerDialog QComboBox,
 QDialog#UnitManagerDialog QLineEdit,
 QDialog#UnitManagerDialog QSpinBox {
-    min-height: 30px;
+    min-height: 22px;
+    padding: 3px 10px;
+    font-size: 13px;
+}
+
+QFrame#CrudDetailCard QPushButton {
+    padding: 5px 12px;
+    font-size: 13px;
+}
+
+QFrame#CrudDetailCard QCheckBox {
+    font-size: 13px;
 }
 
 /* SMTP Setup Guide Dialog */

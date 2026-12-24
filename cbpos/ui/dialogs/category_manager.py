@@ -12,7 +12,6 @@ from PyQt6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDialog,
-    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -21,6 +20,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTreeWidget,
     QTreeWidgetItem,
@@ -32,12 +32,10 @@ from cbpos.core.models import Category
 from cbpos.core.services.category_service import CategoryService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.theme_service import ThemeService
-from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.terminal_guard import CatalogReadOnlyError, catalog_is_read_only
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
-from cbpos.ui.styles.style_helpers import set_color_swatch
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_close_footer
@@ -79,21 +77,22 @@ class CategoryManagerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_t("category_manager.title"))
         self.setMinimumSize(680, 480)
-        self.resize(820, 560)
+        self.resize(840, 600)
         self.setObjectName("CategoryManagerDialog")
 
         tokens = self._tokens()
         self.selected_color = tokens["ACCENT"]
         self._editing_id: int | None = None
+        self._visible_row_count = 0
         self._feedback_timer = QTimer(self)
         self._feedback_timer.setSingleShot(True)
         self._feedback_timer.timeout.connect(self._hide_status_feedback)
 
         self._setup_ui()
-        self._refresh_theme_icons()
         self._setup_shortcuts()
         self._load_tree()
         self._apply_read_only_state()
+        self._refresh_theme_icons()
 
         self_ref = weakref.ref(self)
 
@@ -103,7 +102,6 @@ class CategoryManagerDialog(QDialog):
                 dlg._refresh_theme_icons()
 
         ThemeService.register_theme_callback(_on_theme_changed, owner=self)
-        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
 
     @staticmethod
@@ -153,6 +151,7 @@ class CategoryManagerDialog(QDialog):
 
         self.btn_new = QPushButton(_t("category_manager.btn_new"))
         self.btn_new.setProperty("class", "secondary")
+        self.btn_new.setAutoDefault(False)
         self.btn_new.clicked.connect(self._clear_form)
         list_toolbar.addWidget(self.btn_new)
         left.addLayout(list_toolbar)
@@ -172,6 +171,15 @@ class CategoryManagerDialog(QDialog):
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(self._on_selection_changed)
         self.empty_state = attach_table_empty_state(self.tree, Icons.INVENTORY, "common.no_items")
+        tree_model = self.tree.model()
+        if tree_model is not None:
+            for sig in (
+                tree_model.rowsInserted,
+                tree_model.rowsRemoved,
+                tree_model.modelReset,
+                tree_model.layoutChanged,
+            ):
+                sig.connect(self._sync_empty_state)
         left.addWidget(self.tree, 1)
         splitter.addWidget(left_widget)
 
@@ -180,46 +188,46 @@ class CategoryManagerDialog(QDialog):
         scroll.setObjectName("CrudDetailScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         card = QFrame()
         card.setObjectName("CrudDetailCard")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 16, 16, 16)
-        card_layout.setSpacing(12)
+        card_layout.setContentsMargins(14, 12, 14, 12)
+        card_layout.setSpacing(6)
 
         self.lbl_mode_heading = QLabel(_t("category_manager.new_title"))
         self.lbl_mode_heading.setObjectName("CrudModeHeading")
         self.lbl_mode_heading.setWordWrap(True)
         card_layout.addWidget(self.lbl_mode_heading)
 
-        form_layout = QFormLayout()
-        form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form_layout.setHorizontalSpacing(10)
-        form_layout.setVerticalSpacing(10)
-
+        card_layout.addWidget(QLabel(_t("category_manager.name_label")))
         self.txt_name = QLineEdit()
         self.txt_name.setPlaceholderText(_t("category_manager.name_placeholder"))
         self.txt_name.textChanged.connect(self._clear_inline_error)
         self.txt_name.returnPressed.connect(self._save_category)
-        form_layout.addRow(_t("category_manager.name_label"), self.txt_name)
+        card_layout.addWidget(self.txt_name)
 
+        card_layout.addWidget(QLabel(_t("category_manager.parent_label")))
         self.combo_parent = QComboBox()
         self.combo_parent.setToolTip(_t("category.parent_hint"))
-        form_layout.addRow(_t("category_manager.parent_label"), self.combo_parent)
+        card_layout.addWidget(self.combo_parent)
 
         self.lbl_parent_hint = QLabel(_t("category.parent_hint"))
         self.lbl_parent_hint.setProperty("class", "muted")
         self.lbl_parent_hint.setWordWrap(True)
-        form_layout.addRow("", self.lbl_parent_hint)
+        self.lbl_parent_hint.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        card_layout.addWidget(self.lbl_parent_hint)
 
         # Colour picker row with swatch + button + hex readout
+        card_layout.addWidget(QLabel(_t("category_manager.color_label")))
         color_row = QHBoxLayout()
         color_row.setSpacing(8)
         self.lbl_color = QLabel()
         self.lbl_color.setFixedSize(28, 28)
         self.btn_pick_color = QPushButton(_t("category_manager.pick_color"))
         self.btn_pick_color.setProperty("class", "secondary")
+        self.btn_pick_color.setAutoDefault(False)
         self.btn_pick_color.clicked.connect(self._pick_color)
         self.lbl_color_hex = QLabel()
         self.lbl_color_hex.setObjectName("CrudColorHex")
@@ -228,7 +236,7 @@ class CategoryManagerDialog(QDialog):
         color_row.addWidget(self.btn_pick_color)
         color_row.addWidget(self.lbl_color_hex)
         color_row.addStretch()
-        form_layout.addRow(_t("category_manager.color_label"), color_row)
+        card_layout.addLayout(color_row)
 
         # Tax exemption options
         self.chk_vat_exempt = QCheckBox(_t("category_manager.vat_exempt"))
@@ -239,24 +247,21 @@ class CategoryManagerDialog(QDialog):
 
         tax_exemptions_enabled = bool(ConfigService.get("item_tax_exemptions"))
         if tax_exemptions_enabled:
-            form_layout.addRow("", self.chk_vat_exempt)
-            form_layout.addRow("", self.chk_sscl_exempt)
+            card_layout.addWidget(self.chk_vat_exempt)
+            card_layout.addWidget(self.chk_sscl_exempt)
             self.lbl_tax_exempt_hint.hide()
         else:
             self.chk_vat_exempt.hide()
             self.chk_sscl_exempt.hide()
-            form_layout.addRow("", self.lbl_tax_exempt_hint)
+            card_layout.addWidget(self.lbl_tax_exempt_hint)
 
         from cbpos.core.services.warranty_service import WarrantyService
 
         if WarrantyService.is_enabled():
+            card_layout.addWidget(QLabel(_t("category_manager.default_warranty")))
             self.combo_warranty = QComboBox()
-            self.combo_warranty.addItem(_t("category_manager.warranty_none"), None)
-            for pol in WarrantyService.list_policies(include_inactive=False):
-                self.combo_warranty.addItem(pol.get_display_name(), pol.id)
-            form_layout.addRow(_t("category_manager.default_warranty"), self.combo_warranty)
-
-        card_layout.addLayout(form_layout)
+            self._populate_warranty_combo()
+            card_layout.addWidget(self.combo_warranty)
 
         # Inline validation error label
         self.lbl_inline_error = QLabel()
@@ -310,6 +315,7 @@ class CategoryManagerDialog(QDialog):
 
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
+        splitter.setSizes([380, 460])
         root.addWidget(splitter, 1)
 
         # ── Dialog Footer ──
@@ -326,9 +332,20 @@ class CategoryManagerDialog(QDialog):
     def _refresh_theme_icons(self) -> None:
         tokens = self._tokens()
         icon_color = ThemeService.get_icon_color()
-        Icons.apply_button_icon(self.btn_new, Icons.ADD, icon_color, size=14, gap=6)
-        Icons.apply_button_icon(self.btn_save, Icons.SAVE, tokens["ON_PRIMARY"], size=14, gap=6)
-        Icons.apply_button_icon(self.btn_delete, Icons.DELETE, tokens["ON_PRIMARY"], size=14, gap=6)
+        disabled = tokens["TEXT_DISABLED"]
+        Icons.apply_button_icon(
+            self.btn_new, Icons.ADD, icon_color if self.btn_new.isEnabled() else disabled, size=14, gap=6
+        )
+        Icons.apply_button_icon(
+            self.btn_save, Icons.SAVE, tokens["ON_PRIMARY"] if self.btn_save.isEnabled() else disabled, size=14, gap=6
+        )
+        Icons.apply_button_icon(
+            self.btn_delete,
+            Icons.DELETE,
+            tokens["ON_PRIMARY"] if self.btn_delete.isEnabled() else disabled,
+            size=14,
+            gap=6,
+        )
         self._update_color_preview()
 
     def _apply_read_only_state(self) -> None:
@@ -356,6 +373,7 @@ class CategoryManagerDialog(QDialog):
         else:
             self.btn_delete.setEnabled(self._editing_id is not None)
             self.btn_delete.setToolTip("")
+        self._refresh_theme_icons()
 
     # ── Tree loading & filtering ──
 
@@ -414,7 +432,12 @@ class CategoryManagerDialog(QDialog):
                 visible_count += 1
                 if needle and any_child_matches:
                     parent.setExpanded(True)
-        self.empty_state.setVisible(visible_count == 0)
+        self._visible_row_count = visible_count
+        self._sync_empty_state()
+
+    def _sync_empty_state(self, *_args) -> None:
+        """Keep empty-state overlay aligned with filtered visibility after model signals."""
+        self.empty_state.setVisible(self._visible_row_count == 0)
 
     def _populate_parent_combo(self, exclude_id: int | None = None) -> None:
         """Populate parent combo with top-level categories only (#921)."""
@@ -430,14 +453,39 @@ class CategoryManagerDialog(QDialog):
 
     # ── Selection ──
 
+    def _populate_warranty_combo(self, inactive_policy_id: int | None = None) -> None:
+        """Populate warranty dropdown with active policies plus at most one assigned inactive policy."""
+        from cbpos.core.services.warranty_service import WarrantyService
+
+        self.combo_warranty.clear()
+        self.combo_warranty.addItem(_t("category_manager.warranty_none"), None)
+        for pol in WarrantyService.list_policies(include_inactive=False):
+            self.combo_warranty.addItem(pol.get_display_name(), pol.id)
+        if inactive_policy_id is not None and self.combo_warranty.findData(inactive_policy_id) < 0:
+            pol = WarrantyService.get_policy(inactive_policy_id)
+            if pol:
+                self.combo_warranty.addItem(
+                    f"{pol.get_display_name()}{_t('common.inactive_suffix')}",
+                    pol.id,
+                )
+
     def _on_selection_changed(self, current: QTreeWidgetItem | None, _prev: QTreeWidgetItem | None) -> None:
         has_selection = current is not None
         is_ro = catalog_is_read_only()
         self.btn_delete.setEnabled(has_selection and not is_ro)
+        self._refresh_theme_icons()
 
         if not has_selection:
             self._editing_id = None
+            self._clear_inline_error()
             self.lbl_mode_heading.setText(_t("category_manager.new_title"))
+            self.btn_save.setText(_t("category_manager.save_new"))
+            if hasattr(self, "combo_warranty"):
+                self._populate_warranty_combo()
+            if not is_ro:
+                self.combo_parent.setEnabled(True)
+                self.combo_parent.setToolTip(_t("category.parent_hint"))
+            self.lbl_parent_hint.setText(_t("category.parent_hint"))
             return
 
         cat_id = current.data(0, CATEGORY_ID_ROLE)
@@ -456,17 +504,8 @@ class CategoryManagerDialog(QDialog):
         self.chk_sscl_exempt.setChecked(bool(cat.sscl_exempt))
         if hasattr(self, "combo_warranty"):
             assigned_id = getattr(cat, "default_warranty_policy_id", None)
+            self._populate_warranty_combo(inactive_policy_id=assigned_id)
             w_idx = self.combo_warranty.findData(assigned_id)
-            if assigned_id and w_idx < 0:
-                from cbpos.core.services.warranty_service import WarrantyService
-
-                pol = WarrantyService.get_policy(assigned_id)
-                if pol:
-                    self.combo_warranty.addItem(
-                        f"{pol.get_display_name()}{_t('common.inactive_suffix')}",
-                        pol.id,
-                    )
-                    w_idx = self.combo_warranty.findData(assigned_id)
             self.combo_warranty.setCurrentIndex(max(0, w_idx))
 
         # Rebuild parent combo excluding self
@@ -476,14 +515,16 @@ class CategoryManagerDialog(QDialog):
             self.combo_parent.setCurrentIndex(idx)
 
         has_subcategories = bool(CategoryService.get_descendant_ids(cat_id))
-        if has_subcategories:
-            self.combo_parent.setEnabled(False)
-            self.combo_parent.setToolTip(_t("category.has_children_locked"))
-            self.lbl_parent_hint.setText(_t("category.has_children_locked"))
-        elif not is_ro:
-            self.combo_parent.setEnabled(True)
-            self.combo_parent.setToolTip(_t("category.parent_hint"))
-            self.lbl_parent_hint.setText(_t("category.parent_hint"))
+        self.lbl_parent_hint.setText(
+            _t("category.has_children_locked") if has_subcategories else _t("category.parent_hint")
+        )
+        if not is_ro:
+            if has_subcategories:
+                self.combo_parent.setEnabled(False)
+                self.combo_parent.setToolTip(_t("category.has_children_locked"))
+            else:
+                self.combo_parent.setEnabled(True)
+                self.combo_parent.setToolTip(_t("category.parent_hint"))
 
         self.lbl_mode_heading.setText(_t("category_manager.edit_title", name=cat.name))
         self.btn_save.setText(_t("category_manager.update"))
@@ -506,7 +547,7 @@ class CategoryManagerDialog(QDialog):
     def _show_status_feedback(self, message: str) -> None:
         self.lbl_status_feedback.setText(message)
         self.lbl_status_feedback.show()
-        self._feedback_timer.start(3500)
+        self._feedback_timer.start(5000)
 
     def _hide_status_feedback(self) -> None:
         self.lbl_status_feedback.hide()
@@ -616,13 +657,17 @@ class CategoryManagerDialog(QDialog):
             self._update_color_preview()
 
     def _update_color_preview(self) -> None:
-        """Update the colour swatch preview and hex text label."""
-        set_color_swatch(self.lbl_color, self.selected_color)
+        """Update the HiDPI colour swatch preview and hex text label."""
+        tokens = self._tokens()
+        pm = _color_icon(self.selected_color, tokens["BORDER"], size=26).pixmap(26, 26)
+        self.lbl_color.setPixmap(pm)
         if hasattr(self, "lbl_color_hex"):
             self.lbl_color_hex.setText(self.selected_color.upper())
 
     def _clear_form(self) -> None:
         """Clear form and reset to 'add new' mode."""
+        if catalog_is_read_only():
+            return
         tokens = self._tokens()
         self._editing_id = None
         self._clear_inline_error()
@@ -632,6 +677,7 @@ class CategoryManagerDialog(QDialog):
         self.chk_vat_exempt.setChecked(False)
         self.chk_sscl_exempt.setChecked(False)
         if hasattr(self, "combo_warranty"):
+            self._populate_warranty_combo()
             self.combo_warranty.setCurrentIndex(0)
         self.lbl_mode_heading.setText(_t("category_manager.new_title"))
         self.btn_save.setText(_t("category_manager.save_new"))
@@ -640,9 +686,9 @@ class CategoryManagerDialog(QDialog):
         self.tree.clearSelection()
         self.tree.setCurrentItem(None)
         self.tree.blockSignals(False)
-        if not catalog_is_read_only():
-            self.combo_parent.setEnabled(True)
-            self.combo_parent.setToolTip(_t("category.parent_hint"))
-            self.lbl_parent_hint.setText(_t("category.parent_hint"))
+        self.combo_parent.setEnabled(True)
+        self.combo_parent.setToolTip(_t("category.parent_hint"))
+        self.lbl_parent_hint.setText(_t("category.parent_hint"))
         self._populate_parent_combo()
+        self._refresh_theme_icons()
         self.txt_name.setFocus()

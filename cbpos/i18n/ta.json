@@ -2579,7 +2579,7 @@
   "category_manager": {
     "title": "வகை மேலாண்மை",
     "col_category": "வகை",
-    "col_products": "பொருட்கள் எண்ணிக்கை",
+    "col_products": "பொருட்கள்",
     "details_group": "வகை விவரங்கள்",
     "name_label": "பேர்:",
     "name_placeholder": "வகையின் பேர்",
@@ -2591,7 +2591,7 @@
     "save_new": "புதுசா சேமியுங்க",
     "update": "அப்டேட் பண்ணுங்க",
     "delete_selected": "தேர்ந்தெடுத்ததை நீக்குங்க",
-    "clear_new": "நீக்கு / புது",
+    "clear_new": "துடை / புது",
     "name_required": "வகையின் பெயர் தேவை.",
     "vat_exempt": "VAT விலக்கு (இப்பொருட்களுக்கு VAT இல்லை)",
     "sscl_exempt": "SSCL விலக்கு",
@@ -2610,7 +2610,7 @@
     "count_badge": "{count} வகைகள்",
     "saved_added": "'{name}' வகை சேர்த்தாச்சு.",
     "saved_updated": "'{name}' வகை அப்டேட் ஆச்சு.",
-    "deleted_feedback": "'{name}' வகை நீக்கப்பட்டது."
+    "deleted_feedback": "'{name}' வகை நீக்கியாச்சு."
   },
   "role_manager": {
     "title": "ரோல் மேலாண்மை",
@@ -2622,7 +2622,7 @@
     "save_new": "ரோல் சேருங்க",
     "update": "ரோலை அப்டேட் பண்ணுங்க",
     "delete_selected": "தேர்ந்தெடுத்ததை நீக்குங்க",
-    "clear_new": "நீக்கு / புது",
+    "clear_new": "துடை / புது",
     "name_required": "ரோல் பேரைப் போடுங்க.",
     "builtin_suffix": " (இயல்பான)",
     "confirm_delete_title": "ரோலை நீக்கு",
@@ -3186,7 +3186,7 @@
     "decimal_places": "தசம இடங்கள்:",
     "save_new": "புதுசா சேமியுங்க",
     "delete_selected": "தேர்ந்தெடுத்ததை நீக்குங்க",
-    "clear_new": "நீக்கு / புது",
+    "clear_new": "துடை / புது",
     "name_required": "அலகின் பெயர் தேவை.",
     "abbr_required": "சுருக்கம் தேவை.",
     "name_placeholder": "அலகு பெயர்",
@@ -3202,11 +3202,11 @@
     "search_placeholder": "அலகுகளைத் தேடுங்க...",
     "btn_new": "புதிய அலகு",
     "count_badge": "{count} அலகுகள்",
-    "name_label": "பெயர்:",
+    "name_label": "பேர்:",
     "col_status": "நிலை",
     "btn_reactivate": "மீண்டும் இயக்கு",
-    "unit_deactivated": "'{name}' அலகு செயலிழக்கப்பட்டது.",
-    "unit_reactivated": "'{name}' அலகு மீண்டும் இயக்கப்பட்டது."
+    "unit_deactivated": "'{name}' அலகு நிறுத்தியாச்சு.",
+    "unit_reactivated": "'{name}' அலகு மீண்டும் இயக்கியாச்சு."
   },
   "update": {
     "title": "அப்டேட் இருக்கு",

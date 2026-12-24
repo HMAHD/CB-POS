@@ -9,7 +9,6 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDialog,
-    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -18,6 +17,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -28,7 +28,6 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.unit_service import UnitService
-from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.terminal_guard import CatalogReadOnlyError, catalog_is_read_only
 from cbpos.i18n import _t
@@ -61,19 +60,20 @@ class UnitManagerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_t("unit_manager.title"))
         self.setMinimumSize(680, 480)
-        self.resize(820, 560)
+        self.resize(840, 600)
         self.setObjectName("UnitManagerDialog")
 
         self._editing_id: int | None = None
+        self._visible_row_count = 0
         self._feedback_timer = QTimer(self)
         self._feedback_timer.setSingleShot(True)
         self._feedback_timer.timeout.connect(self._hide_status_feedback)
 
         self._init_ui()
-        self._refresh_theme_icons()
         self._setup_shortcuts()
         self._load_units()
         self._apply_read_only_state()
+        self._refresh_theme_icons()
 
         self_ref = weakref.ref(self)
 
@@ -83,7 +83,6 @@ class UnitManagerDialog(QDialog):
                 dlg._refresh_theme_icons()
 
         ThemeService.register_theme_callback(_on_theme_changed, owner=self)
-        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
 
     @staticmethod
@@ -133,6 +132,7 @@ class UnitManagerDialog(QDialog):
 
         self.btn_new = QPushButton(_t("unit_manager.btn_new"))
         self.btn_new.setProperty("class", "secondary")
+        self.btn_new.setAutoDefault(False)
         self.btn_new.clicked.connect(self._clear_form)
         list_toolbar.addWidget(self.btn_new)
         left.addLayout(list_toolbar)
@@ -159,7 +159,7 @@ class UnitManagerDialog(QDialog):
                 4: QHeaderView.ResizeMode.ResizeToContents,
             },
         )
-        align_numeric_headers(self.table.horizontalHeader(), (3,))
+        align_numeric_headers(self.table, (3,))
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -167,6 +167,15 @@ class UnitManagerDialog(QDialog):
         self.table.setAlternatingRowColors(True)
         self.table.setItemDelegateForColumn(4, StatusPillDelegate(self.table))
         self.empty_state = attach_table_empty_state(self.table, Icons.INVENTORY, "common.no_items")
+        table_model = self.table.model()
+        if table_model is not None:
+            for sig in (
+                table_model.rowsInserted,
+                table_model.rowsRemoved,
+                table_model.modelReset,
+                table_model.layoutChanged,
+            ):
+                sig.connect(self._sync_empty_state)
         self.table.currentItemChanged.connect(self._on_selection_changed)
         left.addWidget(self.table, 1)
         splitter.addWidget(left_widget)
@@ -176,49 +185,46 @@ class UnitManagerDialog(QDialog):
         scroll.setObjectName("CrudDetailScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         card = QFrame()
         card.setObjectName("CrudDetailCard")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 16, 16, 16)
-        card_layout.setSpacing(12)
+        card_layout.setContentsMargins(14, 12, 14, 12)
+        card_layout.setSpacing(6)
 
         self.lbl_mode_heading = QLabel(_t("unit_manager.new_title"))
         self.lbl_mode_heading.setObjectName("CrudModeHeading")
         self.lbl_mode_heading.setWordWrap(True)
         card_layout.addWidget(self.lbl_mode_heading)
 
-        form_layout = QFormLayout()
-        form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form_layout.setHorizontalSpacing(10)
-        form_layout.setVerticalSpacing(10)
-
+        card_layout.addWidget(QLabel(_t("unit_manager.name_label")))
         self.txt_name = QLineEdit()
         self.txt_name.setPlaceholderText(_t("unit_manager.name_placeholder"))
         self.txt_name.textChanged.connect(lambda _t: self._clear_field_error(self.txt_name))
         self.txt_name.returnPressed.connect(self._save_unit)
-        form_layout.addRow(_t("unit_manager.name_label"), self.txt_name)
+        card_layout.addWidget(self.txt_name)
 
+        card_layout.addWidget(QLabel(_t("unit_manager.abbreviation")))
         self.txt_abbr = QLineEdit()
         self.txt_abbr.setPlaceholderText(_t("unit_manager.abbr_placeholder"))
         self.txt_abbr.setMaxLength(10)
         self.txt_abbr.textChanged.connect(lambda _t: self._clear_field_error(self.txt_abbr))
         self.txt_abbr.returnPressed.connect(self._save_unit)
-        form_layout.addRow(_t("unit_manager.abbreviation"), self.txt_abbr)
+        card_layout.addWidget(self.txt_abbr)
 
+        card_layout.addWidget(QLabel(_t("unit_manager.decimal_places")))
         self.spin_decimals = QSpinBox()
         self.spin_decimals.setMinimum(0)
         self.spin_decimals.setMaximum(3)
         self.spin_decimals.setToolTip(_t("unit_manager.decimals_tooltip"))
-        form_layout.addRow(_t("unit_manager.decimal_places"), self.spin_decimals)
+        card_layout.addWidget(self.spin_decimals)
 
         self.lbl_decimals_hint = QLabel(_t("unit_manager.decimals_tooltip"))
         self.lbl_decimals_hint.setProperty("class", "muted")
         self.lbl_decimals_hint.setWordWrap(True)
-        form_layout.addRow("", self.lbl_decimals_hint)
-
-        card_layout.addLayout(form_layout)
+        self.lbl_decimals_hint.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        card_layout.addWidget(self.lbl_decimals_hint)
 
         # Inline validation error label
         self.lbl_inline_error = QLabel()
@@ -279,6 +285,7 @@ class UnitManagerDialog(QDialog):
 
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
+        splitter.setSizes([430, 410])
         root.addWidget(splitter, 1)
 
         # ── Dialog Footer ──
@@ -295,10 +302,27 @@ class UnitManagerDialog(QDialog):
     def _refresh_theme_icons(self) -> None:
         tokens = self._tokens()
         icon_color = ThemeService.get_icon_color()
-        Icons.apply_button_icon(self.btn_new, Icons.ADD, icon_color, size=14, gap=6)
-        Icons.apply_button_icon(self.btn_save, Icons.SAVE, tokens["ON_PRIMARY"], size=14, gap=6)
-        Icons.apply_button_icon(self.btn_delete, Icons.DELETE, tokens["ON_PRIMARY"], size=14, gap=6)
-        Icons.apply_button_icon(self.btn_reactivate, "fa5s.undo", icon_color, size=14, gap=6)
+        disabled = tokens["TEXT_DISABLED"]
+        Icons.apply_button_icon(
+            self.btn_new, Icons.ADD, icon_color if self.btn_new.isEnabled() else disabled, size=14, gap=6
+        )
+        Icons.apply_button_icon(
+            self.btn_save, Icons.SAVE, tokens["ON_PRIMARY"] if self.btn_save.isEnabled() else disabled, size=14, gap=6
+        )
+        Icons.apply_button_icon(
+            self.btn_delete,
+            Icons.DELETE,
+            tokens["ON_PRIMARY"] if self.btn_delete.isEnabled() else disabled,
+            size=14,
+            gap=6,
+        )
+        Icons.apply_button_icon(
+            self.btn_reactivate,
+            "fa5s.undo",
+            icon_color if self.btn_reactivate.isEnabled() else disabled,
+            size=14,
+            gap=6,
+        )
 
     def _apply_read_only_state(self) -> None:
         is_ro = catalog_is_read_only()
@@ -321,6 +345,7 @@ class UnitManagerDialog(QDialog):
         else:
             self.btn_delete.setEnabled(self._editing_id is not None)
             self.btn_delete.setToolTip("")
+        self._refresh_theme_icons()
 
     # ── Loading & filtering ──
 
@@ -371,7 +396,12 @@ class UnitManagerDialog(QDialog):
             self.table.setRowHidden(row, not match)
             if match:
                 visible_count += 1
-        self.empty_state.setVisible(visible_count == 0)
+        self._visible_row_count = visible_count
+        self._sync_empty_state()
+
+    def _sync_empty_state(self, *_args) -> None:
+        """Keep empty-state overlay aligned with filtered visibility after model signals."""
+        self.empty_state.setVisible(self._visible_row_count == 0)
 
     # ── Selection ──
 
@@ -381,10 +411,13 @@ class UnitManagerDialog(QDialog):
         id_item = self.table.item(row, 0) if row >= 0 else None
         if row < 0 or id_item is None:
             self._editing_id = None
+            self._clear_all_field_errors()
             self.lbl_mode_heading.setText(_t("unit_manager.new_title"))
+            self.btn_save.setText(_t("unit_manager.save_new"))
             self.btn_delete.setEnabled(False)
             self.btn_delete.show()
             self.btn_reactivate.hide()
+            self._refresh_theme_icons()
             return
 
         is_ro = catalog_is_read_only()
@@ -408,6 +441,7 @@ class UnitManagerDialog(QDialog):
             self.btn_delete.hide()
             self.btn_reactivate.show()
             self.btn_reactivate.setEnabled(not is_ro)
+        self._refresh_theme_icons()
 
     # ── Validation & feedback helpers ──
 
@@ -435,7 +469,7 @@ class UnitManagerDialog(QDialog):
     def _show_status_feedback(self, message: str) -> None:
         self.lbl_status_feedback.setText(message)
         self.lbl_status_feedback.show()
-        self._feedback_timer.start(3500)
+        self._feedback_timer.start(5000)
 
     def _hide_status_feedback(self) -> None:
         self.lbl_status_feedback.hide()
@@ -478,6 +512,9 @@ class UnitManagerDialog(QDialog):
         except (ValueError, PermissionError, CatalogReadOnlyError) as e:
             QMessageBox.warning(self, _t("common.error"), translate_error(str(e)))
             return
+        except Exception as e:
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            return
 
         self._load_units()
         self._clear_form()
@@ -516,6 +553,9 @@ class UnitManagerDialog(QDialog):
         except (ValueError, PermissionError, CatalogReadOnlyError) as e:
             QMessageBox.warning(self, _t("common.error"), translate_error(str(e)))
             return
+        except Exception as e:
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            return
 
         self._load_units()
         self._clear_form()
@@ -526,19 +566,27 @@ class UnitManagerDialog(QDialog):
         if catalog_is_read_only() or self._editing_id is None:
             return
 
-        unit_name = self.txt_name.text().strip()
+        row = self.table.currentRow()
+        name_item = self.table.item(row, 1) if row >= 0 else None
+        fallback_name = name_item.text() if name_item is not None else ""
         try:
-            UnitService.set_active(self._editing_id, True)
+            unit = UnitService.set_active(self._editing_id, True)
         except (ValueError, PermissionError, CatalogReadOnlyError) as e:
             QMessageBox.warning(self, _t("common.error"), translate_error(str(e)))
             return
+        except Exception as e:
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            return
 
+        display_name = unit.name if unit is not None else fallback_name
         self._load_units()
         self._clear_form()
-        self._show_status_feedback(_t("unit_manager.unit_reactivated", name=unit_name))
+        self._show_status_feedback(_t("unit_manager.unit_reactivated", name=display_name))
 
     def _clear_form(self) -> None:
         """Clear form and reset to 'add new' mode."""
+        if catalog_is_read_only():
+            return
         self._editing_id = None
         self._clear_all_field_errors()
         self.txt_name.clear()
@@ -553,4 +601,5 @@ class UnitManagerDialog(QDialog):
         self.table.clearSelection()
         self.table.setCurrentCell(-1, -1)
         self.table.blockSignals(False)
+        self._refresh_theme_icons()
         self.txt_name.setFocus()

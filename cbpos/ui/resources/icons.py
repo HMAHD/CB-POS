@@ -14,6 +14,7 @@ def _cached_qta_icon(icon_name: str, color_hex: str) -> QIcon:
 
 def _render_padded_button_icon(icon_name: str, color_hex: str, size: int, gap: int) -> QIcon:
     """Render a 2x HiDPI icon with transparent trailing horizontal gap."""
+    safe_size = max(size, 1)
     base_icon = (
         _cached_qta_icon(icon_name, color_hex)
         if QApplication.instance() is not None
@@ -22,13 +23,15 @@ def _render_padded_button_icon(icon_name: str, color_hex: str, size: int, gap: i
     if gap <= 0:
         return base_icon
     dpr = 2
-    src = base_icon.pixmap(size * dpr, size * dpr)
-    canvas = QPixmap((size + gap) * dpr, size * dpr)
+    src = base_icon.pixmap(safe_size * dpr, safe_size * dpr)
+    canvas = QPixmap((safe_size + gap) * dpr, safe_size * dpr)
     canvas.fill(Qt.GlobalColor.transparent)
     canvas.setDevicePixelRatio(float(dpr))
     painter = QPainter(canvas)
-    painter.drawPixmap(QRect(0, 0, size, size), src)
-    painter.end()
+    try:
+        painter.drawPixmap(QRect(0, 0, safe_size, safe_size), src)
+    finally:
+        painter.end()
     return QIcon(canvas)
 
 
@@ -123,11 +126,12 @@ class Icons:
     ) -> tuple[QIcon, QSize]:
         """Return a HiDPI-padded ``(QIcon, QSize)`` pair with trailing icon-to-text gap (#1082)."""
         resolved_color = color if color is not None else "white"
+        safe_size = max(size, 1)
         safe_gap = max(gap, 0)
-        icon_size = QSize(size + safe_gap, size)
+        icon_size = QSize(safe_size + safe_gap, safe_size)
         if QApplication.instance() is not None:
-            return _cached_button_icon(name, resolved_color, size, safe_gap), icon_size
-        return _render_padded_button_icon(name, resolved_color, size, safe_gap), icon_size
+            return _cached_button_icon(name, resolved_color, safe_size, safe_gap), icon_size
+        return _render_padded_button_icon(name, resolved_color, safe_size, safe_gap), icon_size
 
     @classmethod
     def apply_button_icon(

@@ -546,7 +546,6 @@ QPushButton[class="accent"]:focus,
 QPushButton#BtnSearchSelect:focus,
 #RunReportBtn:focus,
 QPushButton#CreditAddBtn:focus,
-QPushButton#CreditPayBtn:focus,
 QPushButton#PayablePayBtn:focus,
 QPushButton#DocNewQuotationBtn:focus,
 QPushButton#DocConvertBtn:focus,
@@ -560,11 +559,23 @@ QPushButton#SaleHistoryReprint:focus {
 QPushButton#BtnSave, QPushButton#PayBtn, QPushButton[class="primary"] {
     background-color: {{PRIMARY_BTN}};
     color: {{ON_PRIMARY}};
-    border: none;
+    border: 2px solid transparent;
 }
 
-QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover {
+QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover,
+QPushButton#BtnSave:pressed, QPushButton#PayBtn:pressed, QPushButton[class="primary"]:pressed {
     background-color: {{PRIMARY_BTN_HOVER}};
+}
+
+QPushButton#BtnSave:focus,
+QPushButton#PayBtn:focus,
+QPushButton[class="primary"]:focus,
+QPushButton#BtnPay:focus,
+QPushButton#BtnFinishSale:enabled:focus,
+QPushButton#BtnApplyDiscount:focus,
+QPushButton#CreditPayBtn:focus {
+    outline: none;
+    border: 2px solid {{TEXT}};
 }
 
 /* Danger Button (Red) */
@@ -726,10 +737,6 @@ QLabel#BulkPriceBadge {
 QLabel#ColorSwatch {
     border: 1px solid {{BORDER}};
     border-radius: 4px;
-    background-color: transparent;
-}
-
-QLabel#SetupCardIcon {
     background-color: transparent;
 }
 
@@ -1942,7 +1949,7 @@ QPushButton#BtnPay {
     color: {{ON_PRIMARY}};
     font-size: 24px;
     font-weight: bold;
-    border: none;
+    border: 2px solid transparent;
     border-radius: 8px;
     /* Room on the right for the F5 badge, so a long label (Tamil) can't run into it (#604) */
     padding: 0px 44px 0px 12px;
@@ -1960,7 +1967,7 @@ QPushButton#BtnPay QLabel#lblShortcut {
     font-size: 10pt;
     font-weight: bold;
     color: {{ON_PRIMARY}};
-    background-color: rgba(0, 0, 0, 0.45);
+    background-color: rgba(0, 0, 0, 0.40);
     border-radius: 4px;
     padding: 1px 6px;
 }
@@ -2256,9 +2263,11 @@ QPushButton#BtnFinishSale {
 QPushButton#BtnFinishSale:enabled {
     background-color: {{PRIMARY_BTN}};
     color: {{ON_PRIMARY}};
+    border: 2px solid transparent;
 }
 
-QPushButton#BtnFinishSale:enabled:hover {
+QPushButton#BtnFinishSale:enabled:hover,
+QPushButton#BtnFinishSale:enabled:pressed {
     background-color: {{PRIMARY_BTN_HOVER}};
 }
 
@@ -2550,7 +2559,7 @@ QPushButton#BtnApplyDiscount {
     color: {{ON_PRIMARY}};
     font-weight: bold;
     font-size: 15px;
-    border: none;
+    border: 2px solid transparent;
     border-radius: 6px;
 }
 
@@ -4327,11 +4336,12 @@ QPushButton#CreditPayBtn {
     font-weight: bold;
     padding: 8px 18px;
     border-radius: 6px;
-    border: none;
+    border: 2px solid transparent;
     font-size: 13px;
 }
 
-QPushButton#CreditPayBtn:hover {
+QPushButton#CreditPayBtn:hover,
+QPushButton#CreditPayBtn:pressed {
     background-color: {{PRIMARY_BTN_HOVER}};
 }
 
@@ -5218,7 +5228,7 @@ QFrame#SetupCard {
 }
 
 QFrame#SetupCard:hover {
-    border-color: {{ACCENT}};
+    border-color: {{BORDER_STRONG}};
 }
 
 QFrame#SetupCard QLabel {
@@ -5228,7 +5238,7 @@ QFrame#SetupCard QLabel {
 QFrame#SetupCard QLabel#SetupCardIcon {
     background-color: {{SURFACE_2}};
     border: 1px solid {{BORDER}};
-    border-radius: 34px;
+    border-radius: 35px;
     min-width: 68px;
     max-width: 68px;
     min-height: 68px;

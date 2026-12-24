@@ -265,7 +265,6 @@ class StockAdjustmentsTab(QWidget, Activatable):
         self.btn_new_adjustment = QPushButton()
         self.btn_new_adjustment.setObjectName("BtnNewStockAdjustment")
         self.btn_new_adjustment.setProperty("class", "primary")
-        self.btn_new_adjustment.setIconSize(QSize(14, 14))
         self.btn_new_adjustment.clicked.connect(self.open_new_adjustment)
         self._toolbar.addWidget(self.btn_new_adjustment)
 

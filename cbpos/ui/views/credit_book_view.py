@@ -1,8 +1,9 @@
 import logging
+import weakref
 from decimal import Decimal
 
-from PyQt6.QtCore import QDate, QSize, Qt
-from PyQt6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDateEdit,
     QFrame,
@@ -25,6 +26,7 @@ from cbpos.core.services.customer_credit_service import CustomerCreditService
 from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.formatters import format_currency, format_date, format_datetime, format_number, money_header
 from cbpos.i18n import _t, register_language_callback, t_or
 from cbpos.ui.components.activation import Activatable
@@ -47,18 +49,6 @@ from cbpos.ui.widgets.table_helpers import (
 logger = logging.getLogger(__name__)
 
 
-def _set_button_icon(btn: QPushButton, icon_name: str, color: str, pad_right: int = 8, size: int = 14) -> None:
-    """Set button icon with transparent trailing padding to ensure clear spacing before label text."""
-    base_pixmap = Icons.get(icon_name, color).pixmap(size, size)
-    padded = QPixmap(size + pad_right, size)
-    padded.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(padded)
-    painter.drawPixmap(0, 0, base_pixmap)
-    painter.end()
-    btn.setIconSize(QSize(size + pad_right, size))
-    btn.setIcon(QIcon(padded))
-
-
 class CreditBookView(QWidget, Activatable):
     """
     Drill-down Credit Book view.
@@ -76,6 +66,15 @@ class CreditBookView(QWidget, Activatable):
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            view = self_ref()
+            if view is not None:
+                view._refresh_theme_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         self.load_customers()
 
     def init_ui(self) -> None:
@@ -93,6 +92,16 @@ class CreditBookView(QWidget, Activatable):
 
         # ===== PAGE 1: Customer Detail / Ledger =====
         self._build_customer_detail_page()
+
+    def _refresh_theme_icons(self) -> None:
+        """Refresh Credit Book detail action icons with HiDPI padding on theme changes (#1082)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        Icons.apply_button_icon(self.btn_back, "fa5s.arrow-left", tokens["ACCENT"], size=12, gap=8)
+        Icons.apply_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_PRIMARY"], size=14, gap=8)
+        Icons.apply_button_icon(self.btn_print_statement, Icons.PRINT, tokens["ACCENT"], size=14, gap=8)
+        Icons.apply_button_icon(self.btn_adjust, Icons.SETTINGS, tokens["ACCENT"], size=14, gap=8)
+        Icons.apply_button_icon(self.btn_adjust_points, Icons.POINTS, tokens["WARNING"], size=14, gap=8)
+        Icons.apply_button_icon(self.btn_edit_customer, Icons.EDIT, tokens["ACCENT"], size=14, gap=8)
 
     # ------------------------------------------------------------------
     # Page 0: Customer List
@@ -198,12 +207,11 @@ class CreditBookView(QWidget, Activatable):
         page_layout.setContentsMargins(16, 14, 16, 14)
         page_layout.setSpacing(12)
 
-        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         # 1. Navigation strip (Back button + View badge)
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         nav_row = QHBoxLayout()
         self.btn_back = QPushButton()
         self.btn_back.setObjectName("CreditBackBtn")
-        _set_button_icon(self.btn_back, "fa5s.arrow-left", tokens["ACCENT"], pad_right=8, size=12)
         self.btn_back.clicked.connect(self._go_back)
         nav_row.addWidget(self.btn_back)
 
@@ -379,36 +387,32 @@ class CreditBookView(QWidget, Activatable):
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(10)
 
-        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_receive_payment = QPushButton()
         self.btn_receive_payment.setObjectName("CreditPayBtn")
-        Icons.apply_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_PRIMARY"], size=14, gap=8)
         self.btn_receive_payment.clicked.connect(self.receive_payment)
         action_layout.addWidget(self.btn_receive_payment)
 
         self.btn_print_statement = QPushButton()
         self.btn_print_statement.setObjectName("CreditPrintBtn")
-        _set_button_icon(self.btn_print_statement, Icons.PRINT, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_print_statement.clicked.connect(self.print_statement)
         action_layout.addWidget(self.btn_print_statement)
 
         self.btn_adjust = QPushButton()
         self.btn_adjust.setObjectName("CreditAdjustBtn")
-        _set_button_icon(self.btn_adjust, Icons.SETTINGS, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_adjust.clicked.connect(self.adjust_balance)
         action_layout.addWidget(self.btn_adjust)
 
         self.btn_adjust_points = QPushButton()
         self.btn_adjust_points.setObjectName("CreditAdjustPointsBtn")
-        _set_button_icon(self.btn_adjust_points, Icons.POINTS, tokens["WARNING"], pad_right=8, size=14)
         self.btn_adjust_points.clicked.connect(self.adjust_loyalty_points)
         action_layout.addWidget(self.btn_adjust_points)
 
         self.btn_edit_customer = QPushButton()
         self.btn_edit_customer.setObjectName("CreditEditBtn")
-        _set_button_icon(self.btn_edit_customer, Icons.EDIT, tokens["ACCENT"], pad_right=8, size=14)
         self.btn_edit_customer.clicked.connect(self.edit_customer)
         action_layout.addWidget(self.btn_edit_customer)
+
+        self._refresh_theme_icons()
 
         action_layout.addStretch()
         page_layout.addWidget(action_bar)

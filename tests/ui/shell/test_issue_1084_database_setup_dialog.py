@@ -56,8 +56,16 @@ def test_issue_1084_vector_icons_button_hierarchy_and_pre_db_safety(qtbot, monke
 
         assert dlg.btn_empty.objectName() == "BtnStartFresh"
         assert dlg.btn_empty.property("class") == "primary"
+        assert dlg.btn_empty.isDefault()
         assert dlg.btn_demo.objectName() == "BtnLoadDemo"
         assert dlg.btn_demo.property("class") == "secondary"
+
+        dlg.show()
+        qtbot.waitExposed(dlg)
+        assert dlg.width() <= 1366
+        assert dlg.height() <= 768
+        assert abs(dlg.empty_card.width() - dlg.demo_card.width()) <= 1
+        assert dlg.btn_demo.width() >= dlg.btn_demo.sizeHint().width()
 
         dlg.btn_empty.click()
         assert dlg.choice == DatabaseSetupDialog.CHOICE_EMPTY

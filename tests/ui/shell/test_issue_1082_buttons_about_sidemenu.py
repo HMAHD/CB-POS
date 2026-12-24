@@ -106,15 +106,40 @@ def test_issue_1082_green_qss_selectors_use_primary_btn_tokens(qapp, theme):
         assert "#001f3f" not in body, f"{theme} {sel} still uses dark navy #001F3F"
 
     hover_selectors = [
-        'QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover',
+        'QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover,\n'
+        'QPushButton#BtnSave:pressed, QPushButton#PayBtn:pressed, QPushButton[class="primary"]:pressed',
         "QPushButton#BtnPay:hover",
-        "QPushButton#BtnFinishSale:enabled:hover",
+        "QPushButton#BtnPay:pressed",
+        "QPushButton#BtnFinishSale:enabled:hover,\nQPushButton#BtnFinishSale:enabled:pressed",
         "QPushButton#BtnApplyDiscount:hover",
-        "QPushButton#CreditPayBtn:hover",
+        "QPushButton#BtnApplyDiscount:pressed",
+        "QPushButton#CreditPayBtn:hover,\nQPushButton#CreditPayBtn:pressed",
     ]
     for sel in hover_selectors:
         body = _extract_rule_body(qss, sel).lower()
         assert f"background-color: {primary_hover}" in body, f"{theme} {sel} missing PRIMARY_BTN_HOVER:\n{body}"
+
+    focus_sel = (
+        "QPushButton#BtnSave:focus,\n"
+        "QPushButton#PayBtn:focus,\n"
+        'QPushButton[class="primary"]:focus,\n'
+        "QPushButton#BtnPay:focus,\n"
+        "QPushButton#BtnFinishSale:enabled:focus,\n"
+        "QPushButton#BtnApplyDiscount:focus,\n"
+        "QPushButton#CreditPayBtn:focus"
+    )
+    focus_body = _extract_rule_body(qss, focus_sel).lower()
+    assert "outline: none" in focus_body
+    assert f"border: 2px solid {tokens['TEXT'].lower()}" in focus_body
+
+    # #CreditPayBtn:focus must not remain in the old accent-button outline-color rule
+    accent_focus_blocks = re.findall(r"([^{}]*outline-color\s*:[^}]*\})", qss)
+    for block in accent_focus_blocks:
+        assert "CreditPayBtn:focus" not in block, f"{theme}: #CreditPayBtn:focus leaked into accent outline-color"
+
+    shortcut_body = _extract_rule_body(qss, "QPushButton#BtnPay QLabel#lblShortcut").lower()
+    assert f"color: {on_primary}" in shortcut_body
+    assert "rgba(0, 0, 0, 0.40)" in shortcut_body
 
     # Cyan accent buttons must stay on ACCENT / ON_ACCENT (not migrated to PRIMARY_BTN)
     accent_body = _extract_rule_body(qss, 'QPushButton[class="accent"]').lower()
@@ -157,17 +182,33 @@ def test_issue_1082_user_view_and_warranty_policies_theme_aware_icons(qtbot, db_
         assert btn.iconSize().width() > btn.iconSize().height()
         assert _sample_opaque_rgb(btn) == (255, 255, 255)
 
-    # Switch to Light theme: secondary icons must NOT remain invisible white
-    light_icon_color = QColor("#212529")
+    # Switch to Light theme via real ThemeService callback dispatch: secondary icons must NOT remain white
     monkeypatch.setattr(ThemeService, "current_theme", "Light")
-    monkeypatch.setattr(ThemeService, "get_icon_color", classmethod(lambda cls: light_icon_color.name()))
-    user_view._refresh_icons()
-    warranty_view._refresh_icons()
+    expected_light = QColor(ThemeService.get_icon_color())
+    expected_light_rgb = (expected_light.red(), expected_light.green(), expected_light.blue())
+    for cb in list(ThemeService.theme_change_callbacks):
+        cb()
 
-    expected_light_rgb = (light_icon_color.red(), light_icon_color.green(), light_icon_color.blue())
     for btn in (user_view.btn_perms, user_view.btn_roles, warranty_view.btn_lookup, warranty_view.btn_claims):
         assert btn.iconSize().width() > btn.iconSize().height()
         assert _sample_opaque_rgb(btn) == expected_light_rgb
+
+
+@pytest.mark.parametrize("lang", ["en", "si", "ta"])
+def test_issue_1082_about_dialog_fits_without_horizontal_clipping(qtbot, lang: str):
+    """AboutDialog must size cleanly for localized 2-column button rows without right-edge clipping."""
+    from cbpos.i18n import set_language
+
+    set_language(lang)
+    try:
+        dlg = AboutDialog()
+        qtbot.addWidget(dlg)
+        dlg.show()
+        qtbot.waitExposed(dlg)
+        assert dlg.width() <= 1366
+        assert dlg._container.sizeHint().width() <= dlg._scroll_area.viewport().width()
+    finally:
+        set_language("en")
 
 
 def test_issue_1082_side_menu_has_no_help_button(qtbot):

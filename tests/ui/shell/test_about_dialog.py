@@ -224,24 +224,17 @@ def test_about_dialog_update_check_delegates(qtbot):
         mock_check.assert_called_once_with(parent=dialog, silent=False, button=dialog.btn_check_updates)
 
 
-def test_side_menu_has_help_about_tile(qtbot):
-    """SideMenu must contain touch-friendly Help & About NavTile with help_clicked signal."""
+def test_side_menu_does_not_have_help_about_tile(qtbot):
+    """SideMenu must no longer duplicate Help & About now that headers own it (#1082)."""
     menu = SideMenu()
     qtbot.addWidget(menu)
 
-    assert hasattr(menu, "btn_help"), "SideMenu must have btn_help"
-    assert hasattr(menu, "help_clicked"), "SideMenu must have help_clicked signal"
-
-    # Minimum touch target
-    assert menu.btn_help.minimumHeight() >= 44
-
-    # Clicking emits help_clicked
-    with qtbot.waitSignal(menu.help_clicked, timeout=1000):
-        menu.btn_help.click()
+    assert not hasattr(menu, "btn_help"), "SideMenu must not have btn_help"
+    assert not hasattr(menu, "help_clicked"), "SideMenu must not have help_clicked signal"
 
 
-def test_main_window_wires_help_signal(qapp, monkeypatch):
-    """MainWindow must wire side_menu.help_clicked to open AboutDialog."""
+def test_main_window_wires_header_about_signal(qapp, monkeypatch):
+    """MainWindow must wire sales_view.about_requested to open AboutDialog (not side_menu.help_clicked)."""
     from PyQt6.QtCore import pyqtSignal
     from PyQt6.QtWidgets import QWidget
 
@@ -254,7 +247,6 @@ def test_main_window_wires_help_signal(qapp, monkeypatch):
         warranty_clicked = pyqtSignal()
         history_clicked = pyqtSignal()
         shift_clicked = pyqtSignal()
-        help_clicked = pyqtSignal()
         logout_clicked = pyqtSignal()
         settings_clicked = pyqtSignal()
         fullscreen_clicked = pyqtSignal()
@@ -272,6 +264,7 @@ def test_main_window_wires_help_signal(qapp, monkeypatch):
     class DummySalesView(QWidget):
         shift_closed = pyqtSignal()
         printer_setup_requested = pyqtSignal()
+        about_requested = pyqtSignal()
 
         def __init__(self, parent=None):
             super().__init__(parent)
@@ -314,10 +307,11 @@ def test_main_window_wires_help_signal(qapp, monkeypatch):
 
     window = MainWindow()
     try:
+        assert not hasattr(window.sales_view.side_menu, "help_clicked")
         with patch("cbpos.ui.dialogs.about_dialog.AboutDialog") as mock_about:
             mock_dlg = MagicMock()
             mock_about.return_value = mock_dlg
-            window.sales_view.side_menu.help_clicked.emit()
+            window.sales_view.about_requested.emit()
             mock_about.assert_called_once_with(window)
             mock_dlg.exec.assert_called_once()
     finally:

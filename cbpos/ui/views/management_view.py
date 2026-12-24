@@ -346,19 +346,28 @@ class ManagementView(QWidget):
                     widget.set_user(self.user)
         return self._view_widgets[index]
 
-    def _refresh_tab_visibility(self) -> None:
-        """Recompute feature- and permission-gated sidebar tabs for the active user (#1081)."""
+    def _refresh_tab_visibility(self) -> bool:
+        """Recompute feature- and permission-gated sidebar tabs for the active user (#1081).
+
+        Returns True if the active tab changed (so callers avoid calling activate() twice).
+        """
         if self.user is None:
-            return
+            for button in self._tab_buttons.values():
+                button.setVisible(False)
+            return False
         visible = PermissionService.management_tabs(self.user)
         for tab, button in self._tab_buttons.items():
             button.setVisible(tab in visible)
 
-        for i, button in enumerate(self.sidebar.nav_buttons):
+        nav = self.sidebar.nav_buttons
+        current_hidden = 0 <= self._current_tab_index < len(nav) and nav[self._current_tab_index].isHidden()
+        if not current_hidden:
+            return False
+        for i, button in enumerate(nav):
             if not button.isHidden():
-                if self.sidebar.nav_buttons[self._current_tab_index].isHidden():
-                    self.switch_tab(i)
-                break
+                self.switch_tab(i)
+                return True
+        return False
 
     def set_user(self, user) -> None:
         """Store the logged-in user, apply admin-only nav visibility, and propagate to created views."""
@@ -440,9 +449,10 @@ class ManagementView(QWidget):
     def showEvent(self, event) -> None:
         """Recompute layout and refresh the visible page when switching back to this view."""
         super().showEvent(event)
-        self._refresh_tab_visibility()
+        switched = self._refresh_tab_visibility()
         QTimer.singleShot(0, self._check_auto_report_notice)
-        activate(self.stack.currentWidget())
+        if not switched:
+            activate(self.stack.currentWidget())
         w = self.width()
         if w > 0:
             self.sidebar.handle_resize(w)

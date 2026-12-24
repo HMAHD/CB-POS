@@ -1709,8 +1709,8 @@
     "rename_blocked": "\"{name}\" ஏற்கனவே விற்பனைகளில் பயன்பட்டிருக்கு, அதனால பேரை மாத்த முடியாது. அதுக்குப் பதிலா புது முறையைச் சேர்த்து, இது இனி தேவையில்லைன்னா இதை செயலிழக்க வையுங்க.",
     "deactivated_instead_title": "நீக்காம செயலிழக்க வைச்சோம்",
     "deactivated_instead_message": "\"{name}\" ஏற்கனவே விற்பனைகளில் பயன்பட்டிருக்கு, அதனால நீக்காம செயலிழக்க வைச்சோம். அதோட விற்பனை வரலாறு அப்படியே இருக்கு.",
-    "feature_disabled_badge": "Features-இல் முடக்கப்பட்டுள்ளது",
-    "feature_disabled_hint": "Settings → Features-இல் இது முடக்கப்பட்டிருப்பதால் பில் போடும்போது தெரியாது."
+    "feature_disabled_badge": "அம்சங்களில் ஆஃப்",
+    "feature_disabled_hint": "அமைப்புகள் → அம்சங்களில் இதை ஆஃப் பண்ணியிருக்கிறதால பில் போடும்போது தெரியாது."
   },
   "reports": {
     "sidebar_title": "அறிக்கைகள்",
@@ -1950,7 +1950,7 @@
     "sidebar_receipt": "ரசீது",
     "sidebar_system": "சிஸ்டம்",
     "sidebar_network": "நெட்வொர்க்",
-    "sidebar_payments": "பணம் செலுத்தும் முறைகள்",
+    "sidebar_payments": "கட்டண முறைகள்",
     "sidebar_features": "அம்சங்கள்",
     "sidebar_data_safety": "தரவு பாதுகாப்பு",
     "sidebar_admin_tools": "நிர்வாக கருவிகள்",

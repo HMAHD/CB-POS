@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.constants.features import Features
+from cbpos.core.models import PaymentMethodKind
 from cbpos.core.services.feature_flags import feature_visible
 from cbpos.core.services.payment_service import PaymentMethodInUseError, PaymentService, ShortcutConflictError
 from cbpos.core.utils.error_messages import translate_error
@@ -107,8 +108,8 @@ class _MethodCard(QFrame):
         name_row.addWidget(self._status_pill())
 
         kind_flag = {
-            "CHEQUE": Features.CHEQUES,
-            "CREDIT": Features.CREDIT_BOOK,
+            PaymentMethodKind.CHEQUE: Features.CHEQUES,
+            PaymentMethodKind.CREDIT: Features.CREDIT_BOOK,
         }.get(getattr(self.method, "kind", None))
         feature_off = kind_flag is not None and not feature_visible(kind_flag)
         self.feature_disabled_badge = None

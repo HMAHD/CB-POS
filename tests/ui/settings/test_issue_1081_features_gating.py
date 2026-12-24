@@ -27,17 +27,38 @@ def _make_user(codes: list[str]) -> SimpleNamespace:
     return SimpleNamespace(id=1, username="tester", role=role, is_active=True)
 
 
+def _wcag_contrast(hex1: str, hex2: str) -> float:
+    def _lum(h: str) -> float:
+        h = h.lstrip("#")
+        rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    l1, l2 = sorted((_lum(hex1), _lum(hex2)), reverse=True)
+    return (l1 + 0.05) / (l2 + 0.05)
+
+
 def test_issue_1081_feature_name_transparent_qss_in_both_themes():
-    """QLabel#FeatureName must set background-color: transparent and font-size in both themes, with no Python font mutation."""
-    for qss_name in ("dark.qss", "light.qss"):
+    """SettingsContent-scoped QLabel rules must beat base QLabel specificity and satisfy Light/Dark WCAG contrast."""
+    from cbpos.ui.styles.tokens import THEME_TOKENS
+
+    for qss_name, theme_name in (("dark.qss", "Dark"), ("light.qss", "Light")):
         text = rendered_qss(qss_name)
-        blocks = re.findall(r"QLabel#FeatureName\s*\{([^}]*)\}", text)
-        assert blocks, f"Missing QLabel#FeatureName rule in {qss_name}"
-        block = blocks[0]
-        assert re.search(r"background(?:-color)?\s*:\s*transparent", block), (
-            f"QLabel#FeatureName in {qss_name} must be transparent"
-        )
-        assert re.search(r"font-size\s*:", block), f"QLabel#FeatureName in {qss_name} must specify font-size"
+        for selector in (
+            r"QWidget#SettingsContent\s+QLabel#FeatureName\s*\{([^}]*)\}",
+            r"QWidget#SettingsContent\s+QLabel#PMFeatureDisabledBadge\s*\{([^}]*)\}",
+            r"QWidget#SettingsContent\s+QLabel#PMFeatureDisabledHint\s*\{([^}]*)\}",
+        ):
+            blocks = re.findall(selector, text)
+            assert blocks, f"Missing SettingsContent-scoped rule {selector} in {qss_name}"
+            assert re.search(r"font-size\s*:", blocks[0]), f"Missing font-size in {selector} ({qss_name})"
+            if "PMFeatureDisabledBadge" not in selector:
+                assert re.search(r"background(?:-color)?\s*:\s*transparent", blocks[0])
+
+        t = THEME_TOKENS[theme_name]
+        assert _wcag_contrast(t["WARNING_TEXT"], t["WARNING_BG"]) >= 4.5
+        card_bg = t["SURFACE_2"] if theme_name == "Dark" else t["SURFACE_0"]
+        assert _wcag_contrast(t["WARNING_TEXT"], card_bg) >= 4.5
 
     page = FeaturesPage()
     try:
@@ -102,6 +123,10 @@ def test_issue_1081_side_menu_and_management_refresh_feature_visibility_live(mon
         mgmt.show()
         QApplication.processEvents()
         assert mgmt.btn_warranty.isHidden() is False
+
+        # set_user(None) must hide all tabs
+        mgmt.set_user(None)
+        assert all(btn.isHidden() for btn in mgmt._tab_buttons.values())
     finally:
         mgmt.close()
         mgmt.deleteLater()

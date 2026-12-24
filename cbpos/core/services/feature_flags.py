@@ -45,6 +45,9 @@ def _require_features_permission(session: Session, acting_user_id: int | None) -
     raise PermissionError("Permission denied: settings.features required")
 
 
+FEATURE_FLAG_UNAVAILABLE = object()
+
+
 class FeatureFlags:
     """Manages database-backed feature flags, caching, and shop-type preset applications (#942)."""
 
@@ -65,21 +68,33 @@ class FeatureFlags:
         return dict(rows)
 
     @classmethod
-    def get_explicit(cls, name: str, session: Session | None = None) -> bool | None:
-        """Return the explicit DB value for *name*, or None if no row exists."""
+    def _ensure_cache_locked(cls) -> dict[str, bool] | None:
+        """Populate ``cls._cache`` while ``cls._lock`` is held; return None on DB error."""
+        if cls._cache is None:
+            try:
+                db = Database()
+                with db.get_session() as session:
+                    cls._cache = cls._load_cache(session)
+            except Exception as e:
+                logger.debug("Failed to load feature flags from DB: %s", e)
+                return None
+        return cls._cache
+
+    @classmethod
+    def get_explicit(cls, name: str, session: Session | None = None) -> bool | object | None:
+        """Return the explicit DB value for *name*, None if absent, or FEATURE_FLAG_UNAVAILABLE on DB error.
+
+        Note: callers passing an open *session* with pending ``FeatureFlag`` edits
+        should flush it first when ``autoflush=False``.
+        """
         if session is not None:
             row = session.execute(select(FeatureFlag.enabled).where(FeatureFlag.name == name)).first()
             return bool(row[0]) if row is not None else None
         with cls._lock:
-            if cls._cache is None:
-                try:
-                    db = Database()
-                    with db.get_session() as s:
-                        cls._cache = cls._load_cache(s)
-                except Exception as e:
-                    logger.debug("Failed to load feature flags from DB: %s", e)
-                    return None
-            return cls._cache.get(name)
+            cache = cls._ensure_cache_locked()
+            if cache is None:
+                return FEATURE_FLAG_UNAVAILABLE
+            return cache.get(name)
 
     @classmethod
     def is_on(cls, name: str) -> bool:
@@ -88,15 +103,10 @@ class FeatureFlags:
         Reads from an in-memory thread-safe cache, populating from the database on miss.
         """
         with cls._lock:
-            if cls._cache is None:
-                try:
-                    db = Database()
-                    with db.get_session() as session:
-                        cls._cache = cls._load_cache(session)
-                except Exception as e:
-                    logger.debug("Failed to load feature flags from DB: %s", e)
-                    return False
-            return cls._cache.get(name, False)
+            cache = cls._ensure_cache_locked()
+            if cache is None:
+                return False
+            return cache.get(name, False)
 
     @classmethod
     def set(cls, name: str, enabled: bool, acting_user_id: int | None = None) -> None:
@@ -140,9 +150,8 @@ class FeatureFlags:
             session.add(log)
             session.commit()
 
-        with cls._lock:
-            if cls._cache is not None:
-                cls._cache[name] = enabled
+        # Invalidate rather than writing `enabled` directly to avoid a lost-update race.
+        cls.invalidate_cache()
 
     @classmethod
     def apply_preset(

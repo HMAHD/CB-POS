@@ -241,6 +241,58 @@ def test_issue_1081_warranty_service_honors_explicit_false_feature_flag(db_sessi
         db_session.commit()
         FeatureFlags.invalidate_cache()
         assert WarrantyService.is_enabled(session=db_session) is True
+
+        # DB failure during cache load must fail closed (False), never fall through to legacy config
+        from unittest.mock import patch
+
+        FeatureFlags.invalidate_cache()
+        with patch.object(FeatureFlags, "_load_cache", side_effect=RuntimeError("db down")):
+            assert WarrantyService.is_enabled() is False
     finally:
         FeatureFlags.invalidate_cache()
         ConfigService.set("warranty_enabled", False)
+
+
+@pytest.mark.domain
+def test_issue_1081_backfill_ignores_whitespace_and_detects_legacy_check_strings(tmp_path):
+    """Whitespace-only serial/batch must not trigger flags, while legacy 'check' strings must enable cheques."""
+    db_file = tmp_path / "legacy_check.db"
+    db_uri = f"sqlite:///{db_file}"
+    engine = create_engine(db_uri)
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        role = Role(name="Admin")
+        s.add(role)
+        s.flush()
+        user = User(username="owner", pin_hash="x", role_id=role.id, is_active=True)
+        prod = Product(barcode="P-WS", name_en="Item", price=Decimal("50.00"), cost=Decimal("20.00"))
+        s.add_all([user, prod])
+        s.flush()
+        # Whitespace-only batch_no with no expiry must NOT enable batches or expiry_dates
+        s.add(ProductBatch(product_id=prod.id, batch_no="   ", expiry_date=None, qty_on_hand=Decimal("1.000")))
+        sale = Sale(
+            document_number="INV-CHK",
+            user_id=user.id,
+            total_amount=Decimal("50.00"),
+            payment_method="Check",
+        )
+        s.add(sale)
+        s.flush()
+        # Legacy sale_payment whose method_kind remained OTHER but payment_method says " Check "
+        s.add(
+            SalePayment(
+                sale_id=sale.id,
+                payment_method=" Check ",
+                method_kind=PaymentMethodKind.OTHER,
+                amount=Decimal("50.00"),
+            )
+        )
+        s.commit()
+    _stamp_at_e6(engine)
+    engine.dispose()
+
+    SchemaMigrationService.migrate_to_head(db_uri)
+    assert _read_flags(db_uri) == {
+        Features.POWER_CUT_AUTOSAVE: True,
+        Features.CHEQUES: True,
+    }

@@ -494,6 +494,7 @@ class SideMenu(QWidget):
     def refresh_feature_visibility(self) -> None:
         """Re-evaluate feature- and permission-gated menu tiles live (#1081)."""
         if not self._user:
+            self.btn_management.setVisible(False)
             self.btn_warranty.setVisible(False)
             self.btn_receive_payment.setVisible(False)
             return
@@ -502,6 +503,7 @@ class SideMenu(QWidget):
         from cbpos.core.services.feature_flags import feature_visible
         from cbpos.core.services.warranty_service import WarrantyService
 
+        self.btn_management.setVisible(PermissionService.can_open_management(self._user))
         self.btn_warranty.setVisible(WarrantyService.is_enabled())
         self.btn_receive_payment.setVisible(
             feature_visible(Features.CREDIT_BOOK)

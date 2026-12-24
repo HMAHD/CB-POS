@@ -32,6 +32,10 @@ def test_issue_1083_logos_transparent_and_payments_pane_framed():
         assert re.search(r"\bborder\s*:", pane_blocks[0])
         assert re.search(r"background-color\s*:", pane_blocks[0])
 
+        list_blocks = re.findall(r"QWidget#PMCardListContainer\s*\{([^}]*)\}", text)
+        assert list_blocks, f"Missing QWidget#PMCardListContainer rule in {qss_name}"
+        assert re.search(r"background(?:-color)?\s*:\s*transparent", list_blocks[0])
+
         assert "#PMCardScroll" not in text, f"Stale #PMCardScroll selector left in {qss_name}"
 
     view = PaymentMethodsView()

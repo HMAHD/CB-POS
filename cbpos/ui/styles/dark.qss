@@ -4971,18 +4971,18 @@ QLabel#PMCardStatus[class="pm-inactive"] {
     color: {{DANGER}};
 }
 
-QLabel#PMFeatureDisabledBadge {
+QWidget#SettingsContent QLabel#PMFeatureDisabledBadge {
     background-color: {{WARNING_BG}};
-    color: {{WARNING}};
+    color: {{WARNING_TEXT}};
     font-size: 11px;
     font-weight: bold;
     border-radius: 10px;
     padding: 3px 10px;
 }
 
-QLabel#PMFeatureDisabledHint {
+QWidget#SettingsContent QLabel#PMFeatureDisabledHint {
     background-color: transparent;
-    color: {{WARNING}};
+    color: {{WARNING_TEXT}};
     font-size: 11px;
 }
 
@@ -5471,7 +5471,7 @@ QFrame#FeatureCard {
     padding: 14px;
 }
 
-QLabel#FeatureName {
+QWidget#SettingsContent QLabel#FeatureName {
     background-color: transparent;
     color: {{TEXT}};
     font-size: 13px;

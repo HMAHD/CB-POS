@@ -93,11 +93,13 @@ class WarrantyService:
     def is_enabled(cls, session: Session | None = None) -> bool:
         """Return True if warranty functionality is enabled via feature flags, config or active/user policies."""
         from cbpos.core.constants.features import Features
-        from cbpos.core.services.feature_flags import FeatureFlags
+        from cbpos.core.services.feature_flags import FEATURE_FLAG_UNAVAILABLE, FeatureFlags
 
         explicit = FeatureFlags.get_explicit(Features.WARRANTY, session=session)
+        if explicit is FEATURE_FLAG_UNAVAILABLE:
+            return False
         if explicit is not None:
-            return explicit
+            return bool(explicit)
 
         cfg = ConfigService.get("warranty_enabled")
         if cfg is True or str(cfg).lower() in ("true", "1", "yes"):

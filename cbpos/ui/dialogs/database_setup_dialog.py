@@ -1,17 +1,19 @@
 import logging
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
-    QApplication,
     QDialog,
     QFrame,
-    QHBoxLayout,
+    QGridLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
 )
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t
+from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +28,8 @@ class DatabaseSetupDialog(QDialog):
         """Initialize the dialog with the empty-database and demo-database option cards."""
         super().__init__(parent)
         self.setWindowTitle(_t("db_setup.title"))
-        self.setMinimumSize(520, 380)
-        self.resize(520, 380)
+        self.setMinimumSize(600, 420)
+        self.resize(640, 440)
         self.setObjectName("DatabaseSetupDialog")
         self.choice = None
         self._init_ui()
@@ -52,21 +54,25 @@ class DatabaseSetupDialog(QDialog):
 
         layout.addSpacing(10)
 
-        # Two option cards side by side
-        cards_layout = QHBoxLayout()
-        cards_layout.setSpacing(15)
+        # Two equal-width option cards side by side
+        cards_layout = QGridLayout()
+        cards_layout.setHorizontalSpacing(15)
+        cards_layout.setVerticalSpacing(0)
+
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
 
         # --- Empty Database Card ---
-        empty_card = QFrame()
-        empty_card.setObjectName("SetupCard")
-        empty_layout = QVBoxLayout(empty_card)
-        empty_layout.setContentsMargins(15, 15, 15, 15)
-        empty_layout.setSpacing(8)
+        self.empty_card = QFrame()
+        self.empty_card.setObjectName("SetupCard")
+        empty_layout = QVBoxLayout(self.empty_card)
+        empty_layout.setContentsMargins(20, 22, 20, 20)
+        empty_layout.setSpacing(10)
 
-        lbl_empty_icon = QLabel(_t("db_setup.empty_icon"))
-        lbl_empty_icon.setObjectName("SetupCardIcon")
-        lbl_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(lbl_empty_icon)
+        self.lbl_empty_icon = QLabel()
+        self.lbl_empty_icon.setObjectName("SetupCardIcon")
+        self.lbl_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_empty_icon.setPixmap(Icons.get(Icons.STORE, tokens["ACCENT"]).pixmap(QSize(40, 40), 2.0))
+        empty_layout.addWidget(self.lbl_empty_icon, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         lbl_empty_title = QLabel(_t("db_setup.empty_title"))
         lbl_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -81,25 +87,30 @@ class DatabaseSetupDialog(QDialog):
 
         empty_layout.addStretch()
 
-        btn_empty = QPushButton(_t("db_setup.btn_empty"))
-        btn_empty.setObjectName("BtnSave")
-        btn_empty.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_empty.clicked.connect(self._choose_empty)
-        empty_layout.addWidget(btn_empty)
+        self.btn_empty = QPushButton(_t("db_setup.btn_empty"))
+        self.btn_empty.setObjectName("BtnStartFresh")
+        self.btn_empty.setProperty("class", "primary")
+        self.btn_empty.setMinimumHeight(40)
+        self.btn_empty.setDefault(True)
+        self.btn_empty.setAutoDefault(True)
+        self.btn_empty.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_empty.clicked.connect(self._choose_empty)
+        empty_layout.addWidget(self.btn_empty)
 
-        cards_layout.addWidget(empty_card)
+        cards_layout.addWidget(self.empty_card, 0, 0)
 
         # --- Demo Database Card ---
-        demo_card = QFrame()
-        demo_card.setObjectName("SetupCard")
-        demo_layout = QVBoxLayout(demo_card)
-        demo_layout.setContentsMargins(15, 15, 15, 15)
-        demo_layout.setSpacing(8)
+        self.demo_card = QFrame()
+        self.demo_card.setObjectName("SetupCard")
+        demo_layout = QVBoxLayout(self.demo_card)
+        demo_layout.setContentsMargins(20, 22, 20, 20)
+        demo_layout.setSpacing(10)
 
-        lbl_demo_icon = QLabel(_t("db_setup.demo_icon"))
-        lbl_demo_icon.setObjectName("SetupCardIcon")
-        lbl_demo_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        demo_layout.addWidget(lbl_demo_icon)
+        self.lbl_demo_icon = QLabel()
+        self.lbl_demo_icon.setObjectName("SetupCardIcon")
+        self.lbl_demo_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_demo_icon.setPixmap(Icons.get(Icons.INVENTORY, tokens["TEXT_SECONDARY"]).pixmap(QSize(40, 40), 2.0))
+        demo_layout.addWidget(self.lbl_demo_icon, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         lbl_demo_title = QLabel(_t("db_setup.demo_title"))
         lbl_demo_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -114,17 +125,32 @@ class DatabaseSetupDialog(QDialog):
 
         demo_layout.addStretch()
 
-        btn_demo = QPushButton(_t("db_setup.btn_demo"))
-        btn_demo.setObjectName("BtnSave")
-        btn_demo.setProperty("class", "accent")
-        btn_demo.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_demo.clicked.connect(self._choose_demo)
-        demo_layout.addWidget(btn_demo)
+        self.btn_demo = QPushButton(_t("db_setup.btn_demo"))
+        self.btn_demo.setObjectName("BtnLoadDemo")
+        self.btn_demo.setProperty("class", "secondary")
+        self.btn_demo.setMinimumHeight(40)
+        self.btn_demo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_demo.clicked.connect(self._choose_demo)
+        demo_layout.addWidget(self.btn_demo)
 
-        cards_layout.addWidget(demo_card)
+        cards_layout.addWidget(self.demo_card, 0, 1)
+
+        equal_card_w = max(self.empty_card.sizeHint().width(), self.demo_card.sizeHint().width())
+        cards_layout.setColumnStretch(0, 1)
+        cards_layout.setColumnStretch(1, 1)
+        cards_layout.setColumnMinimumWidth(0, equal_card_w)
+        cards_layout.setColumnMinimumWidth(1, equal_card_w)
 
         layout.addLayout(cards_layout)
         layout.addStretch()
+
+        self.setTabOrder(self.btn_empty, self.btn_demo)
+
+        hint = self.sizeHint()
+        min_w = max(600, min(hint.width(), 820))
+        min_h = max(420, min(hint.height(), 600))
+        self.setMinimumSize(min_w, min_h)
+        self.resize(max(660, min_w), max(440, min_h))
 
     def _choose_empty(self) -> None:
         """User chose Start Fresh."""
@@ -135,9 +161,3 @@ class DatabaseSetupDialog(QDialog):
         """User chose Demo Data."""
         self.choice = self.CHOICE_DEMO
         self.accept()
-
-    def _set_loading(self, text: str) -> None:
-        """Show loading state."""
-        self.setEnabled(False)
-        self.setWindowTitle(text)
-        QApplication.processEvents()

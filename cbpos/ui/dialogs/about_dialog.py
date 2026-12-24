@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import weakref
 from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
@@ -29,10 +30,12 @@ from cbpos.core.constants.links import (
     open_external_url,
 )
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.i18n import _t
 from cbpos.ui.dialogs.text_viewer_dialog import TextViewerDialog
 from cbpos.ui.dialogs.update_dialog import check_for_updates_async
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.dialog_footer import make_close_footer
 
 logger = logging.getLogger(__name__)
@@ -50,8 +53,19 @@ class AboutDialog(QDialog):
         self.setMinimumSize(480, 560)
         self.resize(520, 680)
 
+        self._action_buttons: list[tuple[QPushButton, str, bool]] = []
         self._init_ui()
         self._setup_tab_order()
+
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            dlg = self_ref()
+            if dlg is not None:
+                dlg._refresh_theme()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
 
     def _init_ui(self) -> None:
         """Construct the dialog layout with scrollable content and fixed close footer."""
@@ -216,6 +230,8 @@ class AboutDialog(QDialog):
 
         content_layout.addStretch(1)
         scroll_area.setWidget(container)
+        self._scroll_area = scroll_area
+        self._container = container
         root_layout.addWidget(scroll_area, 1)
 
         # ── 4. Standard Close Footer ──────────────────────────────
@@ -227,6 +243,21 @@ class AboutDialog(QDialog):
         self.btn_close.setMinimumHeight(self.MIN_TOUCH_TARGET)
         footer_box.addLayout(footer_layout)
         root_layout.addWidget(footer_widget)
+
+        # Size to fit localized 2-column button rows without horizontal clipping (#1082)
+        self._fit_width_to_content()
+
+    def _fit_width_to_content(self) -> None:
+        """Ensure dialog width accommodates localized 2-column button rows after polish."""
+        content_w = self._container.sizeHint().width()
+        target_w = max(520, min(content_w + 24, 760))
+        if self.width() < target_w:
+            self.resize(target_w, self.height() if self.height() >= 560 else 680)
+
+    def showEvent(self, event) -> None:
+        """Re-fit dialog width once stylesheets and fonts are applied."""
+        super().showEvent(event)
+        self._fit_width_to_content()
 
     def _setup_tab_order(self) -> None:
         """Establish clean keyboard Tab order from top to bottom."""
@@ -265,9 +296,9 @@ class AboutDialog(QDialog):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        icon_color = ThemeService.get_accent_color() if primary else ThemeService.get_icon_color()
-        btn.setIcon(Icons.get(icon_name, icon_color))
-        btn.setIconSize(QSize(18, 18))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        icon_color = tokens["ON_PRIMARY"] if primary else ThemeService.get_icon_color()
+        Icons.apply_button_icon(btn, icon_name, icon_color, size=18, gap=6)
 
         if primary:
             btn.setProperty("class", "primary")
@@ -275,7 +306,20 @@ class AboutDialog(QDialog):
             btn.setProperty("class", "secondary")
 
         btn.clicked.connect(on_click)
+        self._action_buttons.append((btn, icon_name, primary))
         return btn
+
+    def _refresh_theme(self) -> None:
+        """Refresh logo and button icons when the theme switches live."""
+        logo_path = ThemeService.get_logo_path()
+        if Path(logo_path).exists():
+            pix = QPixmap(logo_path)
+            self.lbl_logo.setPixmap(pix.scaledToWidth(180, Qt.TransformationMode.SmoothTransformation))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        secondary_color = ThemeService.get_icon_color()
+        for btn, icon_name, primary in self._action_buttons:
+            icon_color = tokens["ON_PRIMARY"] if primary else secondary_color
+            Icons.apply_button_icon(btn, icon_name, icon_color, size=18, gap=6)
 
     # ── Action Handlers ───────────────────────────────────────────
 

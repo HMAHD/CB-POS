@@ -403,7 +403,8 @@ class TestWarrantyClaimsBoardSupplierRMA:
                 assert not dark_refresh.isNull()
                 assert not light_refresh.isNull()
                 assert dark_refresh != light_refresh
-                assert dark_new != light_new
+                # Primary emerald button uses ON_PRIMARY (#FFFFFF) in both themes (D57 / #1082)
+                assert dark_new == light_new
         finally:
             ThemeService.apply_theme(original_theme)
             qapp.processEvents()

@@ -547,7 +547,6 @@ QPushButton[class="accent"]:focus,
 QPushButton#BtnSearchSelect:focus,
 #RunReportBtn:focus,
 QPushButton#CreditAddBtn:focus,
-QPushButton#CreditPayBtn:focus,
 QPushButton#PayablePayBtn:focus,
 QPushButton#DocNewQuotationBtn:focus,
 QPushButton#DocConvertBtn:focus,
@@ -559,13 +558,25 @@ QPushButton#SaleHistoryReprint:focus {
 
 /* Primary Action Button (Green) */
 QPushButton#BtnSave, QPushButton#PayBtn, QPushButton[class="primary"] {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
-    border: none;
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
+    border: 2px solid transparent;
 }
 
-QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover {
-    background-color: {{SUCCESS}};
+QPushButton#BtnSave:hover, QPushButton#PayBtn:hover, QPushButton[class="primary"]:hover,
+QPushButton#BtnSave:pressed, QPushButton#PayBtn:pressed, QPushButton[class="primary"]:pressed {
+    background-color: {{PRIMARY_BTN_HOVER}};
+}
+
+QPushButton#BtnSave:focus,
+QPushButton#PayBtn:focus,
+QPushButton[class="primary"]:focus,
+QPushButton#BtnPay:focus,
+QPushButton#BtnFinishSale:enabled:focus,
+QPushButton#BtnApplyDiscount:focus,
+QPushButton#CreditPayBtn:focus {
+    outline: none;
+    border: 2px solid {{TEXT}};
 }
 
 /* Danger Button (Red) */
@@ -728,11 +739,6 @@ QLabel#ColorSwatch {
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 4px;
     background-color: transparent;
-}
-
-QLabel#SetupCardIcon {
-    font-size: 36px;
-    background: transparent;
 }
 
 QLabel#HistoryDetailsBanner {
@@ -1981,29 +1987,29 @@ QPushButton#ActionGridBtn[btnColor="danger"] { border-bottom: 2px solid {{DANGER
 
 /* Pay Button */
 QPushButton#BtnPay {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-size: 24px;
     font-weight: bold;
-    border: none;
+    border: 2px solid transparent;
     border-radius: 8px;
     /* Room on the right for the F5 badge, so a long label (Tamil) can't run into it (#604) */
     padding: 0px 44px 0px 12px;
 }
 
 QPushButton#BtnPay:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnPay:pressed {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnPay QLabel#lblShortcut {
     font-size: 10pt;
     font-weight: bold;
-    color: {{ON_ACCENT}};
-    background-color: rgba(0, 0, 0, 0.35);
+    color: {{ON_PRIMARY}};
+    background-color: rgba(0, 0, 0, 0.40);
     border-radius: 4px;
     padding: 1px 6px;
 }
@@ -2296,12 +2302,14 @@ QPushButton#BtnFinishSale {
 }
 
 QPushButton#BtnFinishSale:enabled {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
+    border: 2px solid transparent;
 }
 
-QPushButton#BtnFinishSale:enabled:hover {
-    background-color: {{SUCCESS}};
+QPushButton#BtnFinishSale:enabled:hover,
+QPushButton#BtnFinishSale:enabled:pressed {
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QLabel#PaymentMethodsHeader {
@@ -2381,16 +2389,16 @@ QPushButton#PayMethodBtn[selected="true"] {
 }
 
 QPushButton#PayMethodBtn[methodType="cash"] {
-    background-color: {{SUCCESS}};
-    border-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN}};
+    border-color: {{PRIMARY_BTN}};
 }
 
 QPushButton#PayMethodBtn[methodType="cash"]:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#PayMethodBtn[methodType="cash"][selected="true"] {
-    border: 2px solid {{SUCCESS}};
+    border: 2px solid {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#PayMethodBtn QLabel#PayMethodShortcut {
@@ -2409,7 +2417,7 @@ QPushButton#PayMethodBtn QLabel#PayMethodName {
 
 QPushButton#PayMethodBtn[methodType="cash"] QLabel#PayMethodName,
 QPushButton#PayMethodBtn[methodType="cash"] QLabel#PayMethodShortcut {
-    color: {{ON_ACCENT}};
+    color: {{ON_PRIMARY}};
 }
 
 /* ── Advanced Search Dialog ── */
@@ -2573,11 +2581,11 @@ QPushButton[class="PresetBtn"]:disabled {
 
 
 QPushButton#BtnApplyDiscount {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-weight: bold;
     font-size: 15px;
-    border: none;
+    border: 2px solid transparent;
     border-radius: 6px;
 }
 
@@ -2589,11 +2597,11 @@ QLabel#GrnTotalLabel {
 }
 
 QPushButton#BtnApplyDiscount:hover {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#BtnApplyDiscount:pressed {
-    background-color: {{SUCCESS}};
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 /* Customer Editor */
@@ -4237,17 +4245,18 @@ QLabel#CreditMetricLast {
 
 /* Action Buttons */
 QPushButton#CreditPayBtn {
-    background-color: {{SUCCESS}};
-    color: {{ON_ACCENT}};
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
     font-weight: bold;
     padding: 8px 18px;
     border-radius: 6px;
-    border: none;
+    border: 2px solid transparent;
     font-size: 13px;
 }
 
-QPushButton#CreditPayBtn:hover {
-    background-color: {{SUCCESS}};
+QPushButton#CreditPayBtn:hover,
+QPushButton#CreditPayBtn:pressed {
+    background-color: {{PRIMARY_BTN_HOVER}};
 }
 
 QPushButton#CreditPrintBtn, QPushButton#CreditAdjustBtn, QPushButton#CreditAdjustPointsBtn, QPushButton#CreditEditBtn {
@@ -5114,14 +5123,32 @@ QDialog#DatabaseSetupDialog {
     background-color: {{SURFACE_0}};
 }
 
+QDialog#DatabaseSetupDialog QLabel {
+    background-color: transparent;
+}
+
 QFrame#SetupCard {
-    background-color: {{ON_ACCENT}};
-    border: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
     border-radius: 8px;
 }
 
 QFrame#SetupCard:hover {
-    border-color: {{ACCENT}};
+    border-color: {{BORDER_STRONG}};
+}
+
+QFrame#SetupCard QLabel {
+    background-color: transparent;
+}
+
+QFrame#SetupCard QLabel#SetupCardIcon {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 35px;
+    min-width: 68px;
+    max-width: 68px;
+    min-height: 68px;
+    max-height: 68px;
 }
 
 /* ===================================================================

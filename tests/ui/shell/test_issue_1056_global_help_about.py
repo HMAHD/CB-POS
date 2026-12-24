@@ -43,12 +43,11 @@ def test_issue_1056_cashier_can_open_about_from_sales_header_and_shift_f1_while_
             win.sales_view.btn_header_help.click()
             assert mock_about.return_value.exec.call_count == 1
 
-            # SideMenu entry and global Shift+F1 shortcut route to the same AboutDialog seam
-            win.sales_view.side_menu.help_clicked.emit()
-            assert mock_about.return_value.exec.call_count == 2
+            # SideMenu duplicate removed (#1082); header button and global Shift+F1 remain
+            assert not hasattr(win.sales_view.side_menu, "help_clicked")
 
             win._open_about_if_authenticated()
-            assert mock_about.return_value.exec.call_count == 3
+            assert mock_about.return_value.exec.call_count == 2
 
         # Sales F1 keeps opening contextual ShortcutsHelpDialog, not AboutDialog
         with (

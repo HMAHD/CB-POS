@@ -381,7 +381,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         icon_color = ThemeService.get_icon_color()
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         self.btn_refresh.setIcon(Icons.get("fa5s.sync-alt", icon_color))
-        self.btn_new_claim.setIcon(Icons.get(Icons.ADD, tokens["ON_ACCENT"]))
+        Icons.apply_button_icon(self.btn_new_claim, Icons.ADD, tokens["ON_PRIMARY"], size=14, gap=6)
         for btn in (
             self.btn_print_intake,
             self.btn_print_collection,

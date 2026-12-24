@@ -113,7 +113,6 @@ class MainWindow(QMainWindow):
             self.sales_view.side_menu.warranty_clicked.connect(self.sales_view.open_warranty_lookup)
         self.sales_view.side_menu.history_clicked.connect(self.sales_view.open_sale_history)
         self.sales_view.side_menu.shift_clicked.connect(self.sales_view.open_shift_management)
-        self.sales_view.side_menu.help_clicked.connect(self.open_about_dialog)
         if hasattr(self.sales_view, "about_requested"):
             self.sales_view.about_requested.connect(self.open_about_dialog)
         self.sales_view.shift_closed.connect(self.logout)

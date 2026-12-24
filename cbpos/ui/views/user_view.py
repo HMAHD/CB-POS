@@ -1,5 +1,7 @@
 """User management view: accounts, roles, permissions, and activity log."""
 
+import weakref
+
 from PyQt6.QtCore import QDate
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
@@ -17,9 +19,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.user_service import UserService
 from cbpos.core.utils.audit_format import format_audit_action, format_audit_details, format_log_time
 from cbpos.core.utils.date_ranges import range_for
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.display_labels import display_role_name, event_type_label
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
@@ -29,6 +33,7 @@ from cbpos.ui.dialogs.role_manager import RoleManagerDialog
 from cbpos.ui.dialogs.user_dialog import UserDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, SUCCESS, WARNING, is_light_theme, status_color
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -50,6 +55,15 @@ class UserView(QWidget, Activatable):
 
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            view = self_ref()
+            if view is not None:
+                view._refresh_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
 
     def init_ui(self):
         """Build the page header and the Users/Activity Log tabs, then load their initial data."""
@@ -87,16 +101,15 @@ class UserView(QWidget, Activatable):
 
         self.btn_add = QPushButton()
         self.btn_add.setProperty("class", "primary")
-        self.btn_add.setIcon(Icons.get("fa5s.plus"))
         self.btn_add.clicked.connect(self.add_user)
 
         self.btn_perms = QPushButton()
-        self.btn_perms.setIcon(Icons.get("fa5s.lock"))
         self.btn_perms.clicked.connect(self.manage_permissions)
 
         self.btn_roles = QPushButton()
-        self.btn_roles.setIcon(Icons.get("fa5s.user-tag"))
         self.btn_roles.clicked.connect(self.manage_roles)
+
+        self._refresh_icons()
 
         toolbar.addWidget(self.btn_add)
         toolbar.addWidget(self.btn_perms)
@@ -130,6 +143,14 @@ class UserView(QWidget, Activatable):
         self.table.doubleClicked.connect(self.edit_user)
 
         layout.addWidget(self.table)
+
+    def _refresh_icons(self, *_args) -> None:
+        """Refresh toolbar button icons for the active theme with spacing (#1082)."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        icon_color = ThemeService.get_icon_color()
+        Icons.apply_button_icon(self.btn_add, "fa5s.plus", tokens["ON_PRIMARY"], size=16, gap=6)
+        Icons.apply_button_icon(self.btn_perms, "fa5s.lock", icon_color, size=16, gap=6)
+        Icons.apply_button_icon(self.btn_roles, "fa5s.user-tag", icon_color, size=16, gap=6)
 
     def init_log_tab(self):
         """Build the activity log tab's filter bar (event type, date range) and log table."""

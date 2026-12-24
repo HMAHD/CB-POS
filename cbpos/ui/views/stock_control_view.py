@@ -224,7 +224,7 @@ class StockAdjustmentsTab(QWidget, Activatable):
         if hasattr(self, "btn_refresh"):
             self.btn_refresh.setIcon(Icons.get(Icons.HISTORY, color=tokens["TEXT"]))
         if hasattr(self, "btn_new_adjustment"):
-            self.btn_new_adjustment.setIcon(Icons.get(Icons.ADD, color=tokens["ON_ACCENT"]))
+            Icons.apply_button_icon(self.btn_new_adjustment, Icons.ADD, tokens["ON_PRIMARY"], size=14, gap=6)
 
     def init_ui(self) -> None:
         """Build filter toolbar, adjustment history table, and Adjust Stock action."""
@@ -265,7 +265,6 @@ class StockAdjustmentsTab(QWidget, Activatable):
         self.btn_new_adjustment = QPushButton()
         self.btn_new_adjustment.setObjectName("BtnNewStockAdjustment")
         self.btn_new_adjustment.setProperty("class", "primary")
-        self.btn_new_adjustment.setIconSize(QSize(14, 14))
         self.btn_new_adjustment.clicked.connect(self.open_new_adjustment)
         self._toolbar.addWidget(self.btn_new_adjustment)
 

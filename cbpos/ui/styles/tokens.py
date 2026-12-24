@@ -8,8 +8,10 @@ Roles:
     SURFACE_0..3   app background → panels → raised controls → hover
     BORDER(_STRONG) hairlines and input borders
     TEXT…          primary, soft, secondary, disabled; ON_ACCENT is text on
-                   a filled accent/semantic button
-    ACCENT…        primary actions, focus, links, selection
+                   a filled accent button; ON_PRIMARY is text/icons on a filled
+                   PRIMARY_BTN emerald button (D57)
+    ACCENT…        secondary/navigation actions, focus, links, selection
+    PRIMARY_BTN…   filled green primary action buttons (WCAG AA vs ON_PRIMARY)
     SUCCESS/WARNING/DANGER (+ _BG tints) only for status and money meaning
 """
 
@@ -30,6 +32,9 @@ THEME_TOKENS: dict[str, dict[str, str]] = {
         "ACCENT_HOVER": "#33CCF2",
         "SELECTION": "#003366",
         "ACCENT_BG": "#0E3A47",
+        "PRIMARY_BTN": "#198754",
+        "PRIMARY_BTN_HOVER": "#157347",
+        "ON_PRIMARY": "#FFFFFF",
         "SUCCESS": "#39FF14",
         "SUCCESS_BG": "#163A12",
         "WARNING": "#FFDC00",
@@ -54,6 +59,9 @@ THEME_TOKENS: dict[str, dict[str, str]] = {
         "ACCENT_HOVER": "#0B5ED7",
         "SELECTION": "#CFE2FF",
         "ACCENT_BG": "#E7F1FF",
+        "PRIMARY_BTN": "#198754",
+        "PRIMARY_BTN_HOVER": "#157347",
+        "ON_PRIMARY": "#FFFFFF",
         "SUCCESS": "#198754",
         "SUCCESS_BG": "#D1E7DD",
         "WARNING": "#B58105",

@@ -731,8 +731,7 @@ QLabel#ColorSwatch {
 }
 
 QLabel#SetupCardIcon {
-    font-size: 36px;
-    background: transparent;
+    background-color: transparent;
 }
 
 QLabel#HistoryDetailsBanner {
@@ -5114,14 +5113,32 @@ QDialog#DatabaseSetupDialog {
     background-color: {{SURFACE_0}};
 }
 
+QDialog#DatabaseSetupDialog QLabel {
+    background-color: transparent;
+}
+
 QFrame#SetupCard {
-    background-color: {{ON_ACCENT}};
-    border: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
     border-radius: 8px;
 }
 
 QFrame#SetupCard:hover {
     border-color: {{ACCENT}};
+}
+
+QFrame#SetupCard QLabel {
+    background-color: transparent;
+}
+
+QFrame#SetupCard QLabel#SetupCardIcon {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 34px;
+    min-width: 68px;
+    max-width: 68px;
+    min-height: 68px;
+    max-height: 68px;
 }
 
 /* ===================================================================

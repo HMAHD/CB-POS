@@ -21,6 +21,7 @@ from cbpos.ui.views.credit_book_view import CreditBookView
 from cbpos.ui.views.dashboard_view import DashboardView
 from cbpos.ui.views.document_view import DocumentBrowserView
 from cbpos.ui.views.inventory_view import InventoryView
+from cbpos.ui.views.management_view import ManagementView
 from cbpos.ui.views.pricelist_view import PriceListView
 from cbpos.ui.views.promotion_view import PromotionView
 from cbpos.ui.views.purchase_view import PurchaseView
@@ -163,12 +164,14 @@ def test_issue_1086_credit_book_detail_uses_detail_header_with_wrapped_secondary
                 cb.retranslate_ui()
                 cb.update_header(customer)
                 cb.stack.setCurrentIndex(1)
-                cb.resize(1366, 768)
+                cb.resize(1120, 768)
                 cb.show()
                 QApplication.processEvents()
-                assert cb.detail_header.sizeHint().width() <= 1366, (
-                    f"CreditBook DetailHeader overflows 1366px in {theme}/{lang}"
+                assert cb.detail_header.sizeHint().width() <= 1120, (
+                    f"CreditBook DetailHeader overflows post-sidebar 1120px in {theme}/{lang}"
                 )
+        assert cb.lbl_cust_address.wordWrap() is True
+        assert cb.lbl_cust_tier.wordWrap() is True
     finally:
         set_language("en")
         cb.close()
@@ -202,8 +205,17 @@ def test_issue_1086_warranty_views_support_load_on_init_false(db_session):
         finally:
             wc_eager.deleteLater()
 
-    mgmt_path = Path(__file__).resolve().parents[3] / "cbpos" / "ui" / "views" / "management_view.py"
-    assert "WarrantyPoliciesView(load_on_init=False)" in mgmt_path.read_text(encoding="utf-8")
+    with patch.object(WarrantyPoliciesView, "load_data") as mock_mgmt_pol_load:
+        mgmt = ManagementView()
+        try:
+            view = mgmt._create_view(10)
+            try:
+                assert isinstance(view, WarrantyPoliciesView)
+                mock_mgmt_pol_load.assert_not_called()
+            finally:
+                view.deleteLater()
+        finally:
+            mgmt.deleteLater()
 
 
 def test_issue_1086_credit_book_dark_only_qss_removed():

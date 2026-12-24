@@ -99,7 +99,6 @@ class CreditBookView(QWidget, Activatable):
     def _refresh_theme_icons(self) -> None:
         """Refresh Credit Book detail action icons with HiDPI padding on theme changes (#1082)."""
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-        Icons.apply_button_icon(self.btn_back, "fa5s.arrow-left", tokens["ACCENT"], size=12, gap=8)
         Icons.apply_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_PRIMARY"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_print_statement, Icons.PRINT, tokens["ACCENT"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_adjust, Icons.SETTINGS, tokens["ACCENT"], size=14, gap=8)
@@ -136,6 +135,7 @@ class CreditBookView(QWidget, Activatable):
 
         self.btn_add_customer = QPushButton()
         self.btn_add_customer.setObjectName("CreditAddBtn")
+        self.btn_add_customer.setProperty("class", "primary")
         self.btn_add_customer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add_customer.clicked.connect(self.open_add_customer)
         toolbar_row.addWidget(self.btn_add_customer)
@@ -234,10 +234,11 @@ class CreditBookView(QWidget, Activatable):
 
         # Metadata strip inside DetailHeader (preserves MetaContainer contract)
         meta_widget = QWidget()
-        meta_widget.setObjectName("MetaContainer")
+        meta_widget.setObjectName("DetailHeaderMeta")
         meta_sub = FlowLayout(spacing=16)
         meta_sub.setContentsMargins(0, 0, 0, 0)
         meta_widget.setLayout(meta_sub)
+        self._detail_meta_layout = meta_sub
 
         # Phone
         self.item_phone = QWidget()
@@ -263,6 +264,7 @@ class CreditBookView(QWidget, Activatable):
         self.lbl_address_icon.setPixmap(Icons.get("fa5s.map-marker-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_address = QLabel("")
         self.lbl_cust_address.setObjectName("CreditCustAddress")
+        self.lbl_cust_address.setWordWrap(True)
         addr_layout.addWidget(self.lbl_address_icon)
         addr_layout.addWidget(self.lbl_cust_address)
         meta_sub.addWidget(self.item_address)
@@ -277,6 +279,7 @@ class CreditBookView(QWidget, Activatable):
         self.lbl_company_icon.setPixmap(Icons.get("fa5s.building", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_tier = QLabel("")
         self.lbl_cust_tier.setObjectName("CreditCustTier")
+        self.lbl_cust_tier.setWordWrap(True)
         comp_layout.addWidget(self.lbl_company_icon)
         comp_layout.addWidget(self.lbl_cust_tier)
         meta_sub.addWidget(self.item_company)
@@ -516,6 +519,10 @@ class CreditBookView(QWidget, Activatable):
             ]
         )
         align_numeric_headers(self.ledger_table, (3, 4, 5))  # Debit, Credit, Balance
+        if hasattr(self, "_detail_action_layout"):
+            self._detail_action_layout.invalidate()
+        if hasattr(self, "_detail_meta_layout"):
+            self._detail_meta_layout.invalidate()
 
     # ------------------------------------------------------------------
     # Navigation
@@ -787,6 +794,10 @@ class CreditBookView(QWidget, Activatable):
         else:
             self.chip_points.setVisible(False)
             self.btn_adjust_points.setVisible(False)
+        if hasattr(self, "_detail_action_layout"):
+            self._detail_action_layout.invalidate()
+        if hasattr(self, "_detail_meta_layout"):
+            self._detail_meta_layout.invalidate()
 
     # ========== Ledger Methods ==========
 

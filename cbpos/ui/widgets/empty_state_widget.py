@@ -44,6 +44,7 @@ class EmptyStateWidget(QWidget):
         self._title_label = QLabel()
         self._title_label.setObjectName("EmptyStateTitle")
         self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title_label.setWordWrap(True)
         layout.addWidget(self._title_label)
 
         self._subtitle_label = QLabel()

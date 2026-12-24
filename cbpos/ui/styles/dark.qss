@@ -4120,17 +4120,11 @@ QLineEdit#CreditSearchInput:focus, QLineEdit#PayableSearchInput:focus {
 }
 
 QPushButton#CreditAddBtn {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
     font-weight: bold;
     padding: 8px 16px;
     border-radius: 6px;
     border: none;
     font-size: 13px;
-}
-
-QPushButton#CreditAddBtn:hover {
-    background-color: {{ACCENT_HOVER}};
 }
 
 QTableWidget#CreditCustomerTable, QTableWidget#CreditLedgerTable,
@@ -4187,21 +4181,6 @@ QLabel#CreditLedgerClosing, QLabel#PayableLedgerTotal, QLabel#PayableLedgerClosi
     background-color: transparent;
     font-weight: bold;
     font-size: 13px;
-}
-
-/* Back button */
-QPushButton#CreditBackBtn {
-    background-color: transparent;
-    color: {{ACCENT}};
-    border: none;
-    font-size: 13px;
-    font-weight: bold;
-    padding: 4px 8px;
-}
-
-QPushButton#CreditBackBtn:hover {
-    color: {{ACCENT_HOVER}};
-    text-decoration: underline;
 }
 
 /* Payable date-range mismatch hint (#282) */
@@ -4307,108 +4286,8 @@ QPushButton#PayableAllDatesBtn:hover {
    CREDIT BOOK (Customer Ledger & Drilldown)
    ================================================================ */
 
-/* Navigation Strip */
-QPushButton#CreditBackBtn {
-    background-color: {{SURFACE_1}};
-    color: {{TEXT_SECONDARY}};
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid {{SURFACE_3}};
-    font-size: 12px;
-    font-weight: 600;
-}
-
-QPushButton#CreditBackBtn:hover {
-    background-color: {{SURFACE_2}};
-    border-color: {{ACCENT}};
-    color: {{ACCENT}};
-}
-
-QLabel#CreditViewBadge {
-    font-size: 11px;
-    font-weight: 700;
-    color: {{TEXT_DISABLED}};
-    letter-spacing: 0.6px;
-}
-
-QLabel#CreditAvatarIcon {
-    background-color: rgba(0, 188, 235, 0.12);
-    border: 1px solid rgba(0, 188, 235, 0.28);
-    border-radius: 20px;
-}
-
-QLabel#CreditCustName {
-    font-size: 17px;
-    font-weight: bold;
-    color: {{TEXT}};
-}
-
-QLabel#CreditCustId {
-    font-size: 11px;
-    font-weight: 600;
-    color: {{TEXT_DISABLED}};
-    background-color: {{SURFACE_2}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 4px;
-    padding: 2px 6px;
-}
-
 QLabel#CreditCustPhone, QLabel#CreditCustAddress, QLabel#CreditCustTier {
     font-size: 12px;
-    color: {{TEXT_SECONDARY}};
-}
-
-/* KPI Chips */
-QFrame#CreditKpiDebt, QFrame#CreditKpiAvail, QFrame#CreditKpiLimit, QFrame#CreditKpiPoints, QFrame#CreditKpiLast {
-    background-color: {{SURFACE_2}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 6px;
-}
-
-QFrame#CreditKpiDebt {
-    background-color: rgba(239, 68, 68, 0.08);
-    border-color: rgba(239, 68, 68, 0.25);
-}
-
-QFrame#CreditKpiAvail {
-    background-color: rgba(16, 185, 129, 0.08);
-    border-color: rgba(16, 185, 129, 0.25);
-}
-
-QLabel#CreditKpiTitle {
-    font-size: 10px;
-    font-weight: 700;
-    color: {{TEXT_DISABLED}};
-    letter-spacing: 0.5px;
-}
-
-QLabel#CreditMetricDebt {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{DANGER}};
-}
-
-QLabel#CreditMetricAvail {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{SUCCESS}};
-}
-
-QLabel#CreditMetricLimit {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{TEXT}};
-}
-
-QLabel#CreditMetricPoints {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{WARNING}};
-}
-
-QLabel#CreditMetricLast {
-    font-size: 13px;
-    font-weight: 600;
     color: {{TEXT_SECONDARY}};
 }
 
@@ -4569,7 +4448,7 @@ QFrame#DetailHeader {
 }
 
 QFrame#DetailHeader QWidget#MetaContainer,
-QFrame#DetailHeader QLabel {
+QFrame#DetailHeader QWidget#MetaContainer QLabel {
     background-color: transparent;
     border: none;
 }
@@ -4652,17 +4531,11 @@ QLabel#DocBrowserTitle {
 }
 
 QPushButton#DocNewQuotationBtn {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
     font-weight: bold;
     padding: 8px 16px;
     border-radius: 6px;
     border: none;
     font-size: 13px;
-}
-
-QPushButton#DocNewQuotationBtn:hover {
-    background-color: {{ACCENT_HOVER}};
 }
 
 QFrame#DocFilterBar {

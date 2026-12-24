@@ -74,9 +74,9 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.lbl_title = self._page_header._title_label
         main_layout.addWidget(self._page_header)
 
-        # Till banner if read-only
-        if catalog_is_read_only():
-            main_layout.addWidget(ReadOnlyBanner())
+        # Till banner if read-only (retained for retranslation)
+        self.read_only_banner = ReadOnlyBanner()
+        main_layout.addWidget(self.read_only_banner)
 
         # Top toolbar
         toolbar = QHBoxLayout()
@@ -131,7 +131,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(42)
+        self.table.verticalHeader().setDefaultSectionSize(46)
         self.table.setAlternatingRowColors(True)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -156,6 +156,9 @@ class WarrantyPoliciesView(QWidget, Activatable):
         """Update localized text for view components."""
         self._page_header.set_title(_t("warranty.policies"))
         self._page_header.set_subtitle(_t("warranty.policies_subtitle"))
+        if hasattr(self, "read_only_banner"):
+            self.read_only_banner.retranslate_ui()
+            self.read_only_banner.refresh_visibility()
         self.search_input.setPlaceholderText(_t("common.search"))
         self.btn_lookup.setText(_t("warranty.btn_lookup"))
         self.btn_claims.setText(_t("warranty_claim.btn_claims_board", default="Claims"))
@@ -182,7 +185,8 @@ class WarrantyPoliciesView(QWidget, Activatable):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(6, 220)
 
         self._render_table()
 
@@ -266,12 +270,14 @@ class WarrantyPoliciesView(QWidget, Activatable):
                 # 6: Actions widget
                 actions_widget = self._create_actions_widget(policy)
                 self.table.setCellWidget(row_idx, 6, actions_widget)
+                needed_w = max(self.table.columnWidth(6), actions_widget.sizeHint().width() + 12)
+                self.table.setColumnWidth(6, needed_w)
 
     def _create_actions_widget(self, policy: WarrantyPolicy) -> QWidget:
         """Create inline Edit and Activate/Deactivate action buttons."""
         widget = QWidget()
         layout = QHBoxLayout(widget)
-        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setContentsMargins(6, 4, 6, 4)
         layout.setSpacing(6)
 
         curr = AuthService.get_current_user()
@@ -283,6 +289,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
 
         btn_edit = QPushButton(_t("common.edit"))
         btn_edit.setProperty("class", "secondary")
+        btn_edit.setMinimumHeight(30)
         btn_edit.setEnabled(bool(can_manage))
         btn_edit.clicked.connect(lambda _, p=policy: self._on_edit_policy(p))
         layout.addWidget(btn_edit)
@@ -290,11 +297,13 @@ class WarrantyPoliciesView(QWidget, Activatable):
         if policy.is_active:
             btn_toggle = QPushButton(_t("warranty.deactivate"))
             btn_toggle.setProperty("class", "danger")
+            btn_toggle.setMinimumHeight(30)
             btn_toggle.setEnabled(bool(can_manage))
             btn_toggle.clicked.connect(lambda _, pid=policy.id: self._on_deactivate_policy(pid))
         else:
             btn_toggle = QPushButton(_t("warranty.activate"))
             btn_toggle.setProperty("class", "primary")
+            btn_toggle.setMinimumHeight(30)
             btn_toggle.setEnabled(bool(can_manage))
             btn_toggle.clicked.connect(lambda _, pid=policy.id: self._on_activate_policy(pid))
         layout.addWidget(btn_toggle)

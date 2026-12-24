@@ -197,6 +197,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
             _t("warranty_claim.select_claim_prompt", default="Select a claim to view details and lifecycle history")
         )
         self.lbl_empty_detail.setObjectName("WarrantyEmptyDetail")
+        self.lbl_empty_detail.setWordWrap(True)
         self.lbl_empty_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.detail_layout.addWidget(self.lbl_empty_detail)
 
@@ -404,7 +405,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         """Update localized text across board view."""
         self._page_header.set_title(_t("warranty_claim.board_title", default="Warranty Claims Board"))
         self._page_header.set_subtitle(_t("warranty_claim.board_subtitle"))
-        self.lbl_status_filter.setText(_t("status", default="Status") + ":")
+        self.lbl_status_filter.setText(_t("common.status", default="Status") + ":")
         self.search_input.setPlaceholderText(
             _t("warranty_claim.search_placeholder", default="Search claim #, serial, customer...")
         )
@@ -442,13 +443,13 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         # Table headers
         headers = [
             _t("warranty_claim.claim_no", default="Claim #"),
-            _t("date", default="Date"),
-            _t("status", default="Status"),
+            _t("common.date", default="Date"),
+            _t("common.status", default="Status"),
             _t("warranty_claim.coverage", default="Coverage"),
-            _t("customer", default="Customer"),
-            _t("product", default="Product"),
+            _t("warranty_claim.col_customer", default="Customer"),
+            _t("warranty_claim.col_product", default="Product"),
             _t("warranty.serial_number", default="Serial"),
-            _t("supplier", default="Supplier"),
+            _t("warranty_claim.col_supplier", default="Supplier"),
             _t("warranty_claim.days_out", default="Days Out"),
         ]
         self.table.setHorizontalHeaderLabels(headers)

@@ -127,6 +127,8 @@ class DetailHeader(QFrame):
 
     def set_meta_widget(self, widget: QWidget) -> None:
         """Mount or replace a compact metadata strip between subtitle and metrics."""
+        if widget is self._meta_widget:
+            return
         if self._meta_widget is not None:
             self._root_layout.removeWidget(self._meta_widget)
             self._meta_widget.setParent(None)

@@ -1210,9 +1210,14 @@ QPushButton#IconButton:pressed {
 }
 
 QLabel#SidebarLogo {
-    color: white;
+    color: {{TEXT}};
+    background-color: transparent;
     font-weight: bold;
     font-size: 20px;  /* Larger for better visibility */
+}
+
+QLabel#AboutLogo {
+    background-color: transparent;
 }
 
 QToolButton#SidebarToggle {
@@ -4915,9 +4920,15 @@ QSplitter#PriceListSplitter::handle {
     width: 1px;
 }
 
-/* ── Payment Methods Card List ── */
-#PMCardScroll {
-    background: transparent;
+/* ── Settings Pane Frame & Payment Methods Card List ── */
+QFrame#SettingsPaneFrame {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+}
+
+QWidget#PMCardListContainer {
+    background-color: transparent;
 }
 
 #PMCard {

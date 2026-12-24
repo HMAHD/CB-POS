@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -233,6 +232,14 @@ class PaymentMethodsView(QWidget):
         self._subtitle.setProperty("class", "muted")
         layout.addWidget(self._subtitle)
 
+        # Framed pane matching QTabWidget::pane on config pages (#1083);
+        # SettingsView._scrollable already handles scrolling.
+        self.pane_frame = QFrame()
+        self.pane_frame.setObjectName("SettingsPaneFrame")
+        pane_layout = QVBoxLayout(self.pane_frame)
+        pane_layout.setContentsMargins(16, 16, 16, 16)
+        pane_layout.setSpacing(12)
+
         # Action bar
         action_bar = QHBoxLayout()
         action_bar.addStretch()
@@ -243,28 +250,24 @@ class PaymentMethodsView(QWidget):
         self.btn_add.clicked.connect(self._add_method)
         action_bar.addWidget(self.btn_add)
 
-        layout.addLayout(action_bar)
-
-        # Scrollable card list
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setObjectName("PMCardScroll")
+        pane_layout.addLayout(action_bar)
 
         self._list_container = QWidget()
+        self._list_container.setObjectName("PMCardListContainer")
         self._list_layout = QVBoxLayout(self._list_container)
         self._list_layout.setContentsMargins(0, 0, 0, 0)
-        self._list_layout.setSpacing(2)
+        self._list_layout.setSpacing(8)
         self._list_layout.addStretch()
 
-        self.scroll.setWidget(self._list_container)
-        layout.addWidget(self.scroll, 1)
+        pane_layout.addWidget(self._list_container, 1)
 
         # Hint
         self._hint = QLabel()
         self._hint.setProperty("class", "muted")
-        layout.addWidget(self._hint)
+        self._hint.setWordWrap(True)
+        pane_layout.addWidget(self._hint)
+
+        layout.addWidget(self.pane_frame, 1)
 
     def _update_read_only_state(self) -> None:
         """Update action buttons and tooltip based on terminal catalog read-only state."""

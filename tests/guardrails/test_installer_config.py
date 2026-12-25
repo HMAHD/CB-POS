@@ -3,8 +3,13 @@
 import re
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parents[2]
 ISS_PATH = ROOT / "installer" / "cbpos.iss"
+WIZARD_LARGE_PATH = ROOT / "installer" / "wizard_large.png"
+WIZARD_SMALL_PATH = ROOT / "installer" / "wizard_small.png"
+USER_GUIDE_PATH = ROOT / "docs" / "UserGuide.pdf"
 
 
 def test_installer_script_sets_64bit_architecture_mode():
@@ -93,3 +98,44 @@ def test_system_requirements_and_smartscreen_docs():
     assert "SmartScreen" in readme_text, "Documentation must include SmartScreen warning instructions"
     assert "More info" in readme_text, "Documentation must tell users to click 'More info'"
     assert "Run anyway" in readme_text, "Documentation must tell users to click 'Run anyway'"
+
+
+def test_installer_wizard_images_exist_with_exact_specs():
+    """Wizard artwork must be opaque RGB PNGs sized for crisp high-DPI Inno Setup scaling."""
+    assert WIZARD_LARGE_PATH.exists(), "installer/wizard_large.png must exist"
+    with Image.open(WIZARD_LARGE_PATH) as img:
+        assert img.mode == "RGB", f"wizard_large.png must be RGB, got {img.mode}"
+        assert img.size == (534, 1022), f"wizard_large.png must be 534x1022, got {img.size}"
+
+    assert WIZARD_SMALL_PATH.exists(), "installer/wizard_small.png must exist"
+    with Image.open(WIZARD_SMALL_PATH) as img:
+        assert img.mode == "RGB", f"wizard_small.png must be RGB, got {img.mode}"
+        assert img.size == (159, 159), f"wizard_small.png must be 159x159, got {img.size}"
+
+
+def test_installer_script_references_wizard_images_and_user_guide():
+    """cbpos.iss must use the bundled wizard artwork and install the User Guide PDF with a shortcut."""
+    text = ISS_PATH.read_text(encoding="utf-8")
+
+    assert re.search(r"^\s*WizardImageFile\s*=\s*wizard_large\.png\s*$", text, re.MULTILINE), (
+        "WizardImageFile=wizard_large.png required in cbpos.iss"
+    )
+    assert re.search(r"^\s*WizardSmallImageFile\s*=\s*wizard_small\.png\s*$", text, re.MULTILINE), (
+        "WizardSmallImageFile=wizard_small.png required in cbpos.iss"
+    )
+    assert re.search(r"^\s*WizardImageStretch\s*=\s*yes\s*$", text, re.MULTILINE), (
+        "WizardImageStretch=yes required in cbpos.iss"
+    )
+
+    files_section = text.split("[Files]")[1].split("[")[0]
+    assert 'Source: "..\\docs\\UserGuide.pdf"' in files_section, "cbpos.iss [Files] must bundle ..\\docs\\UserGuide.pdf"
+
+    icons_section = text.split("[Icons]")[1].split("[")[0]
+    assert "UserGuide.pdf" in icons_section and "User Guide" in icons_section, (
+        "cbpos.iss [Icons] must create a Start Menu shortcut for UserGuide.pdf"
+    )
+
+
+def test_user_guide_exists():
+    """docs/UserGuide.pdf must exist so the installer build can bundle it."""
+    assert USER_GUIDE_PATH.exists(), "docs/UserGuide.pdf must exist"

@@ -21,7 +21,7 @@
 ; Version can be overridden at build time via:
 ;   iscc /DMyAppVersion=1.2.0 cbpos.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.5.0"
 #endif
 #define MyAppPublisher "Ceylon Byte"
 #define MyAppURL "https://ceybyte.com"
@@ -56,10 +56,10 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 ; Modern installer look
 WizardStyle=modern
-; Logo_dark.png shows on Welcome + Finish pages (left panel)
-WizardImageFile=..\cbpos\assets\logo\Logo_dark.png
-WizardSmallImageFile=..\cbpos\assets\ico\cbpos.png
-WizardImageStretch=no
+; Corporate Navy + Cyan wizard artwork (534x1022 sidebar, 159x159 header icon — crisp up to 250% DPI)
+WizardImageFile=wizard_large.png
+WizardSmallImageFile=wizard_small.png
+WizardImageStretch=yes
 ; Require admin for Program Files install
 PrivilegesRequired=admin
 ; Allow upgrading over existing installation
@@ -82,10 +82,13 @@ Name: "startupicon"; Description: "Start {#MyAppName} when Windows starts"; Grou
 [Files]
 ; One-dir mode: copy entire PyInstaller output folder to Program Files
 Source: "..\dist\cbpos\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Bundled User Guide PDF
+Source: "..\docs\UserGuide.pdf"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; Start Menu
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName} User Guide"; Filename: "{app}\UserGuide.pdf"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 ; Desktop shortcut (optional)

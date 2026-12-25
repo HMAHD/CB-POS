@@ -61,7 +61,7 @@ class TestLayoutRecomputation:
         assert mgmt.lbl_header_title.height() > 0
 
     def test_reports_view_switching_preserves_sidebar_scroll_and_header(self, qapp, db_session, monkeypatch):
-        """Switching Reports -> Sales -> Reports 5 times keeps header, sidebar scroll and splitter intact."""
+        """Switching Reports -> Sales -> Reports 5 times keeps header and Catalog Hub scroll area intact."""
         # Allow all permissions for this test only; a bare assignment leaked "allow everything"
         # into every later test in the process (#728's menu gates then saw a cashier as admin)
         monkeypatch.setattr(PermissionService, "user_has_permission", staticmethod(lambda *args: True))
@@ -98,16 +98,15 @@ class TestLayoutRecomputation:
         assert mgmt.lbl_header_title.isVisible()
         assert mgmt.lbl_header_title.height() > 0
 
-        # Splitter and sidebar scroll area
-        sizes = reports.splitter.sizes()
-        assert len(sizes) == 2
-        assert sizes[0] >= 260, f"Reports sidebar should be at least 260px, got {sizes[0]}"
-        assert sizes[1] > 0
+        # Catalog Hub stack and scroll area remain visible and full-width
+        assert reports.main_stack.isVisible()
+        assert reports.main_stack.currentWidget() is reports.hub_page
+        assert reports.hub_page.width() >= 900, f"Reports hub should fill main panel, got {reports.hub_page.width()}"
 
-        scroll = reports.findChild(QScrollArea, "ReportSidebarScroll")
+        scroll = reports.findChild(QScrollArea, "ReportHubScroll")
         assert scroll is not None
         assert scroll.isVisible()
-        assert scroll.width() >= 250
+        assert scroll.width() >= 900
         assert scroll.height() > 200
 
         win.deleteLater()

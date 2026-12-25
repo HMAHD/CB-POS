@@ -740,3 +740,64 @@ def test_issue_1100_refund_dialog_no_edit_triggers_single_preview_and_clean_valu
     assert dlg.found_sale is None
     assert dlg.items_table.rowCount() == 0
     assert dlg.btn_return_all.isEnabled() is False
+
+
+def test_issue_1100_receive_payment_completer_empty_state_and_null_limit(qtbot, db_session):
+    """ReceivePaymentDialog shows clean empty prompt (no N/A), updates via completer, handles None limit, unclipped hint."""
+    from PyQt6.QtWidgets import QFormLayout
+
+    from cbpos.core.models import Customer
+    from cbpos.core.services.customer_credit_service import CustomerCreditService
+    from cbpos.ui.dialogs.receive_payment_dialog import ReceivePaymentDialog
+
+    c_zero = Customer(
+        name="Sachini Zero", phone="0681234567", credit_limit=Decimal("0.00"), current_debt=Decimal("0.00")
+    )
+    c_debt = Customer(
+        name="Kamal Debtor",
+        phone="0771112223",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("1200.00"),
+    )
+    c_null_limit = Customer(name="Null Limit", phone="0779998887", credit_limit=None, current_debt=Decimal("100.00"))
+    db_session.add_all([c_zero, c_debt, c_null_limit])
+    db_session.commit()
+
+    # Service null-limit safety
+    summary = CustomerCreditService.get_customer_summary(c_null_limit.id)
+    assert summary["credit_limit"] == Decimal("0.00")
+    assert summary["current_debt"] == Decimal("100.00")
+
+    # 1. Empty state (no customer selected): no N/A, placeholder prompt visible, combo index -1
+    dlg = ReceivePaymentDialog()
+    qtbot.addWidget(dlg)
+    dlg.show()
+    qtbot.waitExposed(dlg)
+    assert dlg.cmb_customer.currentIndex() == -1
+    assert dlg.lbl_balance_placeholder.isHidden() is False
+    assert dlg.lbl_outstanding.isHidden() is True
+    assert dlg.lbl_limit.isHidden() is True
+    assert "N/A" not in dlg.lbl_balance_placeholder.text()
+
+    # 2. Selecting via QCompleter immediately updates balance labels
+    debtor_idx = dlg.cmb_customer.findData(c_debt.id)
+    assert debtor_idx >= 0
+    debtor_text = dlg.cmb_customer.itemText(debtor_idx)
+    dlg.cmb_customer.completer().activated[str].emit(debtor_text)
+    assert dlg.selected_customer_id == c_debt.id
+    assert dlg.lbl_balance_placeholder.isHidden() is True
+    assert dlg.lbl_outstanding.isHidden() is False
+    assert "1,200.00" in dlg.lbl_outstanding.text()
+    assert "5,000.00" in dlg.lbl_limit.text()
+
+    # 3. Editing text to non-matching string clears stale selection & restores empty prompt
+    dlg.cmb_customer.setEditText("nobody matches this")
+    assert dlg.selected_customer_id is None
+    assert dlg.lbl_balance_placeholder.isHidden() is False
+    assert dlg.lbl_outstanding.isHidden() is True
+
+    # 4. Zero-debt hint is outside QFormLayout and tall enough to avoid vertical clipping
+    dlg.load_customer(c_zero.id)
+    assert dlg.lbl_amount_hint.isHidden() is False
+    assert not isinstance(dlg.lbl_amount_hint.parentWidget().layout(), QFormLayout)
+    assert dlg.lbl_amount_hint.height() >= dlg.lbl_amount_hint.fontMetrics().height()

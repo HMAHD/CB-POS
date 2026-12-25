@@ -2086,6 +2086,36 @@ QRadioButton {
     spacing: 8px;
 }
 
+QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border-radius: 9px;
+    border: 2px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_2}};
+}
+
+QRadioButton::indicator:hover {
+    border-color: {{ACCENT}};
+}
+
+QRadioButton::indicator:checked {
+    width: 8px;
+    height: 8px;
+    border-radius: 9px;
+    border: 5px solid {{ACCENT}};
+    background-color: {{SURFACE_1}};
+}
+
+QRadioButton::indicator:disabled {
+    border-color: {{BORDER}};
+    background-color: {{SURFACE_1}};
+}
+
+QPushButton#ReceiptLogoBtn {
+    padding: 2px 12px;
+    min-height: 0px;
+}
+
 /* The rule above (#ID-scoped) out-ranks the shared muted/warning-hint
    classes, which turned every Settings hint -- including the tax
    warning -- into plain body text (#566). */

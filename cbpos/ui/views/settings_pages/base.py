@@ -259,11 +259,17 @@ class SettingsPage(QWidget):
         for lbl in labels:
             lbl.setMinimumWidth(0)
             lbl.setMaximumWidth(16777215)
+            lbl.setWordWrap(True)
             lbl.ensurePolished()
 
-        max_w = max(lbl.sizeHint().width() for lbl in labels) + 8
+        max_w = min(max(lbl.sizeHint().width() for lbl in labels) + 10, 180)
         for lbl in labels:
             lbl.setFixedWidth(max_w)
+
+    def showEvent(self, event) -> None:
+        """Re-equalize form labels once mounted under SettingsContent QSS (#1093)."""
+        super().showEvent(event)
+        self.equalize_form_labels()
 
 
 __all__ = ["_SECTION_TITLE_KEY", "SettingsPage"]

@@ -157,6 +157,8 @@ class SettingsView(QWidget):
 
         for page in self.pages:
             self.stack.addWidget(page)
+            # Re-measure after mounting under QWidget#SettingsContent (14px QSS).
+            page.equalize_form_labels()
 
         # Money spin boxes follow the currency symbol as it is typed (#555).
         self.pages[self.SHOP_INFO_PAGE].input_currency.textChanged.connect(

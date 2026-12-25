@@ -44,7 +44,7 @@ def _create_mock_sale():
 
 def test_sale_history_dialog_horizontal_splitter(qtbot):
     """Verify dialog layout uses a horizontal splitter between table and inspector."""
-    with patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]):
+    with patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]):
         dialog = SaleHistoryDialog()
     qtbot.addWidget(dialog)
 
@@ -56,7 +56,7 @@ def test_sale_history_dialog_horizontal_splitter(qtbot):
 
 def test_sale_history_digital_inspector_and_refund_action(qtbot):
     """Verify digital inspector card shows metadata, line items, and refund button."""
-    with patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]):
+    with patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]):
         dialog = SaleHistoryDialog()
     qtbot.addWidget(dialog)
 
@@ -78,7 +78,7 @@ def test_sale_history_digital_inspector_and_refund_action(qtbot):
 
 def test_sale_history_copy_invoice_to_clipboard(qtbot):
     """Verify clicking the invoice badge or table cell copies invoice number to clipboard."""
-    with patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]):
+    with patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]):
         dialog = SaleHistoryDialog()
     qtbot.addWidget(dialog)
 
@@ -98,7 +98,7 @@ def test_sale_history_copy_invoice_to_clipboard(qtbot):
 
 def test_sale_history_refund_handover(qtbot):
     """Verify clicking refund opens RefundDialog pre-loaded with sale."""
-    with patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]):
+    with patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]):
         dialog = SaleHistoryDialog()
     qtbot.addWidget(dialog)
 
@@ -181,7 +181,7 @@ def test_side_menu_documents_removed(qtbot):
 
 def test_sale_summary_labels_transparent(qtbot):
     """Verify financial summary labels have transparent property to avoid patchy dark background."""
-    with patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]):
+    with patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]):
         dialog = SaleHistoryDialog()
     qtbot.addWidget(dialog)
 

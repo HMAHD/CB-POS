@@ -216,13 +216,21 @@ class ProformaService:
     @staticmethod
     def mark_converted_in_session(session, proforma_id: int, sale_id: int) -> bool:
         """Mark a proforma as CONVERTED inside an existing transaction session."""
-        proforma = session.query(Proforma).filter_by(id=proforma_id).first()
-        if proforma:
-            proforma.status = DocumentStatus.CONVERTED
-            proforma.converted_sale_id = sale_id
-            logger.info("Proforma %s marked as CONVERTED (sale %s)", proforma_id, sale_id)
-            return True
-        return False
+        proforma = session.query(Proforma).filter_by(id=proforma_id).with_for_update().first()
+        if not proforma:
+            return False
+        if proforma.status in (DocumentStatus.CONVERTED, DocumentStatus.VOID):
+            logger.warning(
+                "Refusing to convert proforma %s in status %s (sale %s)",
+                proforma_id,
+                proforma.status,
+                sale_id,
+            )
+            return False
+        proforma.status = DocumentStatus.CONVERTED
+        proforma.converted_sale_id = sale_id
+        logger.info("Proforma %s marked as CONVERTED (sale %s)", proforma_id, sale_id)
+        return True
 
     @staticmethod
     def mark_converted(proforma_id: int, sale_id: int) -> bool:

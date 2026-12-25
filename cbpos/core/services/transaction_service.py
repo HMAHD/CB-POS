@@ -1189,11 +1189,12 @@ class TransactionService:
         try:
             authorizer = session.get(User, refund_sale.user_id)
             return ReceiptBuilder.build_refund_receipt(
-                original_sale,
+                refund_sale,
                 refund_amount=abs(refund_sale.total_amount),
                 authorized_by=authorizer.username if authorizer else "",
                 refund_timestamp=refund_sale.date,
                 credit_reversed=credit_reversed,
+                original_document_number=original_sale.document_number or str(original_sale.id),
             )
         except Exception as e:
             logger.error("Could not build refund receipt for %s: %s", refund_sale.document_number, e)

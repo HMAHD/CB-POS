@@ -525,3 +525,131 @@ def test_issue_1100_p2_21_to_23_navigation_and_display_name(db_session):
         view._highlight_timer.timeout.emit()
     assert view.cart_table.item(0, 0).background().style() != Qt.BrushStyle.NoBrush
     view.deleteLater()
+
+
+def test_issue_1100_refund_dialog_row_height_and_widths(qtbot, db_session):
+    """RefundDialog uses 46px row height, readable minimum sizes, and widget widths."""
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.transaction_service import TransactionService
+    from cbpos.ui.dialogs.refund_dialog import RefundDialog
+
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_REFUND], level=5)
+    AuthService._current_user = mgr
+    prod = _make_product(db_session, price="1250.00", stock="10.000")
+    cart = CartService()
+    cart.add_item(prod, Decimal("2"))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("2500.00")}])
+    db_session.commit()
+
+    dlg = RefundDialog(sale=sale)
+    qtbot.addWidget(dlg)
+    assert dlg.minimumWidth() >= 1040
+    assert dlg.minimumHeight() >= 620
+    assert dlg.items_table.rowCount() == 1
+    assert dlg.items_table.rowHeight(0) >= 44
+    assert dlg._spinboxes[0].minimumWidth() >= 85
+    assert dlg._val_labels[0].minimumWidth() >= 115
+    assert dlg._combos[0].minimumWidth() >= 155
+
+
+def test_issue_1100_payment_dialog_loyalty_max_less_than_min(qtbot, db_session):
+    """PaymentDialog blocks redemption when max_from_bill < min_redeem without QInputDialog."""
+    from cbpos.core.models import Customer
+    from cbpos.ui.dialogs.payment_dialog import PaymentDialog
+
+    ConfigService.set("loyalty_point_value", "1.00")
+    ConfigService.set("loyalty_min_redeem_points", "100")
+    db_session.commit()
+
+    cust = Customer(name="Loyal Test", phone="0770001122", loyalty_points=200)
+    db_session.add(cust)
+    db_session.commit()
+
+    dlg = PaymentDialog(Decimal("50.00"), customer=cust)
+    qtbot.addWidget(dlg)
+    with (
+        patch("PyQt6.QtWidgets.QMessageBox.warning") as mock_warn,
+        patch("PyQt6.QtWidgets.QInputDialog.getInt") as mock_input,
+    ):
+        dlg._on_redeem_clicked()
+    mock_warn.assert_called_once()
+    mock_input.assert_not_called()
+
+
+def test_issue_1100_sale_history_singular_count_and_no_sync_fallback(qtbot, db_session):
+    """SaleHistoryDialog shows '1 sale found' and never falls back to sync refund_states."""
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.transaction_service import TransactionService
+    from cbpos.ui.dialogs.sale_history_dialog import SaleHistoryDialog
+
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_REFUND], level=5)
+    AuthService._current_user = mgr
+    prod = _make_product(db_session, price="100.00", stock="5.000")
+    cart = CartService()
+    cart.add_item(prod, Decimal("1"))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+    db_session.commit()
+
+    dlg = SaleHistoryDialog()
+    qtbot.addWidget(dlg)
+    with patch("cbpos.ui.dialogs.sale_history_dialog.RefundService.refund_states") as mock_rs:
+        dlg._on_sales_loaded(dlg._load_gen, [sale], {}, "")
+    mock_rs.assert_not_called()
+    assert dlg.lbl_record_count.text() == "1 sale found"
+
+
+def test_issue_1100_order_bar_preserves_tabs_on_error(qtbot):
+    """OrderBar preserves existing tabs when background load returns an error."""
+    from cbpos.ui.widgets.order_bar import OrderBar
+
+    bar = OrderBar()
+    qtbot.addWidget(bar)
+    initial_count = bar.tabs_layout.count()
+    bar._on_held_bills_loaded(bar._load_gen, [], "db connection dropped")
+    assert bar.tabs_layout.count() == initial_count
+
+
+def test_issue_1100_change_line_qty_checks_aggregated_batch_stock(qtbot, db_session):
+    """SalesView.change_line_quantity aggregates qty across cart lines sharing the same batch_id."""
+    from cbpos.core.models import ProductBatch
+    from cbpos.ui.views.sales_view import SalesView
+
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_VOID], level=5)
+    AuthService._current_user = mgr
+    ConfigService.set("allow_negative_stock", False)
+    db_session.commit()
+
+    prod = _make_product(db_session, price="50.00", stock="10.000", tracks_batches=True)
+    batch = ProductBatch(
+        product_id=prod.id,
+        batch_no=f"BAT-{_next_seq()}",
+        qty_on_hand=Decimal("5.000"),
+        cost=Decimal("20.00"),
+        is_active=True,
+    )
+    db_session.add(batch)
+    db_session.commit()
+
+    view = SalesView()
+    qtbot.addWidget(view)
+    view.cart_service.add_item(prod, Decimal("3"), batch_id=batch.id)
+    # Append a distinct second line sharing the same batch_id to test cross-line aggregation
+    second_line = dict(view.cart_service.items[0])
+    second_line["qty"] = Decimal("1")
+    second_line["subtotal"] = Decimal("50.00")
+    second_line["total"] = Decimal("50.00")
+    view.cart_service.items.append(second_line)
+    view.update_cart_display()
+    view.cart_table.selectRow(1)
+
+    with (
+        patch("cbpos.ui.views.sales_view.QuantityDialog") as mock_qd,
+        patch("PyQt6.QtWidgets.QMessageBox.warning") as mock_warn,
+    ):
+        mock_qd.return_value.exec.return_value = True
+        mock_qd.return_value.get_quantity.return_value = Decimal("3")
+        view.change_line_quantity()
+
+    # 3 (row 0) + 3 (new row 1) = 6 > 5 available on batch
+    mock_warn.assert_called_once()
+    assert view.cart_service.items[1]["qty"] == Decimal("1")

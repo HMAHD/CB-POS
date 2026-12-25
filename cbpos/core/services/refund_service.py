@@ -276,10 +276,12 @@ class RefundService:
         # Previous refunds of this sale
         prev_refunds = session.query(Sale).filter(Sale.refund_of_sale_id == sale.id).all()
         prev_totals = sum((abs(r.total_amount) for r in prev_refunds), Decimal("0.00"))
-        if sale.total_amount > Decimal("0.00") and prev_totals >= sale.total_amount:
+        orig_items = [it for it in sale.items if it.qty > 0]
+        total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
+        is_legacy_full_refund = bool(prev_refunds) and total_refunded_qty == Decimal("0.000")
+        if is_legacy_full_refund or (sale.total_amount > Decimal("0.00") and prev_totals >= sale.total_amount):
             raise ValueError("qty_exceeds_remaining")
 
-        orig_items = [it for it in sale.items if it.qty > 0]
         items_map = {it.id: it for it in orig_items}
         total_orig_subtotals = sum((it.subtotal for it in orig_items), Decimal("0.00"))
         alloc_factor = (
@@ -578,7 +580,7 @@ class RefundService:
         with _session_scope(session) as session:
             # 1. Fail-closed permission checks (#1100 P0 #6 & #7)
             user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
-            if not user or not user.role:
+            if not user or not user.is_active or not user.role:
                 raise ValueError("permission_denied")
             user_perm_codes = {p.code for p in (user.role.permissions or [])}
             if user.role.name != "Admin" and Permissions.SALES_REFUND not in user_perm_codes:
@@ -821,6 +823,7 @@ class RefundService:
                 )
             )
             if tender_override:
+                requested_by_suffix = f" (requested by user #{user_id})" if override_actor_id != user_id else ""
                 session.add(
                     AuditLog(
                         user_id=override_actor_id,
@@ -828,7 +831,7 @@ class RefundService:
                         event_type="TRANSACTION",
                         details=(
                             f"Refund {refund_receipt_no} tender overridden to {tender_override}. "
-                            f"Reason: {override_reason}"
+                            f"Reason: {override_reason}{requested_by_suffix}"
                         ),
                     )
                 )
@@ -848,6 +851,16 @@ class RefundService:
             )
 
             # 11. Build voucher receipt before commit while relations loaded
+            session.flush()
+            refund_sale = (
+                session.get(
+                    Sale,
+                    refund_sale.id,
+                    options=[joinedload(Sale.items).joinedload(SaleItem.product)],
+                    populate_existing=True,
+                )
+                or refund_sale
+            )
             voucher = TransactionService._build_refund_receipt(session, sale, refund_sale, credit_reversed)
             completed = RefundCompleted(refund_sale, voucher)
             refund_id = refund_sale.id

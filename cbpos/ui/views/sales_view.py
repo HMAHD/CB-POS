@@ -86,6 +86,7 @@ class _ActiveSaleCheckout:
     credit_limit_override_by: int | None = None
     dialog_ref: Any = None
     remaining_attempts: int = 1
+    credit_override_attempted: bool = False
     completed: bool = False
 
 
@@ -263,7 +264,12 @@ class SalesView(QWidget):
 
         if outcome == "credit_limit_exceeded":
             err = getattr(result, "error", None)
-            if err is not None and self._handle_credit_limit_override(err, dialog_parent):
+            if (
+                err is not None
+                and not ctx.credit_override_attempted
+                and self._handle_credit_limit_override(err, dialog_parent)
+            ):
+                ctx.credit_override_attempted = True
                 ctx.remaining_attempts = max(ctx.remaining_attempts, 1)
                 self._start_sale_checkout_attempt(ctx)
                 return
@@ -1006,10 +1012,23 @@ class SalesView(QWidget):
         """Process product search using current search mode (supports qty*barcode & D61 instant scan)."""
         completer = self.barcode_input.completer()
         if completer and completer.popup() and completer.popup().isVisible():
-            return
+            if completer.popup().currentIndex().isValid():
+                return
 
         raw_query = self.barcode_input.text().strip()
         if not raw_query:
+            return
+
+        # 1. Check for Loyalty Card and Weighing-Scale labels BEFORE qty* parsing
+        # because loyalty_card_code is free text (#488) and could contain '*'.
+        customer = self.customer_service.find_by_loyalty_card(raw_query)
+        if customer:
+            self.set_customer(customer)
+            self.barcode_input.clear()
+            self._focus_search()
+            return
+
+        if self._add_scale_item(raw_query):
             return
 
         import re
@@ -1027,19 +1046,6 @@ class SalesView(QWidget):
             except Exception:
                 pass
 
-        # 1. Check for Loyalty Card. loyalty_card_code is free text (set in
-        # CustomerEditor, no fixed prefix/length -- #488), so match it
-        # directly rather than guessing at a shape first.
-        customer = self.customer_service.find_by_loyalty_card(query)
-        if customer:
-            self.set_customer(customer)
-            self.barcode_input.clear()
-            self._focus_search()
-            return
-
-        if self._add_scale_item(query):
-            return
-
         # Use product_service with current search mode
         products = self.product_service.search_products(query, mode=self.current_search_mode)
 
@@ -1055,6 +1061,7 @@ class SalesView(QWidget):
         if len(products) == 1:
             prod = products[0]
             SoundService.play("scan_success")
+            self.barcode_input.clear()
             instant_on = bool(ConfigService.get("instant_barcode_scan"))
             is_exact_barcode = getattr(prod, "barcode", None) == query
             is_weighted = bool(getattr(prod, "is_weighted", False))
@@ -1068,17 +1075,16 @@ class SalesView(QWidget):
                 dialog = QuantityDialog(prod, self)
                 if dialog.exec() and self._confirm_age_restriction(prod):
                     self._add_product_to_cart_with_serials(prod, dialog.get_quantity())
-            self.barcode_input.clear()
             self._focus_search()
         elif len(products) > 1:
             SoundService.play("scan_success")
+            self.barcode_input.clear()
             # Open advanced search with pre-filled query
             dialog = AdvancedSearchDialog(self)
             dialog.search_input.setText(query)
             dialog.perform_search()
             dialog.product_selected.connect(self.on_advanced_search_product_selected)
             dialog.exec()
-            self.barcode_input.clear()
             self._focus_search()
         else:
             SoundService.play("scan_error")
@@ -1506,6 +1512,14 @@ class SalesView(QWidget):
             self.set_customer(dialog.selected_customer)
         self._focus_search()
 
+    def _sync_customer_display(self, customer) -> None:
+        """Sync view customer display state without repricing cart items."""
+        self.customer = customer
+        if customer:
+            self.action_panel.set_customer_info(customer.name, customer.phone, customer.loyalty_points)
+        else:
+            self.action_panel.clear_customer_info()
+
     def set_customer(self, customer):
         """Display the given customer and apply their pricing to the cart."""
         self.customer = customer
@@ -1776,12 +1790,8 @@ class SalesView(QWidget):
             self._clear_undo()
             # recall_bill() already restored (or cleared) the customer on
             # cart_service itself -- sync this view's own display state
-            # (the action panel, self.customer) to match.
-            recalled_customer = self.cart_service.get_customer()
-            if recalled_customer:
-                self.set_customer(recalled_customer)
-            else:
-                self.clear_customer()
+            # without calling set_customer()/repricing the recalled bill.
+            self._sync_customer_display(self.cart_service.get_customer())
 
             self.order_bar.set_active_bill(suspended.id)
             self.update_cart_display()
@@ -2049,18 +2059,30 @@ class SalesView(QWidget):
                         self._focus_search()
                         return
 
-                # Validate explicit batch qty_on_hand before updating cart (#1100 P1 #15)
-                if item.get("batch_id") is not None and not ConfigService.get("allow_negative_stock"):
-                    from cbpos.core.database import Database
-                    from cbpos.core.models import ProductBatch
+                # Validate explicit batch qty_on_hand via service across all lines sharing batch (#1100 P1 #15)
+                batch_id = item.get("batch_id")
+                if batch_id is not None and not ConfigService.get("allow_negative_stock"):
+                    from cbpos.core.services.batch_service import BatchService
 
-                    with Database().get_session() as s:
-                        b_obj = s.get(ProductBatch, item["batch_id"])
-                        if b_obj is not None and b_obj.qty_on_hand < new_qty:
+                    available_qty = BatchService.get_batch_qty_on_hand(batch_id)
+                    if available_qty is not None:
+                        total_required = new_qty + sum(
+                            (
+                                Decimal(str(other["qty"]))
+                                for idx, other in enumerate(self.cart_service.items)
+                                if idx != row and other.get("batch_id") == batch_id
+                            ),
+                            Decimal("0.000"),
+                        )
+                        if available_qty < total_required:
                             QMessageBox.warning(
                                 self,
                                 _t("sales.validation_error"),
-                                f"Insufficient batch stock. Available: {b_obj.qty_on_hand}, Required: {new_qty}",
+                                _t(
+                                    "sales.insufficient_batch_stock",
+                                    available=available_qty,
+                                    required=total_required,
+                                ),
                             )
                             self._focus_search()
                             return
@@ -2574,11 +2596,9 @@ class SalesView(QWidget):
         # 2. Recall Target
         result = SuspendedTransactionService.recall_bill(suspended_id, self.cart_service)
         if result:
-            recalled_customer = self.cart_service.get_customer()
-            if recalled_customer:
-                self.set_customer(recalled_customer)
-            else:
-                self.clear_customer()
+            # recall_bill() already restored (or cleared) the customer on cart_service;
+            # sync view state without repricing the recalled bill.
+            self._sync_customer_display(self.cart_service.get_customer())
 
             self._pending_proforma_id = None
             self._clear_undo()
@@ -2851,6 +2871,8 @@ class SalesView(QWidget):
             warning_message=warning,
         )
         if override_dlg.exec() and override_dlg.authorized_user:
+            if self._is_destroyed:
+                return False
             LoggingService.log_action(
                 user_id=override_dlg.authorized_user.id,
                 action="EXPIRED_BATCH_OVERRIDE",
@@ -2886,6 +2908,8 @@ class SalesView(QWidget):
             warning_message=warning,
         )
         if override_dlg.exec() and override_dlg.authorized_user:
+            if self._is_destroyed:
+                return False
             if self._active_checkout is not None:
                 self._active_checkout.credit_limit_override_by = override_dlg.authorized_user.id
             return True

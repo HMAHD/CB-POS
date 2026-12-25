@@ -40,6 +40,14 @@ class ReceiptOptionsDialog(QDialog):
         self.sale = sale
         self._print_job_id: str | None = None
         self._warranty_job_id: str | None = None
+        self._closed: bool = False
+        self._destroyed_flag = [False]
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
         PrintWorker.instance().job_result.connect(self._on_print_job_result)
         self.setWindowTitle(_t("receipt_options.title"))
         self.setMinimumSize(440, 528)
@@ -386,11 +394,30 @@ class ReceiptOptionsDialog(QDialog):
 
     def done(self, result: int) -> None:
         """Disconnect PrintWorker signal before closing (#1100 P1 #17)."""
+        self._closed = True
         try:
             PrintWorker.instance().job_result.disconnect(self._on_print_job_result)
         except Exception:
             pass
         super().done(result)
+
+    def _on_pdf_done(self, ok: bool, path: str, err: str) -> None:
+        """Handle background ReceiptPdfSaveWorker completion safely on UI thread."""
+        if self._closed or self._destroyed_flag[0]:
+            return
+        if hasattr(self, "btn_save_pdf"):
+            self.btn_save_pdf.setEnabled(True)
+        if ok:
+            QMessageBox.information(
+                self, _t("receipt_options.pdf_saved_title"), _t("receipt_options.pdf_saved_message", path=path)
+            )
+        else:
+            logger.error("Receipt PDF save failed: %s", err)
+            QMessageBox.warning(
+                self,
+                _t("receipt_options.pdf_error_title"),
+                _t("receipt_options.pdf_error_message", error=translate_error(err)),
+            )
 
     def save_as_pdf(self) -> None:
         """Prompt for a save location and write a PDF copy of the receipt off the UI thread (#482, #1100)."""
@@ -406,21 +433,6 @@ class ReceiptOptionsDialog(QDialog):
 
         from cbpos.ui.workers import ReceiptPdfSaveWorker, start_background_job
 
-        def _on_pdf_done(ok: bool, path: str, err: str) -> None:
-            if hasattr(self, "btn_save_pdf"):
-                self.btn_save_pdf.setEnabled(True)
-            if ok:
-                QMessageBox.information(
-                    self, _t("receipt_options.pdf_saved_title"), _t("receipt_options.pdf_saved_message", path=path)
-                )
-            else:
-                logger.error("Receipt PDF save failed: %s", err)
-                QMessageBox.warning(
-                    self,
-                    _t("receipt_options.pdf_error_title"),
-                    _t("receipt_options.pdf_error_message", error=translate_error(err)),
-                )
-
         worker = ReceiptPdfSaveWorker(self.sale, filepath, generator=InvoiceService.generate_pdf)
-        worker.finished_result.connect(_on_pdf_done)
+        worker.finished_result.connect(self._on_pdf_done)
         start_background_job(worker)

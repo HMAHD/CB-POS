@@ -207,6 +207,7 @@
     "printer_notice_setup": "பிரிண்டரை செட் பண்ணுங்க",
     "printer_notice_dismiss": "மூடு",
     "validation_error": "தப்பான உள்ளீடு",
+    "insufficient_batch_stock": "தொகுதியில் போதிய ஸ்டாக் இல்ல. கிடைப்பது: {available}, தேவை: {required}",
     "transaction_failed": "விற்பனை சேமிக்கப்படவில்லை. பொருட்களைக் கொடுக்க வேண்டாம். {reason} மீண்டும் முயற்சிக்கவும், அல்லது பில்லை நிறுத்தி வைக்கவும் (F6).",
     "calculator_tooltip": "கணிப்பான் (Ctrl+Alt+C)"
   },
@@ -3651,6 +3652,7 @@
     "btn_cancel_refund": "ரத்து",
     "no_sales_found": "இந்த காலத்துல விற்பனை கிடைக்கல.",
     "sales_found": "{count} விற்பனைகள் கிடைத்தன",
+    "sales_found_one": "1 விற்பனை கிடைத்தது",
     "walk_in": "சாதாரண வாடிக்கையாளர்",
     "status_completed": "முடிந்தது",
     "status_void": "ரத்து",

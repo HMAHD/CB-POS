@@ -306,7 +306,7 @@ class PaymentDialog(QDialog):
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(10)
+        right_layout.setSpacing(8)
 
         # Selected method label
         self.lbl_selected_method = QLabel("")
@@ -320,7 +320,6 @@ class PaymentDialog(QDialog):
         self.txt_amount.setPlaceholderText("")
         self.txt_amount.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.txt_amount.setValidator(QDoubleValidator(0.00, 999999999.99, 2))
-        self.txt_amount.returnPressed.connect(self._on_enter_pressed)
         self.txt_amount.textEdited.connect(self._clear_amount_note)
         right_layout.addWidget(self.txt_amount)
 
@@ -341,13 +340,12 @@ class PaymentDialog(QDialog):
         # buttons are setFixedSize themselves and would create a circular
         # "panel can't shrink below what the buttons already need" loop if
         # this were recomputed off their own container's size later.
-        available_h = self.height() - 220
-        _BTN_SIZE = max(56, min(72, available_h // 5))
-        _SPACING = 8
+        _BTN_SIZE = max(48, min(56, (min(self.height(), 620) - 310) // 4))
+        _SPACING = 6
         numpad_widget = QWidget()
         numpad_widget.setObjectName("PaymentListItemWidget")
-        numpad_w = _BTN_SIZE * 3 + _SPACING * 2  # 3 cols + 2 gaps = 232
-        numpad_h = _BTN_SIZE * 4 + _SPACING * 3  # 4 rows + 3 gaps = 312
+        numpad_w = _BTN_SIZE * 3 + _SPACING * 2
+        numpad_h = _BTN_SIZE * 4 + _SPACING * 3
         numpad_widget.setFixedSize(numpad_w, numpad_h)
         numpad_grid = QGridLayout(numpad_widget)
         numpad_grid.setContentsMargins(0, 0, 0, 0)
@@ -395,7 +393,7 @@ class PaymentDialog(QDialog):
         # Add Payment Button
         self.btn_add = QPushButton("")
         self.btn_add.setObjectName("BtnAddPayment")
-        self.btn_add.setFixedHeight(48)
+        self.btn_add.setFixedHeight(44)
         self.btn_add.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_add.clicked.connect(self.add_payment)
         right_layout.addWidget(self.btn_add)
@@ -706,7 +704,7 @@ class PaymentDialog(QDialog):
         from cbpos.core.services.loyalty_service import LoyaltyService
 
         min_redeem = LoyaltyService.min_redeem_points()
-        if min_redeem > 0 and pts < min_redeem:
+        if min_redeem > 0 and max_points < min_redeem:
             QMessageBox.warning(self, _t("common.error"), _t("payment.loyalty_err_min_redeem", min=min_redeem))
             return
 
@@ -1029,11 +1027,16 @@ class PaymentDialog(QDialog):
             return
 
         initial_data: dict[str, str] = {}
-        if self.customer:
-            initial_data["name"] = getattr(self.customer, "company_name", None) or getattr(self.customer, "name", "")
-            initial_data["address"] = getattr(self.customer, "address", "") or ""
-            initial_data["phone"] = getattr(self.customer, "phone", "") or ""
-            initial_data["tin"] = getattr(self.customer, "tax_id", "") or getattr(self.customer, "vat_number", "") or ""
+        cust = self.customer
+        if cust is None and self.customer_id is not None:
+            cust = CustomerService().get_customer(self.customer_id)
+            if cust is not None:
+                self.customer = cust
+        if cust:
+            initial_data["name"] = getattr(cust, "company_name", None) or getattr(cust, "name", "")
+            initial_data["address"] = getattr(cust, "address", "") or ""
+            initial_data["phone"] = getattr(cust, "phone", "") or ""
+            initial_data["tin"] = getattr(cust, "tax_id", "") or getattr(cust, "vat_number", "") or ""
 
         import re
 

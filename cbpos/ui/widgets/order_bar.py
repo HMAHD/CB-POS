@@ -128,6 +128,11 @@ class OrderBar(QWidget):
     def _on_held_bills_loaded(self, gen: int, held_bills: list, error: str) -> None:
         if self._destroyed_flag[0] or gen != self._load_gen:
             return
+        if error:
+            import logging
+
+            logging.getLogger(__name__).warning("Failed to load held bills for order bar: %s", error)
+            return
         self._clear_tabs_with_current()
         for bill in held_bills or []:
             time_str = bill.timestamp.strftime("%H:%M")

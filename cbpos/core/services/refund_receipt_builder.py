@@ -140,21 +140,23 @@ class RefundReceiptBuilder(BaseReceiptBuilder):
         from cbpos.core.services.tax_service import TaxService
 
         gc = cls._get_conf
-        has_stored_tax = (sale.tax_vat and sale.tax_vat > 0) or (sale.tax_sscl and sale.tax_sscl > 0)
+        tax_vat = abs(sale.tax_vat) if sale.tax_vat else Decimal("0.00")
+        tax_sscl = abs(sale.tax_sscl) if sale.tax_sscl else Decimal("0.00")
+        has_stored_tax = (tax_vat > 0) or (tax_sscl > 0)
         if gc("show_tax_breakdown", False, config_override) and (TaxService.is_vat_active() or has_stored_tax):
-            if sale.tax_vat and sale.tax_vat > 0:
+            if tax_vat > 0:
                 commands.append(
                     cls._split_row(
                         "  {}".format(cls._rt("vat_refund", vat=cls._rt("vat"))),
-                        f"-{format_currency(sale.tax_vat)}",
+                        f"-{format_currency(tax_vat)}",
                         line_chars,
                     )
                 )
-            if sale.tax_sscl and sale.tax_sscl > 0:
+            if tax_sscl > 0:
                 commands.append(
                     cls._split_row(
                         "  {}".format(cls._rt("sscl_refund", sscl=cls._rt("sscl"))),
-                        f"-{format_currency(sale.tax_sscl)}",
+                        f"-{format_currency(tax_sscl)}",
                         line_chars,
                     )
                 )

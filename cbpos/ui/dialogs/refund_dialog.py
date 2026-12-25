@@ -132,8 +132,8 @@ class RefundDialog(QDialog):
     def __init__(self, parent=None, sale=None):
         super().__init__(parent)
         self.setWindowTitle(_t("refund.title"))
-        self.setMinimumSize(850, 580)
-        self.resize(900, 620)
+        self.setMinimumSize(1080, 620)
+        self.resize(1240, 660)
         self.setObjectName("RefundDialog")
 
         self.found_sale = None
@@ -142,6 +142,19 @@ class RefundDialog(QDialog):
         self._combos: list[QComboBox] = []
         self._val_labels: list[QLabel] = []
         self._current_preview: RefundPreview | None = None
+        self._current_preview_key: tuple | None = None
+        self._refunding: bool = False
+        self._closed: bool = False
+        self._pending_doc_number: str = ""
+        self._pending_breakdown: RefundBreakdown | None = None
+        self._destroyed_flag = [False]
+
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
 
         self._tender_override: str | None = None
         self._override_reason: str | None = None
@@ -186,6 +199,7 @@ class RefundDialog(QDialog):
 
         # 3. Items Table
         self.items_table = QTableWidget()
+        self.items_table.setObjectName("RefundItemsTable")
         self.items_table.setColumnCount(6)
         self.items_table.setHorizontalHeaderLabels(
             [
@@ -197,10 +211,11 @@ class RefundDialog(QDialog):
                 _t("refund.col_reason"),
             ]
         )
+        self.items_table.horizontalHeader().setMinimumSectionSize(64)
         configure_table_columns(
             self.items_table.horizontalHeader(),
             {
-                0: QHeaderView.ResizeMode.Stretch,
+                0: QHeaderView.ResizeMode.Interactive,
                 1: QHeaderView.ResizeMode.ResizeToContents,
                 2: QHeaderView.ResizeMode.ResizeToContents,
                 3: QHeaderView.ResizeMode.ResizeToContents,
@@ -208,8 +223,12 @@ class RefundDialog(QDialog):
                 5: QHeaderView.ResizeMode.ResizeToContents,
             },
         )
+        self.items_table.setColumnWidth(0, 260)
+        self.items_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         align_numeric_headers(self.items_table, (1, 2, 3, 4))
         attach_table_empty_state(self.items_table, Icons.SALES, "common.no_items")
+        self.items_table.verticalHeader().setVisible(False)
+        self.items_table.verticalHeader().setDefaultSectionSize(48)
         self.items_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.items_table.setAlternatingRowColors(True)
         layout.addWidget(self.items_table, 1)
@@ -404,6 +423,7 @@ class RefundDialog(QDialog):
             for line in self._refundable_lines:
                 row = self.items_table.rowCount()
                 self.items_table.insertRow(row)
+                row_height = 48
 
                 # Col 0: Item
                 self.items_table.setItem(row, 0, QTableWidgetItem(line.product_name))
@@ -435,9 +455,11 @@ class RefundDialog(QDialog):
                     else:
                         sb = QSpinBox()
                         sb.setRange(0, int(line.remaining_qty))
+                    sb.setMinimumWidth(85)
                     sb.setAlignment(Qt.AlignmentFlag.AlignRight)
                     sb.valueChanged.connect(self._recalculate)
                     self._spinboxes.append(sb)
+                    row_height = max(row_height, sb.sizeHint().height() + 10)
                     self.items_table.setCellWidget(row, 3, sb)
                 else:
                     self._spinboxes.append(None)
@@ -448,6 +470,8 @@ class RefundDialog(QDialog):
                 # Col 4: Value (Live Label or '—')
                 if line.remaining_qty > Decimal("0.000"):
                     val_lbl = QLabel(format_currency(Decimal("0.00")))
+                    val_lbl.setMinimumWidth(120)
+                    val_lbl.setContentsMargins(6, 0, 12, 0)
                     val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self._val_labels.append(val_lbl)
                     self.items_table.setCellWidget(row, 4, val_lbl)
@@ -460,8 +484,11 @@ class RefundDialog(QDialog):
                 # Col 5: Reason (Combo or '(refunded)')
                 if line.remaining_qty > Decimal("0.000"):
                     cb = QComboBox()
+                    cb.setMinimumWidth(155)
+                    cb.setMaximumWidth(210)
                     cb.addItems(reasons)
                     self._combos.append(cb)
+                    row_height = max(row_height, cb.sizeHint().height() + 10)
                     self.items_table.setCellWidget(row, 5, cb)
                 else:
                     self._combos.append(None)
@@ -469,6 +496,8 @@ class RefundDialog(QDialog):
                     ref_tag.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     ref_tag.setForeground(Qt.GlobalColor.gray)
                     self.items_table.setItem(row, 5, ref_tag)
+
+                self.items_table.setRowHeight(row, row_height)
 
     def _on_return_all(self) -> None:
         """Fill all remaining quantities into spinboxes (Alt+A)."""
@@ -529,6 +558,7 @@ class RefundDialog(QDialog):
         requests = self._collect_requests()
         if not requests:
             self._current_preview = None
+            self._current_preview_key = None
             for lbl in self._val_labels:
                 if lbl is not None:
                     lbl.setText(format_currency(Decimal("0.00")))
@@ -546,6 +576,11 @@ class RefundDialog(QDialog):
                 override_reason=self._override_reason,
             )
             self._current_preview = preview
+            self._current_preview_key = (
+                tuple((r.sale_item_id, r.qty) for r in requests),
+                self._tender_override,
+                self._override_reason,
+            )
 
             # Update line value labels
             req_index = 0
@@ -608,9 +643,47 @@ class RefundDialog(QDialog):
             self._override_approver_id = authorized_user.id
             self._recalculate()
 
+    def reject(self) -> None:
+        """Prevent closing while a refund worker is actively committing."""
+        if self._refunding:
+            return
+        self._closed = True
+        super().reject()
+
+    def closeEvent(self, event) -> None:
+        """Prevent closing while a refund worker is actively committing."""
+        if self._refunding:
+            event.ignore()
+            return
+        self._closed = True
+        super().closeEvent(event)
+
+    def _on_refund_done(self, ok: bool, _result: object, err_kind: str, err_msg: str) -> None:
+        """Handle background RefundExecuteWorker completion safely on UI thread."""
+        self._refunding = False
+        if self._closed or self._destroyed_flag[0]:
+            return
+        if ok:
+            QMessageBox.information(
+                self,
+                _t("refund.success_title"),
+                refund_done_text(self._pending_doc_number, self._pending_breakdown),
+            )
+            self._closed = True
+            self.accept()
+        elif err_kind == "value_error":
+            QMessageBox.warning(self, _t("common.validation_error"), translate_error(err_msg))
+            self.btn_refund.setText(_t("refund.btn_process"))
+            self.btn_refund.setEnabled(True)
+        else:
+            logger.error("Refund failed: %s", err_msg)
+            QMessageBox.critical(self, _t("common.error"), _t("refund.error_message", error=translate_error(err_msg)))
+            self.btn_refund.setText(_t("refund.btn_process"))
+            self.btn_refund.setEnabled(True)
+
     def process_refund(self) -> None:
         """Process the refund after permission check and confirmation."""
-        if not self.found_sale:
+        if not self.found_sale or self._refunding:
             return
 
         reason = self.txt_reason.text().strip()
@@ -669,18 +742,30 @@ class RefundDialog(QDialog):
 
         # Confirmation question built from the actual partial/full preview (#1100 P0 #3a)
         doc_number = self.found_sale.document_number
-        preview = RefundService.preview(
-            self.found_sale.id,
-            requests,
-            tender_override=self._tender_override,
-            override_reason=self._override_reason,
+        preview_key = (
+            tuple((r.sale_item_id, r.qty) for r in requests),
+            self._tender_override,
+            self._override_reason,
         )
-        self._current_preview = preview
+        if self._current_preview is not None and self._current_preview_key == preview_key:
+            preview = self._current_preview
+        else:
+            preview = RefundService.preview(
+                self.found_sale.id,
+                requests,
+                tender_override=self._tender_override,
+                override_reason=self._override_reason,
+            )
+            self._current_preview = preview
+            self._current_preview_key = preview_key
         credit_rev = sum(
             (t.amount for t in preview.tenders if t.kind == PaymentMethodKind.CREDIT),
             Decimal("0.00"),
         )
-        cash_back = max(Decimal("0.00"), preview.total_refund_amount - credit_rev)
+        cash_back = sum(
+            (t.amount for t in preview.tenders if t.kind == PaymentMethodKind.CASH),
+            Decimal("0.00"),
+        )
         breakdown = RefundBreakdown(
             total=preview.total_refund_amount,
             cash_back=cash_back,
@@ -697,30 +782,13 @@ class RefundDialog(QDialog):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
+        self._refunding = True
+        self._pending_doc_number = doc_number
+        self._pending_breakdown = breakdown
         self.btn_refund.setEnabled(False)
         self.btn_refund.setText(_t("refund.processing"))
 
         from cbpos.ui.workers import RefundExecuteWorker, start_background_job
-
-        def _on_refund_done(ok: bool, _result: object, err_kind: str, err_msg: str) -> None:
-            if ok:
-                QMessageBox.information(
-                    self,
-                    _t("refund.success_title"),
-                    refund_done_text(doc_number, breakdown),
-                )
-                self.accept()
-            elif err_kind == "value_error":
-                QMessageBox.warning(self, _t("common.validation_error"), translate_error(err_msg))
-                self.btn_refund.setText(_t("refund.btn_process"))
-                self.btn_refund.setEnabled(True)
-            else:
-                logger.error("Refund failed: %s", err_msg)
-                QMessageBox.critical(
-                    self, _t("common.error"), _t("refund.error_message", error=translate_error(err_msg))
-                )
-                self.btn_refund.setText(_t("refund.btn_process"))
-                self.btn_refund.setEnabled(True)
 
         worker = RefundExecuteWorker(
             sale_id=self.found_sale.id,
@@ -731,5 +799,5 @@ class RefundDialog(QDialog):
             override_reason=self._override_reason,
             override_approver_id=self._override_approver_id,
         )
-        worker.finished_result.connect(_on_refund_done)
+        worker.finished_result.connect(self._on_refund_done)
         start_background_job(worker)

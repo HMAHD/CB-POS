@@ -337,6 +337,20 @@ QComboBox:disabled {
     border-color: {{SURFACE_2}};
 }
 
+QTableWidget#RefundItemsTable QComboBox {
+    min-height: 24px;
+    padding: 3px 10px;
+    padding-right: 26px;
+    font-size: 13px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox,
+QTableWidget#RefundItemsTable QDoubleSpinBox {
+    min-height: 24px;
+    padding: 3px 6px;
+    font-size: 13px;
+}
+
 QComboBox[error="true"] {
     border: 1px solid {{DANGER}};
 }
@@ -1725,9 +1739,9 @@ QToolButton#SearchModeBtn:hover {
 }
 
 QToolButton#SearchModeBtn:checked {
-    background-color: {{TEXT}};  /* Navy Active */
-    color: white;
-    border: 1px solid {{BORDER_STRONG}};
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
+    border: 1px solid {{ACCENT}};
     font-weight: bold;
 }
 

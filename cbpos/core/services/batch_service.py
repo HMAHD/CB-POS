@@ -115,6 +115,24 @@ class BatchService:
             return _query(s)
 
     @staticmethod
+    def get_batch_qty_on_hand(
+        batch_id: int,
+        session: Session | None = None,
+    ) -> Decimal | None:
+        """Return qty_on_hand for a batch ID, or None if the batch does not exist."""
+
+        def _query(s: Session) -> Decimal | None:
+            batch = s.get(ProductBatch, batch_id)
+            if batch is None or batch.qty_on_hand is None:
+                return None
+            return Decimal(str(batch.qty_on_hand))
+
+        if session is not None:
+            return _query(session)
+        with Database().get_session() as s:
+            return _query(s)
+
+    @staticmethod
     def get_active_differing_mrps(
         product_id: int,
         session: Session | None = None,

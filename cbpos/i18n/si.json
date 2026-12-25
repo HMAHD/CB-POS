@@ -207,6 +207,7 @@
     "printer_notice_setup": "ප්‍රින්ටරය සකසන්න",
     "printer_notice_dismiss": "වසන්න",
     "validation_error": "වැරදි ඇතුළත් කිරීමක්",
+    "insufficient_batch_stock": "කාණ්ඩයේ ප්‍රමාණවත් තොග නැහැ. තිබෙන ප්‍රමාණය: {available}, අවශ්‍ය ප්‍රමාණය: {required}",
     "transaction_failed": "විකිණීම සටහන් වුණේ නැහැ. බඩු දෙන්න එපා. {reason} නැවත උත්සාහ කරන්න, නැත්නම් බිල රඳවන්න (F6).",
     "calculator_tooltip": "ගණක යන්ත්‍රය (Ctrl+Alt+C)"
   },
@@ -3651,6 +3652,7 @@
     "btn_cancel_refund": "අවලංගු",
     "no_sales_found": "මේ කාලය තුළ විකුණුම් හම්බ වුනේ නැහැ.",
     "sales_found": "විකුණුම් {count}ක් හමු විය",
+    "sales_found_one": "විකුණුම් 1ක් හමු විය",
     "walk_in": "සාමාන්‍ය පාරිභෝගික",
     "status_completed": "සම්පූර්ණ",
     "status_void": "අවලංගු",

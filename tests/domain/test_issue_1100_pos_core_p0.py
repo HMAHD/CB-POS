@@ -674,3 +674,185 @@ def test_issue_1100_p1_15_warranty_extended_plan_reads_cart_serials(db_session):
     ext_w = db_session.query(Warranty).filter_by(plan_sale_item_id=plan_si.id).first()
     assert ext_w is not None
     assert ext_w.serial_number == "SN-EXT-001"
+
+
+def test_issue_1100_refund_receipt_uses_refund_sale_for_partial_refund(db_session):
+    """Partial refund voucher uses refund_sale items, credit note number, original ref, and abs taxes."""
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_REFUND], access_level=5)
+    AuthService._current_user = mgr
+    prod_a = _make_product(db_session, price="100.00", stock="10.000")
+    prod_b = _make_product(db_session, price="200.00", stock="10.000")
+    cart = CartService()
+    cart.add_item(prod_a, Decimal("2"))
+    cart.add_item(prod_b, Decimal("1"))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("400.00")}])
+    db_session.commit()
+
+    item_a = next(it for it in sale.items if it.product_id == prod_a.id)
+    res = RefundService.refund(
+        sale.id,
+        [RefundLineRequest(sale_item_id=item_a.id, qty=Decimal("1"), reason="Damaged")],
+        reason="Damaged",
+        user_id=mgr.id,
+    )
+    voucher = res.voucher or []
+    text_blob = "\n".join(cmd.get("val", "") for cmd in voucher if isinstance(cmd, dict))
+    assert res.refund_document_number in text_blob
+    assert sale.document_number in text_blob
+    assert prod_a.name_en in text_blob
+    assert prod_b.name_en not in text_blob
+
+
+def test_issue_1100_override_approved_enforces_permission_and_fails_closed(db_session):
+    """override_approved=True enforces active user + SALES_CHANGE_PRICE; invalid config fails closed."""
+    ConfigService.set("max_discount_percent", "10")
+    db_session.commit()
+
+    cashier = _make_user(db_session, "Cashier", [Permissions.SALES_DISCOUNT])
+    inactive_mgr = _make_user(
+        db_session, "InactiveMgr", [Permissions.SALES_DISCOUNT, Permissions.SALES_CHANGE_PRICE], access_level=5
+    )
+    inactive_mgr.is_active = False
+    db_session.flush()
+
+    cart = CartService()
+    prod = _make_product(db_session, price="100.00", stock="5.000")
+    cart.add_item(prod, Decimal("1"))
+
+    with pytest.raises(ValueError, match="permission_denied"):
+        cart.apply_line_discount(0, "PERCENTAGE", Decimal("50"), user=cashier, override_approved=True)
+    with pytest.raises(ValueError, match="permission_denied"):
+        cart.apply_cart_discount("FIXED", Decimal("50"), user=inactive_mgr, override_approved=True)
+    with pytest.raises(ValueError, match="permission_denied"):
+        cart.apply_cart_discount("FIXED", Decimal("50"), user=None, override_approved=True)
+
+    # FIXED > 0 on zero reference fails closed
+    with pytest.raises(ValueError, match="10"):
+        cart._validate_discount_cap("FIXED", Decimal("5.00"), reference_amount=Decimal("0.00"))
+
+    # Config error fails closed
+    with patch("cbpos.core.services.config_service.ConfigService.get", side_effect=RuntimeError("db down")):
+        with pytest.raises(ValueError, match="discount cap"):
+            cart._validate_discount_cap("PERCENTAGE", Decimal("5"), reference_amount=Decimal("100.00"))
+
+
+def test_issue_1100_proforma_double_convert_and_void_guard(db_session):
+    """mark_converted_in_session refuses already CONVERTED or VOID proformas."""
+    from cbpos.core.models import Proforma
+    from cbpos.core.services.proforma_service import ProformaService
+
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_REFUND], access_level=5)
+    s1 = Sale(
+        document_number=f"INV-P-{_next_seq()}",
+        date=datetime.now(),
+        total_amount=Decimal("100.00"),
+        status=DocumentStatus.COMPLETED,
+        payment_method="CASH",
+        user_id=mgr.id,
+    )
+    s2 = Sale(
+        document_number=f"INV-P-{_next_seq()}",
+        date=datetime.now(),
+        total_amount=Decimal("100.00"),
+        status=DocumentStatus.COMPLETED,
+        payment_method="CASH",
+        user_id=mgr.id,
+    )
+    s3 = Sale(
+        document_number=f"INV-P-{_next_seq()}",
+        date=datetime.now(),
+        total_amount=Decimal("100.00"),
+        status=DocumentStatus.COMPLETED,
+        payment_method="CASH",
+        user_id=mgr.id,
+    )
+    p = Proforma(
+        document_number=f"PRO-{_next_seq()}",
+        total_amount=Decimal("100.00"),
+        status=DocumentStatus.DRAFT,
+        user_id=mgr.id,
+    )
+    db_session.add_all([s1, s2, s3, p])
+    db_session.flush()
+
+    assert ProformaService.mark_converted_in_session(db_session, p.id, s1.id) is True
+    assert p.status == DocumentStatus.CONVERTED
+    assert ProformaService.mark_converted_in_session(db_session, p.id, s2.id) is False
+    assert p.converted_sale_id == s1.id
+
+    p2 = Proforma(
+        document_number=f"PRO-{_next_seq()}",
+        total_amount=Decimal("100.00"),
+        status=DocumentStatus.VOID,
+        user_id=mgr.id,
+    )
+    db_session.add(p2)
+    db_session.flush()
+    assert ProformaService.mark_converted_in_session(db_session, p2.id, s3.id) is False
+
+
+def test_issue_1100_batch_qty_on_hand_service_helper(db_session):
+    """BatchService.get_batch_qty_on_hand returns Decimal qty or None for missing batch."""
+    from cbpos.core.models import ProductBatch
+    from cbpos.core.services.batch_service import BatchService
+
+    prod = _make_product(db_session, price="50.00", stock="10.000", tracks_batches=True)
+    batch = ProductBatch(
+        product_id=prod.id,
+        batch_no=f"B-{_next_seq()}",
+        qty_on_hand=Decimal("4.500"),
+        cost=Decimal("20.00"),
+        is_active=True,
+    )
+    db_session.add(batch)
+    db_session.flush()
+
+    assert BatchService.get_batch_qty_on_hand(batch.id, session=db_session) == Decimal("4.500")
+    assert BatchService.get_batch_qty_on_hand(99999999, session=db_session) is None
+
+
+def test_issue_1100_refund_rejects_inactive_initiator_and_audits_requester(db_session):
+    """Inactive initiating user is rejected; tender override audit notes requesting user."""
+    from cbpos.core.models import AuditLog
+
+    mgr = _make_user(
+        db_session,
+        "Manager",
+        [Permissions.SALES_REFUND, Permissions.SALES_REFUND_OVERRIDE_TENDER],
+        access_level=5,
+    )
+    cashier = _make_user(db_session, "Cashier", [Permissions.SALES_REFUND])
+    inactive = _make_user(db_session, "Inactive", [Permissions.SALES_REFUND])
+    inactive.is_active = False
+    db_session.flush()
+
+    AuthService._current_user = mgr
+    prod = _make_product(db_session, price="100.00", stock="5.000")
+    cart = CartService()
+    cart.add_item(prod, Decimal("1"))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+    db_session.commit()
+    item = sale.items[0]
+
+    with pytest.raises(ValueError, match="permission_denied"):
+        RefundService.refund(
+            sale.id,
+            [RefundLineRequest(sale_item_id=item.id, qty=Decimal("1"), reason="Test")],
+            reason="Test",
+            user_id=inactive.id,
+        )
+
+    res = RefundService.refund(
+        sale.id,
+        [RefundLineRequest(sale_item_id=item.id, qty=Decimal("1"), reason="Test")],
+        reason="Test",
+        user_id=cashier.id,
+        tender_override="CASH",
+        override_reason="Manager approved",
+        override_approver_id=mgr.id,
+    )
+    log = db_session.query(AuditLog).filter_by(action="REFUND_TENDER_OVERRIDE").order_by(AuditLog.id.desc()).first()
+    assert res.refund_sale_id is not None
+    assert log is not None
+    assert log.user_id == mgr.id
+    assert f"requested by user #{cashier.id}" in log.details

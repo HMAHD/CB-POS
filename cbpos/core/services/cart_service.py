@@ -314,7 +314,9 @@ class CartService:
         if 0 <= index < len(self.items):
             item = self.items[index]
             gross_line = round_money(item["qty"] * item["unit_price"])
-            if not (override_approved and user is not None):
+            if override_approved:
+                self._require_discount_override_permission(user)
+            else:
                 self._validate_discount_cap(type, value, reference_amount=gross_line)
             item["discount_type"] = type
             item["discount_value"] = Decimal(str(value))
@@ -339,7 +341,9 @@ class CartService:
     ):
         """Apply discount to the entire cart."""
         subtotal = sum((item["total"] for item in self.items), Decimal("0.00"))
-        if not (override_approved and user is not None):
+        if override_approved:
+            self._require_discount_override_permission(user)
+        else:
             self._validate_discount_cap(type, value, reference_amount=subtotal)
         self.cart_discount_type = type
         self.cart_discount_value = Decimal(str(value))
@@ -426,6 +430,17 @@ class CartService:
         if 0 <= index < len(self.items):
             self.items[index]["note"] = (note or "").strip() or None
 
+    @staticmethod
+    def _require_discount_override_permission(user: Any) -> None:
+        """Verify that a discount-cap override was authorized by an active permitted user."""
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.services.permission_service import PermissionService
+
+        if user is None or not getattr(user, "is_active", False):
+            raise ValueError("permission_denied")
+        if not PermissionService.user_has_permission(user, Permissions.SALES_CHANGE_PRICE):
+            raise ValueError("permission_denied")
+
     def _validate_discount_cap(
         self, discount_type: str, discount_value: Decimal, reference_amount: Decimal = None
     ) -> None:
@@ -441,21 +456,25 @@ class CartService:
 
             max_pct = Decimal(str(ConfigService.get("max_discount_percent") or 0))
         except Exception as e:
-            logger.debug("Could not read 'max_discount_percent' from config, skipping validation. Error: %s", e)
-            return  # Config not available (e.g. test environment)
+            logger.error("Could not read 'max_discount_percent' from config; failing closed. Error: %s", e)
+            raise ValueError("Could not validate discount cap. Manager override required.") from e
 
         if max_pct <= 0:
             return  # No cap configured (0 = unlimited)
 
-        if discount_type == "PERCENTAGE" and Decimal(str(discount_value)) > max_pct:
+        val = Decimal(str(discount_value))
+        if discount_type == "PERCENTAGE" and val > max_pct:
             raise ValueError(f"Discount cannot exceed {max_pct}%. Manager override required.")
 
-        if discount_type == "FIXED" and reference_amount:
-            reference_amount = Decimal(str(reference_amount))
-            if reference_amount > 0:
-                effective_pct = (Decimal(str(discount_value)) / reference_amount) * Decimal("100")
-                if effective_pct > max_pct:
+        if discount_type == "FIXED":
+            ref = Decimal(str(reference_amount)) if reference_amount is not None else Decimal("0")
+            if ref <= 0:
+                if val > 0:
                     raise ValueError(f"Discount cannot exceed {max_pct}%. Manager override required.")
+                return
+            effective_pct = (val / ref) * Decimal("100")
+            if effective_pct > max_pct:
+                raise ValueError(f"Discount cannot exceed {max_pct}%. Manager override required.")
 
     def _recalculate_line(self, item: dict[str, Any]):
         """Recalculate the total for a single line item."""

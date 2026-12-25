@@ -26,7 +26,6 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.receipt_builder import ReceiptBuilder
-from cbpos.core.services.refund_service import RefundService
 from cbpos.core.services.transaction_service import TransactionService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime, format_relative_time
@@ -58,12 +57,19 @@ class SaleHistoryDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("SaleHistoryDialog")
         self.setWindowTitle(_t("sale_history.title"))
-        self.setMinimumSize(880, 560)
-        self.resize(980, 640)
+        self.setMinimumSize(1000, 600)
+        self.resize(1100, 650)
 
         self._sales: list = []
         self._refund_states: dict = {}
         self._load_gen: int = 0
+        self._destroyed_flag = [False]
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
         self._selected_sale = None
         self._active_filter = "today"
         self._reprint_job_id: str | None = None
@@ -129,14 +135,13 @@ class SaleHistoryDialog(QDialog):
         configure_table_columns(
             self.sales_table.horizontalHeader(),
             {
-                0: QHeaderView.ResizeMode.Interactive,
+                0: QHeaderView.ResizeMode.ResizeToContents,
                 1: QHeaderView.ResizeMode.ResizeToContents,
                 2: QHeaderView.ResizeMode.Stretch,
                 3: QHeaderView.ResizeMode.ResizeToContents,
                 4: QHeaderView.ResizeMode.ResizeToContents,
             },
         )
-        self.sales_table.setColumnWidth(0, 140)
         align_numeric_headers(self.sales_table.horizontalHeader(), (3,))
         self.sales_table.setItemDelegateForColumn(4, StatusPillDelegate(self.sales_table))
         attach_table_empty_state(self.sales_table, Icons.SALES, "sale_history.no_sales_found")
@@ -158,6 +163,8 @@ class SaleHistoryDialog(QDialog):
         # Prompt label (shown when no sale selected)
         self.lbl_select_prompt = QLabel()
         self.lbl_select_prompt.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_select_prompt.setWordWrap(True)
+        self.lbl_select_prompt.setContentsMargins(16, 16, 16, 16)
         self.lbl_select_prompt.setProperty("class", "transparent")
         details_layout.addWidget(self.lbl_select_prompt, 1)
 
@@ -304,7 +311,7 @@ class SaleHistoryDialog(QDialog):
         details_layout.addWidget(self.inspector_content, 1)
 
         self.splitter.addWidget(self.details_widget)
-        self.splitter.setSizes([620, 420])
+        self.splitter.setSizes([700, 380])
         self.splitter.setCollapsible(0, False)
         self.splitter.setCollapsible(1, False)
         layout.addWidget(self.splitter, 1)
@@ -478,7 +485,7 @@ class SaleHistoryDialog(QDialog):
         start_background_job(worker)
 
     def _on_sales_loaded(self, gen: int, sales: list, refund_states: dict, error: str) -> None:
-        if gen != self._load_gen:
+        if self._destroyed_flag[0] or gen != self._load_gen:
             return
         if error:
             logger.error("Failed to load sales history: %s", error)
@@ -509,11 +516,10 @@ class SaleHistoryDialog(QDialog):
                 self.lbl_record_count.setText(_t("sale_history.no_sales_found"))
                 return
 
-            self.lbl_record_count.setText(_t("sale_history.sales_found", count=len(self._sales)))
-
-            sale_ids = [sale.id for sale in self._sales if getattr(sale, "id", None)]
-            if not self._refund_states and sale_ids:
-                self._refund_states = RefundService.refund_states(sale_ids)
+            if len(self._sales) == 1:
+                self.lbl_record_count.setText(_t("sale_history.sales_found_one"))
+            else:
+                self.lbl_record_count.setText(_t("sale_history.sales_found", count=len(self._sales)))
 
             TableItem = QTableWidgetItem
             RelTimeItem = RelativeTimeTableWidgetItem

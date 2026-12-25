@@ -54,6 +54,13 @@ class AdvancedSearchDialog(QDialog):
         self.setObjectName("AdvancedSearchDialog")
         self.product_service = ProductService()
         self._search_gen: int = 0
+        self._destroyed_flag = [False]
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
         from PyQt6.QtCore import QTimer
 
         self._search_timer = QTimer(self)
@@ -224,8 +231,14 @@ class AdvancedSearchDialog(QDialog):
     def _schedule_search(self) -> None:
         self._search_timer.start()
 
+    def done(self, result: int) -> None:
+        """Stop debounce timer when dialog closes."""
+        self._search_timer.stop()
+        super().done(result)
+
     def perform_search(self):
         """Execute SQL-filtered search off the UI thread (#1100 P1 #20)."""
+        self._search_timer.stop()
         from cbpos.ui.workers import AdvancedSearchWorker, start_background_job
 
         query = self.search_input.text()
@@ -249,7 +262,7 @@ class AdvancedSearchDialog(QDialog):
         start_background_job(worker)
 
     def _on_search_results(self, gen: int, filtered: list, error: str) -> None:
-        if gen != self._search_gen:
+        if self._destroyed_flag[0] or gen != self._search_gen:
             return
         if error:
             filtered = []

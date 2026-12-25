@@ -8,11 +8,14 @@ them without touching whatever secondary navigation (tabs, a sidebar,
 or none) each screen already uses for its own content (#316).
 """
 
+import weakref
 from collections.abc import Sequence
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.ui.resources.icons import Icons
 
 
@@ -42,13 +45,15 @@ class PageHeader(QWidget):
         self._icon_name = icon_name
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 14)
+        layout.setContentsMargins(0, 4, 0, 8)
         layout.setSpacing(10)
 
         self._icon_label = QLabel()
         self._icon_label.setObjectName("PageHeaderIcon")
+        self._icon_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        self._icon_label.setContentsMargins(0, 3, 0, 0)
         self._icon_label.setVisible(False)
-        layout.addWidget(self._icon_label)
+        layout.addWidget(self._icon_label, 0, Qt.AlignmentFlag.AlignTop)
 
         text_col = QVBoxLayout()
         text_col.setContentsMargins(0, 0, 0, 0)
@@ -81,7 +86,15 @@ class PageHeader(QWidget):
         for widget in actions or ():
             self.add_action(widget)
 
-        ThemeService.register_theme_callback(self._on_theme_changed, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            widget = self_ref()
+            if widget is not None:
+                widget._on_theme_changed()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
 
     def set_icon(self, icon_name: str) -> None:
         """Set the header's icon (an ``Icons.*`` FontAwesome name)."""

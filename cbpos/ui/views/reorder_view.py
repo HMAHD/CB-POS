@@ -11,7 +11,6 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont
 from PyQt6.QtWidgets import (
     QHeaderView,
-    QLabel,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -38,6 +37,7 @@ from cbpos.ui.resources.status_colors import DANGER, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.decimal_line_edit import DecimalLineEdit
 from cbpos.ui.widgets.flow_layout import FlowLayout
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
     align_numeric_headers,
@@ -183,10 +183,9 @@ class ReorderView(QWidget, Activatable):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        self.lbl_info = QLabel()
-        self.lbl_info.setProperty("class", "muted")
-        self.lbl_info.setWordWrap(True)
-        layout.addWidget(self.lbl_info)
+        self._page_header = PageHeader(Icons.REORDER)
+        self.lbl_info = self._page_header._subtitle_label
+        layout.addWidget(self._page_header)
 
         self.table = QTableWidget()
         self.table.setObjectName("ReorderTable")
@@ -261,7 +260,8 @@ class ReorderView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all translatable strings."""
-        self.lbl_info.setText(_t("reorder.info_text"))
+        self._page_header.set_title(_t("stock_control.tab_reorder"))
+        self._page_header.set_subtitle(_t("reorder.info_text"))
         self.btn_refresh.setText(_t("common.refresh"))
         self.btn_adjust_reorder.setText(_t("reorder.action_adjust_level"))
         self.btn_open_product.setText(_t("reorder.action_open_product"))

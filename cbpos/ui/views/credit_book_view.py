@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -31,12 +32,15 @@ from cbpos.core.utils.formatters import format_currency, format_date, format_dat
 from cbpos.i18n import _t, register_language_callback, t_or
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.components.context_menu import MenuAction, build_menu
-from cbpos.ui.constants import BAR_MARGIN_H, BAR_MARGIN_V
+from cbpos.ui.components.detail_header import DetailHeader, MetricSpec
+from cbpos.ui.constants import BAR_ITEM_SPACING, BAR_MARGIN_H, BAR_MARGIN_V
 from cbpos.ui.dialogs.customer_editor import CustomerEditor
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
+from cbpos.ui.widgets.flow_layout import FlowLayout
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -96,12 +100,17 @@ class CreditBookView(QWidget, Activatable):
     def _refresh_theme_icons(self) -> None:
         """Refresh Credit Book detail action icons with HiDPI padding on theme changes (#1082)."""
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-        Icons.apply_button_icon(self.btn_back, "fa5s.arrow-left", tokens["ACCENT"], size=12, gap=8)
         Icons.apply_button_icon(self.btn_receive_payment, Icons.PAY, tokens["ON_PRIMARY"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_print_statement, Icons.PRINT, tokens["ACCENT"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_adjust, Icons.SETTINGS, tokens["ACCENT"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_adjust_points, Icons.POINTS, tokens["WARNING"], size=14, gap=8)
         Icons.apply_button_icon(self.btn_edit_customer, Icons.EDIT, tokens["ACCENT"], size=14, gap=8)
+        if hasattr(self, "lbl_phone_icon"):
+            self.lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
+            self.lbl_address_icon.setPixmap(Icons.get("fa5s.map-marker-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
+            self.lbl_company_icon.setPixmap(Icons.get("fa5s.building", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
+        if hasattr(self, "btn_customer_info"):
+            self.btn_customer_info.setIcon(Icons.get(Icons.INFO, tokens["TEXT_SECONDARY"]))
 
     # ------------------------------------------------------------------
     # Page 0: Customer List
@@ -113,6 +122,9 @@ class CreditBookView(QWidget, Activatable):
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(16, 16, 16, 16)
         page_layout.setSpacing(12)
+
+        self._page_header = PageHeader(Icons.CUSTOMERS)
+        page_layout.addWidget(self._page_header)
 
         # Search & Action toolbar
         toolbar_row = QHBoxLayout()
@@ -126,6 +138,7 @@ class CreditBookView(QWidget, Activatable):
 
         self.btn_add_customer = QPushButton()
         self.btn_add_customer.setObjectName("CreditAddBtn")
+        self.btn_add_customer.setProperty("class", "primary")
         self.btn_add_customer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add_customer.clicked.connect(self.open_add_customer)
         toolbar_row.addWidget(self.btn_add_customer)
@@ -205,192 +218,169 @@ class CreditBookView(QWidget, Activatable):
         page.setObjectName("CreditDetailPage")
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(16, 14, 16, 14)
-        page_layout.setSpacing(12)
+        page_layout.setSpacing(10)
 
-        # 1. Navigation strip (Back button + View badge)
+        # 1. Shared DetailHeader (Back + Badge + Primary Action + Identity + Meta + 5 KPIs)
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-        nav_row = QHBoxLayout()
-        self.btn_back = QPushButton()
-        self.btn_back.setObjectName("CreditBackBtn")
-        self.btn_back.clicked.connect(self._go_back)
-        nav_row.addWidget(self.btn_back)
+        self.detail_header = DetailHeader()
+        self.detail_header.back_clicked.connect(self._go_back)
+        self.btn_back = self.detail_header._back_btn
+        self.lbl_view_badge = self.detail_header._badge_label
+        self.lbl_cust_name = self.detail_header._title_label
 
-        nav_row.addStretch()
-        self.lbl_view_badge = QLabel()
-        self.lbl_view_badge.setObjectName("CreditViewBadge")
-        nav_row.addWidget(self.lbl_view_badge)
-        page_layout.addLayout(nav_row)
+        # Primary action only inside DetailHeader.nav_row (D58 / #1086)
+        self.btn_receive_payment = QPushButton()
+        self.btn_receive_payment.setObjectName("CreditPayBtn")
+        self.btn_receive_payment.setProperty("class", "primary")
+        self.btn_receive_payment.clicked.connect(self.receive_payment)
+        self.detail_header.add_action(self.btn_receive_payment)
 
-        # 2. Customer Header / Hero Card
-        self.header_card = QFrame()
-        self.header_card.setObjectName("CreditHeaderCard")
-        header_layout = QVBoxLayout(self.header_card)
-        header_layout.setContentsMargins(16, 14, 16, 14)
-        header_layout.setSpacing(12)
+        # Inline customer info icon (hover tooltip + click popover; keeps header compact)
+        self.btn_customer_info = QToolButton()
+        self.btn_customer_info.setObjectName("CreditInfoBtn")
+        self.btn_customer_info.setFixedSize(26, 26)
+        self.btn_customer_info.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_customer_info.setAutoRaise(True)
+        self.btn_customer_info.clicked.connect(self._toggle_customer_info_popover)
+        self.detail_header.add_title_accessory(self.btn_customer_info)
 
-        # Top identity row: Avatar + Name/ID + Meta items
-        id_row = QHBoxLayout()
-        id_row.setSpacing(12)
-
-        self.lbl_avatar = QLabel()
-        self.lbl_avatar.setObjectName("CreditAvatarIcon")
-        self.lbl_avatar.setFixedSize(40, 40)
-        self.lbl_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_avatar.setPixmap(Icons.get(Icons.CUSTOMER, tokens["ACCENT"]).pixmap(24, 24))
-        id_row.addWidget(self.lbl_avatar)
-
-        name_col = QVBoxLayout()
-        name_col.setSpacing(4)
-        name_top = QHBoxLayout()
-        name_top.setSpacing(8)
-        self.lbl_cust_name = QLabel()
-        self.lbl_cust_name.setObjectName("CreditCustName")
-        name_top.addWidget(self.lbl_cust_name)
-        self.lbl_cust_id = QLabel()
-        self.lbl_cust_id.setObjectName("CreditCustId")
-        name_top.addWidget(self.lbl_cust_id)
-        name_top.addStretch()
-        name_col.addLayout(name_top)
-
-        meta_sub = QHBoxLayout()
-        meta_sub.setSpacing(16)
+        # Popover card holding customer contact metadata (preserves MetaContainer contract)
+        self._info_popover = QFrame(self, Qt.WindowType.Popup)
+        self._info_popover.setObjectName("CustomerInfoPopover")
+        pop_layout = QVBoxLayout(self._info_popover)
+        pop_layout.setContentsMargins(14, 12, 14, 12)
+        pop_layout.setSpacing(8)
 
         # Phone
         self.item_phone = QWidget()
         self.item_phone.setObjectName("MetaContainer")
         phone_layout = QHBoxLayout(self.item_phone)
         phone_layout.setContentsMargins(0, 0, 0, 0)
-        phone_layout.setSpacing(6)
+        phone_layout.setSpacing(8)
         self.lbl_phone_icon = QLabel()
         self.lbl_phone_icon.setPixmap(Icons.get("fa5s.phone-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_phone = QLabel("")
         self.lbl_cust_phone.setObjectName("CreditCustPhone")
         phone_layout.addWidget(self.lbl_phone_icon)
         phone_layout.addWidget(self.lbl_cust_phone)
-        meta_sub.addWidget(self.item_phone)
+        pop_layout.addWidget(self.item_phone)
 
         # Address
         self.item_address = QWidget()
         self.item_address.setObjectName("MetaContainer")
         addr_layout = QHBoxLayout(self.item_address)
         addr_layout.setContentsMargins(0, 0, 0, 0)
-        addr_layout.setSpacing(6)
+        addr_layout.setSpacing(8)
         self.lbl_address_icon = QLabel()
         self.lbl_address_icon.setPixmap(Icons.get("fa5s.map-marker-alt", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_address = QLabel("")
         self.lbl_cust_address.setObjectName("CreditCustAddress")
+        self.lbl_cust_address.setWordWrap(True)
         addr_layout.addWidget(self.lbl_address_icon)
-        addr_layout.addWidget(self.lbl_cust_address)
-        meta_sub.addWidget(self.item_address)
+        addr_layout.addWidget(self.lbl_cust_address, 1)
+        pop_layout.addWidget(self.item_address)
 
         # Company / Tier
         self.item_company = QWidget()
         self.item_company.setObjectName("MetaContainer")
         comp_layout = QHBoxLayout(self.item_company)
         comp_layout.setContentsMargins(0, 0, 0, 0)
-        comp_layout.setSpacing(6)
+        comp_layout.setSpacing(8)
         self.lbl_company_icon = QLabel()
         self.lbl_company_icon.setPixmap(Icons.get("fa5s.building", tokens["TEXT_SECONDARY"]).pixmap(12, 12))
         self.lbl_cust_tier = QLabel("")
         self.lbl_cust_tier.setObjectName("CreditCustTier")
+        self.lbl_cust_tier.setWordWrap(True)
         comp_layout.addWidget(self.lbl_company_icon)
-        comp_layout.addWidget(self.lbl_cust_tier)
-        meta_sub.addWidget(self.item_company)
+        comp_layout.addWidget(self.lbl_cust_tier, 1)
+        pop_layout.addWidget(self.item_company)
 
-        meta_sub.addStretch()
-        name_col.addLayout(meta_sub)
-        id_row.addLayout(name_col, 1)
+        # 5 KPI metric cards inside DetailHeader (full-width equal grid)
+        self.detail_header.set_metrics(
+            [
+                MetricSpec("debt", "", "", "neutral"),
+                MetricSpec("available", "", "", "neutral"),
+                MetricSpec("limit", "", "", "neutral"),
+                MetricSpec("points", "", "", "neutral"),
+                MetricSpec("last_payment", "", "", "neutral"),
+            ]
+        )
+        self.lbl_kpi_debt_title, self.lbl_debt = self.detail_header._metric_widgets["debt"]
+        self.lbl_kpi_avail_title, self.lbl_available = self.detail_header._metric_widgets["available"]
+        self.lbl_kpi_limit_title, self.lbl_limit = self.detail_header._metric_widgets["limit"]
+        self.lbl_kpi_points_title, self.lbl_points = self.detail_header._metric_widgets["points"]
+        self.lbl_kpi_last_title, self.lbl_last_payment = self.detail_header._metric_widgets["last_payment"]
+        self.chip_points = self.lbl_points.parentWidget()
 
-        header_layout.addLayout(id_row)
+        page_layout.addWidget(self.detail_header)
 
-        # Bottom row: 5 KPI stat chips
-        kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
+        # F1 Shortcut for Receive Payment
+        self.f1_shortcut = QShortcut(QKeySequence(Qt.Key.Key_F1), self)
+        self.f1_shortcut.activated.connect(self._on_f1_shortcut)
 
-        # Chip 1: Outstanding Debt
-        self.chip_debt = QFrame()
-        self.chip_debt.setObjectName("CreditKpiDebt")
-        chip_debt_layout = QVBoxLayout(self.chip_debt)
-        chip_debt_layout.setContentsMargins(10, 8, 10, 8)
-        chip_debt_layout.setSpacing(2)
-        self.lbl_kpi_debt_title = QLabel()
-        self.lbl_kpi_debt_title.setObjectName("CreditKpiTitle")
-        self.lbl_debt = QLabel()
-        self.lbl_debt.setObjectName("CreditMetricDebt")
-        chip_debt_layout.addWidget(self.lbl_kpi_debt_title)
-        chip_debt_layout.addWidget(self.lbl_debt)
-        kpi_row.addWidget(self.chip_debt, 1)
+        # 2. Unified responsive Ledger Toolbar (Date Filters + Secondary Actions in one shelf)
+        filter_bar = QFrame()
+        filter_bar.setObjectName("CreditFilterBar")
+        toolbar_flow = FlowLayout(spacing=BAR_ITEM_SPACING)
+        toolbar_flow.setContentsMargins(12, 8, 12, 8)
+        filter_bar.setLayout(toolbar_flow)
+        self._detail_action_layout = toolbar_flow
 
-        # Chip 2: Available Credit
-        self.chip_avail = QFrame()
-        self.chip_avail.setObjectName("CreditKpiAvail")
-        chip_avail_layout = QVBoxLayout(self.chip_avail)
-        chip_avail_layout.setContentsMargins(10, 8, 10, 8)
-        chip_avail_layout.setSpacing(2)
-        self.lbl_kpi_avail_title = QLabel()
-        self.lbl_kpi_avail_title.setObjectName("CreditKpiTitle")
-        self.lbl_available = QLabel()
-        self.lbl_available.setObjectName("CreditMetricAvail")
-        chip_avail_layout.addWidget(self.lbl_kpi_avail_title)
-        chip_avail_layout.addWidget(self.lbl_available)
-        kpi_row.addWidget(self.chip_avail, 1)
+        date_group = QWidget()
+        date_group.setObjectName("CreditToolbarGroup")
+        date_layout = QHBoxLayout(date_group)
+        date_layout.setContentsMargins(0, 0, 0, 0)
+        date_layout.setSpacing(8)
 
-        # Chip 3: Credit Limit
-        self.chip_limit = QFrame()
-        self.chip_limit.setObjectName("CreditKpiLimit")
-        chip_limit_layout = QVBoxLayout(self.chip_limit)
-        chip_limit_layout.setContentsMargins(10, 8, 10, 8)
-        chip_limit_layout.setSpacing(2)
-        self.lbl_kpi_limit_title = QLabel()
-        self.lbl_kpi_limit_title.setObjectName("CreditKpiTitle")
-        self.lbl_limit = QLabel()
-        self.lbl_limit.setObjectName("CreditMetricLimit")
-        chip_limit_layout.addWidget(self.lbl_kpi_limit_title)
-        chip_limit_layout.addWidget(self.lbl_limit)
-        kpi_row.addWidget(self.chip_limit, 1)
+        self.lbl_from = QLabel()
+        self.lbl_from.setObjectName("CreditFilterLabel")
+        date_layout.addWidget(self.lbl_from)
 
-        # Chip 4: Loyalty Points
-        self.chip_points = QFrame()
-        self.chip_points.setObjectName("CreditKpiPoints")
-        chip_points_layout = QVBoxLayout(self.chip_points)
-        chip_points_layout.setContentsMargins(10, 8, 10, 8)
-        chip_points_layout.setSpacing(2)
-        self.lbl_kpi_points_title = QLabel()
-        self.lbl_kpi_points_title.setObjectName("CreditKpiTitle")
-        self.lbl_points = QLabel()
-        self.lbl_points.setObjectName("CreditMetricPoints")
-        chip_points_layout.addWidget(self.lbl_kpi_points_title)
-        chip_points_layout.addWidget(self.lbl_points)
-        kpi_row.addWidget(self.chip_points, 1)
+        self.date_from = QDateEdit()
+        self.date_from.setObjectName("CreditDateEdit")
+        self.date_from.setCalendarPopup(True)
+        self.date_from.setDate(QDate.currentDate().addMonths(-1))
+        self.date_from.dateChanged.connect(self._on_date_picker_changed)
+        date_layout.addWidget(self.date_from)
 
-        # Chip 5: Last Payment
-        self.chip_last = QFrame()
-        self.chip_last.setObjectName("CreditKpiLast")
-        chip_last_layout = QVBoxLayout(self.chip_last)
-        chip_last_layout.setContentsMargins(10, 8, 10, 8)
-        chip_last_layout.setSpacing(2)
-        self.lbl_kpi_last_title = QLabel()
-        self.lbl_kpi_last_title.setObjectName("CreditKpiTitle")
-        self.lbl_last_payment = QLabel()
-        self.lbl_last_payment.setObjectName("CreditMetricLast")
-        chip_last_layout.addWidget(self.lbl_kpi_last_title)
-        chip_last_layout.addWidget(self.lbl_last_payment)
-        kpi_row.addWidget(self.chip_last, 1)
+        self.lbl_to = QLabel()
+        self.lbl_to.setObjectName("CreditFilterLabel")
+        date_layout.addWidget(self.lbl_to)
 
-        header_layout.addLayout(kpi_row)
-        page_layout.addWidget(self.header_card)
+        self.date_to = QDateEdit()
+        self.date_to.setObjectName("CreditDateEdit")
+        self.date_to.setCalendarPopup(True)
+        self.date_to.setDate(QDate.currentDate())
+        self.date_to.dateChanged.connect(self._on_date_picker_changed)
+        date_layout.addWidget(self.date_to)
 
-        # 3. Action Buttons Bar
-        action_bar = QFrame()
-        action_bar.setObjectName("CreditActionBar")
-        action_layout = QHBoxLayout(action_bar)
+        date_layout.addSpacing(4)
+
+        self.btn_preset_30d = QPushButton()
+        self.btn_preset_30d.setObjectName("CreditPresetBtn30d")
+        self.btn_preset_30d.setProperty("presetActive", True)
+        self.btn_preset_30d.clicked.connect(lambda: self.set_date_preset("30d"))
+        date_layout.addWidget(self.btn_preset_30d)
+
+        self.btn_preset_month = QPushButton()
+        self.btn_preset_month.setObjectName("CreditPresetBtnMonth")
+        self.btn_preset_month.setProperty("presetActive", False)
+        self.btn_preset_month.clicked.connect(lambda: self.set_date_preset("month"))
+        date_layout.addWidget(self.btn_preset_month)
+
+        self.btn_all_dates = QPushButton()
+        self.btn_all_dates.setObjectName("CreditAllDatesBtn")
+        self.btn_all_dates.setProperty("presetActive", False)
+        self.btn_all_dates.clicked.connect(self.show_all_dates)
+        date_layout.addWidget(self.btn_all_dates)
+
+        toolbar_flow.addWidget(date_group)
+
+        action_group = QWidget()
+        action_group.setObjectName("CreditToolbarGroup")
+        action_layout = QHBoxLayout(action_group)
         action_layout.setContentsMargins(0, 0, 0, 0)
-        action_layout.setSpacing(10)
-
-        self.btn_receive_payment = QPushButton()
-        self.btn_receive_payment.setObjectName("CreditPayBtn")
-        self.btn_receive_payment.clicked.connect(self.receive_payment)
-        action_layout.addWidget(self.btn_receive_payment)
+        action_layout.setSpacing(6)
 
         self.btn_print_statement = QPushButton()
         self.btn_print_statement.setObjectName("CreditPrintBtn")
@@ -412,66 +402,9 @@ class CreditBookView(QWidget, Activatable):
         self.btn_edit_customer.clicked.connect(self.edit_customer)
         action_layout.addWidget(self.btn_edit_customer)
 
+        toolbar_flow.addWidget(action_group)
         self._refresh_theme_icons()
 
-        action_layout.addStretch()
-        page_layout.addWidget(action_bar)
-
-        # F1 Shortcut for Receive Payment
-        self.f1_shortcut = QShortcut(QKeySequence(Qt.Key.Key_F1), self)
-        self.f1_shortcut.activated.connect(self._on_f1_shortcut)
-
-        # 4. Date Filters & Presets Bar
-        filter_bar = QFrame()
-        filter_bar.setObjectName("CreditFilterBar")
-        filter_layout = QHBoxLayout(filter_bar)
-        filter_layout.setContentsMargins(12, 6, 12, 6)
-        filter_layout.setSpacing(10)
-
-        self.lbl_from = QLabel()
-        self.lbl_from.setObjectName("CreditFilterLabel")
-        filter_layout.addWidget(self.lbl_from)
-
-        self.date_from = QDateEdit()
-        self.date_from.setObjectName("CreditDateEdit")
-        self.date_from.setCalendarPopup(True)
-        self.date_from.setDate(QDate.currentDate().addMonths(-1))
-        self.date_from.dateChanged.connect(self._on_date_picker_changed)
-        filter_layout.addWidget(self.date_from)
-
-        self.lbl_to = QLabel()
-        self.lbl_to.setObjectName("CreditFilterLabel")
-        filter_layout.addWidget(self.lbl_to)
-
-        self.date_to = QDateEdit()
-        self.date_to.setObjectName("CreditDateEdit")
-        self.date_to.setCalendarPopup(True)
-        self.date_to.setDate(QDate.currentDate())
-        self.date_to.dateChanged.connect(self._on_date_picker_changed)
-        filter_layout.addWidget(self.date_to)
-
-        filter_layout.addSpacing(10)
-
-        # Presets
-        self.btn_preset_30d = QPushButton()
-        self.btn_preset_30d.setObjectName("CreditPresetBtn30d")
-        self.btn_preset_30d.setProperty("presetActive", True)
-        self.btn_preset_30d.clicked.connect(lambda: self.set_date_preset("30d"))
-        filter_layout.addWidget(self.btn_preset_30d)
-
-        self.btn_preset_month = QPushButton()
-        self.btn_preset_month.setObjectName("CreditPresetBtnMonth")
-        self.btn_preset_month.setProperty("presetActive", False)
-        self.btn_preset_month.clicked.connect(lambda: self.set_date_preset("month"))
-        filter_layout.addWidget(self.btn_preset_month)
-
-        self.btn_all_dates = QPushButton()
-        self.btn_all_dates.setObjectName("CreditAllDatesBtn")
-        self.btn_all_dates.setProperty("presetActive", False)
-        self.btn_all_dates.clicked.connect(self.show_all_dates)
-        filter_layout.addWidget(self.btn_all_dates)
-
-        filter_layout.addStretch()
         page_layout.addWidget(filter_bar)
 
         # 5. Range-mismatch hint (#284)
@@ -513,6 +446,7 @@ class CreditBookView(QWidget, Activatable):
                 4: QHeaderView.ResizeMode.ResizeToContents,
                 5: QHeaderView.ResizeMode.ResizeToContents,
             },
+            minimum_section_size=105,
         )
         self.ledger_table.setItemDelegateForColumn(1, StatusPillDelegate(self.ledger_table))
         self.empty_ledger_state = attach_table_empty_state(self.ledger_table, Icons.CREDIT_BOOK, "common.no_items")
@@ -523,9 +457,10 @@ class CreditBookView(QWidget, Activatable):
         self.ledger_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         page_layout.addWidget(self.ledger_table, 1)
 
-        # 7. Footer Summary
+        # 7. Footer Summary (hidden when ledger is empty so no dead blank box shows)
         footer = QFrame()
         footer.setObjectName("CreditLedgerFooter")
+        self.ledger_footer = footer
         footer_layout = QHBoxLayout(footer)
         footer_layout.setContentsMargins(12, 8, 12, 8)
         footer_layout.setSpacing(16)
@@ -539,6 +474,7 @@ class CreditBookView(QWidget, Activatable):
         footer_layout.addWidget(self.lbl_total_payments)
         footer_layout.addStretch()
         footer_layout.addWidget(self.lbl_closing)
+        footer.setVisible(False)
         page_layout.addWidget(footer)
 
         self.stack.addWidget(page)
@@ -549,6 +485,8 @@ class CreditBookView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all translatable strings."""
+        self._page_header.set_title(_t("credit_book.title"))
+        self._page_header.set_subtitle(_t("credit_book.subtitle"))
         self.btn_add_customer.setText(_t("credit_book.btn_add_customer"))
         self.btn_open_customer_ledger.setText(_t("credit_book.btn_open_customer_ledger"))
         self.lbl_open_hint.setText(_t("credit_book.row_open_hint"))
@@ -566,8 +504,8 @@ class CreditBookView(QWidget, Activatable):
         )
         align_numeric_headers(self.customer_table, (3, 4, 5))  # Debt, Limit, Points
 
-        self.btn_back.setText(_t("credit_book.btn_back").replace("<", "").strip())
-        self.lbl_view_badge.setText(t_or("credit_book.view_badge", "CUSTOMER CREDIT LEDGER"))
+        self.detail_header.set_back_text(_t("credit_book.btn_back").replace("<", "").strip())
+        self.detail_header.set_badge(t_or("credit_book.view_badge", "CUSTOMER CREDIT LEDGER"))
         self.btn_receive_payment.setText(_t("credit_book.btn_receive_payment") + " (F1)")
         self.btn_print_statement.setText(_t("credit_book.btn_print_statement"))
         self.btn_adjust.setText(_t("credit_book.btn_adjust_balance"))
@@ -597,6 +535,11 @@ class CreditBookView(QWidget, Activatable):
             ]
         )
         align_numeric_headers(self.ledger_table, (3, 4, 5))  # Debit, Credit, Balance
+        doc_hdr = self.ledger_table.horizontalHeaderItem(2)
+        if doc_hdr is not None:
+            doc_hdr.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        if hasattr(self, "_detail_action_layout"):
+            self._detail_action_layout.invalidate()
 
     # ------------------------------------------------------------------
     # Navigation
@@ -617,6 +560,17 @@ class CreditBookView(QWidget, Activatable):
             self.update_header(customer)
             self.set_date_preset("30d")
             self.stack.setCurrentIndex(1)
+            self.ledger_table.setFocus()
+
+    def _toggle_customer_info_popover(self) -> None:
+        """Toggle the contact-details popover below the inline info icon."""
+        if self._info_popover.isVisible():
+            self._info_popover.hide()
+            return
+        self._info_popover.adjustSize()
+        pos = self.btn_customer_info.mapToGlobal(self.btn_customer_info.rect().bottomLeft())
+        self._info_popover.move(pos.x(), pos.y() + 4)
+        self._info_popover.show()
 
     def _on_f1_shortcut(self) -> None:
         """Handle F1 key shortcut to receive payment on detail page."""
@@ -794,10 +748,10 @@ class CreditBookView(QWidget, Activatable):
         )
 
     def update_header(self, customer) -> None:
-        """Update the header card with customer details."""
-        self.lbl_cust_name.setText(customer.name)
+        """Update the DetailHeader identity, metadata, and semantic KPI metrics."""
+        self.detail_header.set_title(customer.name)
         cid = getattr(customer, "id", None)
-        self.lbl_cust_id.setText(f"#CUST-{cid:04d}" if isinstance(cid, int) else f"#{cid or ''}")
+        self.detail_header.set_subtitle(f"#CUST-{cid:04d}" if isinstance(cid, int) else f"#{cid or ''}")
 
         phone = getattr(customer, "phone", None)
         if phone:
@@ -825,37 +779,59 @@ class CreditBookView(QWidget, Activatable):
             self.lbl_cust_tier.setText("")
             self.item_company.setVisible(False)
 
+        # Hover tooltip with customer contact details (keeps DetailHeader compact)
+        tooltip_lines = [self.lbl_cust_phone.text()]
+        if address:
+            tooltip_lines.append(str(address))
+        if company:
+            tooltip_lines.append(str(company))
+        self.btn_customer_info.setToolTip("\n".join(line for line in tooltip_lines if line))
+
         summary = CustomerCreditService.get_customer_summary(customer.id) if cid else None
         if summary:
             curr_debt = summary["current_debt"]
-            if curr_debt < 0:
-                self.lbl_debt.setText(_t("credit.store_credit", amount=format_currency(abs(curr_debt))))
-            else:
-                self.lbl_debt.setText(format_currency(curr_debt))
-            self.lbl_available.setText(format_currency(summary["available"]))
-            self.lbl_limit.setText(format_currency(summary["credit_limit"]))
-            if summary.get("last_payment_date"):
-                self.lbl_last_payment.setText(format_date(summary["last_payment_date"]))
-            else:
-                self.lbl_last_payment.setText(_t("credit_book.none"))
+            available = summary["available"]
+            limit = summary["credit_limit"]
+            last_payment_text = (
+                format_date(summary["last_payment_date"])
+                if summary.get("last_payment_date")
+                else _t("credit_book.none")
+            )
         else:
-            debt = getattr(customer, "current_debt", Decimal("0.00")) or Decimal("0.00")
+            curr_debt = getattr(customer, "current_debt", Decimal("0.00")) or Decimal("0.00")
             limit = getattr(customer, "credit_limit", Decimal("0.00")) or Decimal("0.00")
-            if debt < 0:
-                self.lbl_debt.setText(_t("credit.store_credit", amount=format_currency(abs(debt))))
-            else:
-                self.lbl_debt.setText(format_currency(debt))
-            self.lbl_limit.setText(format_currency(limit))
-            self.lbl_available.setText(format_currency(max(Decimal("0.00"), limit - debt)))
-            self.lbl_last_payment.setText(_t("credit_book.none"))
+            available = max(Decimal("0.00"), limit - curr_debt)
+            last_payment_text = _t("credit_book.none")
+
+        if curr_debt < 0:
+            debt_text = _t("credit.store_credit", amount=format_currency(abs(curr_debt)))
+            debt_meaning = "success"
+        elif curr_debt > 0:
+            debt_text = format_currency(curr_debt)
+            debt_meaning = "danger"
+        else:
+            debt_text = format_currency(curr_debt)
+            debt_meaning = "neutral"
+
+        avail_meaning = "success" if available > 0 else "neutral"
+        self.detail_header.update_metric("debt", debt_text, meaning=debt_meaning)
+        self.detail_header.update_metric("available", format_currency(available), meaning=avail_meaning)
+        self.detail_header.update_metric("limit", format_currency(limit), meaning="neutral")
+        self.detail_header.update_metric("last_payment", last_payment_text, meaning="neutral")
 
         if ConfigService.get("enable_loyalty"):
             self.chip_points.setVisible(True)
-            self.lbl_points.setText(str(getattr(customer, "loyalty_points", 0) or 0))
+            self.detail_header.update_metric(
+                "points",
+                str(getattr(customer, "loyalty_points", 0) or 0),
+                meaning="neutral",
+            )
             self.btn_adjust_points.setVisible(True)
         else:
             self.chip_points.setVisible(False)
             self.btn_adjust_points.setVisible(False)
+        if hasattr(self, "_detail_action_layout"):
+            self._detail_action_layout.invalidate()
 
     # ========== Ledger Methods ==========
 
@@ -970,10 +946,11 @@ class CreditBookView(QWidget, Activatable):
             self.ledger_table.setSpan(0, 0, 1, self.ledger_table.columnCount())
             self.ledger_table.setRowHeight(0, 60)
 
-            # Update footer
+            # Update footer (hide dead empty card when there are no ledger rows)
             self.lbl_total_sales.setText(_t("credit_book.sales_label") + " " + format_currency(total_debit))
             self.lbl_total_payments.setText(_t("credit_book.payments_label") + " " + format_currency(total_credit))
             self.lbl_closing.setText(_t("credit_book.closing_label") + " " + format_currency(closing_balance))
+            self.ledger_footer.setVisible(False)
             self._update_credit_range_hint(closing_balance)
             return
 
@@ -1043,6 +1020,7 @@ class CreditBookView(QWidget, Activatable):
         self.lbl_total_sales.setText(_t("credit_book.sales_label") + " " + format_currency(total_debit))
         self.lbl_total_payments.setText(_t("credit_book.payments_label") + " " + format_currency(total_credit))
         self.lbl_closing.setText(_t("credit_book.closing_label") + " " + format_currency(closing_balance))
+        self.ledger_footer.setVisible(True)
 
         self._update_credit_range_hint(closing_balance)
 

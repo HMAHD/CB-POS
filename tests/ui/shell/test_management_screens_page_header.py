@@ -1,5 +1,9 @@
-"""Management views no longer contain redundant PageHeader strips; screen titles
-and breadcrumbs are managed persistently by ManagementHeader in ManagementView.
+"""ManagementView PageHeader contract per D58 (#1086).
+
+Standard list/tabbed Management screens mount the shared ``PageHeader``
+(icon + title + 1-line subtitle), while full-height splitters and overview
+screens (``DashboardView``, ``ReportViewer``, ``PriceListView``) and the
+focused GRN entry form (``PurchaseView.grn_tab``) stay compact without one.
 """
 
 import pytest
@@ -13,31 +17,59 @@ from cbpos.ui.views.management_view import ManagementView
 from cbpos.ui.views.pricelist_view import PriceListView
 from cbpos.ui.views.promotion_view import PromotionView
 from cbpos.ui.views.purchase_view import PurchaseView
+from cbpos.ui.views.reorder_view import ReorderView
 from cbpos.ui.views.reports.report_viewer import ReportViewer
-from cbpos.ui.views.stock_control_view import StockControlView
+from cbpos.ui.views.stock_control_view import StockAdjustmentsTab
 from cbpos.ui.views.stock_take_view import StockTakeView
 from cbpos.ui.views.user_view import UserView
+from cbpos.ui.views.warranty_claims_board_view import WarrantyClaimsBoardView
+from cbpos.ui.views.warranty_policies_view import WarrantyPoliciesView
+from cbpos.ui.widgets.page_header import PageHeader
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
 
-class TestManagementScreensNoPageHeader:
-    def test_management_screens_do_not_have_page_header(self, db_session):
+class TestManagementScreensPageHeaderContract:
+    def test_standard_management_screens_mount_page_header(self, db_session):
         views = [
-            DashboardView(),
             InventoryView(),
-            PurchaseView(),
-            UserView(),
-            StockControlView(),
-            StockTakeView(),
-            ReportViewer(),
-            PriceListView(),
-            DocumentBrowserView(),
             CreditBookView(),
+            DocumentBrowserView(load_on_init=False),
+            UserView(),
             PromotionView(),
+            ReorderView(),
+            StockTakeView(),
+            StockAdjustmentsTab(load_on_init=False),
+            WarrantyPoliciesView(load_on_init=False),
+            WarrantyClaimsBoardView(load_on_init=False),
         ]
         for view in views:
-            assert not hasattr(view, "_page_header"), f"{type(view).__name__} should not have _page_header"
+            assert isinstance(getattr(view, "_page_header", None), PageHeader), (
+                f"{type(view).__name__} must mount _page_header (D58, #1086)"
+            )
+
+    def test_tabbed_purchase_and_user_views_mount_page_headers(self, db_session):
+        purchase_view = PurchaseView()
+        assert isinstance(getattr(purchase_view, "suppliers_header", None), PageHeader)
+        assert isinstance(getattr(purchase_view, "po_header", None), PageHeader)
+        assert isinstance(getattr(purchase_view, "grn_history_header", None), PageHeader)
+        assert isinstance(getattr(purchase_view, "payables_header", None), PageHeader)
+        assert purchase_view.grn_tab.findChildren(PageHeader) == []
+
+        user_view = UserView()
+        assert isinstance(getattr(user_view, "users_header", None), PageHeader)
+        assert isinstance(getattr(user_view, "activity_header", None), PageHeader)
+
+    def test_excluded_overview_and_splitter_screens_do_not_mount_page_header(self, db_session):
+        views = [
+            DashboardView(),
+            ReportViewer(),
+            PriceListView(),
+        ]
+        for view in views:
+            assert view.findChildren(PageHeader) == [], (
+                f"{type(view).__name__} must remain untouched without PageHeader (D58, #1086)"
+            )
 
     def test_management_header_displays_section_and_screen_titles(self, db_session):
         mgmt = ManagementView()

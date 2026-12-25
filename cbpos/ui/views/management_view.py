@@ -316,7 +316,7 @@ class ManagementView(QWidget):
         if index == 10:
             from cbpos.ui.views.warranty_policies_view import WarrantyPoliciesView
 
-            return WarrantyPoliciesView()
+            return WarrantyPoliciesView(load_on_init=False)
         raise ValueError(f"No view factory for nav index {index}")
 
     def _handle_open_product_from_stock_control(self, product_id: int) -> None:

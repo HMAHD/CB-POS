@@ -42,6 +42,7 @@ from cbpos.ui.resources.status_colors import DANGER, SUCCESS, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.views.reorder_view import ReorderView
 from cbpos.ui.views.stock_take_view import StockTakeView
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
     align_numeric_headers,
@@ -232,6 +233,9 @@ class StockAdjustmentsTab(QWidget, Activatable):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
+        self._page_header = PageHeader(Icons.INVENTORY)
+        layout.addWidget(self._page_header)
+
         self._toolbar = QHBoxLayout()
         self._toolbar.setSpacing(BAR_ITEM_SPACING)
 
@@ -266,7 +270,7 @@ class StockAdjustmentsTab(QWidget, Activatable):
         self.btn_new_adjustment.setObjectName("BtnNewStockAdjustment")
         self.btn_new_adjustment.setProperty("class", "primary")
         self.btn_new_adjustment.clicked.connect(self.open_new_adjustment)
-        self._toolbar.addWidget(self.btn_new_adjustment)
+        self._page_header.add_action(self.btn_new_adjustment)
 
         layout.addLayout(self._toolbar)
 
@@ -310,6 +314,8 @@ class StockAdjustmentsTab(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update localized labels and headers."""
+        self._page_header.set_title(_t("stock_control.tab_adjustments"))
+        self._page_header.set_subtitle(_t("stock_control.adjustments_subtitle"))
         self.search_input.setPlaceholderText(_t("stock_control.adjustments_search_placeholder"))
         self.reason_combo.blockSignals(True)
         try:

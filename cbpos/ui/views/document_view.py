@@ -50,6 +50,7 @@ from cbpos.ui.components.activation import Activatable
 from cbpos.ui.dialogs.void_reason_dialog import VoidReasonDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, pill_colors
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
     RelativeTimeTableWidgetItem,
@@ -117,23 +118,15 @@ class DocumentBrowserView(QWidget, Activatable):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
 
-        # Title row
-        title_row = QHBoxLayout()
-        title_row.addStretch(1)
+        self._page_header = PageHeader(Icons.DOCUMENTS)
+        self.lbl_subtitle = self._page_header._subtitle_label
 
         self.new_proforma_btn = QPushButton()
         self.new_proforma_btn.setObjectName("DocNewQuotationBtn")
+        self.new_proforma_btn.setProperty("class", "primary")
         self.new_proforma_btn.clicked.connect(self.open_proforma_dialog)
-        title_row.addWidget(self.new_proforma_btn)
-        layout.addLayout(title_row)
-
-        # Nothing on this screen explained what it's for -- a flat table
-        # of every document type with filter controls, but no indication
-        # of when a shop owner would come here (#293).
-        self.lbl_subtitle = QLabel()
-        self.lbl_subtitle.setWordWrap(True)
-        self.lbl_subtitle.setProperty("class", "muted")
-        layout.addWidget(self.lbl_subtitle)
+        self._page_header.add_action(self.new_proforma_btn)
+        layout.addWidget(self._page_header)
 
         # Filter Bar
         filter_frame = QFrame()
@@ -373,7 +366,8 @@ class DocumentBrowserView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all translatable strings."""
-        self.lbl_subtitle.setText(_t("document_browser.subtitle"))
+        self._page_header.set_title(_t("management.sidebar_documents"))
+        self._page_header.set_subtitle(_t("document_browser.subtitle"))
         self.new_proforma_btn.setText(_t("document_browser.btn_new_proforma"))
 
         # Filter labels

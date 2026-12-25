@@ -618,6 +618,15 @@ QPushButton#BtnCancel:pressed, QPushButton#ReceiptBtnClose:pressed, QPushButton[
     background-color: {{SURFACE_0}};
 }
 
+/* Inline table-row action buttons in Warranty Policies (compact padding prevents SI/TA top clipping) */
+QWidget#WarrantyPolicyActionsCell {
+    background-color: transparent;
+}
+
+QPushButton#WarrantyPolicyRowBtn {
+    padding: 4px 12px;
+}
+
 QPushButton:disabled,
 QPushButton#BtnSave:disabled,
 QPushButton#PayBtn:disabled,
@@ -3373,16 +3382,6 @@ QPushButton#BtnMigrate:disabled {
    CREDIT BOOK VIEW - Transparent Labels
    ================================================================ */
 
-/* Credit Header Card - All labels transparent */
-QFrame#CreditHeaderCard QLabel {
-    background-color: transparent;
-}
-
-/* Credit Book - Filter bar labels */
-QWidget#CreditBookView QLabel {
-    background-color: transparent;
-}
-
 /* ===================================================================
    DOCUMENT BROWSER VIEW - Transparent Labels
    ================================================================ */
@@ -4116,31 +4115,12 @@ QPushButton#ReportFavoriteBtn:hover {
    CREDIT BOOK VIEW — Drill-down Navigation
    ================================================================ */
 
-QLineEdit#CreditSearchInput, QLineEdit#PayableSearchInput {
-    padding: 8px 12px;
-    font-size: 13px;
-    border: 1px solid {{SELECTION}};
-    border-radius: 6px;
-    background-color: {{SURFACE_2}};
-    color: {{TEXT_SOFT}};
-}
-
-QLineEdit#CreditSearchInput:focus, QLineEdit#PayableSearchInput:focus {
-    border-color: {{ACCENT}};
-}
-
 QPushButton#CreditAddBtn {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
     font-weight: bold;
     padding: 8px 16px;
     border-radius: 6px;
     border: none;
     font-size: 13px;
-}
-
-QPushButton#CreditAddBtn:hover {
-    background-color: {{ACCENT_HOVER}};
 }
 
 QTableWidget#CreditCustomerTable, QTableWidget#CreditLedgerTable,
@@ -4197,21 +4177,6 @@ QLabel#CreditLedgerClosing, QLabel#PayableLedgerTotal, QLabel#PayableLedgerClosi
     background-color: transparent;
     font-weight: bold;
     font-size: 13px;
-}
-
-/* Back button */
-QPushButton#CreditBackBtn {
-    background-color: transparent;
-    color: {{ACCENT}};
-    border: none;
-    font-size: 13px;
-    font-weight: bold;
-    padding: 4px 8px;
-}
-
-QPushButton#CreditBackBtn:hover {
-    color: {{ACCENT_HOVER}};
-    text-decoration: underline;
 }
 
 /* Payable date-range mismatch hint (#282) */
@@ -4317,121 +4282,8 @@ QPushButton#PayableAllDatesBtn:hover {
    CREDIT BOOK (Customer Ledger & Drilldown)
    ================================================================ */
 
-/* Navigation Strip */
-QPushButton#CreditBackBtn {
-    background-color: {{SURFACE_1}};
-    color: {{TEXT_SECONDARY}};
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid {{SURFACE_3}};
-    font-size: 12px;
-    font-weight: 600;
-}
-
-QPushButton#CreditBackBtn:hover {
-    background-color: {{SURFACE_2}};
-    border-color: {{ACCENT}};
-    color: {{ACCENT}};
-}
-
-QLabel#CreditViewBadge {
-    font-size: 11px;
-    font-weight: 700;
-    color: {{TEXT_DISABLED}};
-    letter-spacing: 0.6px;
-}
-
-/* Customer Header / Hero Card */
-QFrame#CreditHeaderCard {
-    background-color: {{SURFACE_1}};
-    border: 1px solid {{SURFACE_3}};
-    border-radius: 10px;
-}
-
-QFrame#CreditHeaderCard QWidget#MetaContainer,
-QFrame#CreditHeaderCard QLabel {
-    background-color: transparent;
-    border: none;
-}
-
-QLabel#CreditAvatarIcon {
-    background-color: rgba(0, 188, 235, 0.12);
-    border: 1px solid rgba(0, 188, 235, 0.28);
-    border-radius: 20px;
-}
-
-QLabel#CreditCustName {
-    font-size: 17px;
-    font-weight: bold;
-    color: {{TEXT}};
-}
-
-QLabel#CreditCustId {
-    font-size: 11px;
-    font-weight: 600;
-    color: {{TEXT_DISABLED}};
-    background-color: {{SURFACE_2}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 4px;
-    padding: 2px 6px;
-}
-
 QLabel#CreditCustPhone, QLabel#CreditCustAddress, QLabel#CreditCustTier {
     font-size: 12px;
-    color: {{TEXT_SECONDARY}};
-}
-
-/* KPI Chips */
-QFrame#CreditKpiDebt, QFrame#CreditKpiAvail, QFrame#CreditKpiLimit, QFrame#CreditKpiPoints, QFrame#CreditKpiLast {
-    background-color: {{SURFACE_2}};
-    border: 1px solid {{SURFACE_2}};
-    border-radius: 6px;
-}
-
-QFrame#CreditKpiDebt {
-    background-color: rgba(239, 68, 68, 0.08);
-    border-color: rgba(239, 68, 68, 0.25);
-}
-
-QFrame#CreditKpiAvail {
-    background-color: rgba(16, 185, 129, 0.08);
-    border-color: rgba(16, 185, 129, 0.25);
-}
-
-QLabel#CreditKpiTitle {
-    font-size: 10px;
-    font-weight: 700;
-    color: {{TEXT_DISABLED}};
-    letter-spacing: 0.5px;
-}
-
-QLabel#CreditMetricDebt {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{DANGER}};
-}
-
-QLabel#CreditMetricAvail {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{SUCCESS}};
-}
-
-QLabel#CreditMetricLimit {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{TEXT}};
-}
-
-QLabel#CreditMetricPoints {
-    font-size: 15px;
-    font-weight: bold;
-    color: {{WARNING}};
-}
-
-QLabel#CreditMetricLast {
-    font-size: 13px;
-    font-weight: 600;
     color: {{TEXT_SECONDARY}};
 }
 
@@ -4454,16 +4306,48 @@ QPushButton#CreditPayBtn:pressed {
 QPushButton#CreditPrintBtn, QPushButton#CreditAdjustBtn, QPushButton#CreditAdjustPointsBtn, QPushButton#CreditEditBtn {
     background-color: {{SURFACE_1}};
     color: {{TEXT}};
-    padding: 8px 16px;
+    padding: 6px 12px;
     border-radius: 6px;
     border: 1px solid {{SURFACE_3}};
-    font-size: 13px;
+    font-size: 12px;
 }
 
 QPushButton#CreditPrintBtn:hover, QPushButton#CreditAdjustBtn:hover, QPushButton#CreditAdjustPointsBtn:hover, QPushButton#CreditEditBtn:hover {
     background-color: {{SURFACE_2}};
     border-color: {{ACCENT}};
     color: {{ACCENT}};
+}
+
+QWidget#CreditToolbarGroup {
+    background-color: transparent;
+}
+
+QToolButton#CreditInfoBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 13px;
+}
+
+QToolButton#CreditInfoBtn:hover {
+    background-color: {{SURFACE_2}};
+    border-color: {{BORDER}};
+}
+
+QFrame#CustomerInfoPopover {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 8px;
+}
+
+QFrame#CustomerInfoPopover QWidget#MetaContainer,
+QFrame#CustomerInfoPopover QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QDateEdit#CreditDateEdit {
+    padding: 4px 8px;
+    min-height: 26px;
 }
 
 /* Filter bar & Presets */
@@ -4498,8 +4382,8 @@ QPushButton#CreditPresetBtn30d:hover, QPushButton#CreditPresetBtnMonth:hover, QP
 QPushButton#CreditPresetBtn30d[presetActive="true"],
 QPushButton#CreditPresetBtnMonth[presetActive="true"],
 QPushButton#CreditAllDatesBtn[presetActive="true"] {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
+    background-color: {{ACCENT_BG}};
+    color: {{ACCENT}};
     border-color: {{ACCENT}};
     font-weight: bold;
 }
@@ -4591,18 +4475,29 @@ QFrame#DetailHeader {
     border-radius: 8px;
 }
 
+QFrame#DetailHeader QWidget#MetaContainer,
+QFrame#DetailHeader QWidget#MetaContainer QLabel {
+    background-color: transparent;
+    border: none;
+}
+
 QPushButton#DetailHeaderBackBtn {
     padding: 6px 12px;
 }
 
+QPushButton#DetailHeaderBackBtn:focus {
+    outline: none;
+    border-color: {{ACCENT}};
+}
+
 QLabel#DetailHeaderBadge {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: bold;
-    color: {{ACCENT}};
-    background-color: {{ACCENT_BG}};
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
     border: 1px solid {{BORDER}};
-    border-radius: 10px;
-    padding: 3px 10px;
+    border-radius: 9px;
+    padding: 2px 8px;
 }
 
 QLabel#DetailHeaderTitle {
@@ -4626,6 +4521,14 @@ QFrame#DetailHeaderMetric {
     background-color: {{SURFACE_2}};
     border: 1px solid {{BORDER}};
     border-radius: 6px;
+}
+
+QFrame#DetailHeaderMetric[meaning="danger"] {
+    border-left: 3px solid {{DANGER}};
+}
+
+QFrame#DetailHeaderMetric[meaning="success"] {
+    border-left: 3px solid {{SUCCESS}};
 }
 
 QLabel#DetailHeaderMetricLabel {
@@ -4669,17 +4572,11 @@ QLabel#DocBrowserTitle {
 }
 
 QPushButton#DocNewQuotationBtn {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
     font-weight: bold;
     padding: 8px 16px;
     border-radius: 6px;
     border: none;
     font-size: 13px;
-}
-
-QPushButton#DocNewQuotationBtn:hover {
-    background-color: {{ACCENT_HOVER}};
 }
 
 QFrame#DocFilterBar {

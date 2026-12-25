@@ -6,6 +6,7 @@ and collecting warranty claims.
 
 import logging
 import threading
+import weakref
 from datetime import datetime
 from decimal import Decimal
 
@@ -36,6 +37,7 @@ from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.warranty_claim_receipt_builder import WarrantyClaimReceiptBuilder
 from cbpos.core.services.warranty_claim_service import WarrantyClaimService
 from cbpos.core.services.warranty_dto import WarrantyClaimDTO
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.formatters import format_currency, format_datetime
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
@@ -51,6 +53,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.dialog_footer import make_close_footer
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.table_helpers import attach_table_empty_state, batch_table_update
 
 logger = logging.getLogger(__name__)
@@ -61,7 +64,7 @@ CLAIM_ID_ROLE = Qt.ItemDataRole.UserRole
 class WarrantyClaimsBoardView(QWidget, Activatable):
     """Master-detail view for managing warranty claims lifecycle (#826)."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, load_on_init: bool = True):
         super().__init__(parent)
         self._claims: list[WarrantyClaimDTO] = []
         self._selected_claim: WarrantyClaimDTO | None = None
@@ -72,10 +75,19 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
         self.init_ui()
         self._refresh_theme_icons()
-        ThemeService.register_theme_callback(self._refresh_theme_icons, owner=self)
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            view = self_ref()
+            if view is not None:
+                view._refresh_theme_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
-        self.load_data()
+        if load_on_init:
+            self.load_data()
 
     def init_ui(self) -> None:
         """Initialize filter bar, master table, and detail inspector layout."""
@@ -83,15 +95,13 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         main_layout.setContentsMargins(16, 16, 16, 16)
         main_layout.setSpacing(12)
 
+        self._page_header = PageHeader(Icons.WARRANTY)
+        self.lbl_title = self._page_header._title_label
+        main_layout.addWidget(self._page_header)
+
         # Toolbar
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
-
-        self.lbl_title = QLabel()
-        self.lbl_title.setProperty("class", "heading-2")
-        toolbar.addWidget(self.lbl_title)
-
-        toolbar.addSpacing(16)
 
         # Status filter combo
         self.lbl_status_filter = QLabel()
@@ -140,7 +150,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self.btn_new_claim = QPushButton()
         self.btn_new_claim.setProperty("class", "primary")
         self.btn_new_claim.clicked.connect(self._on_new_claim)
-        toolbar.addWidget(self.btn_new_claim)
+        self._page_header.add_action(self.btn_new_claim)
 
         main_layout.addLayout(toolbar)
 
@@ -159,6 +169,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.table.horizontalHeader().setMinimumSectionSize(80)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         attach_table_empty_state(
@@ -187,6 +198,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
             _t("warranty_claim.select_claim_prompt", default="Select a claim to view details and lifecycle history")
         )
         self.lbl_empty_detail.setObjectName("WarrantyEmptyDetail")
+        self.lbl_empty_detail.setWordWrap(True)
         self.lbl_empty_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.detail_layout.addWidget(self.lbl_empty_detail)
 
@@ -392,8 +404,9 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update localized text across board view."""
-        self.lbl_title.setText(_t("warranty_claim.board_title", default="Warranty Claims Board"))
-        self.lbl_status_filter.setText(_t("status", default="Status") + ":")
+        self._page_header.set_title(_t("warranty_claim.board_title", default="Warranty Claims Board"))
+        self._page_header.set_subtitle(_t("warranty_claim.board_subtitle"))
+        self.lbl_status_filter.setText(_t("common.status", default="Status") + ":")
         self.search_input.setPlaceholderText(
             _t("warranty_claim.search_placeholder", default="Search claim #, serial, customer...")
         )
@@ -431,16 +444,17 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         # Table headers
         headers = [
             _t("warranty_claim.claim_no", default="Claim #"),
-            _t("date", default="Date"),
-            _t("status", default="Status"),
+            _t("common.date", default="Date"),
+            _t("common.status", default="Status"),
             _t("warranty_claim.coverage", default="Coverage"),
-            _t("customer", default="Customer"),
-            _t("product", default="Product"),
+            _t("warranty_claim.col_customer", default="Customer"),
+            _t("warranty_claim.col_product", default="Product"),
             _t("warranty.serial_number", default="Serial"),
-            _t("supplier", default="Supplier"),
+            _t("warranty_claim.col_supplier", default="Supplier"),
             _t("warranty_claim.days_out", default="Days Out"),
         ]
         self.table.setHorizontalHeaderLabels(headers)
+        self.table.resizeColumnsToContents()
 
     def load_data(self) -> None:
         """Fetch and populate claims."""

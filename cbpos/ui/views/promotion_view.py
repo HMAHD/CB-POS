@@ -5,7 +5,6 @@ from datetime import datetime
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QHBoxLayout,
     QHeaderView,
     QMessageBox,
     QPushButton,
@@ -26,6 +25,7 @@ from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.dialogs.promotion_dialog import PromotionDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -69,19 +69,16 @@ class PromotionView(QWidget, Activatable):
         """Build the header and promotions table layout."""
         layout = QVBoxLayout(self)
 
+        self._page_header = PageHeader(Icons.PROMOTION)
+        layout.addWidget(self._page_header)
+
         self.read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.read_only_banner)
 
-        # Header
-        header = QHBoxLayout()
-        header.addStretch(1)
-
         self.btn_add = QPushButton()
-        self.btn_add.setProperty("class", "accent")
+        self.btn_add.setProperty("class", "primary")
         self.btn_add.clicked.connect(self.add_promotion)
-        header.addWidget(self.btn_add)
-
-        layout.addLayout(header)
+        self._page_header.add_action(self.btn_add)
 
         # Table
         self.table = QTableWidget()
@@ -118,6 +115,8 @@ class PromotionView(QWidget, Activatable):
 
     def retranslate_ui(self):
         """Update all translatable strings."""
+        self._page_header.set_title(_t("management.sidebar_promotions"))
+        self._page_header.set_subtitle(_t("promotion.subtitle"))
         self.read_only_banner.retranslate_ui()
         self._update_read_only_state()
         self.btn_add.setText(_t("promotion.create_promotion"))

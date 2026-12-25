@@ -61,6 +61,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, status_color
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -356,6 +357,15 @@ class StockTakeView(QWidget, Activatable):
         """Build the page header and the New Count / History tabs."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        header_wrap = QWidget()
+        header_wrap_layout = QVBoxLayout(header_wrap)
+        header_wrap_layout.setContentsMargins(12, 8, 12, 0)
+        header_wrap_layout.setSpacing(0)
+        self._page_header = PageHeader(Icons.STOCK_TAKE)
+        header_wrap_layout.addWidget(self._page_header)
+        layout.addWidget(header_wrap)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -609,6 +619,8 @@ class StockTakeView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all widget text from the translation system."""
+        self._page_header.set_title(_t("stock_control.tab_stock_count"))
+        self._page_header.set_subtitle(_t("stock_control.stock_take_subtitle"))
         # Tabs
         self.tabs.setTabText(0, _t("stock_take.tab_new_count"))
         self.tabs.setTabText(1, _t("stock_take.tab_history"))

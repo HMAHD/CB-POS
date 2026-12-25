@@ -23,6 +23,7 @@ from cbpos.ui.dialogs.stock_adjustment_dialog import StockAdjustmentDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
 from cbpos.ui.widgets.loading_overlay import LoadingOverlay
+from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.pagination_widget import PaginationWidget
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.table_helpers import NUMERIC_ALIGNMENT, batch_table_update, configure_table_columns
@@ -127,6 +128,9 @@ class InventoryView(QWidget, Activatable):
         """Build the toolbar, product table, empty-state placeholder, and pagination."""
         layout = QVBoxLayout(self)
 
+        self._page_header = PageHeader(Icons.INVENTORY)
+        layout.addWidget(self._page_header)
+
         self.read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.read_only_banner)
 
@@ -165,7 +169,7 @@ class InventoryView(QWidget, Activatable):
         self.label_btn.clicked.connect(self.open_label_print)
 
         search_row.addWidget(self.search_input, 1)
-        search_row.addWidget(self.add_btn)
+        self._page_header.add_action(self.add_btn)
         search_row.addWidget(self.adjust_btn)
 
         secondary_row = QHBoxLayout()
@@ -243,6 +247,8 @@ class InventoryView(QWidget, Activatable):
 
     def retranslate_ui(self) -> None:
         """Update all widget text from the translation system."""
+        self._page_header.set_title(_t("management.sidebar_inventory"))
+        self._page_header.set_subtitle(_t("inventory.subtitle"))
         self.read_only_banner.retranslate_ui()
         self._update_read_only_state()
         self.search_input.setPlaceholderText(_t("inventory.search_placeholder"))

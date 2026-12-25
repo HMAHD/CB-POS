@@ -551,6 +551,9 @@ class PurchaseView(QWidget, Activatable):
 
         layout = QVBoxLayout(self.supplier_tab)
 
+        self.suppliers_header = PageHeader(Icons.CUSTOMERS)
+        layout.addWidget(self.suppliers_header)
+
         self.supplier_read_only_banner = ReadOnlyBanner()
         layout.addWidget(self.supplier_read_only_banner)
 
@@ -578,10 +581,10 @@ class PurchaseView(QWidget, Activatable):
         self.btn_deactivate_supplier.clicked.connect(self.deactivate_supplier)
         self.btn_refresh_suppliers = QPushButton()
         self.btn_refresh_suppliers.clicked.connect(self.refresh_suppliers)
-        toolbar.addWidget(self.btn_add_supplier)
         toolbar.addWidget(self.btn_edit_supplier)
         toolbar.addWidget(self.btn_deactivate_supplier)
         toolbar.addWidget(self.btn_refresh_suppliers)
+        self.suppliers_header.add_action(self.btn_add_supplier)
         layout.addLayout(toolbar)
 
         # Table
@@ -644,12 +647,12 @@ class PurchaseView(QWidget, Activatable):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        self.po_read_only_banner = ReadOnlyBanner()
-        layout.addWidget(self.po_read_only_banner)
-
         self.po_header = PageHeader()
         self.po_header.set_icon(Icons.PURCHASE)
         layout.addWidget(self.po_header)
+
+        self.po_read_only_banner = ReadOnlyBanner()
+        layout.addWidget(self.po_read_only_banner)
 
         self.po_filter_bar = FilterBar(
             self,
@@ -1099,6 +1102,9 @@ class PurchaseView(QWidget, Activatable):
         """Setup the GRN History tab with filters and table."""
         layout = QVBoxLayout(self.history_tab)
 
+        self.grn_history_header = PageHeader(Icons.PURCHASE)
+        layout.addWidget(self.grn_history_header)
+
         # Filters bar (FlowLayout prevents wide minWidth from blocking <820px GRN reflow)
         filter_layout = FlowLayout(spacing=BAR_ITEM_SPACING)
         filter_layout.setContentsMargins(0, BAR_MARGIN_V, 0, BAR_MARGIN_V)
@@ -1109,19 +1115,15 @@ class PurchaseView(QWidget, Activatable):
         self.history_supplier_combo = QComboBox()
         self.history_supplier_combo.setEditable(True)
         self.history_supplier_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.history_supplier_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.history_supplier_combo.setMinimumContentsLength(10)
-        self.history_supplier_combo.setMinimumWidth(0)
+        self.history_supplier_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.history_supplier_combo.setMinimumWidth(160)
         filter_layout.addWidget(self.history_supplier_combo)
 
         self.lbl_hist_status = QLabel()
         filter_layout.addWidget(self.lbl_hist_status)
         self.history_status_combo = QComboBox()
-        self.history_status_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.history_status_combo.setMinimumContentsLength(8)
-        self.history_status_combo.setMinimumWidth(0)
+        self.history_status_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.history_status_combo.setMinimumWidth(130)
         filter_layout.addWidget(self.history_status_combo)
 
         self.lbl_hist_from = QLabel()
@@ -1147,7 +1149,7 @@ class PurchaseView(QWidget, Activatable):
         self.btn_new_grn.setObjectName("BtnNewGrn")
         self.btn_new_grn.setProperty("class", "primary")
         self.btn_new_grn.clicked.connect(self.show_new_grn_form)
-        filter_layout.addWidget(self.btn_new_grn)
+        self.grn_history_header.add_action(self.btn_new_grn)
 
         layout.addLayout(filter_layout)
 
@@ -1217,6 +1219,9 @@ class PurchaseView(QWidget, Activatable):
             self._update_po_read_only_state()
 
         # Supplier tab
+        if hasattr(self, "suppliers_header"):
+            self.suppliers_header.set_title(_t("purchase.tab_suppliers"))
+            self.suppliers_header.set_subtitle(_t("purchase.suppliers_subtitle"))
         if hasattr(self, "supplier_search_input"):
             self.supplier_search_input.setPlaceholderText(_t("purchase.search_suppliers_list_placeholder"))
         if hasattr(self, "supplier_read_only_banner"):
@@ -1260,6 +1265,9 @@ class PurchaseView(QWidget, Activatable):
         self.update_total()
 
         # History tab
+        if hasattr(self, "grn_history_header"):
+            self.grn_history_header.set_title(_t("purchase.tab_goods_received"))
+            self.grn_history_header.set_subtitle(_t("purchase.grn_history_subtitle"))
         self.lbl_hist_supplier.setText(_t("purchase.form_supplier"))
         self.lbl_hist_status.setText(_t("purchase.history_status_label"))
         self.lbl_hist_from.setText(_t("purchase.from"))

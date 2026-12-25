@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QCursor, QGuiApplication
@@ -26,7 +27,6 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.refund_service import RefundService
-from cbpos.core.services.sale_query_service import SaleQueryService
 from cbpos.core.services.transaction_service import TransactionService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime, format_relative_time
@@ -58,10 +58,12 @@ class SaleHistoryDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("SaleHistoryDialog")
         self.setWindowTitle(_t("sale_history.title"))
-        self.setMinimumSize(1000, 650)
-        self.resize(1050, 700)
+        self.setMinimumSize(880, 560)
+        self.resize(980, 640)
 
         self._sales: list = []
+        self._refund_states: dict = {}
+        self._load_gen: int = 0
         self._selected_sale = None
         self._active_filter = "today"
         self._reprint_job_id: str | None = None
@@ -449,24 +451,42 @@ class SaleHistoryDialog(QDialog):
 
     # ── Data loading ──────────────────────────────────────────────
 
+    def done(self, result: int) -> None:
+        """Disconnect PrintWorker signal before closing (#1100 P1 #17)."""
+        from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
+
+        try:
+            PrintWorker.instance().job_result.disconnect(self._on_reprint_job_result)
+        except Exception:
+            pass
+        super().done(result)
+
     def _load_sales(self) -> None:
-        """Fetch sales from service and populate the table."""
+        """Fetch sales from service off the UI thread and populate the table."""
+        from cbpos.ui.workers import SaleHistoryLoadWorker, start_background_job
+
         from_date, to_date = self._get_date_range()
         search_term = self.search_input.text().strip() or None
 
         query_from = None if search_term else from_date
         query_to = None if search_term else to_date
 
-        try:
-            self._sales = SaleQueryService.get_sales_history(
-                from_date=query_from,
-                to_date=query_to,
-                search_term=search_term,
-                limit=500,
-            )
-        except Exception as e:
-            logger.error("Failed to load sales history: %s", e)
+        self._load_gen += 1
+        gen = self._load_gen
+        worker = SaleHistoryLoadWorker(gen, query_from, query_to, search_term=search_term, limit=500)
+        worker.finished_result.connect(self._on_sales_loaded)
+        start_background_job(worker)
+
+    def _on_sales_loaded(self, gen: int, sales: list, refund_states: dict, error: str) -> None:
+        if gen != self._load_gen:
+            return
+        if error:
+            logger.error("Failed to load sales history: %s", error)
             self._sales = []
+            self._refund_states = {}
+        else:
+            self._sales = list(sales or [])
+            self._refund_states = dict(refund_states or {})
 
         self._populate_sales_table()
         self._selected_sale = None
@@ -492,7 +512,8 @@ class SaleHistoryDialog(QDialog):
             self.lbl_record_count.setText(_t("sale_history.sales_found", count=len(self._sales)))
 
             sale_ids = [sale.id for sale in self._sales if getattr(sale, "id", None)]
-            self._refund_states = RefundService.refund_states(sale_ids) if sale_ids else {}
+            if not self._refund_states and sale_ids:
+                self._refund_states = RefundService.refund_states(sale_ids)
 
             TableItem = QTableWidgetItem
             RelTimeItem = RelativeTimeTableWidgetItem
@@ -676,7 +697,12 @@ class SaleHistoryDialog(QDialog):
                 r = self.items_table.rowCount()
                 insert_row(r)
 
-                product_name = item.product.name_en if getattr(item, "product", None) else unknown_prod
+                if getattr(item, "product", None):
+                    from cbpos.core.services.product_service import ProductService
+
+                    product_name = ProductService.display_name(item.product)
+                else:
+                    product_name = unknown_prod
                 set_item(r, 0, TableItem(product_name))
 
                 qty_item = TableItem(str(item.qty))
@@ -691,21 +717,38 @@ class SaleHistoryDialog(QDialog):
                 sub_item.setTextAlignment(num_align)
                 set_item(r, 3, sub_item)
 
-        # Summary values
-        net_rev = getattr(sale, "net_revenue", None)
-        subtotal_val = net_rev if net_rev is not None else sale.total_amount
-        disc_val = getattr(sale, "additional_discount_value", 0) or 0
+        # Summary values (#1100 P1 #19)
+        items_list = sale.items or []
+        if items_list:
+            subtotal_val = sum((it.subtotal for it in items_list), Decimal("0.00"))
+        else:
+            net_rev = getattr(sale, "net_revenue", None)
+            subtotal_val = net_rev if net_rev is not None else sale.total_amount
+
+        disc_type = getattr(sale, "additional_discount_type", "NONE") or "NONE"
+        disc_val = Decimal(str(getattr(sale, "additional_discount_value", 0) or 0))
         vat_val = getattr(sale, "tax_vat", 0) or 0
         sscl_val = getattr(sale, "tax_sscl", 0) or 0
         tax_total = vat_val + sscl_val
 
         self.lbl_sum_subtotal_val.setText(format_currency(subtotal_val))
-        self.lbl_sum_discount_val.setText(format_currency(disc_val))
+        if disc_type == "PERCENTAGE" and disc_val > Decimal("0"):
+            self.lbl_sum_discount_val.setText(f"{disc_val:g}%")
+        else:
+            self.lbl_sum_discount_val.setText(format_currency(disc_val))
         self.lbl_sum_tax_val.setText(format_currency(tax_total))
         self.lbl_sum_total_val.setText(format_currency(sale.total_amount))
 
-        tendered_val = getattr(sale, "tendered", None)
-        change_val = getattr(sale, "change", None)
+        tendered_val = None
+        change_val = None
+        payments = getattr(sale, "payments", None) or []
+        if payments:
+            total_tendered = sum(
+                (Decimal(str(p.tendered_amount if p.tendered_amount is not None else p.amount)) for p in payments),
+                Decimal("0.00"),
+            )
+            tendered_val = total_tendered
+            change_val = max(Decimal("0.00"), total_tendered - Decimal(str(sale.total_amount or 0)))
         if tendered_val is not None and change_val is not None:
             self.lbl_sum_tendered_val.setText(f"{_t('sale_history.tendered')}: {format_currency(tendered_val)}")
             self.lbl_sum_change_val.setText(f"{_t('sale_history.change')}: {format_currency(change_val)}")

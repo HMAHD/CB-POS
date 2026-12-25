@@ -59,6 +59,7 @@ from cbpos.ui.dialogs.receipt_options_dialog import ReceiptOptionsDialog
 from cbpos.ui.dialogs.set_item_price_dialog import SetItemPriceDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.style_helpers import refresh_style
+from cbpos.ui.utils.table_helpers import batch_table_update
 from cbpos.ui.widgets.action_panel import ActionPanel
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
 from cbpos.ui.widgets.order_bar import OrderBar
@@ -82,6 +83,7 @@ class _ActiveSaleCheckout:
     loyalty_points_redeemed: int = 0
     tax_invoice_details: dict[str, Any] | None = None
     proforma_id: int | None = None
+    credit_limit_override_by: int | None = None
     dialog_ref: Any = None
     remaining_attempts: int = 1
     completed: bool = False
@@ -226,6 +228,7 @@ class SalesView(QWidget):
             loyalty_points_redeemed=ctx.loyalty_points_redeemed,
             tax_invoice_details=ctx.tax_invoice_details,
             proforma_id=ctx.proforma_id,
+            credit_limit_override_by=ctx.credit_limit_override_by,
         )
         worker.finished_result.connect(self._on_sale_checkout_finished)
         start_background_job(worker)
@@ -255,6 +258,15 @@ class SalesView(QWidget):
                 if self._handle_expired_batch_override(err, dialog_parent):
                     self._start_sale_checkout_attempt(ctx)
                     return
+            self._finish_checkout_failure(ctx)
+            return
+
+        if outcome == "credit_limit_exceeded":
+            err = getattr(result, "error", None)
+            if err is not None and self._handle_credit_limit_override(err, dialog_parent):
+                ctx.remaining_attempts = max(ctx.remaining_attempts, 1)
+                self._start_sale_checkout_attempt(ctx)
+                return
             self._finish_checkout_failure(ctx)
             return
 
@@ -504,10 +516,10 @@ class SalesView(QWidget):
         self.cart_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)  # Disc - fixed
         self.cart_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)  # Total - fixed
 
-        # Set fixed widths for numeric columns (better alignment)
+        # Set fixed widths for numeric columns (better alignment & SI/TA header fit)
         self.cart_table.setColumnWidth(1, 140)  # Price
-        self.cart_table.setColumnWidth(2, 65)  # Qty
-        self.cart_table.setColumnWidth(3, 65)  # Disc
+        self.cart_table.setColumnWidth(2, 80)  # Qty
+        self.cart_table.setColumnWidth(3, 95)  # Disc
         self.cart_table.setColumnWidth(4, 120)  # Total
 
         # Guard against columns truncating below readability on small/high-DPI
@@ -835,6 +847,19 @@ class SalesView(QWidget):
         self.shortcut_undo = QShortcut(QKeySequence("Ctrl+Z"), self)
         self.shortcut_undo.activated.connect(self._undo_remove)
 
+        # Keyboard-first line actions (#1100 P2 #21)
+        self.shortcut_ctrl_l = QShortcut(QKeySequence("Ctrl+L"), self)
+        self.shortcut_ctrl_l.activated.connect(self.apply_line_discount)
+
+        self.shortcut_ctrl_p = QShortcut(QKeySequence("Ctrl+P"), self)
+        self.shortcut_ctrl_p.activated.connect(self.change_line_price)
+
+        self.shortcut_ctrl_bs = QShortcut(QKeySequence("Ctrl+Backspace"), self)
+        self.shortcut_ctrl_bs.activated.connect(self.remove_line_item)
+
+        self.shortcut_ctrl_n = QShortcut(QKeySequence("Ctrl+N"), self)
+        self.shortcut_ctrl_n.activated.connect(self.add_line_note)
+
     def resizeEvent(self, event):
         """Reposition the side menu, undo toast, and empty-cart hint; compact the total font on short windows."""
         super().resizeEvent(event)
@@ -902,16 +927,27 @@ class SalesView(QWidget):
             self.menu_animation.start()
 
     def eventFilter(self, source, event):
-        """Route Delete on empty search to void_bill and close side menu on outside clicks."""
+        """Route Delete/Up/Down on empty search to cart actions and close side menu on outside clicks."""
         if (
             source is getattr(self, "barcode_input", None)
             and event.type() == QEvent.Type.KeyPress
-            and event.key() == Qt.Key.Key_Delete
             and event.modifiers() == Qt.KeyboardModifier.NoModifier
             and not self.barcode_input.text()
         ):
-            self.void_bill()
-            return True
+            completer = self.barcode_input.completer()
+            popup_open = bool(completer and completer.popup() and completer.popup().isVisible())
+            if not popup_open:
+                if event.key() == Qt.Key.Key_Delete:
+                    self.void_bill()
+                    return True
+                if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and self.cart_table.rowCount() > 0:
+                    cur = self.cart_table.currentRow()
+                    if event.key() == Qt.Key.Key_Down:
+                        nxt = 0 if cur < 0 else min(cur + 1, self.cart_table.rowCount() - 1)
+                    else:
+                        nxt = self.cart_table.rowCount() - 1 if cur < 0 else max(cur - 1, 0)
+                    self.cart_table.selectRow(nxt)
+                    return True
         if event.type() == event.Type.MouseButtonPress and self.side_menu.isVisible():
             # Check if click is outside menu
             if not self.side_menu.geometry().contains(event.pos()) and source is not self.menu_button:
@@ -920,11 +956,16 @@ class SalesView(QWidget):
         return super().eventFilter(source, event)
 
     def showEvent(self, event):
-        """Close a left-open side menu and refresh order tabs when returning to this view."""
+        """Close a left-open side menu, sync settings-driven display, and refresh order tabs."""
         super().showEvent(event)
         if self.side_menu.isVisible():
             self.side_menu.setVisible(False)
             self.side_menu.clear_active()
+        configured_mode = ConfigService.get("default_search_mode")
+        if configured_mode:
+            self.current_search_mode = configured_mode
+        if hasattr(self, "cart_table"):
+            self.update_cart_display()
         self._focus_search()
         self.order_bar.refresh_tabs()
 
@@ -962,10 +1003,29 @@ class SalesView(QWidget):
         self.process_barcode()
 
     def process_barcode(self):
-        """Process product search using current search mode (Phase 6)."""
-        query = self.barcode_input.text().strip()
-        if not query:
+        """Process product search using current search mode (supports qty*barcode & D61 instant scan)."""
+        completer = self.barcode_input.completer()
+        if completer and completer.popup() and completer.popup().isVisible():
             return
+
+        raw_query = self.barcode_input.text().strip()
+        if not raw_query:
+            return
+
+        import re
+
+        parsed_qty: Decimal | None = None
+        query = raw_query
+        m_qty = re.match(r"^(\d+(?:\.\d{1,3})?)\*(.+)$", raw_query)
+        if m_qty:
+            try:
+                candidate_qty = Decimal(m_qty.group(1))
+                candidate_code = m_qty.group(2).strip()
+                if candidate_qty > Decimal("0") and candidate_code:
+                    parsed_qty = candidate_qty
+                    query = candidate_code
+            except Exception:
+                pass
 
         # 1. Check for Loyalty Card. loyalty_card_code is free text (set in
         # CustomerEditor, no fixed prefix/length -- #488), so match it
@@ -993,10 +1053,21 @@ class SalesView(QWidget):
                 products = exact
 
         if len(products) == 1:
+            prod = products[0]
             SoundService.play("scan_success")
-            dialog = QuantityDialog(products[0], self)
-            if dialog.exec() and self._confirm_age_restriction(products[0]):
-                self._add_product_to_cart_with_serials(products[0], dialog.get_quantity())
+            instant_on = bool(ConfigService.get("instant_barcode_scan"))
+            is_exact_barcode = getattr(prod, "barcode", None) == query
+            is_weighted = bool(getattr(prod, "is_weighted", False))
+            if parsed_qty is not None:
+                if self._confirm_age_restriction(prod):
+                    self._add_product_to_cart_with_serials(prod, parsed_qty)
+            elif instant_on and is_exact_barcode and not is_weighted:
+                if self._confirm_age_restriction(prod):
+                    self._add_product_to_cart_with_serials(prod, Decimal("1"))
+            else:
+                dialog = QuantityDialog(prod, self)
+                if dialog.exec() and self._confirm_age_restriction(prod):
+                    self._add_product_to_cart_with_serials(prod, dialog.get_quantity())
             self.barcode_input.clear()
             self._focus_search()
         elif len(products) > 1:
@@ -1012,6 +1083,7 @@ class SalesView(QWidget):
         else:
             SoundService.play("scan_error")
             QMessageBox.warning(self, _t("sales.not_found_title"), _t("sales.not_found_message"))
+            self.barcode_input.selectAll()
             self._focus_search()
 
     def _add_scale_item(self, code: str) -> bool:
@@ -1054,109 +1126,106 @@ class SalesView(QWidget):
         text_color = QColor(tokens["TEXT"])
         text_brush = QBrush(text_color)
 
-        self.cart_table.setRowCount(0)
         has_items = len(self.cart_service.items) > 0
         self.empty_cart_label.setVisible(not has_items)
         if not has_items:
             self._position_empty_cart_label()
-        for row, item in enumerate(self.cart_service.items):
-            self.cart_table.insertRow(row)
-            self.cart_table.setRowHeight(row, CART_TABLE_ROW_HEIGHT)
+        with batch_table_update(self.cart_table):
+            self.cart_table.setRowCount(0)
+            for row, item in enumerate(self.cart_service.items):
+                self.cart_table.insertRow(row)
+                self.cart_table.setRowHeight(row, CART_TABLE_ROW_HEIGHT)
 
-            # Product Name (with note and plan indicators)
-            is_plan = getattr(item["product"], "is_warranty_plan", False) is True
-            name = item["product"].name_en
-            if is_plan:
-                name = f"  \u21b3 {name}"
-            if item.get("note"):
-                name = f"\U0001f4dd {name}"
-            name_item = QTableWidgetItem(name)
-            tooltip = item["product"].name_en
-            if is_plan and item.get("covered_line_id"):
-                cov = next(
-                    (it for it in self.cart_service.items if it.get("line_id") == item.get("covered_line_id")), None
-                )
-                if cov:
-                    tooltip = (
-                        f"{item['product'].name_en} ({_t('cart.covers', default='Covers')}: {cov['product'].name_en})"
+                # Product Name (trilingual display name with note and plan indicators)
+                is_plan = getattr(item["product"], "is_warranty_plan", False) is True
+                display_name = ProductService.display_name(item["product"])
+                name = display_name
+                if is_plan:
+                    name = f"  \u21b3 {name}"
+                if item.get("note"):
+                    name = f"\U0001f4dd {name}"
+                name_item = QTableWidgetItem(name)
+                tooltip = display_name
+                if is_plan and item.get("covered_line_id"):
+                    cov = next(
+                        (it for it in self.cart_service.items if it.get("line_id") == item.get("covered_line_id")), None
                     )
-            name_item.setToolTip(tooltip)
-            name_item.setForeground(text_brush)
+                    if cov:
+                        tooltip = f"{display_name} ({_t('cart.covers', default='Covers')}: {ProductService.display_name(cov['product'])})"
+                name_item.setToolTip(tooltip)
+                name_item.setForeground(text_brush)
 
-            # Whole-row highlight if discounted (theme-aware) -- computed
-            # once so every cell on the line gets it, not just the name
-            # cell. A single tinted cell in an otherwise plain row read as
-            # half-finished rather than "this whole line is discounted" (#265).
-            is_discounted = item.get("discount_type") != "NONE" or item.get("is_manual_price")
-            row_bg_brush = None
-            if is_discounted:
-                bg_color = QColor(0, 50, 0) if is_dark else QColor(220, 255, 220)
-                row_bg_brush = QBrush(bg_color)
-                name_item.setBackground(row_bg_brush)
+                # Whole-row highlight if discounted (theme-aware) -- computed
+                # once so every cell on the line gets it, not just the name
+                # cell. A single tinted cell in an otherwise plain row read as
+                # half-finished rather than "this whole line is discounted" (#265).
+                is_discounted = item.get("discount_type") != "NONE" or item.get("is_manual_price")
+                row_bg_brush = None
+                if is_discounted:
+                    bg_color = QColor(0, 50, 0) if is_dark else QColor(220, 255, 220)
+                    row_bg_brush = QBrush(bg_color)
+                    name_item.setBackground(row_bg_brush)
 
-            # Price Display (Strikethrough if discounted/overridden)
-            if item.get("original_price") and item["unit_price"] < item["original_price"]:
-                lbl_price = QLabel()
-                lbl_price.setText(
-                    "<s>{}</s> <b>{}</b>".format(
-                        format_currency(item["original_price"]), format_currency(item["unit_price"])
+                # Price Display (Strikethrough if discounted/overridden)
+                if item.get("original_price") and item["unit_price"] < item["original_price"]:
+                    lbl_price = QLabel()
+                    lbl_price.setText(
+                        "<s>{}</s> <b>{}</b>".format(
+                            format_currency(item["original_price"]), format_currency(item["unit_price"])
+                        )
                     )
-                )
-                lbl_price.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                lbl_price.setProperty("class", "StrikethroughPrice")
+                    lbl_price.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    lbl_price.setProperty("class", "StrikethroughPrice")
+                    if row_bg_brush is not None:
+                        lbl_price.setProperty("discounted", "true")
+                    self.cart_table.setCellWidget(row, 1, lbl_price)
+                else:
+                    price_item = QTableWidgetItem(format_currency(item["unit_price"]))
+                    price_item.setForeground(text_brush)
+                    price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    if row_bg_brush is not None:
+                        price_item.setBackground(row_bg_brush)
+                    self.cart_table.setItem(row, 1, price_item)
+
+                self.cart_table.setItem(row, 0, name_item)
+
+                # Qty column — format to product unit precision (#224)
+                product = item["product"]
+                if product.unit is not None:
+                    dp = product.unit.decimal_places
+                    qty_str = f"{item['qty']:.{dp}f}"
+                else:
+                    qty_str = f"{item['qty']:.3f}".rstrip("0").rstrip(".") or "0"
+                qty_item = QTableWidgetItem(qty_str)
+                qty_item.setForeground(text_brush)
+                qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if row_bg_brush is not None:
-                    lbl_price.setProperty("discounted", "true")
-                self.cart_table.setCellWidget(row, 1, lbl_price)
-            else:
-                price_item = QTableWidgetItem(format_currency(item["unit_price"]))
-                price_item.setForeground(text_brush)
-                price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    qty_item.setBackground(row_bg_brush)
+                self.cart_table.setItem(row, 2, qty_item)
+
+                # Disc column
+                disc_val = item.get("discount_value", Decimal("0.00"))
+                disc_type = item.get("discount_type", "NONE")
+                if disc_val <= 0:
+                    disc_text = "-"
+                elif disc_type == "FIXED":
+                    disc_text = format_currency(disc_val)
+                else:
+                    disc_text = f"{disc_val}%"
+                disc_item = QTableWidgetItem(disc_text)
+                disc_item.setForeground(text_brush)
+                disc_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if row_bg_brush is not None:
-                    price_item.setBackground(row_bg_brush)
-                self.cart_table.setItem(row, 1, price_item)
+                    disc_item.setBackground(row_bg_brush)
+                self.cart_table.setItem(row, 3, disc_item)
 
-            self.cart_table.setItem(row, 0, name_item)
-
-            # Qty column — the raw Decimal always carries 3 decimal places
-            # (e.g. "1.000"), which reads as a bug for whole-unit items like
-            # bottled water. Format to the product's unit precision instead,
-            # falling back to stripping trailing zeros if no unit is set (#224).
-            product = item["product"]
-            if product.unit is not None:
-                dp = product.unit.decimal_places
-                qty_str = f"{item['qty']:.{dp}f}"
-            else:
-                qty_str = f"{item['qty']:.3f}".rstrip("0").rstrip(".") or "0"
-            qty_item = QTableWidgetItem(qty_str)
-            qty_item.setForeground(text_brush)
-            qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            if row_bg_brush is not None:
-                qty_item.setBackground(row_bg_brush)
-            self.cart_table.setItem(row, 2, qty_item)
-
-            # Disc column
-            disc_val = item.get("discount_value", Decimal("0.00"))
-            disc_type = item.get("discount_type", "NONE")
-            if disc_val <= 0:
-                disc_text = "-"
-            elif disc_type == "FIXED":
-                disc_text = format_currency(disc_val)
-            else:
-                disc_text = f"{disc_val}%"
-            disc_item = QTableWidgetItem(disc_text)
-            disc_item.setForeground(text_brush)
-            disc_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            if row_bg_brush is not None:
-                disc_item.setBackground(row_bg_brush)
-            self.cart_table.setItem(row, 3, disc_item)
-
-            # Total column
-            total_item = QTableWidgetItem(format_currency(item["total"]))
-            total_item.setForeground(text_brush)
-            total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            if row_bg_brush is not None:
-                total_item.setBackground(row_bg_brush)
-            self.cart_table.setItem(row, 4, total_item)
+                # Total column
+                total_item = QTableWidgetItem(format_currency(item["total"]))
+                total_item.setForeground(text_brush)
+                total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if row_bg_brush is not None:
+                    total_item.setBackground(row_bg_brush)
+                self.cart_table.setItem(row, 4, total_item)
 
         totals = self.cart_service.get_totals()
         final_total = totals.get("final_total", 0)
@@ -1172,6 +1241,8 @@ class SalesView(QWidget):
         tax_total = totals.get("tax", 0)
         exempt_amount = totals.get("exempt_amount", Decimal("0.00"))
         vat_active = TaxService.is_vat_active()
+        sscl_active = TaxService.is_sscl_active()
+        tax_active = vat_active or sscl_active
 
         self.total_label.setText(format_currency(final_total))
         self.lbl_subtotal.setText(_t("cart.subtotal", amount=format_currency(subtotal)))
@@ -1182,8 +1253,8 @@ class SalesView(QWidget):
             self.lbl_discount.setVisible(False)
             self.lbl_discount.setText("")
 
-        # Hide tax labels entirely when VAT is off
-        if not vat_active:
+        # Hide tax labels only when both VAT and SSCL are off (#1100 P1 #18a)
+        if not tax_active:
             self.lbl_tax.setVisible(False)
             self.lbl_exempt.setVisible(False)
         else:
@@ -1227,10 +1298,15 @@ class SalesView(QWidget):
                     cell.setBackground(highlight_brush)
 
             def _clear_highlight() -> None:
+                restore_brush = QBrush()
+                if 0 <= last_row < len(self.cart_service.items):
+                    it = self.cart_service.items[last_row]
+                    if it.get("discount_type") != "NONE" or it.get("is_manual_price"):
+                        restore_brush = QBrush(QColor(0, 50, 0) if is_dark else QColor(220, 255, 220))
                 for col in range(self.cart_table.columnCount()):
                     cell = self.cart_table.item(last_row, col)
                     if cell:
-                        cell.setBackground(QBrush())
+                        cell.setBackground(restore_brush)
 
             self._highlight_timer.stop()
             try:
@@ -1439,8 +1515,31 @@ class SalesView(QWidget):
         # without this, selecting a customer here never actually applied
         # their pricing to items added afterward.
         self.cart_service.set_customer(customer)
-        if hasattr(self, "cart_service") and self.cart_service.items:
+        if hasattr(self, "cart_table") and self.cart_service.items:
+            self.update_cart_display()
             self._schedule_autosave()
+
+    def _view_customer_details(self) -> None:
+        """Display read-only details for the currently selected customer (#1100 P2 #23.1)."""
+        if not self.customer:
+            return
+        QMessageBox.information(
+            self,
+            _t("customer_menu.details_title"),
+            _t(
+                "customer_menu.details_body",
+                name=self.customer.name or "-",
+                phone=self.customer.phone or "-",
+                email=getattr(self.customer, "email", None) or "-",
+                credit_limit=format_currency(
+                    getattr(self.customer, "credit_limit", Decimal("0.00")) or Decimal("0.00")
+                ),
+                current_debt=format_currency(
+                    getattr(self.customer, "current_debt", Decimal("0.00")) or Decimal("0.00")
+                ),
+                loyalty_points=getattr(self.customer, "loyalty_points", 0) or 0,
+            ),
+        )
 
     def show_customer_menu(self, pos):
         """Show the customer button's context menu (quick add, view details, clear)."""
@@ -1456,6 +1555,7 @@ class SalesView(QWidget):
                     label=_t("customer_menu.view_details"),
                     icon=Icons.CUSTOMER,
                     visible=has_customer,
+                    callback=self._view_customer_details,
                 ),
                 MenuAction(
                     label=_t("customer_menu.clear_customer"),
@@ -1481,7 +1581,8 @@ class SalesView(QWidget):
         self.customer = None
         self.action_panel.clear_customer_info()
         self.cart_service.set_customer(None)
-        if hasattr(self, "cart_service") and self.cart_service.items:
+        if hasattr(self, "cart_table") and self.cart_service.items:
+            self.update_cart_display()
             self._schedule_autosave()
         self._focus_search()
 
@@ -1490,7 +1591,7 @@ class SalesView(QWidget):
         if self._processing or self._active_checkout is not None:
             return
         totals = self.cart_service.get_totals()
-        if totals["subtotal"] <= 0:
+        if not self.cart_service.items:
             SoundService.play("scan_error")
             self._flash_pay_button_error()
             self._focus_search()
@@ -1519,10 +1620,8 @@ class SalesView(QWidget):
 
             payments, dialog_customer_id = dialog_ref.payment_data
             customer_id = dialog_customer_id or (self.customer.id if self.customer else None)
-            if dialog_customer_id and (not self.customer or self.customer.id != dialog_customer_id):
-                chosen_customer = self.customer_service.get_customer_by_id(dialog_customer_id)
-                if chosen_customer:
-                    self.set_customer(chosen_customer)
+            # Do NOT call self.set_customer() after PaymentDialog collected tenders (#1100 P0 #1):
+            # doing so would trigger _recalculate_all_prices() and desync paid amounts.
 
             redeemed_raw = getattr(dialog_ref, "loyalty_points_redeemed", 0)
             redeemed_points = (
@@ -1564,10 +1663,10 @@ class SalesView(QWidget):
             _on_payment_finish(dialog)
         self._focus_search()
 
-    def hold_bill(self):
+    def hold_bill(self) -> bool:
         """Suspend the current cart as a held bill and clear the view for a new one (F6)."""
         if not self.cart_service.items:
-            return
+            return True
 
         term_id = self._get_terminal_id()
         held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(self.cart_service, term_id)
@@ -1577,15 +1676,20 @@ class SalesView(QWidget):
                 self._autosave_retry_timer.stop()
             self._pending_autosave = False
             self._had_items = False
+            self._pending_proforma_id = None
+            self._clear_undo()
             self.cart_service.clear()
             self.clear_customer()
             self.update_cart_display()
             self.order_bar.refresh_tabs()
             QMessageBox.information(self, _t("orders.held_title"), _t("orders.held_message", id=held_id))
+            self._focus_search()
+            return True
         else:
             self._schedule_autosave()
             QMessageBox.critical(self, _t("common.error"), _t("orders.held_error"))
-        self._focus_search()
+            self._focus_search()
+            return False
 
     def end_session(self, reason: str = "LOGOUT") -> int | bool | None:
         """End the current session, auto-holding any open cart before clearing."""
@@ -1668,6 +1772,8 @@ class SalesView(QWidget):
 
         result = SuspendedTransactionService.recall_bill(suspended.id, self.cart_service)
         if result:
+            self._pending_proforma_id = None
+            self._clear_undo()
             # recall_bill() already restored (or cleared) the customer on
             # cart_service itself -- sync this view's own display state
             # (the action panel, self.customer) to match.
@@ -1721,11 +1827,14 @@ class SalesView(QWidget):
         if reply == QMessageBox.StandardButton.Yes:
             self._autosave_timer.stop()
             from cbpos.core.services.cart_autosave_service import CartAutosaveService
+            from cbpos.ui.workers import CartAutosaveDeleteWorker, start_background_job
 
             self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
-            CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+            start_background_job(CartAutosaveDeleteWorker(self._get_terminal_id()))
 
             item_count = len(self.cart_service.items)
+            self._pending_proforma_id = None
+            self._clear_undo()
             self.cart_service.clear()
             self.clear_customer()
             self.update_cart_display()
@@ -1940,17 +2049,40 @@ class SalesView(QWidget):
                         self._focus_search()
                         return
 
-                # If increasing quantity on serial-tracked item, prompt for additional units
+                # Validate explicit batch qty_on_hand before updating cart (#1100 P1 #15)
+                if item.get("batch_id") is not None and not ConfigService.get("allow_negative_stock"):
+                    from cbpos.core.database import Database
+                    from cbpos.core.models import ProductBatch
+
+                    with Database().get_session() as s:
+                        b_obj = s.get(ProductBatch, item["batch_id"])
+                        if b_obj is not None and b_obj.qty_on_hand < new_qty:
+                            QMessageBox.warning(
+                                self,
+                                _t("sales.validation_error"),
+                                f"Insufficient batch stock. Available: {b_obj.qty_on_hand}, Required: {new_qty}",
+                            )
+                            self._focus_search()
+                            return
+
+                # If increasing quantity on serial-tracked item, capture additional units without mutating first
+                added_serials: list[str | None] | None = None
                 if new_qty > current_qty and s_mode in ("OPTIONAL", "REQUIRED"):
                     added_count = int(new_qty - current_qty)
                     added_serials = self._prompt_serial_capture(prod, added_count)
                     if added_serials is None:
                         self._focus_search()
                         return
-                    cur_serials = list(item.get("serials", []))
-                    item["serials"] = cur_serials + added_serials
 
-                notice = self.cart_service.update_quantity(row, new_qty)
+                cur_serials = list(item.get("serials", []))
+                try:
+                    notice = self.cart_service.update_quantity(row, new_qty)
+                except ValueError as e:
+                    QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
+                    self._focus_search()
+                    return
+                if added_serials is not None:
+                    item["serials"] = cur_serials + added_serials
                 self.update_cart_display()
                 if notice:
                     self._show_status_message(notice)
@@ -1973,9 +2105,9 @@ class SalesView(QWidget):
         self._focus_search()
 
     def apply_line_discount(self):
-        """Apply discount to selected cart line."""
+        """Apply discount to selected cart line (over-cap requires explicit ManagerOverrideDialog)."""
         row = self.cart_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.cart_service.items):
             return
 
         from cbpos.core.constants.permissions import Permissions
@@ -1985,18 +2117,50 @@ class SalesView(QWidget):
         if not authorized_user:
             return
 
-        line_total = self.cart_service.items[row]["total"] if row < len(self.cart_service.items) else Decimal("0.00")
-        dialog = DiscountDialog(self, original_amount=line_total)
+        item = self.cart_service.items[row]
+        gross_line = item["subtotal"]
+        max_pct = Decimal(str(ConfigService.get("max_discount_percent") or 0))
+        dialog = DiscountDialog(self, original_amount=gross_line)
         if dialog.exec():
             disc_type, disc_value = dialog.get_data()
-            try:
-                self.cart_service.apply_line_discount(row, disc_type, disc_value, user=authorized_user)
-            except ValueError:
-                QMessageBox.warning(
-                    self,
-                    _t("cart.discount_limit_title"),
-                    _t("cart.discount_limit_message", value=str(disc_value)),
+            is_over_cap = False
+            if max_pct > Decimal("0"):
+                if disc_type == "PERCENTAGE" and disc_value > max_pct:
+                    is_over_cap = True
+                elif disc_type == "FIXED" and gross_line > Decimal("0"):
+                    if (disc_value / gross_line) * Decimal("100") > max_pct:
+                        is_over_cap = True
+
+            override_approved = False
+            if is_over_cap:
+                from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+                override_dlg = ManagerOverrideDialog(
+                    Permissions.SALES_CHANGE_PRICE,
+                    parent=self,
+                    warning_message=_t("manager_override.discount_cap_warning", cap=str(max_pct)),
                 )
+                if not (override_dlg.exec() and override_dlg.authorized_user):
+                    self._focus_search()
+                    return
+                authorized_user = override_dlg.authorized_user
+                override_approved = True
+
+            try:
+                self.cart_service.apply_line_discount(
+                    row,
+                    disc_type,
+                    disc_value,
+                    user=authorized_user,
+                    override_approved=override_approved,
+                )
+            except ValueError:
+                msg = (
+                    _t("cart.discount_limit_fixed_message", amount=format_currency(disc_value), cap=str(max_pct))
+                    if disc_type == "FIXED"
+                    else _t("cart.discount_limit_message", value=str(disc_value))
+                )
+                QMessageBox.warning(self, _t("cart.discount_limit_title"), msg)
                 self._focus_search()
                 return
             self.update_cart_display()
@@ -2047,21 +2211,21 @@ class SalesView(QWidget):
                         is_over_cap = True
 
             if is_over_cap:
-                override_user = check_permission_with_override(Permissions.SALES_DISCOUNT, self)
-                if not override_user:
+                from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+                override_dlg = ManagerOverrideDialog(
+                    Permissions.SALES_CHANGE_PRICE,
+                    parent=self,
+                    warning_message=_t("manager_override.discount_cap_warning", cap=str(max_pct)),
+                )
+                if not (override_dlg.exec() and override_dlg.authorized_user):
                     self._focus_search()
                     return
-                authorized_user = override_user
-
-            if is_over_cap:
-                self.cart_service.restore_cart_discount(disc_type, disc_val)
-                from cbpos.core.services.logging_service import LoggingService
-
-                LoggingService.log_action(
-                    user_id=authorized_user.id,
-                    action="BILL_DISCOUNT",
-                    event_type="TRANSACTION",
-                    details=f"Applied bill discount {disc_type} {disc_val} (override)",
+                self.cart_service.apply_cart_discount(
+                    disc_type,
+                    disc_val,
+                    user=override_dlg.authorized_user,
+                    override_approved=True,
                 )
             else:
                 self.cart_service.apply_cart_discount(disc_type, disc_val, user=authorized_user)
@@ -2092,7 +2256,7 @@ class SalesView(QWidget):
             return
 
         current_price = item["unit_price"]
-        dialog = SetItemPriceDialog(item["product"].name_en, current_price, parent=self)
+        dialog = SetItemPriceDialog(ProductService.display_name(item["product"]), current_price, parent=self)
         if dialog.exec():
             new_price = dialog.get_price()
             self.cart_service.override_price(row, new_price, authorized_user)
@@ -2100,29 +2264,43 @@ class SalesView(QWidget):
         self._focus_search()
 
     def remove_line_item(self):
-        """Remove selected item from cart with undo support."""
+        """Remove selected item (and any linked plans) from cart with AuditLog and cancellable undo."""
         row = self.cart_table.currentRow()
-        if row >= 0:
+        if 0 <= row < len(self.cart_service.items):
             from cbpos.core.constants.permissions import Permissions
             from cbpos.core.utils.permission_helper import check_permission_with_override
 
-            if not check_permission_with_override(Permissions.SALES_VOID, self):
+            authorized_user = check_permission_with_override(Permissions.SALES_VOID, self)
+            if not authorized_user:
                 return
 
-            removed_item = self.cart_service.items[row].copy()
-            del self.cart_service.items[row]
+            removed_items = self.cart_service.remove_item(row)
+            if not removed_items:
+                return
+            primary_item = removed_items[0]
             self.update_cart_display()
 
-            self._undo_data = {"item": removed_item, "index": row}
+            LoggingService.log_action(
+                user_id=authorized_user.id,
+                action="REMOVE_CART_ITEM",
+                event_type="TRANSACTION",
+                details=f"Removed '{primary_item['product'].name_en}' (qty {primary_item['qty']}) and {len(removed_items) - 1} linked plan(s)",
+            )
 
-            product_name = removed_item["product"].name_en
+            self._undo_data = {"items": [it.copy() for it in removed_items], "index": row}
+
+            product_name = ProductService.display_name(primary_item["product"])
             self.undo_toast.setText(_t("cart.removed_undo", product=product_name))
             self.undo_toast.adjustSize()
             self._position_undo_toast()
             self.undo_toast.setVisible(True)
             self.undo_toast.raise_()
 
-            QTimer.singleShot(4000, self._clear_undo)
+            if not hasattr(self, "_undo_timer"):
+                self._undo_timer = QTimer(self)
+                self._undo_timer.setSingleShot(True)
+                self._undo_timer.timeout.connect(self._clear_undo)
+            self._undo_timer.start(4000)
 
     def _position_empty_cart_label(self) -> None:
         """Center the empty-cart hint over the table's row area (its viewport)."""
@@ -2140,23 +2318,27 @@ class SalesView(QWidget):
 
     def _clear_undo(self) -> None:
         """Clear undo state and hide toast."""
+        if hasattr(self, "_undo_timer") and self._undo_timer.isActive():
+            self._undo_timer.stop()
         self._undo_data = None
         self.undo_toast.setVisible(False)
 
     def _undo_remove(self) -> None:
-        """Re-insert the last removed cart item at its original position."""
+        """Re-insert the last removed cart item(s) at their original position."""
         if self._undo_data is None:
             return
 
-        item = self._undo_data["item"]
-        index = self._undo_data["index"]
+        if "items" in self._undo_data:
+            removed_items = self._undo_data["items"]
+        else:
+            removed_items = [self._undo_data["item"]]
+        index = min(self._undo_data["index"], len(self.cart_service.items))
 
-        index = min(index, len(self.cart_service.items))
-        self.cart_service.items.insert(index, item)
+        for offset, item in enumerate(removed_items):
+            self.cart_service.items.insert(index + offset, item)
         self.update_cart_display()
 
-        self._undo_data = None
-        self.undo_toast.setVisible(False)
+        self._clear_undo()
 
     def open_advanced_search(self):
         """Open advanced search dialog (F3)."""
@@ -2179,7 +2361,7 @@ class SalesView(QWidget):
         reply = QMessageBox.question(
             self,
             _t("sales.age_restriction_title"),
-            _t("sales.age_restriction_confirm", product=product.name_en),
+            _t("sales.age_restriction_confirm", product=ProductService.display_name(product)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         return reply == QMessageBox.StandardButton.Yes
@@ -2314,15 +2496,19 @@ class SalesView(QWidget):
             elif len(active_mrps) == 1:
                 chosen_batch_mrp = active_mrps[0]
 
-        self.cart_service.add_item(
-            product,
-            qty=qty,
-            serials=serials,
-            covered_line_id=covered_line_id,
-            batch_id=chosen_batch_id,
-            batch_mrp=chosen_batch_mrp,
-            allow_expired=allow_expired,
-        )
+        try:
+            self.cart_service.add_item(
+                product,
+                qty=qty,
+                serials=serials,
+                covered_line_id=covered_line_id,
+                batch_id=chosen_batch_id,
+                batch_mrp=chosen_batch_mrp,
+                allow_expired=allow_expired,
+            )
+        except ValueError as e:
+            QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
+            return False
         self.update_cart_display()
         return True
 
@@ -2394,6 +2580,8 @@ class SalesView(QWidget):
             else:
                 self.clear_customer()
 
+            self._pending_proforma_id = None
+            self._clear_undo()
             self.order_bar.set_active_bill(suspended_id)
             self.update_cart_display()
             self.order_bar.refresh_tabs()
@@ -2406,6 +2594,8 @@ class SalesView(QWidget):
                     bullet_lines,
                 )
         else:
+            self.clear_customer()
+            self.update_cart_display()
             QMessageBox.warning(self, _t("common.error"), _t("orders.recall_taken_error"))
             self.order_bar.refresh_tabs()
         self._focus_search()
@@ -2414,20 +2604,25 @@ class SalesView(QWidget):
         """
         Start a new order.
         1. Hold current order (if has items).
-        2. Clear cart.
+        2. Clear cart, customer, pending proforma and undo state.
         """
         if self.cart_service.items:
             if SuspendedTransactionService.hold_bill_and_consume_autosave(
                 self.cart_service, self._get_terminal_id(), note="Auto-Switch"
             ):
+                self._pending_proforma_id = None
+                self._clear_undo()
                 self.cart_service.clear()
+                self.clear_customer()
                 self.update_cart_display()
                 self.order_bar.set_active_bill(None)
                 self.order_bar.refresh_tabs()
             else:
                 QMessageBox.critical(self, _t("common.error"), _t("orders.held_error"))
         else:
-            # Already empty, just refresh tabs to be sure
+            self._pending_proforma_id = None
+            self._clear_undo()
+            self.clear_customer()
             self.order_bar.set_active_bill(None)
             self.order_bar.refresh_tabs()
         self._focus_search()
@@ -2583,8 +2778,14 @@ class SalesView(QWidget):
         self._autosave_timer.stop()
         from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
+        # Autosave row is tombstoned atomically in _execute_sale; also queue async cleanup
+        # so callers that bypass _execute_sale never leave a stale draft row behind.
+        from cbpos.ui.workers import CartAutosaveDeleteWorker, start_background_job
+
         self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
-        CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+        start_background_job(CartAutosaveDeleteWorker(self._get_terminal_id()))
+        self._pending_proforma_id = None
+        self._clear_undo()
 
         SoundService.play("payment_complete")
         self.cart_service.clear()
@@ -2666,6 +2867,30 @@ class SalesView(QWidget):
         QMessageBox.warning(dialog_parent, _t("common.error"), str(err))
         return False
 
+    def _handle_credit_limit_override(self, err: Any, dialog_parent: QWidget) -> bool:
+        """Prompt manager PIN override when a credit sale exceeds credit_limit (D62)."""
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.ui.dialogs.manager_override_dialog import ManagerOverrideDialog
+
+        warning = _t(
+            "manager_override.credit_limit_warning",
+            customer=getattr(err, "customer_name", ""),
+            current=format_currency(getattr(err, "current_debt", Decimal("0.00"))),
+            charge=format_currency(getattr(err, "credit_total", Decimal("0.00"))),
+            limit=format_currency(getattr(err, "credit_limit", Decimal("0.00"))),
+            new_balance=format_currency(getattr(err, "new_balance", Decimal("0.00"))),
+        )
+        override_dlg = ManagerOverrideDialog(
+            Permissions.CREDIT_ADJUST_BALANCE,
+            parent=dialog_parent,
+            warning_message=warning,
+        )
+        if override_dlg.exec() and override_dlg.authorized_user:
+            if self._active_checkout is not None:
+                self._active_checkout.credit_limit_override_by = override_dlg.authorized_user.id
+            return True
+        return False
+
     def quick_pay(self) -> None:
         """Quick close with full cash payment, skipping the payment dialog (F12)."""
         if self._processing or self._active_checkout is not None:
@@ -2677,7 +2902,7 @@ class SalesView(QWidget):
             return
 
         totals = self.cart_service.get_totals()
-        if not self.cart_service.items or totals["subtotal"] <= 0:
+        if not self.cart_service.items:
             self._focus_search()
             return
 
@@ -2685,13 +2910,15 @@ class SalesView(QWidget):
             self._focus_search()
             return
 
-        cash_method = PaymentService.get_default_cash_method()
-        if not cash_method:
-            QMessageBox.warning(self, _t("common.warning"), _t("pos.no_cash_method"))
-            self._focus_search()
-            return
-
-        payments = [{"method": cash_method.name, "amount": totals["final_total"]}]
+        if totals["final_total"] <= Decimal("0.00"):
+            payments = []
+        else:
+            cash_method = PaymentService.get_default_cash_method()
+            if not cash_method:
+                QMessageBox.warning(self, _t("common.warning"), _t("pos.no_cash_method"))
+                self._focus_search()
+                return
+            payments = [{"method": cash_method.name, "amount": totals["final_total"]}]
         customer_id = self.customer.id if self.customer else None
 
         # Flush pending autosave before quick pay sale (Defect 4)

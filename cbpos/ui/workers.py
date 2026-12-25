@@ -1307,9 +1307,7 @@ class NetworkMigrationWorker(QThread):
 class SaleCheckoutResult:
     """Detached outcome emitted by ``SaleCheckoutWorker`` (#1058)."""
 
-    outcome: (
-        str  # "ok" | "empty" | "expired_batch" | "insufficient_stock" | "value_error" | "operational_error" | "error"
-    )
+    outcome: str  # "ok" | "empty" | "expired_batch" | "credit_limit_exceeded" | "insufficient_stock" | "value_error" | "operational_error" | "error"
     sale: Any = None
     error: BaseException | None = None
     proforma_converted: bool = False
@@ -1329,6 +1327,7 @@ class SaleCheckoutWorker(QThread):
         loyalty_points_redeemed: int = 0,
         tax_invoice_details: dict[str, Any] | None = None,
         proforma_id: int | None = None,
+        credit_limit_override_by: int | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -1339,13 +1338,14 @@ class SaleCheckoutWorker(QThread):
         self.loyalty_points_redeemed = int(loyalty_points_redeemed or 0)
         self.tax_invoice_details = dict(tax_invoice_details) if isinstance(tax_invoice_details, dict) else None
         self.proforma_id = proforma_id
+        self.credit_limit_override_by = credit_limit_override_by
 
     def run(self) -> None:
-        """Execute ``TransactionService.process_sale`` and follow-up DB writes off the UI thread."""
+        """Execute ``TransactionService.process_sale`` atomically off the UI thread."""
         from sqlalchemy.exc import OperationalError
 
         from cbpos.core.services.batch_service import ExpiredBatchError, InsufficientStockError
-        from cbpos.core.services.transaction_service import TransactionService
+        from cbpos.core.services.transaction_service import CreditLimitExceededError, TransactionService
 
         try:
             kwargs: dict[str, Any] = {}
@@ -1353,6 +1353,10 @@ class SaleCheckoutWorker(QThread):
                 kwargs["loyalty_points_redeemed"] = self.loyalty_points_redeemed
             if self.tax_invoice_details is not None:
                 kwargs["tax_invoice_details"] = self.tax_invoice_details
+            if self.proforma_id is not None:
+                kwargs["proforma_id"] = self.proforma_id
+            if self.credit_limit_override_by is not None:
+                kwargs["credit_limit_override_by"] = self.credit_limit_override_by
 
             sale = TransactionService.process_sale(
                 self.cart_snapshot,
@@ -1364,20 +1368,10 @@ class SaleCheckoutWorker(QThread):
                 self.finished_result.emit(SaleCheckoutResult(outcome="empty"))
                 return
 
-            proforma_converted = False
-            if self.proforma_id:
-                from cbpos.core.services.proforma_service import ProformaService
-
-                ProformaService.mark_converted(self.proforma_id, sale.id)
-                proforma_converted = True
-
-            tax_invoice_serial: str | None = None
-            if self.tax_invoice_details:
-                from cbpos.core.services.tax_invoice_service import TaxInvoiceService
-
-                ti = TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id)
-                if ti:
-                    tax_invoice_serial = ti.serial_number
+            # Read metadata populated inside _execute_sale's transaction (#1100 P0 #8)
+            proforma_converted = bool(self.proforma_id and getattr(sale, "_proforma_converted", False) is True)
+            raw_serial = getattr(sale, "_tax_invoice_serial", None) if self.tax_invoice_details else None
+            tax_invoice_serial = raw_serial if isinstance(raw_serial, str) and raw_serial else None
 
             self.finished_result.emit(
                 SaleCheckoutResult(
@@ -1390,6 +1384,9 @@ class SaleCheckoutWorker(QThread):
         except ExpiredBatchError as e:
             logger.warning("Checkout blocked by expired batch: %s", e)
             self.finished_result.emit(SaleCheckoutResult(outcome="expired_batch", error=e))
+        except CreditLimitExceededError as e:
+            logger.warning("Checkout blocked by credit limit: %s", e)
+            self.finished_result.emit(SaleCheckoutResult(outcome="credit_limit_exceeded", error=e))
         except InsufficientStockError as e:
             logger.warning("Checkout blocked by insufficient stock: %s", e)
             self.finished_result.emit(SaleCheckoutResult(outcome="insufficient_stock", error=e))
@@ -2088,6 +2085,215 @@ class AdjustmentProductsLoadWorker(QThread):
 
             logger.exception("AdjustmentProductsLoadWorker failed: %s", e)
             self.finished_result.emit(self.generation, None, translate_error(e))
+
+
+class RefundExecuteWorker(QThread):
+    """Execute ``RefundService.refund`` off the Qt UI thread (#1100 P1 #17)."""
+
+    finished_result = pyqtSignal(bool, object, str, str)  # ok, result, error_kind, error_message
+
+    def __init__(
+        self,
+        sale_id: int,
+        lines: list[Any],
+        reason: str,
+        user_id: int,
+        tender_override: str | None = None,
+        override_reason: str | None = None,
+        override_approver_id: int | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.sale_id = sale_id
+        self.lines = list(lines)
+        self.reason = reason
+        self.user_id = user_id
+        self.tender_override = tender_override
+        self.override_reason = override_reason
+        self.override_approver_id = override_approver_id
+
+    def run(self) -> None:
+        """Execute ``RefundService.refund`` off the UI thread."""
+        from cbpos.core.services.refund_service import RefundService
+
+        try:
+            result = RefundService.refund(
+                sale_id=self.sale_id,
+                lines=self.lines,
+                reason=self.reason,
+                user_id=self.user_id,
+                tender_override=self.tender_override,
+                override_reason=self.override_reason,
+                override_approver_id=self.override_approver_id,
+            )
+            self.finished_result.emit(True, result, "", "")
+        except ValueError as e:
+            self.finished_result.emit(False, None, "value_error", str(e))
+        except Exception as e:
+            logger.exception("RefundExecuteWorker failed: %s", e)
+            self.finished_result.emit(False, None, "error", str(e))
+
+
+class ReceiptPdfSaveWorker(QThread):
+    """Generate a receipt/invoice PDF off the Qt UI thread (#1100 P1 #17)."""
+
+    finished_result = pyqtSignal(bool, str, str)  # ok, filepath, error_message
+
+    def __init__(
+        self,
+        sale: Any,
+        filepath: str,
+        generator: Any = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.sale = sale
+        self.filepath = filepath
+        self.generator = generator
+
+    def run(self) -> None:
+        """Generate the PDF file using the configured generator."""
+        from cbpos.core.services.invoice_service import InvoiceService
+
+        try:
+            gen = self.generator if self.generator is not None else InvoiceService.generate_pdf
+            gen(self.sale, self.filepath)
+            self.finished_result.emit(True, self.filepath, "")
+        except Exception as e:
+            logger.exception("ReceiptPdfSaveWorker failed: %s", e)
+            self.finished_result.emit(False, self.filepath, str(e))
+
+
+class CartAutosaveDeleteWorker(QThread):
+    """Tombstone and delete the terminal's autosave row off the Qt UI thread (#1100 P1 #17)."""
+
+    finished_result = pyqtSignal(bool)
+
+    def __init__(self, terminal_id: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.terminal_id = terminal_id
+
+    def run(self) -> None:
+        """Delete the terminal's autosaved cart row off the UI thread."""
+        from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+        try:
+            CartAutosaveService.invalidate_and_delete(self.terminal_id)
+            self.finished_result.emit(True)
+        except Exception as e:
+            logger.warning("CartAutosaveDeleteWorker failed: %s", e)
+            self.finished_result.emit(False)
+
+
+class OrderBarLoadWorker(QThread):
+    """Load held bills for OrderBar off the Qt UI thread (#1100 P1 #17)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(self, generation: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+
+    def run(self) -> None:
+        """Fetch held bills off the UI thread."""
+        from cbpos.core.services.suspended_transaction_service import SuspendedTransactionService
+
+        try:
+            bills = SuspendedTransactionService.get_held_bills()
+            self.finished_result.emit(self.generation, bills, "")
+        except Exception as e:
+            logger.warning("OrderBarLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, [], str(e))
+
+
+class SaleHistoryLoadWorker(QThread):
+    """Load sales history and refund states off the Qt UI thread (#1100 P1 #17)."""
+
+    finished_result = pyqtSignal(int, object, object, str)  # gen, sales, refund_states, error
+
+    def __init__(
+        self,
+        generation: int,
+        from_date: Any,
+        to_date: Any,
+        search_term: str | None = None,
+        limit: int = 200,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.from_date = from_date
+        self.to_date = to_date
+        self.search_term = search_term
+        self.limit = limit
+
+    def run(self) -> None:
+        """Fetch sales history and derived refund states off the UI thread."""
+        from cbpos.core.services.refund_service import RefundService
+        from cbpos.core.services.sale_query_service import SaleQueryService
+
+        try:
+            sales = SaleQueryService.get_sales_history(
+                from_date=self.from_date,
+                to_date=self.to_date,
+                search_term=self.search_term,
+                limit=self.limit,
+            )
+            states = RefundService.refund_states([s.id for s in sales]) if sales else {}
+            self.finished_result.emit(self.generation, sales, states, "")
+        except Exception as e:
+            logger.exception("SaleHistoryLoadWorker failed: %s", e)
+            self.finished_result.emit(self.generation, [], {}, str(e))
+
+
+class AdvancedSearchWorker(QThread):
+    """Run filtered SQL product search for AdvancedSearchDialog off the Qt UI thread (#1100 P1 #20)."""
+
+    finished_result = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        query: str = "",
+        category_id: int | None = None,
+        supplier_id: int | None = None,
+        min_price: Any = None,
+        max_price: Any = None,
+        limit: int = 100,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.query = query
+        self.category_id = category_id
+        self.supplier_id = supplier_id
+        self.min_price = min_price
+        self.max_price = max_price
+        self.limit = limit
+
+    def run(self) -> None:
+        """Run SQL-filtered product search off the UI thread."""
+        from cbpos.core.services.product_service import ProductService
+
+        try:
+            results = ProductService().search_products_filtered(
+                query=self.query,
+                category_id=self.category_id,
+                supplier_id=self.supplier_id,
+                min_price=self.min_price,
+                max_price=self.max_price,
+                limit=self.limit,
+            )
+            self.finished_result.emit(self.generation, results, "")
+        except Exception as e:
+            logger.exception("AdvancedSearchWorker failed: %s", e)
+            self.finished_result.emit(self.generation, [], str(e))
 
 
 def __getattr__(name: str):

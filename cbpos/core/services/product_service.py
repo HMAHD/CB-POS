@@ -71,25 +71,31 @@ class ProductService:
         if product is None:
             return ""
         if hasattr(product, "get_display_name"):
-            return product.get_display_name(lang)
+            res = product.get_display_name(lang)
+            if isinstance(res, str):
+                return res
+        if lang is None:
+            from cbpos.i18n import get_language
+
+            lang = get_language()
         lang = (lang or "en").lower()
+
+        def _str_attr(obj: Any, attr: str) -> str:
+            val = getattr(obj, attr, None)
+            return val.strip() if isinstance(val, str) else ""
+
         if lang == "si":
-            name = (getattr(product, "name_si", None) or "").strip()
+            name = _str_attr(product, "name_si")
             if name:
                 return name
         elif lang == "ta":
-            name = (getattr(product, "name_ta", None) or "").strip()
+            name = _str_attr(product, "name_ta")
             if name:
                 return name
-        name_en = (getattr(product, "name_en", None) or "").strip()
+        name_en = _str_attr(product, "name_en")
         if name_en:
             return name_en
-        return (
-            (getattr(product, "name_si", None) or "").strip()
-            or (getattr(product, "name_ta", None) or "").strip()
-            or getattr(product, "name", "")
-            or ""
-        )
+        return _str_attr(product, "name_si") or _str_attr(product, "name_ta") or _str_attr(product, "name") or ""
 
     def __init__(self):
         """Bind this service instance to the database singleton."""

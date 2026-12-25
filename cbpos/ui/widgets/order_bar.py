@@ -9,7 +9,6 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from cbpos.core.services.suspended_transaction_service import SuspendedTransactionService
 from cbpos.i18n import _t, register_language_callback
 
 
@@ -29,6 +28,15 @@ class OrderBar(QWidget):
         self.setFixedHeight(60)
         self.setObjectName("OrderBar")
         self._active_bill_id: int | None = None  # Currently active (recalled) bill ID
+        self._load_gen: int = 0
+        self._destroyed_flag = [False]
+
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
 
         self.init_ui()
         self.refresh_tabs()
@@ -87,15 +95,13 @@ class OrderBar(QWidget):
         """Track which bill is currently loaded in the cart."""
         self._active_bill_id = bill_id
 
-    def refresh_tabs(self):
-        """Fetch held bills and rebuild tabs."""
-        # Clear existing (widgets and spacers)
+    def _clear_tabs_with_current(self) -> None:
+        """Clear tabs and add the active Current tab."""
         while self.tabs_layout.count():
             item = self.tabs_layout.takeAt(0)
             if item.widget():
                 item.widget().setParent(None)
 
-        # Current order tab (always shown, always active)
         if self._active_bill_id is not None:
             current_label = _t("orders.current_with_id", id=self._active_bill_id)
         else:
@@ -109,11 +115,21 @@ class OrderBar(QWidget):
         btn_current.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.tabs_layout.addWidget(btn_current)
 
-        # Fetch from DB
-        held_bills = SuspendedTransactionService.get_held_bills()
+    def refresh_tabs(self):
+        """Fetch held bills off the UI thread and rebuild tabs."""
+        from cbpos.ui.workers import OrderBarLoadWorker, start_background_job
 
-        for _i, bill in enumerate(held_bills):
-            # Format: "Order {ID} ({Time})"
+        self._load_gen += 1
+        gen = self._load_gen
+        worker = OrderBarLoadWorker(gen)
+        worker.finished_result.connect(self._on_held_bills_loaded)
+        start_background_job(worker)
+
+    def _on_held_bills_loaded(self, gen: int, held_bills: list, error: str) -> None:
+        if self._destroyed_flag[0] or gen != self._load_gen:
+            return
+        self._clear_tabs_with_current()
+        for bill in held_bills or []:
             time_str = bill.timestamp.strftime("%H:%M")
             label = f"#{bill.id} {time_str}"
             if bill.note:
@@ -124,12 +140,7 @@ class OrderBar(QWidget):
             btn.setCheckable(True)
             btn.setProperty("class", "accent")
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-
-            # Connect
-            # Use closure to capture bill.id
             btn.clicked.connect(lambda checked, bid=bill.id: self.tab_switched.emit(bid))
-
             self.tabs_layout.addWidget(btn)
 
-        # Add stretch to keep buttons left-aligned
         self.tabs_layout.addStretch()

@@ -21,7 +21,7 @@ from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.elided_label import ElidedLabel
 
-_BTN_H = 70
+_BTN_H = 72
 
 
 def _get_initials(name: str) -> str:
@@ -79,6 +79,7 @@ class ActionBtn(QPushButton):
         # Label (Bottom)
         self.lbl_text = QLabel()
         self.lbl_text.setObjectName("lblText")
+        self.lbl_text.setWordWrap(True)
         self.lbl_text.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
         layout.addWidget(self.lbl_text, 2, 0)
 

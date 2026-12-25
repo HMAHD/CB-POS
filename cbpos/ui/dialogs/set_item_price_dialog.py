@@ -45,7 +45,7 @@ class SetItemPriceDialog(QDialog):
         self.price_input.setObjectName("SetPriceInput")
         self.price_input.setMinimumHeight(44)
         self.price_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.price_input.setValidator(QDoubleValidator(0.01, 999999.0, 2, self))
+        self.price_input.setValidator(QDoubleValidator(0.01, 999999999.99, 2, self))
         self.price_input.selectAll()
         layout.addWidget(self.price_input)
 

@@ -500,7 +500,9 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             if clicked is hold_btn:
-                self.sales_view.hold_bill()
+                if not self.sales_view.hold_bill():
+                    event.ignore()
+                    return
 
         # Stop sync server/client
         if self._sync_server:

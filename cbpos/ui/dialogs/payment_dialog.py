@@ -53,6 +53,7 @@ class PaymentDialog(QDialog):
         super().__init__(parent)
         self.total_amount = total_amount
         self.customer = customer
+        self._initial_customer = customer
         self.customer_id = customer.id if customer else None
         self._on_finish = on_finish
         self._committing = False
@@ -318,8 +319,8 @@ class PaymentDialog(QDialog):
         self.txt_amount.setObjectName("PaymentAmountInput")
         self.txt_amount.setPlaceholderText("")
         self.txt_amount.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.txt_amount.setValidator(QDoubleValidator(0.00, 999999.99, 2))
-        self.txt_amount.returnPressed.connect(self.add_payment)
+        self.txt_amount.setValidator(QDoubleValidator(0.00, 999999999.99, 2))
+        self.txt_amount.returnPressed.connect(self._on_enter_pressed)
         self.txt_amount.textEdited.connect(self._clear_amount_note)
         right_layout.addWidget(self.txt_amount)
 
@@ -438,8 +439,16 @@ class PaymentDialog(QDialog):
             first_btn = self._method_buttons[0][0]
             self.select_method(self.payment_methods[0], first_btn)
 
-        # Apply translations
+        # Apply translations and sync initial button state (enables Finish for 0.00 carts)
         self.retranslate_ui()
+        self.update_balance()
+
+    def _on_enter_pressed(self) -> None:
+        """Enter adds entered payment, or finishes sale when covered and amount box is empty."""
+        if self.txt_amount.text().strip():
+            self.add_payment()
+        elif self.btn_finish.isEnabled():
+            self._finish_sale()
 
     def retranslate_ui(self) -> None:
         """Set all translatable text using _t()."""
@@ -457,9 +466,9 @@ class PaymentDialog(QDialog):
 
     def setup_shortcuts(self):
         """Wire the Enter key, F12 quick-cash shortcut, and each payment method's configured shortcut key."""
-        # Dialog-scoped Enter shortcut to add payment
-        QShortcut(QKeySequence(Qt.Key.Key_Return), self).activated.connect(self.add_payment)
-        QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self.add_payment)
+        # Dialog-scoped Enter shortcut: add payment if amount entered, else finish sale if covered
+        QShortcut(QKeySequence(Qt.Key.Key_Return), self).activated.connect(self._on_enter_pressed)
+        QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self._on_enter_pressed)
 
         # F12 Quick Pay (Cash)
         self.shortcut_f12 = QShortcut(QKeySequence("F12"), self)
@@ -677,6 +686,9 @@ class PaymentDialog(QDialog):
 
         val_cfg = ConfigService.get("loyalty_point_value")
         point_val = Decimal(str(val_cfg or "1.00"))
+        if point_val <= Decimal("0"):
+            QMessageBox.warning(self, _t("common.error"), _t("payment.loyalty_err_disabled"))
+            return
         max_from_bill = int(self.total_amount // point_val)
         max_points = min(pts, max_from_bill)
         if max_points <= 0:
@@ -705,7 +717,7 @@ class PaymentDialog(QDialog):
             _t("payment.loyalty_dialog_prompt", max=max_points, max_val=max_val_str),
             max_points,
             max(1, min_redeem),
-            pts,
+            max_points,
             1,
         )
         if ok:
@@ -872,16 +884,21 @@ class PaymentDialog(QDialog):
 
         self.payments.pop(row)
         self.list_payments.takeItem(row)
-        self.update_balance()
 
-        # Reset to initial state if no payments left
-        if not self.payments:
-            rem = self.get_remaining_amount()
-            self.lbl_remaining.setText(f"{_t('payment.remaining')} {format_currency(rem)}")
-            self.lbl_remaining.setProperty("state", "remaining")
-            refresh_style(self.lbl_remaining)
-            self.btn_finish.setEnabled(False)
-            self.btn_finish.setToolTip(_t("payment.finish_tooltip_remaining", amount=format_currency(rem)))
+        if self._initial_customer is None:
+            from cbpos.core.constants.status import PaymentMethodKind
+            from cbpos.core.services.payment_service import classify_method_name
+
+            methods_by_name = {m.name: m for m in self.payment_methods}
+            has_credit = any(
+                (getattr(methods_by_name.get(p["method"]), "kind", None) or classify_method_name(p["method"]))
+                == PaymentMethodKind.CREDIT
+                for p in self.payments
+            )
+            if not has_credit:
+                self.customer_id = None
+
+        self.update_balance()
 
     def update_balance(self):
         """Refresh the remaining/change label and enable Finish once the total is fully covered."""
@@ -901,11 +918,6 @@ class PaymentDialog(QDialog):
             self.btn_finish.setToolTip(_t("payment.finish_tooltip_remaining", amount=format_currency(remaining)))
             self.txt_amount.setText(str(remaining))
         else:
-            change = abs(remaining)
-            self.lbl_remaining.setText(f"{_t('payment.change')} {format_currency(change)}")
-            self.lbl_remaining.setProperty("state", "change")
-            refresh_style(self.lbl_remaining)
-
             from cbpos.core.constants.status import PaymentMethodKind
             from cbpos.core.services.payment_service import classify_method_name
 
@@ -919,11 +931,25 @@ class PaymentDialog(QDialog):
             )
             can_finish = non_cash_paid <= effective_total
 
-            self.btn_finish.setEnabled(can_finish)
             if can_finish:
+                change = abs(remaining)
+                self.lbl_remaining.setText(f"{_t('payment.change')} {format_currency(change)}")
+                self.lbl_remaining.setProperty("state", "change")
+                refresh_style(self.lbl_remaining)
+                self.btn_finish.setEnabled(True)
                 self.btn_finish.setToolTip("")
                 self.btn_finish.setFocus()
             else:
+                self.lbl_remaining.setText(
+                    _t(
+                        "payment.non_cash_overpay_warning",
+                        paid=format_currency(non_cash_paid),
+                        due=format_currency(effective_total),
+                    )
+                )
+                self.lbl_remaining.setProperty("state", "remaining")
+                refresh_style(self.lbl_remaining)
+                self.btn_finish.setEnabled(False)
                 self.btn_finish.setToolTip(_t("payment.non_cash_capped", amount=format_currency(effective_total)))
 
     # ── Numpad Helpers ─────────────────────────────────────────

@@ -41,7 +41,6 @@ from cbpos.core.services.refund_service import (
     RefundService,
 )
 from cbpos.core.services.sale_query_service import SaleQueryService
-from cbpos.core.services.transaction_service import TransactionService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime
 from cbpos.core.utils.permission_helper import check_permission_with_override
@@ -146,6 +145,7 @@ class RefundDialog(QDialog):
 
         self._tender_override: str | None = None
         self._override_reason: str | None = None
+        self._override_approver_id: int | None = None
 
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
         self._init_ui()
@@ -344,6 +344,7 @@ class RefundDialog(QDialog):
         self.found_sale = sale
         self._tender_override = None
         self._override_reason = None
+        self._override_approver_id = None
 
         if getattr(sale, "document_number", None):
             self.search_input.setText(str(sale.document_number))
@@ -364,10 +365,10 @@ class RefundDialog(QDialog):
 
         # Status banners
         if is_void:
-            self.lbl_status_banner.setText("This sale was voided and can't be refunded.")
+            self.lbl_status_banner.setText(_t("refund.status_voided"))
             self.lbl_status_banner.setVisible(True)
         elif is_refund_doc:
-            self.lbl_status_banner.setText("Refund documents cannot be refunded.")
+            self.lbl_status_banner.setText(_t("refund.status_refund_doc"))
             self.lbl_status_banner.setVisible(True)
         elif refund_state == "FULL":
             self.lbl_status_banner.setText(_t("refund.fully_refunded"))
@@ -408,20 +409,25 @@ class RefundDialog(QDialog):
                 self.items_table.setItem(row, 0, QTableWidgetItem(line.product_name))
 
                 # Col 1: Sold
-                sold_str = f"{line.sold_qty:.3f}" if line.is_weighed else str(int(line.sold_qty))
+                is_fractional = (
+                    line.is_weighed
+                    or (line.sold_qty % Decimal("1") != Decimal("0"))
+                    or (line.remaining_qty % Decimal("1") != Decimal("0"))
+                )
+                sold_str = f"{line.sold_qty:.3f}" if is_fractional else str(int(line.sold_qty))
                 sold_item = QTableWidgetItem(sold_str)
                 sold_item.setTextAlignment(NUMERIC_ALIGNMENT)
                 self.items_table.setItem(row, 1, sold_item)
 
                 # Col 2: Refunded
-                ref_str = f"{line.refunded_qty:.3f}" if line.is_weighed else str(int(line.refunded_qty))
+                ref_str = f"{line.refunded_qty:.3f}" if is_fractional else str(int(line.refunded_qty))
                 ref_item = QTableWidgetItem(ref_str)
                 ref_item.setTextAlignment(NUMERIC_ALIGNMENT)
                 self.items_table.setItem(row, 2, ref_item)
 
                 # Col 3: Return qty (Spinbox or '—')
                 if line.remaining_qty > Decimal("0.000"):
-                    if line.is_weighed:
+                    if is_fractional:
                         sb = QDoubleSpinBox()
                         sb.setDecimals(3)
                         sb.setSingleStep(0.100)
@@ -554,7 +560,9 @@ class RefundDialog(QDialog):
                         lbl.setText(format_currency(Decimal("0.00")))
 
             # Summary strip
-            vat_note = f" (VAT incl. {format_currency(preview.refund_vat)})" if preview.refund_vat > 0 else ""
+            vat_note = (
+                _t("refund.vat_incl_note", amount=format_currency(preview.refund_vat)) if preview.refund_vat > 0 else ""
+            )
             self.lbl_refund_total.setText(
                 f"{_t('refund.total')}  {format_currency(preview.total_refund_amount)}{vat_note}"
             )
@@ -573,7 +581,7 @@ class RefundDialog(QDialog):
 
             give_back_text = " · ".join(give_back_parts) if give_back_parts else "—"
             if self._tender_override:
-                give_back_text += f" [Overridden: {self._tender_override}]"
+                give_back_text += f" {_t('refund.overridden_badge', tender=self._tender_override)}"
             self.lbl_give_back.setText(f"{_t('refund.give_back')}:  {give_back_text}")
 
             # Primary button
@@ -597,6 +605,7 @@ class RefundDialog(QDialog):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._tender_override = dlg.selected_tender
             self._override_reason = dlg.override_reason
+            self._override_approver_id = authorized_user.id
             self._recalculate()
 
     def process_refund(self) -> None:
@@ -658,12 +667,24 @@ class RefundDialog(QDialog):
                         return
                     req.selected_serials = dlg.get_selected_serials()
 
-        # Confirmation question
+        # Confirmation question built from the actual partial/full preview (#1100 P0 #3a)
         doc_number = self.found_sale.document_number
-        breakdown = TransactionService.refund_breakdown(self.found_sale.id) or RefundBreakdown(
-            total=self._current_preview.total_refund_amount if self._current_preview else Decimal("0.00"),
-            cash_back=Decimal("0.00"),
-            credit_reversed=Decimal("0.00"),
+        preview = RefundService.preview(
+            self.found_sale.id,
+            requests,
+            tender_override=self._tender_override,
+            override_reason=self._override_reason,
+        )
+        self._current_preview = preview
+        credit_rev = sum(
+            (t.amount for t in preview.tenders if t.kind == PaymentMethodKind.CREDIT),
+            Decimal("0.00"),
+        )
+        cash_back = max(Decimal("0.00"), preview.total_refund_amount - credit_rev)
+        breakdown = RefundBreakdown(
+            total=preview.total_refund_amount,
+            cash_back=cash_back,
+            credit_reversed=credit_rev,
             customer_name=self.found_sale.customer.name if self.found_sale.customer else "",
         )
 
@@ -679,29 +700,36 @@ class RefundDialog(QDialog):
         self.btn_refund.setEnabled(False)
         self.btn_refund.setText(_t("refund.processing"))
 
-        try:
-            RefundService.refund(
-                sale_id=self.found_sale.id,
-                lines=requests,
-                reason=reason,
-                user_id=authorized_user.id,
-                tender_override=self._tender_override,
-                override_reason=self._override_reason,
-            )
+        from cbpos.ui.workers import RefundExecuteWorker, start_background_job
 
-            QMessageBox.information(
-                self,
-                _t("refund.success_title"),
-                refund_done_text(doc_number, breakdown),
-            )
-            self.accept()
+        def _on_refund_done(ok: bool, _result: object, err_kind: str, err_msg: str) -> None:
+            if ok:
+                QMessageBox.information(
+                    self,
+                    _t("refund.success_title"),
+                    refund_done_text(doc_number, breakdown),
+                )
+                self.accept()
+            elif err_kind == "value_error":
+                QMessageBox.warning(self, _t("common.validation_error"), translate_error(err_msg))
+                self.btn_refund.setText(_t("refund.btn_process"))
+                self.btn_refund.setEnabled(True)
+            else:
+                logger.error("Refund failed: %s", err_msg)
+                QMessageBox.critical(
+                    self, _t("common.error"), _t("refund.error_message", error=translate_error(err_msg))
+                )
+                self.btn_refund.setText(_t("refund.btn_process"))
+                self.btn_refund.setEnabled(True)
 
-        except ValueError as e:
-            QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
-            self.btn_refund.setText(_t("refund.btn_process"))
-            self.btn_refund.setEnabled(True)
-        except Exception as e:
-            logger.error("Refund failed: %s", e)
-            QMessageBox.critical(self, _t("common.error"), _t("refund.error_message", error=translate_error(str(e))))
-            self.btn_refund.setText(_t("refund.btn_process"))
-            self.btn_refund.setEnabled(True)
+        worker = RefundExecuteWorker(
+            sale_id=self.found_sale.id,
+            lines=requests,
+            reason=reason,
+            user_id=authorized_user.id,
+            tender_override=self._tender_override,
+            override_reason=self._override_reason,
+            override_approver_id=self._override_approver_id,
+        )
+        worker.finished_result.connect(_on_refund_done)
+        start_background_job(worker)

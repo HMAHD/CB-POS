@@ -247,7 +247,7 @@ class PromotionService:
             if name is not None:
                 name = name.strip()
                 if not name:
-                    raise ValueError("Promotion name is required.")
+                    raise ValueError(_t("promotion.name_required"))
                 promotion.name = name
 
             if type is not None:

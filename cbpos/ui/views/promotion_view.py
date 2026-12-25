@@ -280,7 +280,11 @@ class PromotionView(QWidget, Activatable):
                 new_state = item.checkState() == Qt.CheckState.Checked
                 if new_state != p.is_active:
                     if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
-                        self.load_promotions()
+                        self._loading_promotions = True
+                        try:
+                            item.setCheckState(Qt.CheckState.Checked if p.is_active else Qt.CheckState.Unchecked)
+                        finally:
+                            self._loading_promotions = False
                         return
                     try:
                         self.promotion_service.update_promotion(p.id, is_active=new_state)

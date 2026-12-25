@@ -56,7 +56,7 @@ class PromotionDialog(QDialog):
         self.promotion = promotion
         self.setObjectName("PromotionDialog")
         self.setWindowTitle(_t("promotion.edit_promotion") if promotion else _t("promotion.new_promotion"))
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(680)
         self._overlap_timer = QTimer(self)
         self._overlap_timer.setSingleShot(True)
         self._overlap_timer.setInterval(250)
@@ -123,7 +123,21 @@ class PromotionDialog(QDialog):
         """Refresh the warning icon inside the overlap banner for the active theme."""
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         if hasattr(self, "lbl_overlap_icon"):
-            self.lbl_overlap_icon.setPixmap(Icons.get(Icons.WARNING, tokens["WARNING"]).pixmap(16, 16))
+            self.lbl_overlap_icon.setPixmap(Icons.get(Icons.WARNING, tokens["WARNING_TEXT"]).pixmap(16, 16))
+
+    def _sync_dialog_height(self) -> None:
+        """Grow the dialog cleanly so banner/time controls never get vertically crushed."""
+        if self.layout() is not None:
+            self.layout().activate()
+        hint = self.sizeHint()
+        if hint.height() > self.height() or hint.width() > self.width():
+            self.resize(max(self.width(), hint.width()), max(self.height(), hint.height()))
+
+    def done(self, result: int) -> None:
+        """Cancel pending debounced overlap timer before closing."""
+        if hasattr(self, "_overlap_timer"):
+            self._overlap_timer.stop()
+        super().done(result)
 
     def _schedule_overlap_check(self, *_args) -> None:
         """Coalesce rapid field edits into a single overlap query."""
@@ -134,12 +148,15 @@ class PromotionDialog(QDialog):
         promo_type = self.type_combo.currentData()
         if promo_type == "PERCENTAGE":
             self.lbl_value_unit.setText("%")
+            self.lbl_value_unit.setVisible(True)
             self.value_input.setPlaceholderText("10.00")
         elif promo_type == "FIXED_AMOUNT":
             self.lbl_value_unit.setText(get_currency_symbol())
+            self.lbl_value_unit.setVisible(True)
             self.value_input.setPlaceholderText("250.00")
         else:
             self.lbl_value_unit.setText("")
+            self.lbl_value_unit.setVisible(False)
             self.value_input.setPlaceholderText("")
 
     def _toggle_daily_window(self, enabled: bool) -> None:
@@ -160,18 +177,21 @@ class PromotionDialog(QDialog):
     def init_ui(self):
         """Build the name, type, value, scope, schedule, and days-of-week form."""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(10)
+        form.setSpacing(8)
 
         self.name_input = QLineEdit()
+        self.name_input.setMinimumHeight(34)
+        self.name_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         self.type_combo = QComboBox()
+        self.type_combo.setMinimumHeight(34)
         self.type_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.type_combo.addItem(_t("promotion.type_percentage"), "PERCENTAGE")
         self.type_combo.addItem(_t("promotion.type_fixed_amount"), "FIXED_AMOUNT")
@@ -181,37 +201,44 @@ class PromotionDialog(QDialog):
         value_layout.setContentsMargins(0, 0, 0, 0)
         value_layout.setSpacing(8)
         self.value_input = DecimalLineEdit(0.0, 100000.0, 2, self)
+        self.value_input.setMinimumHeight(34)
         self.value_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.lbl_value_unit = QLabel("%")
         self.lbl_value_unit.setObjectName("PromoValueUnit")
         self.lbl_value_unit.setMinimumWidth(40)
+        self.lbl_value_unit.setMinimumHeight(34)
         self.lbl_value_unit.setAlignment(Qt.AlignmentFlag.AlignCenter)
         value_layout.addWidget(self.value_input, 1)
         value_layout.addWidget(self.lbl_value_unit, 0)
 
         self.category_combo = QComboBox()
+        self.category_combo.setMinimumHeight(34)
         self.category_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.category_combo.addItem(_t("promotion.scope_all_products"), None)
         for category in CategoryService.get_all():
             self.category_combo.addItem(category.name, category.id)
 
         self.start_dt = QDateTimeEdit()
+        self.start_dt.setMinimumHeight(34)
         self.start_dt.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.start_dt.setDateTime(QDateTime.currentDateTime())
         self.start_dt.setCalendarPopup(True)
 
         self.end_dt = QDateTimeEdit()
+        self.end_dt.setMinimumHeight(34)
         self.end_dt.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.end_dt.setDateTime(QDateTime.currentDateTime().addDays(7))
         self.end_dt.setCalendarPopup(True)
 
         # Daily time window (optional) — 2-row layout prevents checkbox/time collisions
         self.daily_box = QWidget()
+        self.daily_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         daily_layout = QVBoxLayout(self.daily_box)
         daily_layout.setContentsMargins(0, 0, 0, 0)
         daily_layout.setSpacing(6)
 
         self.chk_daily_window = QCheckBox(_t("promotion.enable_daily_window"))
+        self.chk_daily_window.setMinimumHeight(24)
         self.chk_daily_window.toggled.connect(self._toggle_daily_window)
 
         daily_time_row = QHBoxLayout()
@@ -220,14 +247,19 @@ class PromotionDialog(QDialog):
 
         self.daily_start_time = QTimeEdit()
         self.daily_start_time.setDisplayFormat("HH:mm")
-        self.daily_start_time.setMinimumWidth(110)
+        self.daily_start_time.setMinimumWidth(116)
+        self.daily_start_time.setMinimumHeight(34)
+        self.daily_start_time.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.daily_start_time.setTime(QTime(14, 0))
 
         self.lbl_time_to = QLabel(_t("promotion.time_to"))
+        self.lbl_time_to.setObjectName("PromoTimeTo")
 
         self.daily_end_time = QTimeEdit()
         self.daily_end_time.setDisplayFormat("HH:mm")
-        self.daily_end_time.setMinimumWidth(110)
+        self.daily_end_time.setMinimumWidth(116)
+        self.daily_end_time.setMinimumHeight(34)
+        self.daily_end_time.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.daily_end_time.setTime(QTime(18, 0))
 
         daily_time_row.addWidget(self.daily_start_time)
@@ -239,9 +271,10 @@ class PromotionDialog(QDialog):
         daily_layout.addLayout(daily_time_row)
 
         days_box = QWidget()
+        days_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         days_box_layout = QVBoxLayout(days_box)
         days_box_layout.setContentsMargins(0, 0, 0, 0)
-        days_box_layout.setSpacing(6)
+        days_box_layout.setSpacing(8)
 
         # Quick select buttons (All / Weekdays / Weekend)
         quick_layout = QHBoxLayout()
@@ -251,18 +284,21 @@ class PromotionDialog(QDialog):
         self.btn_all_days.setObjectName("PromoQuickDayBtn")
         self.btn_all_days.setProperty("class", "secondary")
         self.btn_all_days.setAutoDefault(False)
+        self.btn_all_days.setMinimumHeight(30)
         self.btn_all_days.clicked.connect(lambda: self._set_days_checked(range(7)))
 
         self.btn_weekdays = QPushButton(_t("promotion.quick_weekdays"))
         self.btn_weekdays.setObjectName("PromoQuickDayBtn")
         self.btn_weekdays.setProperty("class", "secondary")
         self.btn_weekdays.setAutoDefault(False)
+        self.btn_weekdays.setMinimumHeight(30)
         self.btn_weekdays.clicked.connect(lambda: self._set_days_checked(range(5)))
 
         self.btn_weekend = QPushButton(_t("promotion.quick_weekend"))
         self.btn_weekend.setObjectName("PromoQuickDayBtn")
         self.btn_weekend.setProperty("class", "secondary")
         self.btn_weekend.setAutoDefault(False)
+        self.btn_weekend.setMinimumHeight(30)
         self.btn_weekend.clicked.connect(lambda: self._set_days_checked([5, 6]))
 
         quick_layout.addWidget(self.btn_all_days)
@@ -361,6 +397,7 @@ class PromotionDialog(QDialog):
             self.banner_overlap.setText(_t("promotion.overlap_warning_message", names=names))
             self.banner_overlap.setVisible(True)
             self.banner_overlap_frame.setVisible(True)
+            self._sync_dialog_height()
         else:
             self.banner_overlap.setVisible(False)
             self.banner_overlap_frame.setVisible(False)
@@ -395,7 +432,7 @@ class PromotionDialog(QDialog):
             QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
             return
 
-        self.check_overlap()
+        self._overlap_timer.stop()
         self.accept()
 
     def get_data(self):

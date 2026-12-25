@@ -138,7 +138,7 @@ class CreditBookView(QWidget, Activatable):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("CreditSearchInput")
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.textChanged.connect(lambda _text: self._search_timer.start())
+        self.search_input.textChanged.connect(self._on_search_text_changed)
         toolbar_row.addWidget(self.search_input, 1)
 
         self.btn_add_customer = QPushButton()
@@ -664,6 +664,14 @@ class CreditBookView(QWidget, Activatable):
         customers = self.customer_service.get_all_customers()
         self.populate_customer_table(customers)
 
+    def _on_search_text_changed(self, text: str) -> None:
+        """Reload immediately when cleared; debounce non-empty typing queries."""
+        if not text:
+            self._search_timer.stop()
+            self.filter_customers("")
+            return
+        self._search_timer.start()
+
     def _run_debounced_filter(self) -> None:
         """Execute customer search after typing pauses."""
         self.filter_customers(self.search_input.text())
@@ -1186,5 +1194,6 @@ class CreditBookView(QWidget, Activatable):
             self.load_customers()
 
     def on_activated(self) -> None:
-        """Reload when this view is shown again, so the user never sees stale data."""
-        self.load_customers()
+        """Reload when this view is shown again, honoring any active search filter."""
+        self._search_timer.stop()
+        self.filter_customers(self.search_input.text())

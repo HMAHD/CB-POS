@@ -557,14 +557,19 @@ class PaymentDialog(QDialog):
         self.cmb_customer.setVisible(is_credit)
 
         if is_credit:
-            self.ensure_customers_loaded()
             if self.customer_id:
                 self.lbl_customer.setText(_t("payment.credit_to"))
+                if not self._customers_loaded and self.cmb_customer.findData(self.customer_id) < 0:
+                    cust = self.customer or CustomerService().get_customer(self.customer_id)
+                    if cust is not None:
+                        text = f"{cust.name} — {cust.phone}" if getattr(cust, "phone", None) else cust.name
+                        self.cmb_customer.addItem(text, userData=cust.id)
                 idx = self.cmb_customer.findData(self.customer_id)
                 if idx >= 0:
                     self.cmb_customer.setCurrentIndex(idx)
                 self.cmb_customer.setEnabled(False)
             else:
+                self.ensure_customers_loaded()
                 self.lbl_customer.setText(_t("payment.customer_label"))
                 self.cmb_customer.setEnabled(True)
                 self.cmb_customer.setEditable(True)

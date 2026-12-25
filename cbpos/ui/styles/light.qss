@@ -97,26 +97,7 @@ QDateEdit[error="true"], QTimeEdit[error="true"], QDateTimeEdit[error="true"] {
     border: 1px solid {{DANGER}};
 }
 
-QDateEdit::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 24px;
-    border-left: 1px solid {{BORDER_STRONG}};
-    background-color: {{SURFACE_0}};
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
-}
-
-QDateEdit::drop-down:hover {
-    background-color: {{SURFACE_2}};
-}
-
-QDateEdit::down-arrow {
-    image: url(cbpos/assets/icons/chevron-down-dark.svg);
-    width: 14px;
-    height: 14px;
-}
-
+QDateEdit::drop-down,
 QDateTimeEdit::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
@@ -127,14 +108,78 @@ QDateTimeEdit::drop-down {
     border-bottom-right-radius: 6px;
 }
 
+QDateEdit::drop-down:hover,
 QDateTimeEdit::drop-down:hover {
     background-color: {{SURFACE_2}};
 }
 
+QDateEdit::down-arrow,
 QDateTimeEdit::down-arrow {
     image: url(cbpos/assets/icons/chevron-down-dark.svg);
     width: 14px;
     height: 14px;
+}
+
+QTimeEdit::up-button,
+QTimeEdit::down-button {
+    subcontrol-origin: border;
+    width: 24px;
+    border: none;
+    border-left: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_0}};
+}
+
+QTimeEdit::up-button {
+    subcontrol-position: top right;
+    top: 1px;
+    right: 1px;
+    border-bottom: 1px solid {{BORDER}};
+    border-top-right-radius: 5px;
+}
+
+QTimeEdit::down-button {
+    subcontrol-position: bottom right;
+    bottom: 1px;
+    right: 1px;
+    border-bottom-right-radius: 5px;
+}
+
+QTimeEdit::up-button:hover,
+QTimeEdit::down-button:hover {
+    background-color: {{SURFACE_2}};
+}
+
+QTimeEdit::up-arrow {
+    image: url(cbpos/assets/icons/plus-dark.svg);
+    width: 10px;
+    height: 10px;
+}
+
+QTimeEdit::down-arrow {
+    image: url(cbpos/assets/icons/minus-dark.svg);
+    width: 10px;
+    height: 10px;
+}
+
+QTimeEdit:disabled {
+    color: {{TEXT_SECONDARY}};
+}
+
+QLabel#PromoTimeTo:disabled {
+    color: {{TEXT_SECONDARY}};
+}
+
+QDialog#PromotionDialog QLineEdit,
+QDialog#PromotionDialog QComboBox,
+QDialog#PromotionDialog QDateTimeEdit,
+QDialog#PromotionDialog QTimeEdit {
+    padding: 4px 10px;
+    min-height: 26px;
+}
+
+QDialog#PromotionDialog QDateTimeEdit,
+QDialog#PromotionDialog QTimeEdit {
+    padding-right: 28px;
 }
 
 /* Context/dropdown menus - Global Baseline. Previously the only QMenu
@@ -5458,13 +5503,13 @@ QDialog#BulkPriceAdjustDialog QLabel#BulkBelowCostBanner {
 
 QFrame#PromotionOverlapBanner {
     background-color: {{WARNING_BG}};
-    border: 1px solid {{WARNING_BG}};
+    border: 1px solid {{WARNING}};
     border-radius: 6px;
 }
 
 QFrame#PromotionOverlapBanner QLabel {
     background-color: transparent;
-    color: {{WARNING}};
+    color: {{WARNING_TEXT}};
     font-weight: 500;
 }
 
@@ -5524,7 +5569,7 @@ QLabel#StatementCustName {
     color: {{TEXT}};
 }
 
-QLabel#StatementCustId {
+QFrame#StatementHeaderCard QLabel#StatementCustId {
     background-color: rgba(2, 132, 199, 0.12);
     color: {{ACCENT_HOVER}};
     border-radius: 4px;

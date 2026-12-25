@@ -10,7 +10,7 @@ Master-detail view of original sale items with:
 """
 
 import logging
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from cbpos.core.constants.permissions import Permissions
@@ -47,6 +48,7 @@ from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.i18n import _t
 from cbpos.ui.refund_messages import refund_confirm_text, refund_done_text
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
     align_numeric_headers,
@@ -100,20 +102,13 @@ class RefundTenderOverrideDialog(QDialog):
         self.txt_reason.setPlaceholderText(_t("refund.override_reason_placeholder"))
         layout.addWidget(self.txt_reason)
 
-        btn_box = QHBoxLayout()
-        btn_box.addStretch()
-
-        self.btn_apply = QPushButton(_t("refund.override_btn_apply"))
-        self.btn_apply.setProperty("class", "primary")
-        self.btn_apply.clicked.connect(self._on_apply)
-        btn_box.addWidget(self.btn_apply)
-
-        self.btn_cancel = QPushButton(_t("refund.btn_cancel"))
-        self.btn_cancel.setProperty("class", "secondary")
-        self.btn_cancel.clicked.connect(self.reject)
-        btn_box.addWidget(self.btn_cancel)
-
-        layout.addLayout(btn_box)
+        footer_layout, self.btn_apply, self.btn_cancel = make_dialog_footer(
+            primary_key="refund.override_btn_apply",
+            on_primary=self._on_apply,
+            cancel_key="refund.btn_cancel",
+            on_cancel=self.reject,
+        )
+        layout.addLayout(footer_layout)
 
     def _on_apply(self) -> None:
         reason = self.txt_reason.text().strip()
@@ -133,7 +128,7 @@ class RefundDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_t("refund.title"))
         self.setMinimumSize(1080, 620)
-        self.resize(1240, 660)
+        self.resize(1200, 660)
         self.setObjectName("RefundDialog")
 
         self.found_sale = None
@@ -181,7 +176,9 @@ class RefundDialog(QDialog):
         search_layout.addWidget(self.search_input, 1)
 
         self.btn_lookup = QPushButton(_t("refund.btn_lookup"))
+        self.btn_lookup.setObjectName("RefundLookupBtn")
         self.btn_lookup.setProperty("class", "primary")
+        self.btn_lookup.setAutoDefault(False)
         self.btn_lookup.clicked.connect(self.lookup_sale)
         search_layout.addWidget(self.btn_lookup)
         layout.addLayout(search_layout)
@@ -211,25 +208,26 @@ class RefundDialog(QDialog):
                 _t("refund.col_reason"),
             ]
         )
-        self.items_table.horizontalHeader().setMinimumSectionSize(64)
+        self.items_table.horizontalHeader().setMinimumSectionSize(72)
         configure_table_columns(
             self.items_table.horizontalHeader(),
             {
-                0: QHeaderView.ResizeMode.Interactive,
+                0: QHeaderView.ResizeMode.Stretch,
                 1: QHeaderView.ResizeMode.ResizeToContents,
                 2: QHeaderView.ResizeMode.ResizeToContents,
                 3: QHeaderView.ResizeMode.ResizeToContents,
                 4: QHeaderView.ResizeMode.ResizeToContents,
                 5: QHeaderView.ResizeMode.ResizeToContents,
             },
+            stretch_last_section=False,
         )
-        self.items_table.setColumnWidth(0, 260)
         self.items_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         align_numeric_headers(self.items_table, (1, 2, 3, 4))
         attach_table_empty_state(self.items_table, Icons.SALES, "common.no_items")
         self.items_table.verticalHeader().setVisible(False)
         self.items_table.verticalHeader().setDefaultSectionSize(48)
         self.items_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.items_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.items_table.setAlternatingRowColors(True)
         layout.addWidget(self.items_table, 1)
 
@@ -238,6 +236,7 @@ class RefundDialog(QDialog):
         self.btn_return_all = QPushButton(_t("refund.return_all"))
         self.btn_return_all.setShortcut("Alt+A")
         self.btn_return_all.setProperty("class", "secondary")
+        self.btn_return_all.setAutoDefault(False)
         self.btn_return_all.setEnabled(False)
         self.btn_return_all.clicked.connect(self._on_return_all)
         table_controls.addWidget(self.btn_return_all)
@@ -245,8 +244,10 @@ class RefundDialog(QDialog):
         layout.addLayout(table_controls)
 
         # 5. Live Preview Summary Group
+        layout.addSpacing(4)
         self.preview_group = QGroupBox(_t("refund.total"))
         preview_layout = QVBoxLayout(self.preview_group)
+        preview_layout.setContentsMargins(12, 16, 12, 12)
         preview_layout.setSpacing(6)
 
         self.lbl_refund_total = QLabel(f"{_t('refund.total')}: {format_currency(Decimal('0.00'))}")
@@ -259,6 +260,7 @@ class RefundDialog(QDialog):
 
         self.btn_change_tender = QPushButton(_t("refund.change_tender"))
         self.btn_change_tender.setProperty("class", "secondary")
+        self.btn_change_tender.setAutoDefault(False)
         self.btn_change_tender.setEnabled(False)
         self.btn_change_tender.clicked.connect(self._on_change_tender)
         give_back_box.addWidget(self.btn_change_tender)
@@ -280,28 +282,23 @@ class RefundDialog(QDialog):
 
         self.txt_reason = QLineEdit()
         self.txt_reason.setPlaceholderText(_t("refund.reason_placeholder"))
+        self.txt_reason.setEnabled(False)
         # Backwards compatibility helpers
         self.txt_reason.toPlainText = self.txt_reason.text
         self.txt_reason.setPlainText = self.txt_reason.setText
         reason_layout.addWidget(self.txt_reason, 1)
         layout.addLayout(reason_layout)
 
-        # 7. Action Buttons Footer
-        btn_layout = QHBoxLayout()
-        btn_layout.addStretch()
-
-        self.btn_refund = QPushButton(_t("refund.primary", amount=format_currency(Decimal("0.00"))))
+        # 7. Standardized Action Buttons Footer
+        btn_layout, self.btn_refund, self.btn_cancel = make_dialog_footer(
+            primary_key="refund.btn_process",
+            on_primary=self.process_refund,
+            cancel_key="refund.btn_cancel",
+            on_cancel=self.reject,
+        )
+        self.btn_refund.setText(_t("refund.primary", amount=format_currency(Decimal("0.00"))))
         self.btn_refund.setProperty("class", "danger")
         self.btn_refund.setEnabled(False)
-        self.btn_refund.clicked.connect(self.process_refund)
-        btn_layout.addWidget(self.btn_refund)
-
-        self.btn_cancel = QPushButton(_t("refund.btn_cancel"))
-        self.btn_cancel.setObjectName("BtnCancel")
-        self.btn_cancel.setProperty("class", "secondary")
-        self.btn_cancel.clicked.connect(self.reject)
-        btn_layout.addWidget(self.btn_cancel)
-
         layout.addLayout(btn_layout)
 
     def retranslate_ui(self) -> None:
@@ -350,11 +347,35 @@ class RefundDialog(QDialog):
 
         if not results:
             QMessageBox.warning(self, _t("refund.not_found_title"), _t("refund.not_found_message"))
-            self.found_sale = None
-            self.btn_refund.setEnabled(False)
+            self._clear_loaded_sale()
             return
 
         self.load_sale(results[0])
+
+    def _clear_loaded_sale(self) -> None:
+        """Reset table, banners, preview, and controls when lookup fails."""
+        self.found_sale = None
+        self._refundable_lines = []
+        self._spinboxes.clear()
+        self._combos.clear()
+        self._val_labels.clear()
+        self._current_preview = None
+        self._current_preview_key = None
+        self._tender_override = None
+        self._override_reason = None
+        self._override_approver_id = None
+        self.items_table.setRowCount(0)
+        self.lbl_sale_info.setText(_t("refund.no_sale_loaded"))
+        self.lbl_status_banner.setVisible(False)
+        self.lbl_plan_suggestion.hide()
+        self.lbl_refund_total.setText(f"{_t('refund.total')}: {format_currency(Decimal('0.00'))}")
+        self.lbl_give_back.setText(f"{_t('refund.give_back')}: —")
+        self.btn_return_all.setEnabled(False)
+        self.btn_change_tender.setEnabled(False)
+        self.txt_reason.setEnabled(False)
+        self.txt_reason.clear()
+        self.btn_refund.setText(_t("refund.primary", amount=format_currency(Decimal("0.00"))))
+        self.btn_refund.setEnabled(False)
 
     def load_sale(self, sale) -> None:
         """Load a sale instance into the dialog and initialize rows."""
@@ -402,6 +423,7 @@ class RefundDialog(QDialog):
         can_refund = not is_void and not is_refund_doc and refund_state != "FULL"
         self.btn_return_all.setEnabled(can_refund)
         self.btn_change_tender.setEnabled(can_refund)
+        self.txt_reason.setEnabled(can_refund)
         self._recalculate()
 
     def _populate_table(self) -> None:
@@ -445,7 +467,7 @@ class RefundDialog(QDialog):
                 ref_item.setTextAlignment(NUMERIC_ALIGNMENT)
                 self.items_table.setItem(row, 2, ref_item)
 
-                # Col 3: Return qty (Spinbox or '—')
+                # Col 3: Return qty (Spinbox wrapped for clean margins, or '—')
                 if line.remaining_qty > Decimal("0.000"):
                     if is_fractional:
                         sb = QDoubleSpinBox()
@@ -455,41 +477,46 @@ class RefundDialog(QDialog):
                     else:
                         sb = QSpinBox()
                         sb.setRange(0, int(line.remaining_qty))
-                    sb.setMinimumWidth(85)
+                    sb.setMinimumWidth(104)
                     sb.setAlignment(Qt.AlignmentFlag.AlignRight)
                     sb.valueChanged.connect(self._recalculate)
                     self._spinboxes.append(sb)
-                    row_height = max(row_height, sb.sizeHint().height() + 10)
-                    self.items_table.setCellWidget(row, 3, sb)
+                    sb_wrap = QWidget()
+                    sb_wrap.setObjectName("RefundCellWrap")
+                    sb_lay = QHBoxLayout(sb_wrap)
+                    sb_lay.setContentsMargins(6, 4, 6, 4)
+                    sb_lay.addWidget(sb)
+                    row_height = max(row_height, sb_wrap.sizeHint().height() + 4)
+                    self.items_table.setCellWidget(row, 3, sb_wrap)
                 else:
                     self._spinboxes.append(None)
                     dash_item = QTableWidgetItem("—")
                     dash_item.setTextAlignment(NUMERIC_ALIGNMENT)
                     self.items_table.setItem(row, 3, dash_item)
 
-                # Col 4: Value (Live Label or '—')
+                # Col 4: Value (native right-aligned QTableWidgetItem — preserves zebra/selection cleanly)
+                self._val_labels.append(None)
                 if line.remaining_qty > Decimal("0.000"):
-                    val_lbl = QLabel(format_currency(Decimal("0.00")))
-                    val_lbl.setMinimumWidth(120)
-                    val_lbl.setContentsMargins(6, 0, 12, 0)
-                    val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    self._val_labels.append(val_lbl)
-                    self.items_table.setCellWidget(row, 4, val_lbl)
+                    val_item = QTableWidgetItem(format_currency(Decimal("0.00")))
                 else:
-                    self._val_labels.append(None)
-                    dash_val = QTableWidgetItem("—")
-                    dash_val.setTextAlignment(NUMERIC_ALIGNMENT)
-                    self.items_table.setItem(row, 4, dash_val)
+                    val_item = QTableWidgetItem("—")
+                val_item.setTextAlignment(NUMERIC_ALIGNMENT)
+                self.items_table.setItem(row, 4, val_item)
 
-                # Col 5: Reason (Combo or '(refunded)')
+                # Col 5: Reason (Combo wrapped for clean margins, or '(refunded)')
                 if line.remaining_qty > Decimal("0.000"):
                     cb = QComboBox()
-                    cb.setMinimumWidth(155)
-                    cb.setMaximumWidth(210)
+                    cb.setMinimumWidth(160)
+                    cb.setMaximumWidth(260)
                     cb.addItems(reasons)
                     self._combos.append(cb)
-                    row_height = max(row_height, cb.sizeHint().height() + 10)
-                    self.items_table.setCellWidget(row, 5, cb)
+                    cb_wrap = QWidget()
+                    cb_wrap.setObjectName("RefundCellWrap")
+                    cb_lay = QHBoxLayout(cb_wrap)
+                    cb_lay.setContentsMargins(6, 4, 6, 4)
+                    cb_lay.addWidget(cb)
+                    row_height = max(row_height, cb_wrap.sizeHint().height() + 4)
+                    self.items_table.setCellWidget(row, 5, cb_wrap)
                 else:
                     self._combos.append(None)
                     ref_tag = QTableWidgetItem(_t("refund.line_refunded"))
@@ -500,14 +527,18 @@ class RefundDialog(QDialog):
                 self.items_table.setRowHeight(row, row_height)
 
     def _on_return_all(self) -> None:
-        """Fill all remaining quantities into spinboxes (Alt+A)."""
+        """Fill all remaining quantities into spinboxes (Alt+A) with a single preview call."""
         for i, sb in enumerate(self._spinboxes):
             if sb is not None:
                 rem = self._refundable_lines[i].remaining_qty
-                if isinstance(sb, QDoubleSpinBox):
-                    sb.setValue(float(rem))
-                else:
-                    sb.setValue(int(rem))
+                sb.blockSignals(True)
+                try:
+                    if isinstance(sb, QDoubleSpinBox):
+                        sb.setValue(float(rem))
+                    else:
+                        sb.setValue(int(rem))
+                finally:
+                    sb.blockSignals(False)
         self._recalculate()
 
     def _collect_requests(self) -> list[RefundLineRequest]:
@@ -516,7 +547,10 @@ class RefundDialog(QDialog):
         for i, sb in enumerate(self._spinboxes):
             if sb is not None and sb.value() > 0:
                 line = self._refundable_lines[i]
-                qty = Decimal(str(sb.value()))
+                if isinstance(sb, QDoubleSpinBox):
+                    qty = Decimal(str(sb.value())).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+                else:
+                    qty = Decimal(sb.value())
                 combo = self._combos[i]
                 reason = combo.currentText() if combo else None
                 requests.append(RefundLineRequest(sale_item_id=line.sale_item_id, qty=qty, reason=reason))
@@ -559,9 +593,10 @@ class RefundDialog(QDialog):
         if not requests:
             self._current_preview = None
             self._current_preview_key = None
-            for lbl in self._val_labels:
-                if lbl is not None:
-                    lbl.setText(format_currency(Decimal("0.00")))
+            for i, sb in enumerate(self._spinboxes):
+                item = self.items_table.item(i, 4)
+                if item is not None and sb is not None:
+                    item.setText(format_currency(Decimal("0.00")))
             self.lbl_refund_total.setText(f"{_t('refund.total')}: {format_currency(Decimal('0.00'))}")
             self.lbl_give_back.setText(f"{_t('refund.give_back')}: —")
             self.btn_refund.setText(_t("refund.primary", amount=format_currency(Decimal("0.00"))))
@@ -582,17 +617,17 @@ class RefundDialog(QDialog):
                 self._override_reason,
             )
 
-            # Update line value labels
+            # Update line value cells
             req_index = 0
             for i, sb in enumerate(self._spinboxes):
-                lbl = self._val_labels[i]
-                if sb is not None and lbl is not None:
+                item = self.items_table.item(i, 4)
+                if sb is not None and item is not None:
                     if sb.value() > 0:
                         line_val = preview.lines[req_index].refund_value
-                        lbl.setText(format_currency(line_val))
+                        item.setText(format_currency(line_val))
                         req_index += 1
                     else:
-                        lbl.setText(format_currency(Decimal("0.00")))
+                        item.setText(format_currency(Decimal("0.00")))
 
             # Summary strip
             vat_note = (
@@ -658,6 +693,15 @@ class RefundDialog(QDialog):
         self._closed = True
         super().closeEvent(event)
 
+    def _set_refund_controls_enabled(self, enabled: bool) -> None:
+        self.search_input.setEnabled(enabled)
+        self.btn_lookup.setEnabled(enabled)
+        self.items_table.setEnabled(enabled)
+        self.btn_return_all.setEnabled(enabled)
+        self.btn_change_tender.setEnabled(enabled)
+        self.txt_reason.setEnabled(enabled)
+        self.btn_cancel.setEnabled(enabled)
+
     def _on_refund_done(self, ok: bool, _result: object, err_kind: str, err_msg: str) -> None:
         """Handle background RefundExecuteWorker completion safely on UI thread."""
         self._refunding = False
@@ -673,13 +717,13 @@ class RefundDialog(QDialog):
             self.accept()
         elif err_kind == "value_error":
             QMessageBox.warning(self, _t("common.validation_error"), translate_error(err_msg))
-            self.btn_refund.setText(_t("refund.btn_process"))
-            self.btn_refund.setEnabled(True)
+            self._set_refund_controls_enabled(True)
+            self._recalculate()
         else:
             logger.error("Refund failed: %s", err_msg)
             QMessageBox.critical(self, _t("common.error"), _t("refund.error_message", error=translate_error(err_msg)))
-            self.btn_refund.setText(_t("refund.btn_process"))
-            self.btn_refund.setEnabled(True)
+            self._set_refund_controls_enabled(True)
+            self._recalculate()
 
     def process_refund(self) -> None:
         """Process the refund after permission check and confirmation."""
@@ -690,7 +734,7 @@ class RefundDialog(QDialog):
         if not reason:
             # Check table combos
             first_combo = next((c.currentText() for c in self._combos if c), None)
-            reason = first_combo or "Customer return"
+            reason = first_combo or _t("refund.reason_other")
 
         # Permission check
         authorized_user = check_permission_with_override(Permissions.SALES_REFUND, self)
@@ -785,6 +829,7 @@ class RefundDialog(QDialog):
         self._refunding = True
         self._pending_doc_number = doc_number
         self._pending_breakdown = breakdown
+        self._set_refund_controls_enabled(False)
         self.btn_refund.setEnabled(False)
         self.btn_refund.setText(_t("refund.processing"))
 

@@ -419,7 +419,7 @@
     "header_qty": "Qty",
     "header_unit_price": "Unit Price",
     "header_subtotal": "Subtotal",
-    "reason_label": "Refund Reason (required):",
+    "reason_label": "Refund Reason:",
     "reason_placeholder": "Enter reason for refund...",
     "btn_process": "Process Refund",
     "btn_cancel": "Cancel",
@@ -746,7 +746,10 @@
     "record_failed": "Failed to record payment: {error}",
     "select_customer_error": "Please select a customer first.",
     "success_title": "Payment Recorded",
-    "success_message": "Payment of {amount} recorded for {customer}."
+    "success_message": "Payment of {amount} recorded for {customer}.",
+    "no_debt_hint": "This customer has no outstanding credit balance.",
+    "overpay_hint": "Amount ({amount}) exceeds outstanding debt ({debt}).",
+    "no_methods_error": "No active non-credit payment methods are configured."
   },
   "stock_adjust": {
     "title": "Adjust stock — {name}",

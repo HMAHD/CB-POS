@@ -548,7 +548,8 @@ def test_issue_1100_refund_dialog_row_height_and_widths(qtbot, db_session):
     assert dlg.items_table.rowCount() == 1
     assert dlg.items_table.rowHeight(0) >= 44
     assert dlg._spinboxes[0].minimumWidth() >= 85
-    assert dlg._val_labels[0].minimumWidth() >= 115
+    assert dlg.items_table.cellWidget(0, 4) is None
+    assert dlg.items_table.item(0, 4) is not None
     assert dlg._combos[0].minimumWidth() >= 155
 
 
@@ -653,3 +654,89 @@ def test_issue_1100_change_line_qty_checks_aggregated_batch_stock(qtbot, db_sess
     # 3 (row 0) + 3 (new row 1) = 6 > 5 available on batch
     mock_warn.assert_called_once()
     assert view.cart_service.items[1]["qty"] == Decimal("1")
+
+
+def test_issue_1100_receive_payment_dialog_permission_searchable_and_zero_debt(qtbot, db_session):
+    """ReceivePaymentDialog is searchable, checks permission, disables zero-debt, and preserves names with '('."""
+    from PyQt6.QtWidgets import QCompleter
+
+    from cbpos.core.models import Customer
+    from cbpos.ui.dialogs.receive_payment_dialog import ReceivePaymentDialog
+
+    cashier = _make_user(db_session, "CashierNoCredit", [], level=1)
+    AuthService._current_user = cashier
+    c_zero = Customer(
+        name="Zero Debt", phone="0770000001", credit_limit=Decimal("1000.00"), current_debt=Decimal("0.00")
+    )
+    c_debt = Customer(
+        name="Perera Stores (Pvt) Ltd",
+        phone="0770000002",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("1200.00"),
+    )
+    db_session.add_all([c_zero, c_debt])
+    db_session.commit()
+
+    dlg = ReceivePaymentDialog(customer_id=c_zero.id)
+    qtbot.addWidget(dlg)
+    assert dlg.cmb_customer.isEditable() is True
+    assert isinstance(dlg.cmb_customer.completer(), QCompleter)
+    assert dlg.btn_pay_full.autoDefault() is False
+    assert dlg.btn_pay_full.isEnabled() is False
+    assert dlg.btn_record.isEnabled() is False
+
+    # Select customer with debt and name containing " ("
+    dlg.load_customer(c_debt.id)
+    assert dlg.btn_pay_full.isEnabled() is True
+    dlg.fill_full_amount()
+    assert dlg.txt_amount.text() == "1200.00"
+
+    # Without CREDIT_RECEIVE_PAYMENT permission, submit invokes check_permission_with_override and stops if denied
+    with patch(
+        "cbpos.ui.dialogs.receive_payment_dialog.check_permission_with_override", return_value=None
+    ) as mock_perm:
+        dlg.validate_and_record()
+    mock_perm.assert_called_once()
+
+
+def test_issue_1100_refund_dialog_no_edit_triggers_single_preview_and_clean_value_item(qtbot, db_session):
+    """RefundDialog is read-only, uses QTableWidgetItem for Value, runs preview once on Return All, clears on miss."""
+    from PyQt6.QtWidgets import QAbstractItemView
+
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.refund_service import RefundService
+    from cbpos.core.services.transaction_service import TransactionService
+    from cbpos.ui.dialogs.refund_dialog import RefundDialog
+
+    mgr = _make_user(db_session, "Manager", [Permissions.SALES_REFUND], level=5)
+    AuthService._current_user = mgr
+    p1 = _make_product(db_session, price="100.00", stock="10.000")
+    p2 = _make_product(db_session, price="200.00", stock="10.000")
+    cart = CartService()
+    cart.add_item(p1, Decimal("2"))
+    cart.add_item(p2, Decimal("3"))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("800.00")}])
+    db_session.commit()
+
+    dlg = RefundDialog(sale=sale)
+    qtbot.addWidget(dlg)
+    assert dlg.items_table.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+    assert dlg.items_table.cellWidget(0, 4) is None
+    assert dlg.items_table.item(0, 4) is not None
+    assert dlg.btn_lookup.autoDefault() is False
+
+    with patch.object(RefundService, "preview", wraps=RefundService.preview) as mock_preview:
+        dlg._on_return_all()
+    assert mock_preview.call_count == 1
+    assert "200.00" in dlg.items_table.item(0, 4).text()
+
+    # Failed lookup clears stale rows and banners
+    dlg.search_input.setText("NO-SUCH-INV-9999")
+    with (
+        patch("cbpos.ui.dialogs.refund_dialog.SaleQueryService.get_sales_history", return_value=[]),
+        patch("PyQt6.QtWidgets.QMessageBox.warning"),
+    ):
+        dlg.lookup_sale()
+    assert dlg.found_sale is None
+    assert dlg.items_table.rowCount() == 0
+    assert dlg.btn_return_all.isEnabled() is False

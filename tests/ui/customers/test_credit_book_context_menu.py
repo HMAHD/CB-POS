@@ -90,7 +90,7 @@ class TestContextMenuActsOnTheClickedCustomer:
         paid_for: list[int] = []
 
         class FakeReceivePaymentDialog:
-            def __init__(self, customer_id, parent=None):
+            def __init__(self, customer_id, parent=None, **_kwargs):
                 paid_for.append(customer_id)
 
             def exec(self):

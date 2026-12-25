@@ -746,7 +746,10 @@
     "record_failed": "ගෙවීම වාර්තා කරන්න බැරි උනා: {error}",
     "select_customer_error": "මුලින්ම පාරිභෝගිකයෙක් තෝරන්න.",
     "success_title": "සාර්ථකයි",
-    "success_message": "{customer} ට {amount} ගෙවීමක් වාර්තා කළා."
+    "success_message": "{customer} ට {amount} ගෙවීමක් වාර්තා කළා.",
+    "no_debt_hint": "මෙම පාරිභෝගිකයාට ගෙවීමට හිඟ ණය මුදලක් නැහැ.",
+    "overpay_hint": "මුදල ({amount}) හිඟ ණය මුදල ({debt}) ඉක්මවයි.",
+    "no_methods_error": "ක්‍රියාත්මක ණය-නොවන ගෙවීම් ක්‍රම කිසිවක් සකසලා නැහැ."
   },
   "stock_adjust": {
     "title": "තොග සකස් කිරීම — {name}",
@@ -3736,7 +3739,7 @@
   },
   "shift_management": {
     "title": "මුරය",
-    "started": "{user} {time} ට පටන් ගත්තා",
+    "started": "{user} {time} පටන් ගත්තා",
     "figures_heading": "මේ මුරයේ මෙතෙක්",
     "cash_in": "මුදල් දාන්න",
     "cash_out": "මුදල් ගන්න",

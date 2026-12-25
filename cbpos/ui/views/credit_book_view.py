@@ -1071,7 +1071,8 @@ class CreditBookView(QWidget, Activatable):
         from cbpos.core.constants.permissions import Permissions
         from cbpos.core.utils.permission_helper import check_permission_with_override
 
-        if not check_permission_with_override(Permissions.CREDIT_RECEIVE_PAYMENT, self):
+        authorized_user = check_permission_with_override(Permissions.CREDIT_RECEIVE_PAYMENT, self)
+        if not authorized_user:
             return
 
         if not self.selected_customer:
@@ -1092,7 +1093,7 @@ class CreditBookView(QWidget, Activatable):
 
         from cbpos.ui.dialogs.receive_payment_dialog import ReceivePaymentDialog
 
-        dialog = ReceivePaymentDialog(self.selected_customer.id, self)
+        dialog = ReceivePaymentDialog(self.selected_customer.id, self, authorized_user=authorized_user)
         if dialog.exec():
             self.selected_customer = self.customer_service.get_customer(self.selected_customer.id)
             self.update_header(self.selected_customer)

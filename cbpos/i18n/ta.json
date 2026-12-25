@@ -746,7 +746,10 @@
     "record_failed": "பணத்தை பதிவு செய்ய முடியல: {error}",
     "select_customer_error": "முதல்ல வாடிக்கையாளரைத் தேர்ந்தெடுங்க.",
     "success_title": "வெற்றி",
-    "success_message": "{customer}-க்கு {amount} பணம் பதிவு செய்தாச்சு."
+    "success_message": "{customer}-க்கு {amount} பணம் பதிவு செய்தாச்சு.",
+    "no_debt_hint": "இந்த வாடிக்கையாளருக்கு நிலுவையில் கடன் இல்லை.",
+    "overpay_hint": "தொகை ({amount}) நிலுவைக் கடனை ({debt}) விட அதிகம்.",
+    "no_methods_error": "செயலில் உள்ள கடன்-அல்லாத கட்டண முறைகள் எதுவும் அமைக்கப்படவில்லை."
   },
   "stock_adjust": {
     "title": "இருப்பு சரிசெய்தல் — {name}",
@@ -3736,7 +3739,7 @@
   },
   "shift_management": {
     "title": "ஷிப்ட்",
-    "started": "{user} {time}க்கு ஆரம்பிச்சாங்க",
+    "started": "{user} {time} ஆரம்பிச்சாங்க",
     "figures_heading": "இந்த ஷிப்ட்டில் இதுவரை",
     "cash_in": "காசு போடுங்க",
     "cash_out": "காசு எடுங்க",

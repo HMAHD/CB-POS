@@ -110,29 +110,32 @@ class ShiftManagementDialog(QDialog):
 
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         stale_hdr = QHBoxLayout()
+        stale_hdr.setSpacing(8)
         self.lbl_stale_icon = QLabel()
         self.lbl_stale_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(16, 16))
         stale_hdr.addWidget(self.lbl_stale_icon)
 
         self.lbl_stale_badge = QLabel()
         self.lbl_stale_badge.setObjectName("ShiftStaleLabel")
+        self.lbl_stale_badge.setWordWrap(True)
         stale_hdr.addWidget(self.lbl_stale_badge, 1)
         stale_layout.addLayout(stale_hdr)
 
-        stale_btns = QHBoxLayout()
-        stale_btns.setSpacing(8)
+        stale_btns = QVBoxLayout()
+        stale_btns.setSpacing(6)
         self.btn_force_close = QPushButton()
         self.btn_force_close.setObjectName("ShiftForceCloseBtn")
         self.btn_force_close.setProperty("class", "danger")
+        self.btn_force_close.setAutoDefault(False)
         self.btn_force_close.clicked.connect(self._on_force_close)
         stale_btns.addWidget(self.btn_force_close)
 
         self.btn_view_other_stale = QPushButton()
         self.btn_view_other_stale.setObjectName("ShiftViewOtherStaleBtn")
         self.btn_view_other_stale.setProperty("class", "secondary")
+        self.btn_view_other_stale.setAutoDefault(False)
         self.btn_view_other_stale.clicked.connect(self._on_view_other_stale)
         stale_btns.addWidget(self.btn_view_other_stale)
-        stale_btns.addStretch()
 
         stale_layout.addLayout(stale_btns)
         self.stale_banner.setVisible(False)
@@ -207,7 +210,7 @@ class ShiftManagementDialog(QDialog):
         bottom_row.addWidget(self.btn_close)
         layout.addLayout(bottom_row)
 
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
 
     def retranslate_ui(self) -> None:
         """Set all translatable text."""
@@ -272,14 +275,31 @@ class ShiftManagementDialog(QDialog):
         else:
             self.btn_view_other_stale.setVisible(False)
 
+    def done(self, result: int) -> None:
+        """Disconnect PrintWorker signal before closing."""
+        try:
+            PrintWorker.instance().job_result.disconnect(self._on_x_read_job_result)
+        except Exception:
+            pass
+        super().done(result)
+
     def _on_force_close(self) -> None:
-        dialog = ForceCloseShiftDialog(self.shift_id, parent=self)
+        dialog = ForceCloseShiftDialog(
+            self.shift_id,
+            parent=self,
+            terminal_id=self._summary.get("terminal_id"),
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.shift_ended = True
             self.accept()
 
     def _on_view_other_stale(self) -> None:
-        dialog = StaleShiftsDialog(parent=self)
+        current_term = ConfigService.get("terminal_id") or "TERM-01"
+        dialog = StaleShiftsDialog(
+            parent=self,
+            current_terminal_id=current_term,
+            exclude_shift_id=self.shift_id,
+        )
         dialog.exec()
         self.refresh()
 

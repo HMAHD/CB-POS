@@ -2649,12 +2649,28 @@ class SalesView(QWidget):
 
     def open_receive_payment(self) -> None:
         """Open Receive Payment dialog from POS (quick payment without sale)."""
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.utils.permission_helper import check_permission_with_override
         from cbpos.ui.dialogs.receive_payment_dialog import ReceivePaymentDialog
 
         if self.side_menu.isVisible():
             self.toggle_side_menu()
-        dialog = ReceivePaymentDialog(parent=self)
-        dialog.exec()
+        authorized_user = check_permission_with_override(Permissions.CREDIT_RECEIVE_PAYMENT, self)
+        if not authorized_user:
+            self.side_menu.clear_active()
+            self._focus_search()
+            return
+        preselected_id = self.customer.id if self.customer else None
+        dialog = ReceivePaymentDialog(
+            customer_id=preselected_id,
+            parent=self,
+            authorized_user=authorized_user,
+        )
+        if dialog.exec() == ReceivePaymentDialog.DialogCode.Accepted and self.customer:
+            if dialog.selected_customer_id == self.customer.id:
+                refreshed = self.customer_service.get_customer(self.customer.id)
+                if refreshed is not None:
+                    self._sync_customer_display(refreshed)
         self.side_menu.clear_active()
         self._focus_search()
 

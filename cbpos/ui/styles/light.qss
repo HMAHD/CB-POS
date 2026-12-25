@@ -337,20 +337,6 @@ QComboBox:disabled {
     border-color: {{SURFACE_2}};
 }
 
-QTableWidget#RefundItemsTable QComboBox {
-    min-height: 24px;
-    padding: 3px 10px;
-    padding-right: 26px;
-    font-size: 13px;
-}
-
-QTableWidget#RefundItemsTable QSpinBox,
-QTableWidget#RefundItemsTable QDoubleSpinBox {
-    min-height: 24px;
-    padding: 3px 6px;
-    font-size: 13px;
-}
-
 QComboBox[error="true"] {
     border: 1px solid {{DANGER}};
 }
@@ -3298,6 +3284,131 @@ QAbstractItemView QSpinBox::down-arrow, QAbstractItemView QDoubleSpinBox::down-a
     height: 0px;
 }
 
+/* RefundDialog & StaleShiftsDialog embedded table cell controls */
+QWidget#RefundCellWrap,
+QWidget#StaleShiftActionsCell {
+    background-color: transparent;
+}
+
+QPushButton#StaleShiftForceCloseBtn {
+    padding: 5px 14px;
+    min-height: 28px;
+}
+
+QTableWidget#StaleShiftsTable::item {
+    padding: 4px 8px;
+}
+
+QPushButton#RefundLookupBtn {
+    min-height: 36px;
+    padding: 8px 18px;
+}
+
+QTableWidget#RefundItemsTable QComboBox {
+    min-height: 26px;
+    padding: 3px 32px 3px 10px;
+    font-size: 13px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox,
+QTableWidget#RefundItemsTable QDoubleSpinBox,
+QTableWidget#RefundItemsTable QSpinBox:hover,
+QTableWidget#RefundItemsTable QDoubleSpinBox:hover {
+    background-color: {{ON_ACCENT}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 5px;
+    padding: 3px 28px 3px 8px;
+    margin: 0px;
+    font-size: 13px;
+    min-height: 26px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox:focus,
+QTableWidget#RefundItemsTable QDoubleSpinBox:focus {
+    background-color: {{SURFACE_0}};
+    border: 1px solid {{ACCENT_HOVER}};
+}
+
+QTableWidget#RefundItemsTable QSpinBox::up-button,
+QTableWidget#RefundItemsTable QDoubleSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    height: 15px;
+    border-left: 1px solid {{BORDER_STRONG}};
+    border-bottom: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_2}};
+    border-top-right-radius: 5px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox::down-button,
+QTableWidget#RefundItemsTable QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 22px;
+    height: 15px;
+    border-left: 1px solid {{BORDER_STRONG}};
+    border-top: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_2}};
+    border-bottom-right-radius: 5px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox::up-button:hover,
+QTableWidget#RefundItemsTable QDoubleSpinBox::up-button:hover,
+QTableWidget#RefundItemsTable QSpinBox::down-button:hover,
+QTableWidget#RefundItemsTable QDoubleSpinBox::down-button:hover {
+    background-color: {{ACCENT_HOVER}};
+}
+
+QTableWidget#RefundItemsTable QSpinBox::up-arrow,
+QTableWidget#RefundItemsTable QDoubleSpinBox::up-arrow {
+    image: url(cbpos/assets/icons/plus-dark.svg);
+    width: 10px;
+    height: 10px;
+}
+
+QTableWidget#RefundItemsTable QSpinBox::down-arrow,
+QTableWidget#RefundItemsTable QDoubleSpinBox::down-arrow {
+    image: url(cbpos/assets/icons/minus-dark.svg);
+    width: 10px;
+    height: 10px;
+}
+
+/* Status & Info Banners (RefundDialog, ShiftManagementDialog) */
+QLabel[class="info-banner"] {
+    background-color: {{SURFACE_1}};
+    color: {{TEXT_SOFT}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+QLabel[class="warning-banner"],
+QFrame[class="warning-banner"] {
+    background-color: {{SURFACE_1}};
+    color: {{WARNING}};
+    border: 1px solid {{WARNING}};
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 13px;
+}
+
+QFrame[class="warning-banner"] QLabel {
+    background-color: transparent;
+    color: {{WARNING}};
+}
+
+QLabel[class="info-note"] {
+    background-color: {{SURFACE_1}};
+    color: {{ACCENT}};
+    border-left: 3px solid {{ACCENT}};
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
 /* ========================================
    NETWORK SETTINGS PAGE - CARD BASED DESIGN
    ======================================== */
@@ -5419,7 +5530,12 @@ QFrame#CrudDetailCard QCheckBox {
 
 QDialog#ReceivePaymentDialog QLabel {
     background-color: transparent;
-    color: {{TEXT}};
+}
+
+QFrame#BalanceFrame {
+    background-color: {{ON_ACCENT}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
 }
 
 QFrame#BalanceFrame QLabel {

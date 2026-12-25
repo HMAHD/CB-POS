@@ -41,7 +41,7 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
 
         # Scanner Hook
-        self.scanner = BarcodeScanner(QApplication.instance())
+        self.scanner = BarcodeScanner(QApplication.instance(), parent=self)
         self.scanner.barcode_scanned.connect(self.on_barcode_scanned)
 
         # Modal Dimming Overlay Filter (#538)
@@ -503,6 +503,10 @@ class MainWindow(QMainWindow):
                 if not self.sales_view.hold_bill():
                     event.ignore()
                     return
+
+        # Detach global scanner filter before teardown
+        if hasattr(self, "scanner") and self.scanner is not None:
+            self.scanner.detach()
 
         # Stop sync server/client
         if self._sync_server:

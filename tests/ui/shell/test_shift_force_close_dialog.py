@@ -229,3 +229,77 @@ def test_stale_shifts_dialog_empty_and_populated(qapp, db_session, manager_user,
             finally:
                 dlg2.close()
                 dlg2.deleteLater()
+
+
+def test_issue_1100_stale_shifts_passes_terminal_id_and_row_button_not_squashed(
+    qapp, db_session, manager_user, monkeypatch
+):
+    """StaleShiftsDialog passes terminal_id, labels Actions col, and sizes Force Close buttons cleanly."""
+    from cbpos.core.services.config_service import ConfigService
+    from cbpos.ui.dialogs.force_close_shift_dialog import ForceCloseShiftDialog
+
+    monkeypatch.setattr(AuthService, "get_current_user", lambda: manager_user)
+    monkeypatch.setattr(ConfigService, "get", lambda key, *a, **kw: "TERM-99" if key == "terminal_id" else None)
+
+    mock_shift = Shift(
+        id=101,
+        user_id=manager_user.id,
+        terminal_id="TERM-02",
+        start_time=datetime.now() - timedelta(hours=30),
+        starting_cash=Decimal("500.00"),
+        status="OPEN",
+    )
+    with (
+        patch.object(ShiftService, "get_stale_shifts", return_value=[mock_shift]) as mock_stale,
+        patch.object(
+            ShiftService,
+            "get_shift_summary",
+            return_value={"expected_cash": Decimal("500.00"), "terminal_id": "TERM-02", "user_name": "mgr"},
+        ),
+    ):
+        dlg = StaleShiftsDialog()
+        try:
+            dlg.show()
+            mock_stale.assert_called_once_with(current_terminal_id="TERM-99")
+            assert dlg.table.horizontalHeaderItem(5).text().strip() != ""
+            assert dlg.table.rowHeight(0) >= 44
+            assert dlg.table.columnWidth(5) >= 110
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+    # ForceCloseShiftDialog shows real terminal_id from get_shift_summary()
+    with patch.object(ShiftService, "get_shift_summary", return_value={"terminal_id": "TERM-02"}):
+        fc = ForceCloseShiftDialog(101)
+        try:
+            assert "TERM-02" in fc.lbl_prompt.text()
+        finally:
+            fc.close()
+            fc.deleteLater()
+
+
+def test_issue_1100_force_close_shift_allows_admin_role_without_explicit_join_row(db_session):
+    """ShiftService.force_close_shift honors Admin role and get_shift_summary returns terminal_id."""
+    from cbpos.core.models import Role, User
+
+    admin_role = Role(name="Admin", access_level=9, permissions=[])
+    admin_user = User(username="admin_no_join", pin_hash="x", role=admin_role, is_active=True)
+    db_session.add_all([admin_role, admin_user])
+    db_session.flush()
+
+    shift = Shift(
+        user_id=admin_user.id,
+        terminal_id="TERM-ADMIN-7",
+        start_time=datetime.now() - timedelta(hours=36),
+        starting_cash=Decimal("1000.00"),
+        status="OPEN",
+    )
+    db_session.add(shift)
+    db_session.flush()
+
+    svc = ShiftService()
+    summary = svc.get_shift_summary(shift.id)
+    assert summary["terminal_id"] == "TERM-ADMIN-7"
+
+    closed = svc.force_close_shift(shift.id, Decimal("1000.00"), "Admin override", admin_user.id)
+    assert closed.status == "CLOSED"

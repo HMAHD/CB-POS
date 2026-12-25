@@ -592,7 +592,7 @@ def test_issue_1100_sale_history_singular_count_and_no_sync_fallback(qtbot, db_s
 
     dlg = SaleHistoryDialog()
     qtbot.addWidget(dlg)
-    with patch("cbpos.ui.dialogs.sale_history_dialog.RefundService.refund_states") as mock_rs:
+    with patch("cbpos.core.services.refund_service.RefundService.refund_states") as mock_rs:
         dlg._on_sales_loaded(dlg._load_gen, [sale], {}, "")
     mock_rs.assert_not_called()
     assert dlg.lbl_record_count.text() == "1 sale found"

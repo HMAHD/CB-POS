@@ -2950,7 +2950,32 @@
     "status_updating": "புதுப்பிக்கிறது...",
     "status_updated": "புதுப்பிக்கப்பட்டது {time}",
     "status_no_data": "பொருந்தும் பதிவுகள் இல்லை",
-    "status_error": "ஏற்றம் தோல்வி"
+    "status_error": "ஏற்றம் தோல்வி",
+    "export_success": "வெற்றிகரமாக சேமிக்கப்பட்டது!"
+  },
+  "email_report": {
+    "title": "அறிக்கையை ஈமெயில் அனுப்பு",
+    "sending_from": "அனுப்புவது: {sender}",
+    "smtp_ready": "தயார்",
+    "not_configured_title": "ஈமெயில் அமைப்புகள் இன்னும் போடல",
+    "not_configured_admin_hint": "அறிக்கைகளை ஈமெயில் அனுப்ப செட்டிங்ஸில் SMTP விவரம் மற்றும் App Password போடுங்க.",
+    "not_configured_staff_hint": "அமைப்புகள் → கடை தகவல் → ஈமெயில் கீழ அமைக்கச் சொல்லி அட்மின்கிட்ட சொல்லுங்க.",
+    "btn_open_settings": "ஈமெயில் செட்டிங்ஸ் திற",
+    "field_to": "பெறுநர்",
+    "hint_multi_recipients": "பல ஈமெயில்களை கமா போட்டு பிரிக்கவும்.",
+    "field_format": "ஃபைல் வகை",
+    "fmt_pdf": "PDF அறிக்கை",
+    "fmt_excel": "Excel (.xlsx)",
+    "fmt_both": "ரெண்டும் (PDF + Excel)",
+    "field_subject": "தலைப்பு",
+    "field_message": "செய்தி",
+    "hint_ctrl_enter": "விருப்பக் குறிப்பு · அனுப்ப Ctrl+Enter அழுத்துங்க",
+    "btn_send": "ஈமெயில் அனுப்பு",
+    "btn_retry": "மறுபடியும் அனுப்பு",
+    "err_subject_required": "அனுப்பும் முன் தலைப்பை போடுங்க.",
+    "err_auth_hint": "உள்நுழைவு தோல்வி. அமைப்புகள் → கடை தகவல் → ஈமெயில் கீழ SMTP யூசர்நேம் அல்லது App Password சரிபாருங்க.",
+    "err_size_hint": "ஃபைல்கள் 18 MB வரம்பை விட பெருசு. அதற்கு பதில் கம்ப்யூட்டரில் சேமியுங்க.",
+    "err_network_hint": "மெயில் சர்வரை அடைய முடியல ({error}). இன்டர்நெட் மற்றும் SMTP விவரத்தை சரிபாருங்க."
   },
   "manager_override": {
     "title": "மேலாளர் அங்கீகாரம்",

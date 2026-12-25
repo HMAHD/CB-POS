@@ -142,9 +142,10 @@ class _FakeWorker(QObject):
     result = pyqtSignal()
     error = pyqtSignal(str)
 
-    def __init__(self, *args) -> None:
+    def __init__(self, *args, **kwargs) -> None:
         super().__init__()
         self.args = args
+        self.kwargs = kwargs
         self.started = False
         _FakeWorker.instances.append(self)
 
@@ -179,10 +180,15 @@ def viewer(db_session, monkeypatch):
     monkeypatch.setattr(rv, "start_background_job", lambda w: (started.append(w), w.start()))
     monkeypatch.setattr(rv, "QMessageBox", MagicMock())
     monkeypatch.setattr("PyQt6.QtPrintSupport.QPrintDialog", _AcceptingPrintDialog)
-    monkeypatch.setattr("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: (" owner@shop.lk ", True))
     monkeypatch.setattr("cbpos.core.utils.permission_helper.check_permission_with_override", lambda *a, **k: True)
     view = rv.ReportViewer()
-    view.current_report = SimpleNamespace(name="Stock Valuation")
+    view.current_report = SimpleNamespace(
+        id="stock_valuation",
+        name="Stock Valuation",
+        category="inventory",
+        get_render_hints=dict,
+        get_summary=lambda _df: [],
+    )
     view._full_df = _DF
     view._test_started_jobs = started
     yield view
@@ -225,40 +231,51 @@ class TestPrintFromViewer:
 
 
 class TestEmailFromViewer:
-    def test_email_runs_in_worker_and_claims_nothing_until_sent(self, viewer):
-        viewer.email_report()
-        worker = _FakeWorker.instances[-1]
-        assert worker.started
-        assert started_jobs(viewer) == [worker]
-        assert worker.args[3] == "owner@shop.lk"
-        assert viewer._overlay.isVisibleTo(viewer)
-        assert not any(b.isEnabled() for b in _buttons(viewer))
-        rv.QMessageBox.information.assert_not_called()
+    def test_email_dialog_opens_and_confirms_only_after_dialog_accepts(self, viewer, monkeypatch):
+        from cbpos.ui.dialogs import email_report_dialog as erd
 
-    def test_sent_message_after_server_accepts(self, viewer):
+        captured = {}
+
+        class _AcceptingDialog:
+            DialogCode = erd.EmailReportDialog.DialogCode
+
+            def __init__(self, ctx, export_svc, parent=None) -> None:
+                captured["ctx"] = ctx
+                captured["export_svc"] = export_svc
+                self.open_email_settings_requested = _FakeSignal()
+                self.sent_recipient = "owner@shop.lk"
+
+            def exec(self):
+                return self.DialogCode.Accepted
+
+        class _FakeSignal:
+            def connect(self, _slot):
+                pass
+
+        monkeypatch.setattr(erd, "EmailReportDialog", _AcceptingDialog)
         viewer.email_report()
-        _FakeWorker.instances[-1].result.emit("owner@shop.lk")
-        assert all(b.isEnabled() for b in _buttons(viewer))
+        assert captured["ctx"].df is _DF
         args = rv.QMessageBox.information.call_args.args
         assert args[2] == _t("report_viewer.email_sent", email="owner@shop.lk")
 
-    @pytest.mark.parametrize(
-        ("stage", "key"),
-        [
-            (ReportEmailWorker.STAGE_NOT_CONFIGURED, "report_viewer.email_not_configured"),
-            (ReportEmailWorker.STAGE_EXPORT, "report_viewer.email_prepare_failed"),
-            (ReportEmailWorker.STAGE_SEND, "report_viewer.email_send_failed"),
-        ],
-    )
-    def test_each_failure_says_what_went_wrong(self, viewer, stage, key):
-        viewer.email_report()
-        _FakeWorker.instances[-1].error.emit(stage, "boom")
-        assert all(b.isEnabled() for b in _buttons(viewer))
-        rv.QMessageBox.information.assert_not_called()
-        assert rv.QMessageBox.warning.call_args.args[2] == _t(key, error="boom")
+    def test_cancelled_dialog_shows_no_confirmation(self, viewer, monkeypatch):
+        from cbpos.ui.dialogs import email_report_dialog as erd
 
-    def test_cancelled_prompt_starts_nothing(self, viewer, monkeypatch):
-        monkeypatch.setattr("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("", False))
+        class _FakeSignal:
+            def connect(self, _slot):
+                pass
+
+        class _RejectingDialog:
+            DialogCode = erd.EmailReportDialog.DialogCode
+
+            def __init__(self, *_a, **_k) -> None:
+                self.open_email_settings_requested = _FakeSignal()
+                self.sent_recipient = ""
+
+            def exec(self):
+                return self.DialogCode.Rejected
+
+        monkeypatch.setattr(erd, "EmailReportDialog", _RejectingDialog)
         viewer.email_report()
-        assert _FakeWorker.instances == []
+        rv.QMessageBox.information.assert_not_called()
         assert all(b.isEnabled() for b in _buttons(viewer))

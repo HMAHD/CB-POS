@@ -86,7 +86,9 @@ print("JOB_SURVIVED")
 
 
 def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qtbot):
-    """The real Reports view: destroy it mid-email; the job finishes, nothing is shown."""
+    """Destroying EmailReportDialog & ReportViewer mid-send lets the email worker finish cleanly."""
+    from cbpos.core.services.config_service import ConfigService
+    from cbpos.ui.dialogs.email_report_dialog import EmailReportDialog
     from cbpos.ui.views.reports import report_viewer as rv
 
     gate = threading.Event()
@@ -97,23 +99,35 @@ def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qt
         sent.append(to)
 
     monkeypatch.setattr(email_service, "deliver_email", _slow_deliver)
+    monkeypatch.setattr(email_service.EmailService, "is_configured", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        ConfigService,
+        "get_all",
+        lambda: {"admin_email": "owner@shop.lk", "smtp_user": "pos@shop.lk"},
+    )
     monkeypatch.setattr(rv, "QMessageBox", MagicMock())
-    monkeypatch.setattr("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("owner@shop.lk", True))
-    monkeypatch.setattr("cbpos.core.utils.permission_helper.check_permission_with_override", lambda *a, **k: True)
 
     view = rv.ReportViewer()
     view.current_report = MagicMock()
+    view.current_report.id = "stock"
     view.current_report.name = "Stock"
+    view.current_report.category = "inventory"
+    view.current_report.get_render_hints.return_value = {}
+    view.current_report.get_summary.return_value = []
     view._full_df = pd.DataFrame({"Item": ["Rice"]})
     view.export_service = MagicMock()
-    view.export_service.export_to_pdf.side_effect = lambda _df, path, _name: open(path, "wb").write(b"%PDF")
-    view.email_report()
+    view.export_service.export_to_pdf.side_effect = lambda _df, path, _name, **_k: open(path, "wb").write(b"%PDF")
+
+    ctx = view._build_export_context()
+    dlg = EmailReportDialog(ctx, view.export_service, parent=view)
+    dlg.submit()
     assert len(running_background_jobs()) == 1
 
+    dlg.deleteLater()
     view.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert sip.isdeleted(view)
-    del view
+    del dlg, view
     gc.collect()
 
     gate.set()

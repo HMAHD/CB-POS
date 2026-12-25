@@ -6,8 +6,10 @@ and report exports. All workers emit signals on completion or error
 so the UI can react safely from the main thread.
 """
 
+import base64
 import dataclasses
 import html
+import io
 import logging
 import os
 import re
@@ -410,6 +412,8 @@ class ExportWorker(QThread):
         context: object = None,
         data_key: str | None = None,
         date_range: tuple | None = None,
+        *,
+        context_meta: Any = None,
     ) -> None:
         """Set up the export job with the data, destination path, report name, and format.
 
@@ -421,6 +425,7 @@ class ExportWorker(QThread):
                 When `df` is None, `ExportWorker` loads the data off the UI thread
                 using `EXPORT_TYPES[data_key].fetch(*date_range)` (#748).
             date_range: Optional `(start, end)` tuple passed to `fetch` when `data_key` is used.
+            context_meta: Optional ``ReportExportContext`` for styled Corporate Navy reports (D64).
         """
         super().__init__()
         self.finished.connect(self.deleteLater)
@@ -432,6 +437,7 @@ class ExportWorker(QThread):
         self.context = context
         self.data_key = data_key
         self.date_range = date_range
+        self.context_meta = context_meta
 
     def run(self) -> None:
         """Export the DataFrame to the requested format (excel/pdf/csv), emitting success or error."""
@@ -448,9 +454,15 @@ class ExportWorker(QThread):
                 raise ValueError("ExportWorker requires either df or data_key")
 
             if self.fmt == "excel":
-                self.export_service.export_to_excel(df, self.filepath, self.report_name)
+                if self.context_meta is not None:
+                    self.export_service.export_to_excel(df, self.filepath, self.report_name, context=self.context_meta)
+                else:
+                    self.export_service.export_to_excel(df, self.filepath, self.report_name)
             elif self.fmt == "pdf":
-                self.export_service.export_to_pdf(df, self.filepath, self.report_name)
+                if self.context_meta is not None:
+                    self.export_service.export_to_pdf(df, self.filepath, self.report_name, context=self.context_meta)
+                else:
+                    self.export_service.export_to_pdf(df, self.filepath, self.report_name)
             elif self.fmt == "csv":
                 self.export_service.export_to_csv(df, self.filepath)
 
@@ -458,7 +470,9 @@ class ExportWorker(QThread):
             if dataclasses.is_dataclass(context) and hasattr(context, "row_count"):
                 context = dataclasses.replace(context, row_count=len(df))
 
-            self.result.emit("Export successful!")
+            from cbpos.i18n import _t
+
+            self.result.emit(_t("report_viewer.export_success"))
             self.exported.emit(context)
         except Exception as e:
             logger.error("Export failed: %s", e)
@@ -510,60 +524,186 @@ class LabelProductLoaderWorker(QThread):
             self.loaded.emit([])
 
 
-_REPORT_PRINT_HTML = """
+def _inline_logo_data_uri(logo_path: str) -> str:
+    """Return a white-flattened PNG data URI for report print HTML (empty if missing/corrupt)."""
+    if not logo_path or not os.path.isfile(logo_path):
+        return ""
+    try:
+        from PIL import Image as PILImage
+
+        with PILImage.open(logo_path) as raw:
+            if raw.mode in ("RGBA", "LA") or (raw.mode == "P" and "transparency" in raw.info):
+                rgba = raw.convert("RGBA")
+                bg = PILImage.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                img = bg
+            else:
+                img = raw.convert("RGB")
+            img.thumbnail((160, 56))
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/png;base64,{encoded}"
+    except Exception:
+        return ""
+
+
+def report_print_html(
+    df: pd.DataFrame,
+    title: str,
+    generated_on_label: str,
+    *,
+    context: Any = None,
+) -> str:
+    """Render a Corporate Navy trilingual HTML report document for ``QTextDocument`` printing (D64).
+
+    Keeps the legacy 3-arg signature backward-compatible while honoring
+    ``ReportExportContext`` (shop letterhead/logo, KPI band, translated headers,
+    pure-Decimal cell formatting, and pinned/built-in totals).
+    """
+    from cbpos.core.reports.export_context import format_export_cell, resolve_column_specs
+    from cbpos.infrastructure.pdf_chrome import PDFPalette
+
+    active_df = context.df if context is not None else df
+    active_title = context.title if context is not None else title
+    render_hints = context.render_hints if context is not None else {}
+    columns = context.columns if context is not None else resolve_column_specs(active_df, render_hints)
+    gen_str = format_datetime(context.generated_at if context is not None else pd.Timestamp.now().to_pydatetime())
+
+    logo_html = ""
+    shop_html = ""
+    filter_html = ""
+    if context is not None:
+        logo_uri = _inline_logo_data_uri(context.shop.logo_path)
+        if logo_uri:
+            logo_html = f'<td style="width:58px; vertical-align:top; padding-right:10px;"><img src="{logo_uri}" /></td>'
+        sub_parts = [p for p in (context.shop.address, context.shop.phone) if p]
+        tax_parts = []
+        if context.shop.tin:
+            tax_parts.append(f"TIN: {context.shop.tin}")
+        if context.shop.vat_no:
+            tax_parts.append(f"VAT Reg: {context.shop.vat_no}")
+        shop_html = (
+            f'<div style="font-size:13pt; font-weight:bold; color:{PDFPalette.SLATE_DARK};">{html.escape(context.shop.name)}</div>'
+            + (
+                f'<div style="font-size:8pt; color:{PDFPalette.MUTED};">{html.escape(" · ".join(sub_parts))}</div>'
+                if sub_parts
+                else ""
+            )
+            + (
+                f'<div style="font-size:7.5pt; color:{PDFPalette.LIGHT_MUTED};">{html.escape(" · ".join(tax_parts))}</div>'
+                if tax_parts
+                else ""
+            )
+        )
+        if context.filter_summary:
+            filter_html = (
+                f'<div style="font-size:8pt; color:{PDFPalette.MUTED};">{html.escape(context.filter_summary)}</div>'
+            )
+
+    badge_html = ""
+    if context is not None and context.category_label:
+        badge_html = (
+            f'<div style="font-size:7.5pt; font-weight:bold; color:{PDFPalette.NAVY};">'
+            f"{html.escape(context.category_label.upper())}</div>"
+        )
+
+    header_block = f"""
+    <table width="100%" cellspacing="0" cellpadding="0" style="border-bottom:2px solid {PDFPalette.NAVY}; padding-bottom:8px; margin-bottom:10px;">
+      <tr>
+        {logo_html}
+        <td style="vertical-align:top;">{shop_html or f'<div style="font-size:12pt; font-weight:bold; color:{PDFPalette.NAVY_DARK};">CB POS</div>'}</td>
+        <td align="right" style="vertical-align:top;">
+          {badge_html}
+          <div style="font-size:14pt; font-weight:bold; color:{PDFPalette.NAVY_DARK};">{html.escape(active_title)}</div>
+          {filter_html}
+          <div style="font-size:8pt; color:{PDFPalette.LIGHT_MUTED};">{html.escape(generated_on_label)} {html.escape(gen_str)}</div>
+        </td>
+      </tr>
+    </table>
+    """
+
+    kpi_html = ""
+    if context is not None and context.summary_cards:
+        cards = list(context.summary_cards)[:6]
+        kpi_cells = "".join(
+            f'<td style="background-color:{PDFPalette.KPI_BG}; border:1px solid {PDFPalette.BORDER}; padding:6px 8px;">'
+            f'<div style="font-size:7pt; font-weight:bold; color:{PDFPalette.MUTED};">{html.escape(str(c.get("title") or "").upper())}</div>'
+            f'<div style="font-size:11pt; font-weight:bold; color:{PDFPalette.SLATE_DARK};">{html.escape(str(c.get("value") or ""))}</div>'
+            f"</td>"
+            for c in cards
+        )
+        kpi_html = f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:10px; border-collapse:collapse;"><tr>{kpi_cells}</tr></table>'
+
+    th_cells = "".join(
+        f'<th align="{spec.align}" style="background-color:{PDFPalette.NAVY}; color:{PDFPalette.WHITE}; '
+        f'padding:6px 7px; font-weight:bold; font-size:8.5pt; border-bottom:2px solid {PDFPalette.NAVY_DARK};">'
+        f"{html.escape(spec.header_label)}</th>"
+        for spec in columns
+    )
+
+    total_col = render_hints.get("total_row_column")
+    total_vals = set(render_hints.get("total_row_values") or [])
+    body_rows_html: list[str] = []
+    for r_idx, row_dict in enumerate(active_df.to_dict(orient="records")):
+        is_builtin = bool(total_col and total_vals and row_dict.get(total_col) in total_vals)
+        bg = PDFPalette.TOTALS_BG if is_builtin else (PDFPalette.ZEBRA if r_idx % 2 == 1 else PDFPalette.WHITE)
+        weight = "font-weight:bold;" if is_builtin else ""
+        bdr = (
+            f"border-top:1.5px solid {PDFPalette.NAVY}; border-bottom:2px solid {PDFPalette.NAVY};"
+            if is_builtin
+            else f"border-bottom:1px solid {PDFPalette.ROW_RULE};"
+        )
+        tds = "".join(
+            f'<td align="{spec.align}" style="padding:5px 7px; font-size:8.5pt; color:{PDFPalette.BODY_TEXT}; {weight} {bdr}">'
+            f"{html.escape(format_export_cell(row_dict.get(spec.raw_name), spec.col_type))}</td>"
+            for spec in columns
+        )
+        body_rows_html.append(f'<tr style="background-color:{bg};">{tds}</tr>')
+
+    if context is not None and context.totals_df is not None and not context.totals_df.empty:
+        tot_dict = context.totals_df.iloc[0].to_dict()
+        tds = "".join(
+            f'<td align="{spec.align}" style="padding:5px 7px; font-size:8.5pt; font-weight:bold; '
+            f"color:{PDFPalette.SLATE_DARK}; background-color:{PDFPalette.TOTALS_BG}; "
+            f'border-top:1.5px solid {PDFPalette.NAVY}; border-bottom:2px solid {PDFPalette.NAVY};">'
+            f"{html.escape(format_export_cell(tot_dict.get(spec.raw_name), spec.col_type) if tot_dict.get(spec.raw_name) != '' else '')}</td>"
+            for spec in columns
+        )
+        body_rows_html.append(f"<tr>{tds}</tr>")
+
+    return f"""
 <html>
 <head>
-    <style>
-        body {{ font-family: Helvetica, sans-serif; }}
-        h1 {{ text-align: center; color: #001F3F; }}
-        table {{
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }}
-        th {{
-            background-color: #00BCEB;
-            color: white;
-            padding: 8px;
-            text-align: left;
-        }}
-        td {{
-            padding: 8px;
-            border-bottom: 1px solid #ddd;
-        }}
-        tr:nth-child(even) {{
-            background-color: #f2f2f2;
-        }}
-    </style>
+  <style>
+    body {{
+      font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+      color: {PDFPalette.BODY_TEXT};
+      font-size: 9pt;
+    }}
+    table.data-table {{
+      width: 100%;
+      border-collapse: collapse;
+    }}
+    p.branding {{
+      text-align: center;
+      color: {PDFPalette.LIGHT_MUTED};
+      font-size: 7.5pt;
+      margin-top: 12px;
+    }}
+  </style>
 </head>
 <body>
-    <h1>{print_title}</h1>
-    <p style="text-align: center;">
-        {generated_on_label} {generated_on}
-    </p>
-    {table_html}
+  {header_block}
+  {kpi_html}
+  <table class="data-table" cellspacing="0" cellpadding="0">
+    <thead><tr>{th_cells}</tr></thead>
+    <tbody>{"".join(body_rows_html)}</tbody>
+  </table>
+  <p class="branding">{html.escape(PDFPalette.BRANDING)}</p>
 </body>
 </html>
 """
-
-
-def report_print_html(df: pd.DataFrame, title: str, generated_on_label: str) -> str:
-    """Render a report DataFrame as the HTML page sent to the printer.
-
-    Args:
-        df: The full report data.
-        title: Heading printed at the top (already translated).
-        generated_on_label: Label before the timestamp (already translated).
-
-    Returns:
-        str: A complete HTML document.
-    """
-    return _REPORT_PRINT_HTML.format(
-        print_title=html.escape(title),
-        generated_on_label=html.escape(generated_on_label),
-        generated_on=format_datetime(pd.Timestamp.now().to_pydatetime()),
-        table_html=df.to_html(classes="table", index=False, border=0),
-    )
 
 
 def _parse_bool(val: Any) -> bool:
@@ -578,19 +718,12 @@ def _parse_bool(val: Any) -> bool:
 
 
 class ReportPrintWorker(QThread):
-    """Lays out a report and prints it in a background thread (#643, #731).
-
-    Building the HTML and laying out a large report froze the window when
-    it ran on the UI thread. Qt supports painting on a QPrinter from a
-    worker thread; the print dialog itself stays on the UI thread.
+    """Lays out a report and prints it in a background thread (#643, #731, D64).
 
     When ``report_print_main_thread_final`` is enabled, layout and document
     preparation still happen in the background thread, but the final
     ``print()`` invocation is dispatched to the main thread via a queued
     signal (#731 defensive fallback).
-
-    ``result`` fires only once the whole document went to the printer
-    without the printer reporting an error -- never on a guess.
     """
 
     result = pyqtSignal()
@@ -604,6 +737,8 @@ class ReportPrintWorker(QThread):
         title: str,
         generated_on_label: str,
         main_thread_final: bool | None = None,
+        *,
+        context: Any = None,
     ) -> None:
         """Set up the print job for a printer already chosen in the print dialog."""
         super().__init__()
@@ -612,6 +747,7 @@ class ReportPrintWorker(QThread):
         self.df = df
         self.title = title
         self.generated_on_label = generated_on_label
+        self.context = context
         if main_thread_final is None:
             from cbpos.core.services.config_service import ConfigService
 
@@ -634,7 +770,7 @@ class ReportPrintWorker(QThread):
                 raise RuntimeError("printer is invalid or offline")
 
             document = QTextDocument()
-            document.setHtml(report_print_html(self.df, self.title, self.generated_on_label))
+            document.setHtml(report_print_html(self.df, self.title, self.generated_on_label, context=self.context))
 
             if self.main_thread_final:
                 self._doc = document
@@ -680,16 +816,12 @@ class ReportPrintWorker(QThread):
 
 
 class ReportEmailWorker(QThread):
-    """Exports a report to PDF and emails it in a background thread (#643).
+    """Exports a report to PDF/Excel and emails it in a background thread (#643, D64).
 
-    The PDF export and the SMTP send both blocked the UI thread, and the
-    screen said "sending" before anything was known. ``result`` fires only
-    once the mail server accepted the message.
+    ``result`` fires only once the mail server accepted the message.
     """
 
     result = pyqtSignal(str)  # recipient
-    # (stage, detail): "export" -- the PDF failed; "not_configured" -- no
-    # SMTP settings; "send" -- the server or network refused it.
     error = pyqtSignal(str, str)
 
     STAGE_EXPORT = "export"
@@ -704,8 +836,12 @@ class ReportEmailWorker(QThread):
         to_email: str,
         subject: str,
         body: str,
+        *,
+        attachment_format: str = "pdf",
+        context: Any = None,
+        report_id: str = "",
     ) -> None:
-        """Set up the email job: the report to attach and the message to send."""
+        """Set up the email job: report attachments and message metadata."""
         super().__init__()
         self.finished.connect(self.deleteLater)
         self.export_service = export_service
@@ -714,24 +850,45 @@ class ReportEmailWorker(QThread):
         self.to_email = to_email
         self.subject = subject
         self.body = body
+        self.attachment_format = (attachment_format or "pdf").lower()
+        self.context = context
+        self.report_id = report_id
 
     def run(self) -> None:
-        """Export the PDF to a private temp folder, send it, and always delete the temp copy."""
+        """Export PDF/Excel attachment(s) to a private temp dir, send, audit, and clean up."""
         from cbpos.core.services.email_service import EmailNotConfiguredError, deliver_email
 
         temp_dir = tempfile.mkdtemp(prefix="cbpos_report_")
         try:
             safe_name = _RE_SAFE_FILENAME.sub("_", self.report_name).strip("_") or "report"
-            filepath = os.path.join(temp_dir, f"{safe_name}.pdf")
+            attachments: list[str] = []
             try:
-                self.export_service.export_to_pdf(self.df, filepath, self.report_name)
+                if self.attachment_format in ("pdf", "both"):
+                    pdf_path = os.path.join(temp_dir, f"{safe_name}.pdf")
+                    if self.context is not None:
+                        self.export_service.export_to_pdf(self.df, pdf_path, self.report_name, context=self.context)
+                    else:
+                        self.export_service.export_to_pdf(self.df, pdf_path, self.report_name)
+                    attachments.append(pdf_path)
+
+                if self.attachment_format in ("excel", "both"):
+                    xlsx_path = os.path.join(temp_dir, f"{safe_name}.xlsx")
+                    if self.context is not None:
+                        self.export_service.export_to_excel(self.df, xlsx_path, self.report_name, context=self.context)
+                    else:
+                        self.export_service.export_to_excel(self.df, xlsx_path, self.report_name)
+                    attachments.append(xlsx_path)
             except Exception as e:
-                logger.error("Report email: PDF export failed: %s", e)
+                logger.error("Report email: export failed: %s", e)
                 self.error.emit(self.STAGE_EXPORT, str(e))
                 return
 
             try:
-                deliver_email(self.to_email, self.subject, self.body, filepath)
+                if len(attachments) == 1:
+                    # Keep strict 4-arg positional contract for legacy mocks/tests
+                    deliver_email(self.to_email, self.subject, self.body, attachments[0])
+                else:
+                    deliver_email(self.to_email, self.subject, self.body, None, attachment_paths=attachments)
             except EmailNotConfiguredError as e:
                 self.error.emit(self.STAGE_NOT_CONFIGURED, str(e))
                 return
@@ -740,9 +897,26 @@ class ReportEmailWorker(QThread):
                 self.error.emit(self.STAGE_SEND, str(e))
                 return
 
+            self._log_audit()
             self.result.emit(self.to_email)
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def _log_audit(self) -> None:
+        try:
+            from cbpos.core.services.audit_service import AuditService
+            from cbpos.core.services.auth_service import AuthService
+
+            user = AuthService.get_current_user()
+            AuditService.log(
+                action="REPORT_EMAILED",
+                user_id=user.id if user else None,
+                details=(
+                    f"report={self.report_id or self.report_name}, format={self.attachment_format}, to={self.to_email}"
+                ),
+            )
+        except Exception as exc:
+            logger.debug("Skipped REPORT_EMAILED audit log: %s", exc)
 
 
 class SyncTestWorker(QThread):

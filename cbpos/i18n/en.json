@@ -2987,7 +2987,32 @@
     "status_updating": "Updating...",
     "status_updated": "Updated {time}",
     "status_no_data": "No matching records",
-    "status_error": "Load failed"
+    "status_error": "Load failed",
+    "export_success": "Export successful!"
+  },
+  "email_report": {
+    "title": "Email Report",
+    "sending_from": "Sending from: {sender}",
+    "smtp_ready": "Ready",
+    "not_configured_title": "Email sending is not set up yet",
+    "not_configured_admin_hint": "Configure SMTP host, sender account, and App Password in Settings to email reports.",
+    "not_configured_staff_hint": "Ask an administrator to configure Email in Settings → Shop Info → Email.",
+    "btn_open_settings": "Open Email Settings",
+    "field_to": "To",
+    "hint_multi_recipients": "Separate multiple email addresses with commas.",
+    "field_format": "Attachment",
+    "fmt_pdf": "PDF Report",
+    "fmt_excel": "Excel (.xlsx)",
+    "fmt_both": "Both (PDF + Excel)",
+    "field_subject": "Subject",
+    "field_message": "Message",
+    "hint_ctrl_enter": "Optional note · Press Ctrl+Enter to send",
+    "btn_send": "Send Email",
+    "btn_retry": "Retry Send",
+    "err_subject_required": "Enter a subject line before sending.",
+    "err_auth_hint": "Authentication failed. Check your SMTP username or App Password in Settings → Shop Info → Email, then try again.",
+    "err_size_hint": "Attachments exceed the 18 MB email limit. Export the report locally instead.",
+    "err_network_hint": "Could not reach the mail server ({error}). Check internet connection and SMTP host/port."
   },
   "manager_override": {
     "title": "Manager Override",

@@ -2950,7 +2950,32 @@
     "status_updating": "යාවත්කාලීන වෙමින්...",
     "status_updated": "යාවත්කාලීන කළා {time}",
     "status_no_data": "ගැලපෙන වාර්තා නැත",
-    "status_error": "පූරණය අසාර්ථකයි"
+    "status_error": "පූරණය අසාර්ථකයි",
+    "export_success": "සාර්ථකව සුරැකුණා!"
+  },
+  "email_report": {
+    "title": "වාර්තාව ඊමේල් කරන්න",
+    "sending_from": "යවන්නේ: {sender}",
+    "smtp_ready": "සූදානම්",
+    "not_configured_title": "ඊමේල් සැකසුම් තවම දාලා නෑ",
+    "not_configured_admin_hint": "වාර්තා ඊමේල් කරන්න සැකසුම්වල SMTP විස්තර සහ App Password එක දාන්න.",
+    "not_configured_staff_hint": "සැකසුම් → සාප්පුවේ තොරතුරු → ඊමේල් යටතේ ඊමේල් සැකසුම් දාන්න කියලා ඇඩ්මින්ට කියන්න.",
+    "btn_open_settings": "ඊමේල් සැකසුම් අරින්න",
+    "field_to": "වෙත",
+    "hint_multi_recipients": "ඊමේල් කිහිපයක් තියෙනවා නම් කොමා වලින් වෙන් කරන්න.",
+    "field_format": "ගොනුව",
+    "fmt_pdf": "PDF වාර්තාව",
+    "fmt_excel": "Excel (.xlsx)",
+    "fmt_both": "දෙකම (PDF + Excel)",
+    "field_subject": "මාතෘකාව",
+    "field_message": "පණිවිඩය",
+    "hint_ctrl_enter": "අමතර සටහනක් · යවන්න Ctrl+Enter ඔබන්න",
+    "btn_send": "ඊමේල් යවන්න",
+    "btn_retry": "ආයෙත් යවන්න",
+    "err_subject_required": "යවන්න කලින් මාතෘකාවක් දාන්න.",
+    "err_auth_hint": "ලොගින් අසාර්ථකයි. සැකසුම් → සාප්පුවේ තොරතුරු → ඊමේල් යටතේ පරිශීලක නාමය සහ App Password බලලා ආයෙත් උත්සාහ කරන්න.",
+    "err_size_hint": "ගොනු 18 MB සීමාවට වඩා ලොකුයි. වාර්තාව පරිගණකයට සුරකින්න.",
+    "err_network_hint": "මේල් සර්වර් එකට සම්බන්ධ වෙන්න බැරි උනා ({error}). ඉන්ටර්නෙට් සහ SMTP විස්තර බලන්න."
   },
   "manager_override": {
     "title": "කළමනාකරු අනුමැතිය",

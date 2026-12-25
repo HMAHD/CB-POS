@@ -21,7 +21,9 @@ from cbpos.core.reports.base_report import (
     report_columns,
 )
 from cbpos.core.reports.sale_filters import date_bounds, refund_documents, voided
+from cbpos.core.reports.summary_helpers import _to_decimal, currency_str, kpi_card, percent_str, sum_decimal_col
 from cbpos.core.services.refund_service import RefundService
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
 
@@ -70,8 +72,44 @@ class VoidRefundReport(BaseReport):
                     "Approver": TEXT,
                     "Reason": TEXT,
                 }
-            )
+            ),
+            "total_columns": [],
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Voided Value, Refunded Value, Total Exceptions."""
+        if df is None or df.empty:
+            return [
+                kpi_card("voided_value", "reports.summary_voided_value", currency_str(0), "fa5s.ban", "DANGER"),
+                kpi_card("refunded_value", "reports.summary_refunded_value", currency_str(0), "fa5s.undo", "WARNING"),
+                kpi_card(
+                    "total_exceptions", "reports.summary_total_exceptions", "0", "fa5s.exclamation-triangle", "ACCENT"
+                ),
+            ]
+        void_label = _t("reports.type_void")
+        refund_label = _t("reports.type_refund")
+        voided_val = Decimal("0.00")
+        refunded_val = Decimal("0.00")
+        for _, row in df.iterrows():
+            r_type = str(row.get("Type") or "")
+            amt = _to_decimal(row.get("Amount"))
+            if r_type in (void_label, "Void"):
+                voided_val += abs(amt)
+            elif r_type in (refund_label, "Refund"):
+                refunded_val += abs(amt)
+        return [
+            kpi_card("voided_value", "reports.summary_voided_value", currency_str(voided_val), "fa5s.ban", "DANGER"),
+            kpi_card(
+                "refunded_value", "reports.summary_refunded_value", currency_str(refunded_val), "fa5s.undo", "WARNING"
+            ),
+            kpi_card(
+                "total_exceptions",
+                "reports.summary_total_exceptions",
+                f"{len(df):,}",
+                "fa5s.exclamation-triangle",
+                "ACCENT",
+            ),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """List voided and completed refund documents within the date range, newest first.
@@ -272,6 +310,42 @@ class PaymentMethodSummaryReport(BaseReport):
                 }
             )
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Total Collected, Cash Share %, Non-Cash Share %."""
+        if df is None or df.empty:
+            return [
+                kpi_card(
+                    "total_collected", "reports.summary_total_sales", currency_str(0), "fa5s.money-bill-wave", "SUCCESS"
+                ),
+                kpi_card("cash_share", "reports.summary_cash_share", "0.00%", "fa5s.coins", "ACCENT"),
+                kpi_card("non_cash_share", "reports.summary_non_cash_share", "0.00%", "fa5s.credit-card", "WARNING"),
+            ]
+        total = sum_decimal_col(df, "Total Amount")
+        cash = Decimal("0.00")
+        for _, row in df.iterrows():
+            method = str(row.get("Payment Method") or "").lower()
+            if "cash" in method:
+                cash += _to_decimal(row.get("Total Amount"))
+        if total > 0:
+            cash_pct = round_money((cash / total) * Decimal("100"))
+            non_cash_pct = Decimal("100.00") - cash_pct
+        else:
+            cash_pct = Decimal("0.00")
+            non_cash_pct = Decimal("0.00")
+        return [
+            kpi_card(
+                "total_collected", "reports.summary_total_sales", currency_str(total), "fa5s.money-bill-wave", "SUCCESS"
+            ),
+            kpi_card("cash_share", "reports.summary_cash_share", percent_str(cash_pct), "fa5s.coins", "ACCENT"),
+            kpi_card(
+                "non_cash_share",
+                "reports.summary_non_cash_share",
+                percent_str(non_cash_pct),
+                "fa5s.credit-card",
+                "WARNING",
+            ),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """Sum transaction count and total amount per payment method for completed sales."""

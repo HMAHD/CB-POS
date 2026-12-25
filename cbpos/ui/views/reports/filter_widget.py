@@ -4,6 +4,7 @@ import calendar
 from datetime import date
 from typing import Any
 
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from cbpos.i18n import _t
@@ -15,6 +16,8 @@ class FilterWidget(QWidget):
     Widget that dynamically generates filter inputs based on definitions.
     """
 
+    filters_changed = pyqtSignal()
+
     def __init__(self):
         """Initialize the widget with a wrapping flow layout for filters."""
         super().__init__()
@@ -25,6 +28,16 @@ class FilterWidget(QWidget):
         sp.setHeightForWidth(True)
         self.setSizePolicy(sp)
         self.inputs = {}
+        self._building = False
+
+    def set_building(self, building: bool) -> None:
+        """Suppress ``filters_changed`` emissions during programmatic filter rebuilds."""
+        self._building = bool(building)
+
+    def _on_filter_value_changed(self, *_args) -> None:
+        """Emit ``filters_changed`` only for user-driven edits."""
+        if not self._building:
+            self.filters_changed.emit()
 
     def hasHeightForWidth(self) -> bool:
         """Height adapts as filters wrap onto multiple rows."""
@@ -47,31 +60,34 @@ class FilterWidget(QWidget):
         """
         Builds filter widgets based on the provided definitions.
         """
-        self.clear_filters()
+        was_building = self._building
+        self._building = True
+        try:
+            self.clear_filters()
 
-        for filter_def in definitions:
-            f_type = filter_def.get("type")
-            f_name = filter_def.get("name")
-            f_label = filter_def.get("label", f_name)
+            for filter_def in definitions:
+                f_type = filter_def.get("type")
+                f_name = filter_def.get("name")
+                f_label = filter_def.get("label", f_name)
 
-            if f_type == "date_range":
-                self._add_date_range(f_name, f_label, filter_def)
-            elif f_type == "combo":
-                self._add_combo(f_name, f_label, filter_def)
+                if f_type == "date_range":
+                    self._add_date_range(f_name, f_label, filter_def)
+                elif f_type == "combo":
+                    self._add_combo(f_name, f_label, filter_def)
 
-        # Initialize linked period preset if present (#796)
-        if "period" in self.inputs:
-            self._on_period_changed("period")
+            # Initialize linked period preset if present (#796)
+            if "period" in self.inputs:
+                self._on_period_changed("period")
 
-        self.updateGeometry()
-
-        # No trailing stretch: the filter bar puts Run Report right after
-        # these filters and stretches *after* it (#611).
+            self.updateGeometry()
+        finally:
+            self._building = was_building
 
     def _add_date_range(self, name: str, label: str, definition: dict):
         from cbpos.ui.widgets.date_range_picker import DateRangePicker
 
         container = QWidget()
+        container.setObjectName("ReportFilterGroup")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -95,6 +111,7 @@ class FilterWidget(QWidget):
         picker.preset_combo.setObjectName("ReportFilterCombo")
         picker.start_date_edit.setObjectName("ReportDateEdit")
         picker.end_date_edit.setObjectName("ReportDateEdit")
+        picker.range_changed.connect(self._on_filter_value_changed)
 
         layout.addWidget(lbl)
         layout.addWidget(picker)
@@ -109,6 +126,7 @@ class FilterWidget(QWidget):
 
     def _add_combo(self, name: str, label: str, definition: dict):
         container = QWidget()
+        container.setObjectName("ReportFilterGroup")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -177,6 +195,7 @@ class FilterWidget(QWidget):
             year_combo.currentIndexChanged.connect(lambda: self._on_period_changed(name))
         else:
             self.inputs[name] = {"type": "combo", "widget": combo}
+            combo.currentIndexChanged.connect(self._on_filter_value_changed)
 
         self.layout.addWidget(container)
 
@@ -197,73 +216,80 @@ class FilterWidget(QWidget):
         quarter_combo = period_data["quarter_combo"]
         year_combo = period_data["year_combo"]
 
-        if period_type == "month":
-            month_combo.setVisible(True)
-            quarter_combo.setVisible(False)
-            year_combo.setVisible(True)
+        was_building = self._building
+        self._building = True
+        try:
+            if period_type == "month":
+                month_combo.setVisible(True)
+                quarter_combo.setVisible(False)
+                year_combo.setVisible(True)
 
-            month = month_combo.currentData() or date.today().month
-            year = year_combo.currentData() or date.today().year
-            _, last_day = calendar.monthrange(year, month)
-            start_d = date(year, month, 1)
-            end_d = date(year, month, last_day)
+                month = month_combo.currentData() or date.today().month
+                year = year_combo.currentData() or date.today().year
+                _, last_day = calendar.monthrange(year, month)
+                start_d = date(year, month, 1)
+                end_d = date(year, month, last_day)
 
-            if date_input:
-                picker = date_input.get("picker")
-                if picker and hasattr(picker, "set_range"):
-                    picker.set_range(start_d, end_d)
-                if "start" in date_input:
-                    date_input["start"].setReadOnly(True)
-                if "end" in date_input:
-                    date_input["end"].setReadOnly(True)
-                if picker and hasattr(picker, "preset_combo"):
-                    picker.preset_combo.setEnabled(False)
+                if date_input:
+                    picker = date_input.get("picker")
+                    if picker and hasattr(picker, "set_range"):
+                        picker.set_range(start_d, end_d)
+                    if "start" in date_input:
+                        date_input["start"].setReadOnly(True)
+                    if "end" in date_input:
+                        date_input["end"].setReadOnly(True)
+                    if picker and hasattr(picker, "preset_combo"):
+                        picker.preset_combo.setEnabled(False)
 
-        elif period_type == "quarter":
-            month_combo.setVisible(False)
-            quarter_combo.setVisible(True)
-            year_combo.setVisible(True)
+            elif period_type == "quarter":
+                month_combo.setVisible(False)
+                quarter_combo.setVisible(True)
+                year_combo.setVisible(True)
 
-            q = quarter_combo.currentData() or 1
-            year = year_combo.currentData() or date.today().year
+                q = quarter_combo.currentData() or 1
+                year = year_combo.currentData() or date.today().year
 
-            if q == 1:
-                start_d = date(year, 1, 1)
-                end_d = date(year, 3, 31)
-            elif q == 2:
-                start_d = date(year, 4, 1)
-                end_d = date(year, 6, 30)
-            elif q == 3:
-                start_d = date(year, 7, 1)
-                end_d = date(year, 9, 30)
-            else:
-                start_d = date(year, 10, 1)
-                end_d = date(year, 12, 31)
+                if q == 1:
+                    start_d = date(year, 1, 1)
+                    end_d = date(year, 3, 31)
+                elif q == 2:
+                    start_d = date(year, 4, 1)
+                    end_d = date(year, 6, 30)
+                elif q == 3:
+                    start_d = date(year, 7, 1)
+                    end_d = date(year, 9, 30)
+                else:
+                    start_d = date(year, 10, 1)
+                    end_d = date(year, 12, 31)
 
-            if date_input:
-                picker = date_input.get("picker")
-                if picker and hasattr(picker, "set_range"):
-                    picker.set_range(start_d, end_d)
-                if "start" in date_input:
-                    date_input["start"].setReadOnly(True)
-                if "end" in date_input:
-                    date_input["end"].setReadOnly(True)
-                if picker and hasattr(picker, "preset_combo"):
-                    picker.preset_combo.setEnabled(False)
+                if date_input:
+                    picker = date_input.get("picker")
+                    if picker and hasattr(picker, "set_range"):
+                        picker.set_range(start_d, end_d)
+                    if "start" in date_input:
+                        date_input["start"].setReadOnly(True)
+                    if "end" in date_input:
+                        date_input["end"].setReadOnly(True)
+                    if picker and hasattr(picker, "preset_combo"):
+                        picker.preset_combo.setEnabled(False)
 
-        else:  # custom
-            month_combo.setVisible(False)
-            quarter_combo.setVisible(False)
-            year_combo.setVisible(False)
+            else:  # custom
+                month_combo.setVisible(False)
+                quarter_combo.setVisible(False)
+                year_combo.setVisible(False)
 
-            if date_input:
-                picker = date_input.get("picker")
-                if "start" in date_input:
-                    date_input["start"].setReadOnly(False)
-                if "end" in date_input:
-                    date_input["end"].setReadOnly(False)
-                if picker and hasattr(picker, "preset_combo"):
-                    picker.preset_combo.setEnabled(True)
+                if date_input:
+                    picker = date_input.get("picker")
+                    if "start" in date_input:
+                        date_input["start"].setReadOnly(False)
+                    if "end" in date_input:
+                        date_input["end"].setReadOnly(False)
+                    if picker and hasattr(picker, "preset_combo"):
+                        picker.preset_combo.setEnabled(True)
+        finally:
+            self._building = was_building
+
+        self._on_filter_value_changed()
 
     def get_filter_values(self) -> dict[str, Any]:
         """

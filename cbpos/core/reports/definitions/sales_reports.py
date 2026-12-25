@@ -9,6 +9,8 @@ from cbpos.core.database import get_db_session
 from cbpos.core.models import Category, Product, Sale, SaleItem, User
 from cbpos.core.reports.base_report import CATEGORY_SALES, INT, MONEY, QTY, TEXT, BaseReport, report_columns
 from cbpos.core.reports.sale_filters import date_bounds
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, qty_str, sum_decimal_col, sum_int_col
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
 
@@ -45,6 +47,34 @@ class SalesByCategoryReport(BaseReport):
                 }
             )
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Gross Revenue, Units Sold, Top Category."""
+        if df is None or df.empty:
+            return [
+                kpi_card(
+                    "gross_revenue", "reports.summary_gross_revenue", currency_str(0), "fa5s.shopping-cart", "SUCCESS"
+                ),
+                kpi_card("units_sold", "reports.summary_units_sold", "0.000", "fa5s.boxes", "ACCENT"),
+                kpi_card("top_category", "reports.summary_top_category", "-", "fa5s.tags", "WARNING"),
+            ]
+        gross_rev = sum_decimal_col(df, "Gross Revenue")
+        units_sold = sum_decimal_col(df, "Qty Sold")
+        top_cat = "-"
+        if "Category" in df.columns and "Gross Revenue" in df.columns:
+            sorted_df = df.sort_values("Gross Revenue", ascending=False)
+            top_cat = str(sorted_df.iloc[0]["Category"])
+        return [
+            kpi_card(
+                "gross_revenue",
+                "reports.summary_gross_revenue",
+                currency_str(gross_rev),
+                "fa5s.shopping-cart",
+                "SUCCESS",
+            ),
+            kpi_card("units_sold", "reports.summary_units_sold", qty_str(units_sold), "fa5s.boxes", "ACCENT"),
+            kpi_card("top_category", "reports.summary_top_category", top_cat, "fa5s.tags", "WARNING"),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """Sum quantity sold and gross revenue (sale item subtotal) per category for completed sales and refunds.
@@ -134,6 +164,31 @@ class CashierPerformanceReport(BaseReport):
                 }
             )
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Total Sales, Transactions, Avg Ticket."""
+        if df is None or df.empty:
+            return [
+                kpi_card(
+                    "total_sales", "reports.summary_total_sales", currency_str(0), "fa5s.shopping-cart", "SUCCESS"
+                ),
+                kpi_card("invoices", "reports.summary_invoices", "0", "fa5s.users", "ACCENT"),
+                kpi_card(
+                    "avg_ticket", "reports.summary_avg_ticket", currency_str(0), "fa5s.money-bill-wave", "WARNING"
+                ),
+            ]
+        total_sales = sum_decimal_col(df, "Total Sales")
+        txns = sum_int_col(df, "Transaction Count")
+        avg_ticket = round_money(total_sales / Decimal(txns)) if txns > 0 else Decimal("0.00")
+        return [
+            kpi_card(
+                "total_sales", "reports.summary_total_sales", currency_str(total_sales), "fa5s.shopping-cart", "SUCCESS"
+            ),
+            kpi_card("invoices", "reports.summary_invoices", f"{txns:,}", "fa5s.users", "ACCENT"),
+            kpi_card(
+                "avg_ticket", "reports.summary_avg_ticket", currency_str(avg_ticket), "fa5s.money-bill-wave", "WARNING"
+            ),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """Sum transaction count and total sales per cashier for completed sales and refunds.

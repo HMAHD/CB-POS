@@ -10,7 +10,8 @@ from cbpos.core.database import Database
 from cbpos.core.models import Sale
 from cbpos.core.reports.base_report import CATEGORY_SALES, DATE, INT, MONEY, BaseReport, report_columns
 from cbpos.core.reports.sale_filters import date_bounds
-from cbpos.core.services.config_service import ConfigService
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, sum_decimal_col, sum_int_col
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
 
@@ -58,77 +59,35 @@ class DailySalesSummaryReport(BaseReport):
 
     def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
         """Calculate KPI summary cards for daily sales: Total Sales, Invoices, Avg Ticket (#543)."""
-        from cbpos.ui.resources.icons import Icons
-
-        currency = ConfigService.get("currency_symbol") or "Rs."
-
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_sales",
-                    "title": _t("reports.summary_total_sales"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.SALES,
-                    "color": "#10B981",
-                },
-                {
-                    "key": "invoices",
-                    "title": _t("reports.summary_invoices"),
-                    "value": "0",
-                    "icon": Icons.REPORTS,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "avg_ticket",
-                    "title": _t("reports.summary_avg_ticket"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.PAY,
-                    "color": "#F59E0B",
-                },
+                kpi_card(
+                    "total_sales", "reports.summary_total_sales", currency_str(0), "fa5s.shopping-cart", "SUCCESS"
+                ),
+                kpi_card("invoices", "reports.summary_invoices", "0", "fa5s.chart-line", "ACCENT"),
+                kpi_card(
+                    "avg_ticket", "reports.summary_avg_ticket", currency_str(0), "fa5s.money-bill-wave", "WARNING"
+                ),
             ]
 
-        # Total Sales
-        total_sales = Decimal("0.00")
-        if "Total Sales" in df.columns:
-            for val in df["Total Sales"]:
-                if isinstance(val, Decimal):
-                    total_sales += val
-                elif val is not None and not pd.isna(val):
-                    total_sales += Decimal(str(val))
-
-        # Invoices / Transactions count
-        invoices = 0
+        total_sales = sum_decimal_col(df, "Total Sales")
         if "Transactions" in df.columns:
-            invoices = int(pd.to_numeric(df["Transactions"], errors="coerce").fillna(0).sum())
+            invoices = sum_int_col(df, "Transactions")
         elif "Total Invoices" in df.columns:
-            invoices = int(pd.to_numeric(df["Total Invoices"], errors="coerce").fillna(0).sum())
+            invoices = sum_int_col(df, "Total Invoices")
         else:
             invoices = len(df)
 
-        avg_ticket = (total_sales / Decimal(invoices)) if invoices > 0 else Decimal("0.00")
+        avg_ticket = round_money(total_sales / Decimal(invoices)) if invoices > 0 else Decimal("0.00")
 
         return [
-            {
-                "key": "total_sales",
-                "title": _t("reports.summary_total_sales"),
-                "value": f"{currency} {total_sales:,.2f}",
-                "icon": Icons.SALES,
-                "color": "#10B981",
-            },
-            {
-                "key": "invoices",
-                "title": _t("reports.summary_invoices"),
-                "value": f"{invoices:,}",
-                "icon": Icons.REPORTS,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "avg_ticket",
-                "title": _t("reports.summary_avg_ticket"),
-                "value": f"{currency} {avg_ticket:,.2f}",
-                "icon": Icons.PAY,
-                "color": "#F59E0B",
-            },
+            kpi_card(
+                "total_sales", "reports.summary_total_sales", currency_str(total_sales), "fa5s.shopping-cart", "SUCCESS"
+            ),
+            kpi_card("invoices", "reports.summary_invoices", f"{invoices:,}", "fa5s.chart-line", "ACCENT"),
+            kpi_card(
+                "avg_ticket", "reports.summary_avg_ticket", currency_str(avg_ticket), "fa5s.money-bill-wave", "WARNING"
+            ),
         ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:

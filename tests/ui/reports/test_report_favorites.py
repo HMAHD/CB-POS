@@ -10,12 +10,30 @@
 import pytest
 from PyQt6.QtWidgets import QLabel, QPushButton
 
+from cbpos.core.constants.features import Features
+from cbpos.core.models import FeatureFlag
 from cbpos.core.reports import register_all_reports
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.services.feature_flags import FeatureFlags
 from cbpos.i18n import get_language, set_language
 from cbpos.ui.views.reports.report_viewer import ReportViewer
 
 pytestmark = [pytest.mark.usefixtures("qapp", "db_session")]
+
+
+@pytest.fixture(autouse=True)
+def _enable_gated_features(db_session):
+    """Enable warranty and credit_book so favorite tests see all 5 categories."""
+    for feat in (Features.WARRANTY, Features.CREDIT_BOOK):
+        row = db_session.query(FeatureFlag).filter_by(name=feat).first()
+        if row is None:
+            db_session.add(FeatureFlag(name=feat, enabled=True))
+        else:
+            row.enabled = True
+    db_session.commit()
+    FeatureFlags.invalidate_cache()
+    yield
+    FeatureFlags.invalidate_cache()
 
 
 @pytest.fixture(autouse=True)

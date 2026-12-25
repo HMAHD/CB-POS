@@ -1,22 +1,28 @@
-"""Report viewer view for browsing, running, and exporting reports."""
+"""Report viewer view: searchable Catalog Hub -> full-width auto-running report view."""
 
+from __future__ import annotations
+
+import weakref
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 import pandas as pd
-from PyQt6.QtCore import QRect, QSize, Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QIcon, QPainter, QPalette
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPalette
 from PyQt6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSplitter,
     QStackedWidget,
     QStyle,
     QStyleOptionButton,
@@ -25,12 +31,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from cbpos.core.reports.base_report import CATEGORY_FAVORITES, INT, MONEY, QTY, category_label
+from cbpos.core.reports.base_report import CATEGORY_FAVORITES, DATE, INT, MONEY, QTY, TEXT, category_label
 from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.export_service import ExportService
 from cbpos.core.services.tax_service import TaxService
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.money import round_money, round_quantity
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.context_menu import MenuAction, build_menu
@@ -162,103 +169,269 @@ class ReportWorker(QThread):
             self.error.emit(str(e))
 
 
-class _WrappingNavButton(QPushButton):
-    """Multi-line sidebar navigation button that wraps long report titles cleanly."""
+class _ReportCardButton(QPushButton):
+    """Catalog Hub card button with wrapped title, category label, and clickable star toggle."""
 
-    _LEFT_PAD = 17  # 3px border-left + 14px padding-left
-    _RIGHT_PAD = 12
-    _VERT_PAD = 20
-    _ICON_GAP = 6
+    star_toggled = pyqtSignal()
 
-    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
-        super().__init__(text, parent)
+    _LEFT_PAD = 14
+    _RIGHT_PAD = 40  # clearance for top-right star hit target
+    _TOP_PAD = 12
+    _BOTTOM_PAD = 12
+    _LINE_GAP = 6
+    _STAR_SIZE = 26
+
+    def __init__(
+        self,
+        report_name: str,
+        category_text: str,
+        is_starred: bool,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(report_name, parent)
+        self._category_text = category_text
+        self._is_starred = is_starred
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         sp = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         sp.setHeightForWidth(True)
         self.setSizePolicy(sp)
+        self.refresh_star_icon()
+
+    def refresh_star_icon(self) -> None:
+        """Keep button icon populated when starred (preserves theme contrast & test contract)."""
+        if self._is_starred:
+            tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+            self.setIcon(Icons.get(Icons.STAR_FILLED, tokens["WARNING"]))
+            self.setIconSize(QSize(14, 14))
+        else:
+            self.setIcon(QIcon())
+
+    def _title_font(self) -> QFont:
+        f = QFont(self.font())
+        f.setBold(True)
+        return f
+
+    def _category_font(self) -> QFont:
+        f = QFont(self.font())
+        if f.pointSize() > 2:
+            f.setPointSize(max(f.pointSize() - 1, 9))
+        elif f.pixelSize() > 2:
+            f.setPixelSize(max(f.pixelSize() - 2, 11))
+        return f
+
+    def _star_rect(self) -> QRect:
+        return QRect(self.width() - self._STAR_SIZE - 8, 8, self._STAR_SIZE, self._STAR_SIZE)
 
     def hasHeightForWidth(self) -> bool:
-        """Height adapts when the sidebar width changes."""
+        """Card height adapts when the grid column width changes."""
         return True
 
-    def _text_width_for(self, width: int) -> int:
-        icon_extra = (self.iconSize().width() + self._ICON_GAP) if not self.icon().isNull() else 0
-        return max(width - self._LEFT_PAD - self._RIGHT_PAD - icon_extra, 40)
-
     def heightForWidth(self, width: int) -> int:
-        """Return the height needed to paint the wrapped label inside ``width``."""
-        text_rect = self.fontMetrics().boundingRect(
-            QRect(0, 0, self._text_width_for(width), 10_000),
+        """Return total height needed for wrapped title, gap, and category line."""
+        from PyQt6.QtGui import QFontMetrics
+
+        text_w = max(width - self._LEFT_PAD - self._RIGHT_PAD, 80)
+        title_fm = QFontMetrics(self._title_font())
+        cat_fm = QFontMetrics(self._category_font())
+        title_rect = title_fm.boundingRect(
+            QRect(0, 0, text_w, 10_000),
             Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
             self.text().replace("&&", "&"),
         )
-        min_h = max(38, (self.iconSize().height() + 16) if not self.icon().isNull() else 38)
-        return max(min_h, text_rect.height() + self._VERT_PAD)
+        content_h = title_rect.height() + self._LINE_GAP + cat_fm.height()
+        return max(74, content_h + self._TOP_PAD + self._BOTTOM_PAD)
 
     def sizeHint(self) -> QSize:
-        """Preferred size at the current width."""
-        width = self.width() if self.width() > 40 else 256
+        width = self.width() if self.width() > 60 else 280
         return QSize(width, self.heightForWidth(width))
 
     def minimumSizeHint(self) -> QSize:
-        """Allow shrinking horizontally down to sidebar minimum without clipping vertically."""
-        width = self.width() if self.width() > 40 else 236
-        return QSize(120, self.heightForWidth(width))
+        width = self.width() if self.width() > 60 else 240
+        return QSize(200, self.heightForWidth(width))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.updateGeometry()
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._star_rect().contains(event.position().toPoint()):
+            self.star_toggled.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def paintEvent(self, event) -> None:
-        """Paint standard QSS chrome, optional star icon, and wrapped report label."""
+        """Paint QSS card chrome, wrapped title, subtle category subtitle, and star icon."""
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
         text_color = opt.palette.color(QPalette.ColorRole.ButtonText)
-        icon = self.icon()
-        icon_size = self.iconSize()
-        text = self.text().replace("&&", "&")
-
         opt.text = ""
         opt.icon = QIcon()
-        self.style().drawControl(QStyle.ControlElement.CE_PushButton, opt, painter, self)
+        self.style().drawControl(QStyle.ControlElement.CE_PushButtonBevel, opt, painter, self)
 
-        content = self.rect().adjusted(self._LEFT_PAD, 8, -self._RIGHT_PAD, -8)
-        if not icon.isNull():
-            icon_y = content.y() + max((content.height() - icon_size.height()) // 2, 0)
-            icon_rect = QRect(content.x(), icon_y, icon_size.width(), icon_size.height())
-            icon.paint(painter, icon_rect, Qt.AlignmentFlag.AlignCenter)
-            content.setLeft(content.left() + icon_size.width() + self._ICON_GAP)
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        content_w = max(self.width() - self._LEFT_PAD - self._RIGHT_PAD, 40)
 
+        title_font = self._title_font()
+        title_text = self.text().replace("&&", "&")
+        painter.setFont(title_font)
         painter.setPen(text_color)
-        painter.setFont(self.font())
-        painter.drawText(
-            content,
-            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            text,
+        title_rect = painter.fontMetrics().boundingRect(
+            QRect(self._LEFT_PAD, self._TOP_PAD, content_w, 10_000),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
+            title_text,
         )
+        painter.drawText(
+            QRect(self._LEFT_PAD, self._TOP_PAD, content_w, title_rect.height()),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+            title_text,
+        )
+
+        cat_y = self._TOP_PAD + title_rect.height() + self._LINE_GAP
+        cat_font = self._category_font()
+        painter.setFont(cat_font)
+        painter.setPen(QColor(tokens["ACCENT"] if self.isChecked() else tokens["TEXT_SECONDARY"]))
+        cat_h = painter.fontMetrics().height()
+        painter.drawText(
+            QRect(self._LEFT_PAD, cat_y, content_w, cat_h),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            self._category_text,
+        )
+
+        star_rect = self._star_rect()
+        icon_rect = QRect(star_rect.x() + 5, star_rect.y() + 5, 16, 16)
+        if self._is_starred:
+            star_icon = Icons.get(Icons.STAR_FILLED, tokens["WARNING"])
+        else:
+            star_icon = Icons.get(Icons.STAR_OUTLINE, tokens["TEXT_DISABLED"])
+        star_icon.paint(painter, icon_rect, Qt.AlignmentFlag.AlignCenter)
+
+
+_NON_STRETCH_COLUMNS = frozenset({"Type", "Status", "Scope", "Terminal", "Phone", "Barcode"})
 
 
 class _ReportTableView(QTableView):
-    """QTableView that honors extra minimum widths needed by the aligned totals footer."""
+    """QTableView that preserves natural content floors (#261) and fills narrow tables to 100% width."""
+
+    widths_recomputed = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._min_column_widths: dict[int, int] = {}
+        self._fill_column_widths: dict[int, int] = {}
+        self._render_hints: dict[str, Any] = {}
+        self._recomputing_fill = False
 
     def set_min_column_widths(self, widths: dict[int, int]) -> None:
         """Set per-column floor widths so aligned footer labels/sums never truncate."""
         self._min_column_widths = dict(widths)
 
+    def set_render_hints(self, hints: dict[str, Any] | None) -> None:
+        """Store active report render hints for semantic column-fill weighting."""
+        self._render_hints = dict(hints or {})
+
     def sizeHintForColumn(self, column: int) -> int:
-        """Include aligned totals-row width when ResizeToContents computes column width."""
-        return max(super().sizeHintForColumn(column), self._min_column_widths.get(column, 0))
+        """Include aligned totals-row floor and proportional fill width under ResizeToContents."""
+        return max(
+            super().sizeHintForColumn(column),
+            self._min_column_widths.get(column, 0),
+            self._fill_column_widths.get(column, 0),
+        )
+
+    def recompute_fill_widths(self) -> None:
+        """Distribute viewport slack proportionally when natural column widths fit inside viewport."""
+        if self._recomputing_fill:
+            return
+        model = self.model()
+        if model is None:
+            return
+        col_count = model.columnCount()
+        avail = self.viewport().width()
+        if col_count == 0 or avail <= 0:
+            return
+
+        self._recomputing_fill = True
+        try:
+            header = self.horizontalHeader()
+            min_sec = header.minimumSectionSize()
+            col_defs = self._render_hints.get("columns") or {}
+            color_col = self._render_hints.get("color_column")
+
+            self._fill_column_widths = {}
+            natural: dict[int, int] = {}
+            weights: dict[int, float] = {}
+            has_weighted_text = False
+
+            for c in range(col_count):
+                col_name = (
+                    str(model._data.columns[c]) if hasattr(model, "_data") and c < len(model._data.columns) else ""
+                )
+                hdr_w = header.sectionSizeHint(c)
+                cell_w = super().sizeHintForColumn(c)
+                tot_w = self._min_column_widths.get(c, 0)
+                natural[c] = max(min_sec, hdr_w, cell_w, tot_w)
+
+                col_type = (col_defs.get(col_name) or {}).get("type")
+                if col_name == color_col or col_name in _NON_STRETCH_COLUMNS:
+                    weights[c] = 0.0
+                elif col_type == TEXT:
+                    weights[c] = 3.0
+                    has_weighted_text = True
+                elif col_type == DATE:
+                    weights[c] = 0.8
+                else:
+                    weights[c] = 1.0
+
+            if not has_weighted_text:
+                for c in range(col_count):
+                    col_name = (
+                        str(model._data.columns[c]) if hasattr(model, "_data") and c < len(model._data.columns) else ""
+                    )
+                    if (col_defs.get(col_name) or {}).get("type") == DATE:
+                        weights[c] = 1.5
+
+            total_nat = sum(natural.values())
+            if total_nat >= avail:
+                self._fill_column_widths = {}
+            else:
+                if sum(weights.values()) <= 0.0:
+                    weights = dict.fromkeys(range(col_count), 1.0)
+                total_w = sum(weights.values())
+                slack = avail - total_nat
+                fill: dict[int, int] = {}
+                assigned = 0
+                best_col = max(range(col_count), key=lambda c: weights[c])
+                for c in range(col_count):
+                    if weights[c] <= 0.0:
+                        fill[c] = natural[c]
+                        assigned += fill[c]
+                    else:
+                        add = int(slack * (weights[c] / total_w))
+                        fill[c] = natural[c] + add
+                        assigned += fill[c]
+                remainder = avail - assigned
+                if remainder != 0:
+                    fill[best_col] = max(natural[best_col], fill[best_col] + remainder)
+                self._fill_column_widths = fill
+
+            self.resizeColumnsToContents()
+            self.widths_recomputed.emit()
+        finally:
+            self._recomputing_fill = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.recompute_fill_widths()
 
 
 class ReportViewer(QWidget):
-    """Report viewer view listing available reports, running them, and displaying results."""
+    """Catalog Hub -> Full-Width Report viewer with instant auto-run and live filter reload."""
 
     def __init__(self):
-        """Initialize the view, register language callbacks, and build the UI."""
+        """Initialize the view, register language/theme callbacks, and build the UI."""
         super().__init__()
         self.setObjectName("ReportViewer")
         self.registry = ReportRegistry()
@@ -266,58 +439,136 @@ class ReportViewer(QWidget):
         self.current_report = None
         self._full_df = pd.DataFrame()
         self._report_generation = 0
+        self._hub_category = "all"
+        self._sidebar_vat_active: bool | None = None
+        self._sidebar_feature_snapshot: tuple[tuple[str, bool], ...] | None = None
+        self._empty_state_mode = "idle"  # "idle" | "no_data" | "error"
+        self._last_error_msg = ""
+        self._live_status_state = "ready"
+        self._last_updated_time = ""
+        self.hub_empty_search_label: QLabel | None = None
+
+        self._filter_reload_timer = QTimer(self)
+        self._filter_reload_timer.setSingleShot(True)
+        self._filter_reload_timer.setInterval(180)
+        self._filter_reload_timer.timeout.connect(self.run_report)
+
         self.init_ui()
 
-        # Register for language changes
         register_language_callback(self.retranslate_ui, owner=self)
 
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            viewer = self_ref()
+            if viewer is not None:
+                viewer._refresh_theme_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
+
     def init_ui(self):
-        """Build the sidebar, filter bar, data table, and action bar layout."""
+        """Build the stacked Catalog Hub and full-width report detail layout."""
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
-        self.splitter = splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setObjectName("ReportSplitter")
+        self.main_stack = QStackedWidget()
+        self.main_stack.setObjectName("ReportMainStack")
 
-        # ── LEFT: Sidebar Panel ──
-        sidebar = QWidget()
-        sidebar.setObjectName("ReportSidebarPanel")
-        sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(0, 0, 0, 0)
-        sidebar_layout.setSpacing(0)
+        # ── PAGE 0: Catalog Hub ──
+        self.hub_page = QWidget()
+        self.hub_page.setObjectName("ReportHubPage")
+        self.hub_page.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        hub_layout = QVBoxLayout(self.hub_page)
+        hub_layout.setContentsMargins(0, 0, 0, 0)
+        hub_layout.setSpacing(0)
 
-        self.sidebar_title = QLabel("")
-        self.sidebar_title.setObjectName("ReportSidebarTitle")
-        sidebar_layout.addWidget(self.sidebar_title)
+        hub_header = QWidget()
+        hub_header.setObjectName("ReportHubHeader")
+        hub_header_layout = QHBoxLayout(hub_header)
+        hub_header_layout.setContentsMargins(24, 16, 24, 12)
+        hub_header_layout.setSpacing(16)
 
-        # Scrollable report navigation -- its contents are built (and
-        # rebuilt on language/VAT change) by _rebuild_sidebar().
-        self._nav_scroll = scroll = QScrollArea()
-        scroll.setObjectName("ReportSidebarScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        sidebar_layout.addWidget(scroll, 1)
+        hub_title_col = QVBoxLayout()
+        hub_title_col.setContentsMargins(0, 0, 0, 0)
+        hub_title_col.setSpacing(2)
 
-        splitter.addWidget(sidebar)
+        self.hub_title = QLabel()
+        self.hub_title.setObjectName("ReportHubTitle")
+        self.hub_subtitle = QLabel()
+        self.hub_subtitle.setObjectName("ReportHubSubtitle")
+        self.hub_subtitle.setWordWrap(True)
+        hub_title_col.addWidget(self.hub_title)
+        hub_title_col.addWidget(self.hub_subtitle)
+        hub_header_layout.addLayout(hub_title_col, 1)
 
-        # ── RIGHT: Content Panel ──
-        content = QWidget()
-        content.setObjectName("ReportContentPanel")
-        content_layout = QVBoxLayout(content)
+        self.hub_search = QLineEdit()
+        self.hub_search.setObjectName("ReportHubSearch")
+        self.hub_search.setClearButtonEnabled(True)
+        self.hub_search.setMinimumWidth(240)
+        self.hub_search.setMaximumWidth(320)
+        self.hub_search.setFixedHeight(34)
+        self.hub_search.textChanged.connect(self._on_hub_search_changed)
+        hub_header_layout.addWidget(self.hub_search, 0, Qt.AlignmentFlag.AlignVCenter)
+        hub_layout.addWidget(hub_header)
+
+        self.hub_cat_bar = QWidget()
+        self.hub_cat_bar.setObjectName("ReportHubCategoryBar")
+        self._hub_cat_layout = FlowLayout(self.hub_cat_bar, spacing=8)
+        self._hub_cat_layout.setContentsMargins(24, 8, 24, 10)
+        cat_sp = self.hub_cat_bar.sizePolicy()
+        cat_sp.setHeightForWidth(True)
+        self.hub_cat_bar.setSizePolicy(cat_sp)
+        hub_layout.addWidget(self.hub_cat_bar)
+
+        self._hub_scroll = QScrollArea()
+        self._hub_scroll.setObjectName("ReportHubScroll")
+        self._hub_scroll.setWidgetResizable(True)
+        self._hub_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._hub_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._hub_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        hub_layout.addWidget(self._hub_scroll, 1)
+
+        self.main_stack.addWidget(self.hub_page)
+
+        # ── PAGE 1: Full-Width Report Detail ──
+        self.detail_page = QWidget()
+        self.detail_page.setObjectName("ReportContentPanel")
+        self.detail_page.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        content_layout = QVBoxLayout(self.detail_page)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
 
-        # Report Header (hidden until report selected)
+        # Single-row report header (wraps cleanly on narrow / large-font Tamil screens)
         self.report_header = QWidget()
         self.report_header.setObjectName("ReportHeader")
-        header_layout = QVBoxLayout(self.report_header)
-        header_layout.setContentsMargins(24, 16, 24, 16)
-        header_layout.setSpacing(2)
+        header_flow = FlowLayout(self.report_header, spacing=10, space_between=True)
+        header_flow.setContentsMargins(16, 10, 16, 10)
+        rh_sp = self.report_header.sizePolicy()
+        rh_sp.setHeightForWidth(True)
+        self.report_header.setSizePolicy(rh_sp)
+
+        header_left = QWidget()
+        header_left.setObjectName("ReportHeaderLeft")
+        header_left_layout = QHBoxLayout(header_left)
+        header_left_layout.setContentsMargins(0, 0, 0, 0)
+        header_left_layout.setSpacing(10)
+
+        self.btn_back = QPushButton()
+        self.btn_back.setObjectName("ReportBackBtn")
+        self.btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_back.setIconSize(QSize(13, 13))
+        self.btn_back.clicked.connect(self._close_report)
+        header_left_layout.addWidget(self.btn_back)
 
         self.report_title = QLabel()
         self.report_title.setObjectName("ReportTitle")
+        header_left_layout.addWidget(self.report_title)
+
+        self.report_description = QLabel()
+        self.report_description.setObjectName("ReportDescription")
+        header_left_layout.addWidget(self.report_description)
 
         self.btn_favorite = QPushButton()
         self.btn_favorite.setObjectName("ReportFavoriteBtn")
@@ -325,48 +576,55 @@ class ReportViewer(QWidget):
         self.btn_favorite.setFixedSize(28, 28)
         self.btn_favorite.setIconSize(QSize(18, 18))
         self.btn_favorite.clicked.connect(self._on_favorite_clicked)
+        header_left_layout.addWidget(self.btn_favorite)
 
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        title_row.setSpacing(10)
-        title_row.addWidget(self.report_title)
-        title_row.addWidget(self.btn_favorite)
-        title_row.addStretch()
-        header_layout.addLayout(title_row)
+        header_flow.addWidget(header_left)
 
-        self.report_description = QLabel()
-        self.report_description.setObjectName("ReportDescription")
-        header_layout.addWidget(self.report_description)
+        self.report_switcher = QComboBox()
+        self.report_switcher.setObjectName("ReportQuickSwitcher")
+        self.report_switcher.setMinimumWidth(180)
+        self.report_switcher.setMaximumWidth(420)
+        self.report_switcher.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.report_switcher.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.report_switcher.currentIndexChanged.connect(self._on_switcher_changed)
+        header_flow.addWidget(self.report_switcher)
 
         self.report_header.setVisible(False)
         content_layout.addWidget(self.report_header)
 
-        # Filter Bar (hidden until report selected)
+        # Filter Bar (transparent containers, auto-run status badge, no Run Report button)
         self.filter_bar = QWidget()
         self.filter_bar.setObjectName("ReportFilterBar")
-        # Run Report follows the filters directly, wrapping below them
-        # rather than widening the screen on a narrow window (#611).
-        filter_layout = FlowLayout(self.filter_bar)
-        filter_layout.setContentsMargins(12, 10, 12, 10)
+        filter_layout = FlowLayout(self.filter_bar, spacing=12)
+        filter_layout.setContentsMargins(16, 10, 16, 10)
+        fb_sp = self.filter_bar.sizePolicy()
+        fb_sp.setHeightForWidth(True)
+        self.filter_bar.setSizePolicy(fb_sp)
 
         self.filter_widget = FilterWidget()
+        self.filter_widget.filters_changed.connect(self._schedule_auto_run)
         filter_layout.addWidget(self.filter_widget)
 
-        self.btn_run = QPushButton("")
-        self.btn_run.setObjectName("RunReportBtn")
-        self.btn_run.clicked.connect(self.run_report)
-        self.btn_run.setEnabled(False)
-        self.btn_run.setCursor(Qt.CursorShape.PointingHandCursor)
-        filter_layout.addWidget(self.btn_run)
+        self._status_group = QWidget()
+        self._status_group.setObjectName("ReportFilterGroup")
+        status_layout = QVBoxLayout(self._status_group)
+        status_layout.setContentsMargins(0, 16, 0, 0)
+        status_layout.setSpacing(0)
+        self.lbl_live_status = QLabel()
+        self.lbl_live_status.setObjectName("ReportLiveStatus")
+        self.lbl_live_status.setProperty("state", "ready")
+        self.lbl_live_status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        status_layout.addWidget(self.lbl_live_status, 0, Qt.AlignmentFlag.AlignVCenter)
+        filter_layout.addWidget(self._status_group)
 
         self.filter_bar.setVisible(False)
         content_layout.addWidget(self.filter_bar)
 
-        # Summary Row (hidden until data loaded with summary cards, #543)
+        # Summary Row (#543) — stretches cards evenly across full width while still wrapping when narrow
         self.summary_container = QWidget()
         self.summary_container.setObjectName("ReportSummaryContainer")
-        self.summary_layout = FlowLayout(self.summary_container, spacing=12)
-        self.summary_layout.setContentsMargins(12, 6, 12, 10)
+        self.summary_layout = FlowLayout(self.summary_container, spacing=12, stretch_items=True)
+        self.summary_layout.setContentsMargins(16, 8, 16, 10)
         summary_sp = self.summary_container.sizePolicy()
         summary_sp.setHeightForWidth(True)
         self.summary_container.setSizePolicy(summary_sp)
@@ -378,12 +636,9 @@ class ReportViewer(QWidget):
         self.content_stack = QStackedWidget()
         self.content_stack.setObjectName("ReportContentStack")
 
-        # Page 0: Empty State -- the shared EmptyStateWidget (#254) instead
-        # of this screen's own custom-painted icon + label pair.
         self.empty_state_widget = EmptyStateWidget(Icons.REPORTS)
         self.content_stack.addWidget(self.empty_state_widget)
 
-        # Page 1: Data Table + pinned totals row
         table_container = QWidget()
         table_layout = QVBoxLayout(table_container)
         table_layout.setContentsMargins(0, 0, 0, 0)
@@ -392,15 +647,8 @@ class ReportViewer(QWidget):
         self.table_view = _ReportTableView()
         self.table_view.setObjectName("ReportDataView")
         self.table_model = PandasModel()
+        self.table_model.setParent(self.table_view)
         self.table_view.setModel(self.table_model)
-        # Report columns vary per report type (different reports have
-        # different columns entirely), so there's no fixed per-column map to
-        # apply -- but the previous combination of Interactive (fixed once,
-        # from often-empty initial content) + stretchLastSection (forcing
-        # whichever column is last to bloat regardless of its content) meant
-        # every report's "detail" column looked bare while a short column
-        # like TYPE or STATUS absorbed all the extra width. ResizeToContents
-        # sizes every column to its real, current content instead.
         self.table_view.horizontalHeader().setStretchLastSection(False)
         self.table_view.horizontalHeader().setMinimumSectionSize(80)
         self.table_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -408,11 +656,13 @@ class ReportViewer(QWidget):
         self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table_view.verticalHeader().setVisible(False)
         self.table_view.horizontalHeader().sectionResized.connect(self._on_table_column_resized)
+        self.table_view.widths_recomputed.connect(self._sync_totals_columns)
         table_layout.addWidget(self.table_view, 1)
 
         self.totals_view = QTableView()
         self.totals_view.setObjectName("ReportTotalsView")
         self.totals_model = PandasModel()
+        self.totals_model.setParent(self.totals_view)
         self.totals_view.setModel(self.totals_model)
         self.totals_view.horizontalHeader().setVisible(False)
         self.totals_view.verticalHeader().setVisible(False)
@@ -431,7 +681,6 @@ class ReportViewer(QWidget):
         table_layout.addWidget(self.totals_view)
 
         self.content_stack.addWidget(table_container)
-
         self.content_stack.setCurrentIndex(0)
         content_layout.addWidget(self.content_stack, 1)
 
@@ -445,15 +694,12 @@ class ReportViewer(QWidget):
         self.action_bar = QWidget()
         self.action_bar.setObjectName("ReportActionBar")
         action_layout = QHBoxLayout(self.action_bar)
-        action_layout.setContentsMargins(12, 10, 12, 10)
+        action_layout.setContentsMargins(16, 10, 16, 10)
 
         self.row_count_label = QLabel()
         self.row_count_label.setObjectName("ReportRowCount")
         action_layout.addWidget(self.row_count_label)
 
-        # Export buttons wrap onto a second row instead of being squeezed
-        # below their labels on narrow windows / large text (#611); the
-        # container takes the spare width and keeps them right-aligned.
         export_buttons = QWidget()
         export_buttons.setObjectName("ReportExportButtons")
         export_layout = FlowLayout(export_buttons, align_right=True)
@@ -487,39 +733,66 @@ class ReportViewer(QWidget):
         self.action_bar.setVisible(False)
         content_layout.addWidget(self.action_bar)
 
-        splitter.addWidget(content)
-        splitter.setSizes([280, 720])
-        splitter.setHandleWidth(1)
-        splitter.setCollapsible(0, False)
-        splitter.setCollapsible(1, False)
-        sidebar.setMinimumWidth(260)
-        # Without explicit stretch factors, a plain QSplitter keeps its
-        # panels' proportional ratio as the window resizes -- on a large
-        # monitor that stretched a panel whose content is short labels
-        # into far more width than it needs, starving the report content
-        # pane (the one that actually needs the room) of extra space (#286).
-        sidebar.setMaximumWidth(340)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
+        self.main_stack.addWidget(self.detail_page)
+        self.main_stack.setCurrentWidget(self.hub_page)
+        main_layout.addWidget(self.main_stack, 1)
 
-        main_layout.addWidget(splitter, 1)
+        # Avoid initial focus ring on hub_search while keeping Tab navigation intact
+        self.hub_page.setFocus()
 
-        # Loading overlay
+        # Blocking overlay reserved for Print / Export / Email background jobs
         self._overlay = LoadingOverlay(self)
 
-        # Apply translations
         self.retranslate_ui()
+
+    def _refresh_theme_icons(self) -> None:
+        """Refresh themed icons on back button, header star, KPI cards, and hub cards."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        Icons.apply_button_icon(self.btn_back, Icons.BACK, tokens["TEXT_SECONDARY"])
+        if self.current_report is not None:
+            self._update_favorite_button()
+        for card in self._summary_cards:
+            if hasattr(card, "refresh_theme"):
+                card.refresh_theme()
+        for btn in self.findChildren(_ReportCardButton, "ReportNavItem"):
+            btn.refresh_star_icon()
+            btn.update()
 
     def retranslate_ui(self) -> None:
         """Set all translatable text using _t()."""
-        self.sidebar_title.setText(_t("report_viewer.sidebar_title"))
-        self.btn_run.setText(_t("report_viewer.btn_run"))
-        self.empty_state_widget.set_title(_t("report_viewer.empty_title"))
-        self.empty_state_widget.set_subtitle(_t("report_viewer.empty_subtitle"))
+        self.hub_title.setText(_t("report_viewer.hub_title"))
+        self.hub_subtitle.setText(_t("report_viewer.hub_subtitle"))
+        self.hub_search.setPlaceholderText(_t("report_viewer.search_placeholder"))
+        self.btn_back.setText(_t("report_viewer.btn_all_reports"))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        Icons.apply_button_icon(self.btn_back, Icons.BACK, tokens["TEXT_SECONDARY"])
+        self.report_switcher.setToolTip(_t("report_viewer.switch_report_tooltip"))
         self.btn_print.setText(_t("common.print"))
         self.btn_export_excel.setText(_t("report_viewer.btn_excel"))
         self.btn_export_pdf.setText(_t("report_viewer.btn_pdf"))
         self.btn_email.setText(_t("common.email"))
+
+        if self._empty_state_mode == "no_data":
+            self.empty_state_widget.set_title(_t("report_viewer.no_data_title"))
+            self.empty_state_widget.set_subtitle(_t("report_viewer.no_data"))
+        elif self._empty_state_mode == "error":
+            self.empty_state_widget.set_title(_t("common.error"))
+            self.empty_state_widget.set_subtitle(_t("report_viewer.generation_failed", error=self._last_error_msg))
+        else:
+            self.empty_state_widget.set_title(_t("report_viewer.empty_title"))
+            self.empty_state_widget.set_subtitle(_t("report_viewer.empty_subtitle"))
+
+        if self._live_status_state == "loading":
+            self._set_live_status(_t("report_viewer.status_updating"), "loading")
+        elif self._live_status_state == "empty":
+            self._set_live_status(_t("report_viewer.status_no_data"), "empty")
+        elif self._live_status_state == "error":
+            self._set_live_status(_t("report_viewer.status_error"), "error")
+        elif self._last_updated_time:
+            self._set_live_status(_t("report_viewer.status_updated", time=self._last_updated_time), "ready")
+        else:
+            self._set_live_status("", "ready")
+
         if self.current_report is not None:
             self.report_title.setText(self.current_report.name.replace("&&", "&"))
             self.report_description.setText(category_label(self.current_report.category))
@@ -529,25 +802,32 @@ class ReportViewer(QWidget):
                 self._update_summary_cards()
             if not self.totals_view.isHidden():
                 self._update_totals_row()
-        # Category and report names are drawn in the current language (#541)
+            if not self._full_df.empty:
+                self.row_count_label.setText(_t("common.row_count", count=len(self._full_df)))
+
         self._rebuild_sidebar()
 
+    def _feature_snapshot(self) -> tuple[tuple[str, bool], ...]:
+        from cbpos.core.services.report_service import ReportService
+
+        features = sorted({r.required_feature for r in self.registry._all_reports.values() if r.required_feature})
+        return tuple((feat, ReportService.is_feature_enabled(feat)) for feat in features)
+
     def showEvent(self, event) -> None:
-        """Ensure splitter sizes and layouts are properly computed on display."""
+        """Refresh catalog when VAT registration or gated feature flags changed while away."""
         super().showEvent(event)
-        # The VAT setting is changed on the Settings screen, so coming back
-        # here is the moment VAT-only reports must appear or disappear (#541).
-        if TaxService.is_vat_active() != self._sidebar_vat_active:
+        if (
+            TaxService.is_vat_active() != self._sidebar_vat_active
+            or self._feature_snapshot() != self._sidebar_feature_snapshot
+        ):
             self._rebuild_sidebar()
-        sizes = self.splitter.sizes()
-        if sizes and sizes[0] < 260:
-            remaining = sum(sizes) - 280
-            self.splitter.setSizes([280, max(remaining, 100)])
+        if self.main_stack.currentWidget() is self.hub_page:
+            self.hub_page.setFocus(Qt.FocusReason.OtherFocusReason)
         if self.layout() is not None:
             self.layout().activate()
 
     # ------------------------------------------------------------------
-    # Sidebar construction
+    # Catalog Hub & Quick Switcher
     # ------------------------------------------------------------------
 
     def _get_favorite_ids(self) -> list[str]:
@@ -557,25 +837,81 @@ class ReportViewer(QWidget):
             return [str(x) for x in val]
         return []
 
+    def _visible_reports_by_category(self) -> tuple[bool, dict[str, list[Any]], list[Any]]:
+        """Return (vat_active, reports_by_category, favorite_reports) respecting VAT, features, and permissions."""
+        vat_active = self._sidebar_vat_active = TaxService.is_vat_active()
+        self._sidebar_feature_snapshot = self._feature_snapshot()
+
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.report_service import ReportService
+
+        current_user = AuthService.get_current_user()
+        if current_user is not None and getattr(current_user, "role_id", None) is not None:
+            allowed_reports = set(ReportService.available_reports(current_user))
+        else:
+            allowed_reports = set(ReportService.available_reports(None))
+
+        reports_by_cat: dict[str, list[Any]] = {}
+        for category in self.registry.get_all_categories():
+            visible = [
+                r
+                for r in self.registry.get_reports_by_category(category)
+                if (not getattr(r, "requires_vat", False) or vat_active) and r in allowed_reports
+            ]
+            if visible:
+                reports_by_cat[category] = visible
+
+        fav_reports = []
+        for r_id in self._get_favorite_ids():
+            r = self.registry.get_report_by_id(r_id)
+            if r and (not getattr(r, "requires_vat", False) or vat_active) and r in allowed_reports:
+                fav_reports.append(r)
+
+        return vat_active, reports_by_cat, fav_reports
+
     def _create_nav_button(self, report, is_starred: bool = False) -> QPushButton:
-        """Create a report item button for the sidebar navigation."""
-        btn = _WrappingNavButton(report.name)
+        """Create a Catalog Hub report card button without cyclic lambda captures."""
+        btn = _ReportCardButton(
+            report_name=report.name,
+            category_text=category_label(report.category),
+            is_starred=is_starred,
+        )
         btn.setObjectName("ReportNavItem")
         btn.setToolTip(report.name.replace("&&", "&"))
-        btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setProperty("report_id", report.id)
-        btn.setCheckable(True)
-        btn.setAutoExclusive(True)
-        if is_starred:
-            tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-            btn.setIcon(Icons.get(Icons.STAR_FILLED, tokens["WARNING"]))
-            btn.setIconSize(QSize(14, 14))
-        btn.clicked.connect(lambda checked, r=report.id: self._on_nav_clicked(r))
+        btn.star_toggled.connect(self._on_card_star_toggled)
+        btn.clicked.connect(self._on_card_clicked)
         btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        btn.customContextMenuRequested.connect(
-            lambda pos, r_id=report.id, b=btn: self._show_nav_context_menu(r_id, pos, b)
-        )
+        btn.customContextMenuRequested.connect(self._on_card_context_menu)
         return btn
+
+    def _on_card_star_toggled(self) -> None:
+        sender = self.sender()
+        if sender is not None:
+            report_id = sender.property("report_id")
+            if report_id:
+                self._toggle_favorite_by_id(str(report_id))
+
+    def _on_card_clicked(self, _checked: bool = False) -> None:
+        sender = self.sender()
+        if sender is not None:
+            report_id = sender.property("report_id")
+            if report_id:
+                self._on_nav_clicked(str(report_id))
+
+    def _on_card_context_menu(self, pos: QPoint) -> None:
+        sender = self.sender()
+        if isinstance(sender, QPushButton):
+            report_id = sender.property("report_id")
+            if report_id:
+                self._show_nav_context_menu(str(report_id), pos, sender)
+
+    def _on_cat_pill_clicked(self, _checked: bool = False) -> None:
+        sender = self.sender()
+        if sender is not None:
+            cat_id = sender.property("category_id")
+            if cat_id:
+                self._on_hub_category_clicked(str(cat_id))
 
     def _update_favorite_button(self) -> None:
         """Update header favorite button icon and tooltip for current report (#542)."""
@@ -607,10 +943,9 @@ class ReportViewer(QWidget):
             self._update_favorite_button()
         self._rebuild_sidebar()
 
-    def _show_nav_context_menu(self, report_id: str, pos, button: QPushButton) -> None:
-        """Show context menu on a sidebar report button to toggle its favorite status (#542)."""
-        fav_ids = self._get_favorite_ids()
-        is_fav = report_id in fav_ids
+    def _show_nav_context_menu(self, report_id: str, pos: QPoint, button: QPushButton) -> None:
+        """Show context menu on a report card to toggle its favorite status (#542)."""
+        is_fav = report_id in self._get_favorite_ids()
         action_text = _t("reports.favorite_remove") if is_fav else _t("reports.favorite_add")
         action_icon = Icons.STAR_OUTLINE if is_fav else Icons.STAR_FILLED
         menu = build_menu(
@@ -626,140 +961,193 @@ class ReportViewer(QWidget):
         )
         menu.exec(button.mapToGlobal(pos))
 
-    def _rebuild_sidebar(self) -> None:
-        """Replace the report list with a fresh one in the current language.
+    def _on_hub_search_changed(self, _text: str) -> None:
+        self._rebuild_sidebar()
 
-        Setting a new scroll-area widget deletes the old list, so no stale
-        buttons linger. The selected report stays selected.
-        """
+    def _on_hub_category_clicked(self, category_id: str) -> None:
+        self._hub_category = category_id
+        self._rebuild_sidebar()
+
+    def _rebuild_cat_pills(self, reports_by_cat: dict[str, list[Any]]) -> None:
+        """Rebuild category filter pills on the Hub page."""
+        while self._hub_cat_layout.count():
+            item = self._hub_cat_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        if self._hub_category != "all" and self._hub_category not in reports_by_cat:
+            self._hub_category = "all"
+
+        total_count = sum(len(v) for v in reports_by_cat.values())
+        pill_specs = [("all", f"{_t('report_viewer.category_all')} ({total_count})")]
+        for cat_id, items in reports_by_cat.items():
+            pill_specs.append((cat_id, f"{category_label(cat_id)} ({len(items)})"))
+
+        for cat_id, text in pill_specs:
+            pill = QPushButton(text)
+            pill.setObjectName("ReportHubCatPill")
+            pill.setProperty("category_id", cat_id)
+            pill.setCheckable(True)
+            pill.setAutoExclusive(True)
+            pill.setChecked(self._hub_category == cat_id)
+            pill.setCursor(Qt.CursorShape.PointingHandCursor)
+            pill.clicked.connect(self._on_cat_pill_clicked)
+            self._hub_cat_layout.addWidget(pill)
+
+    def _rebuild_quick_switcher(self, reports_by_cat: dict[str, list[Any]], fav_ids: set[str]) -> bool:
+        """Populate header quick-switcher combo. Returns False if current_report is no longer visible."""
+        self.report_switcher.blockSignals(True)
+        try:
+            self.report_switcher.clear()
+            visible_ids: set[str] = set()
+            for items in reports_by_cat.values():
+                for r in items:
+                    visible_ids.add(r.id)
+                    prefix = "★ " if r.id in fav_ids else ""
+                    clean_name = r.name.replace("&&", "&")
+                    self.report_switcher.addItem(f"{prefix}{clean_name}", r.id)
+
+            if self.current_report is not None:
+                if self.current_report.id in visible_ids:
+                    idx = self.report_switcher.findData(self.current_report.id)
+                    if idx >= 0:
+                        self.report_switcher.setCurrentIndex(idx)
+                    return True
+                return False
+            return True
+        finally:
+            self.report_switcher.blockSignals(False)
+            self.report_switcher.updateGeometry()
+
+    def _on_switcher_changed(self, index: int) -> None:
+        if index < 0:
+            return
+        report_id = self.report_switcher.itemData(index)
+        if not report_id:
+            return
+        if self.current_report is not None and self.current_report.id == report_id:
+            return
+        self._on_nav_clicked(str(report_id))
+
+    def _add_card_section(self, label_text: str, reports: list[Any], fav_ids: set[str], force_starred: bool) -> None:
+        """Append a category header row and 3-column grid of report cards to the Hub."""
+        section_header = QHBoxLayout()
+        section_header.setContentsMargins(0, 4, 0, 2)
+        section_header.setSpacing(8)
+
+        cat_label = QLabel(label_text)
+        cat_label.setObjectName("ReportCategoryLabel")
+        section_header.addWidget(cat_label)
+
+        count_badge = QLabel(str(len(reports)))
+        count_badge.setObjectName("ReportCategoryCount")
+        count_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        count_badge.setFixedWidth(24)
+        section_header.addWidget(count_badge)
+        section_header.addStretch(1)
+
+        self._nav_layout.addLayout(section_header)
+
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
+        for col in range(3):
+            grid.setColumnStretch(col, 1)
+
+        for idx, report in enumerate(reports):
+            btn = self._create_nav_button(report, is_starred=(force_starred or report.id in fav_ids))
+            grid.addWidget(btn, idx // 3, idx % 3)
+
+        self._nav_layout.addLayout(grid)
+
+    def _rebuild_sidebar(self) -> None:
+        """Rebuild the Catalog Hub cards, category pills, and header Quick-Switcher."""
+        _vat_active, reports_by_cat, fav_reports = self._visible_reports_by_category()
+        fav_ids = {r.id for r in fav_reports}
+        self._rebuild_cat_pills(reports_by_cat)
+
         nav_container = QWidget()
         nav_container.setObjectName("ReportNavContainer")
         self._nav_layout = QVBoxLayout(nav_container)
-        self._nav_layout.setContentsMargins(12, 8, 12, 12)
-        self._nav_layout.setSpacing(4)
+        self._nav_layout.setContentsMargins(24, 14, 24, 24)
+        self._nav_layout.setSpacing(14)
 
-        self._populate_sidebar()
-        self._nav_layout.addStretch()
-        self._nav_scroll.setWidget(nav_container)
+        query = self.hub_search.text().strip().lower()
 
+        def _matches(report) -> bool:
+            if not query:
+                return True
+            haystack = f"{report.name} {category_label(report.category)} {report.id}".lower()
+            return query in haystack
+
+        rendered_cards = 0
+
+        # Favorites pinned at top when viewing "All"
+        if self._hub_category == "all":
+            matched_favs = [r for r in fav_reports if _matches(r)]
+            if matched_favs:
+                self._add_card_section(category_label(CATEGORY_FAVORITES), matched_favs, fav_ids, force_starred=True)
+                rendered_cards += len(matched_favs)
+
+        for category, items in reports_by_cat.items():
+            if self._hub_category not in ("all", category):
+                continue
+            matched = [r for r in items if _matches(r)]
+            if not matched:
+                continue
+            self._add_card_section(category_label(category), matched, fav_ids, force_starred=False)
+            rendered_cards += len(matched)
+
+        if rendered_cards == 0:
+            self.hub_empty_search_label = QLabel(_t("report_viewer.no_matching_reports"))
+            self.hub_empty_search_label.setObjectName("ReportHubEmptySearch")
+            self.hub_empty_search_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._nav_layout.addWidget(self.hub_empty_search_label)
+        else:
+            self.hub_empty_search_label = None
+
+        self._nav_layout.addStretch(1)
+        self._hub_scroll.setWidget(nav_container)
+
+        still_visible = self._rebuild_quick_switcher(reports_by_cat, fav_ids)
         if self.current_report is not None:
-            selected = [
-                btn
-                for btn in nav_container.findChildren(QPushButton, "ReportNavItem")
-                if btn.property("report_id") == self.current_report.id
-            ]
-            if selected:
-                selected[0].setChecked(True)
+            if still_visible:
+                for btn in nav_container.findChildren(QPushButton, "ReportNavItem"):
+                    if btn.property("report_id") == self.current_report.id:
+                        btn.setChecked(True)
             else:
-                # e.g. a VAT report left open when VAT was turned off
                 self._close_report()
 
+    _rebuild_hub = _rebuild_sidebar
+
     def _close_report(self) -> None:
-        """Go back to the 'pick a report' state, with no report open."""
+        """Return to the Catalog Hub with no report open."""
+        self._filter_reload_timer.stop()
         self._report_generation += 1
         self.current_report = None
         self.report_header.setVisible(False)
         self.filter_bar.setVisible(False)
-        self.btn_run.setEnabled(False)
         self._overlay.hide_loading()
         self._full_df = pd.DataFrame()
         self.table_model.set_data(pd.DataFrame())
         self._clear_totals_row()
+        self._clear_summary_cards()
+        self._empty_state_mode = "idle"
+        self.empty_state_widget.set_title(_t("report_viewer.empty_title"))
+        self.empty_state_widget.set_subtitle(_t("report_viewer.empty_subtitle"))
         self.content_stack.setCurrentIndex(0)
         self.action_bar.setVisible(False)
         self.pagination.setVisible(False)
-
-    def _populate_sidebar(self) -> None:
-        """Build category sections with report buttons, with Favorites at the top (#542)."""
-        vat_active = self._sidebar_vat_active = TaxService.is_vat_active()
-        rendered_any = False
-
-        from cbpos.core.services.auth_service import AuthService
-        from cbpos.core.services.report_service import ReportService
-
-        current_user = AuthService.get_current_user()
-        if current_user is not None and getattr(current_user, "role_id", None) is not None:
-            allowed_reports = set(ReportService.available_reports(current_user))
-        else:
-            allowed_reports = None
-
-        fav_ids = set(self._get_favorite_ids())
-        fav_reports = []
-        for r_id in self._get_favorite_ids():
-            r = self.registry.get_report_by_id(r_id)
-            if r and (not getattr(r, "requires_vat", False) or vat_active):
-                if allowed_reports is not None and r not in allowed_reports:
-                    continue
-                fav_reports.append(r)
-
-        # ── 1. Favorites Group (top of sidebar, #542) ──
-        if fav_reports:
-            cat_row = QHBoxLayout()
-            cat_row.setContentsMargins(6, 8, 6, 4)
-
-            cat_label = QLabel(category_label(CATEGORY_FAVORITES))
-            cat_label.setObjectName("ReportCategoryLabel")
-            cat_row.addWidget(cat_label)
-
-            cat_row.addStretch()
-
-            count_badge = QLabel(str(len(fav_reports)))
-            count_badge.setObjectName("ReportCategoryCount")
-            count_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            count_badge.setFixedWidth(24)
-            cat_row.addWidget(count_badge)
-
-            self._nav_layout.addLayout(cat_row)
-
-            for report in fav_reports:
-                btn = self._create_nav_button(report, is_starred=True)
-                self._nav_layout.addWidget(btn)
-
-            rendered_any = True
-
-        # ── 2. Standard Business Categories ──
-        categories = self.registry.get_all_categories()
-        for category in categories:
-            all_reports = self.registry.get_reports_by_category(category)
-            # Filter out VAT-only reports when VAT is not active and reports not permitted
-            reports = [
-                r
-                for r in all_reports
-                if (not getattr(r, "requires_vat", False) or vat_active)
-                and (allowed_reports is None or r in allowed_reports)
-            ]
-            if not reports:
-                continue
-
-            # Category header row: label + count badge
-            if rendered_any:
-                self._nav_layout.addSpacing(8)
-            rendered_any = True
-
-            cat_row = QHBoxLayout()
-            cat_row.setContentsMargins(6, 8, 6, 4)
-
-            cat_label = QLabel(category_label(category))
-            cat_label.setObjectName("ReportCategoryLabel")
-            cat_row.addWidget(cat_label)
-
-            cat_row.addStretch()
-
-            count_badge = QLabel(str(len(reports)))
-            count_badge.setObjectName("ReportCategoryCount")
-            count_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            count_badge.setFixedWidth(24)
-            cat_row.addWidget(count_badge)
-
-            self._nav_layout.addLayout(cat_row)
-
-            # Report item buttons
-            for report in reports:
-                btn = self._create_nav_button(report, is_starred=(report.id in fav_ids))
-                self._nav_layout.addWidget(btn)
+        self._set_live_status("", "ready")
+        self._last_updated_time = ""
+        for btn in self.findChildren(QPushButton, "ReportNavItem"):
+            btn.setChecked(False)
+        self.main_stack.setCurrentWidget(self.hub_page)
 
     def _rebuild_current_filters_preserving_values(self) -> None:
-        """Rebuild filter controls in the active language while preserving selections."""
+        """Rebuild filter controls in the active language while preserving selections without reloading."""
         if self.current_report is None:
             return
         from PyQt6.QtCore import QDate
@@ -773,68 +1161,113 @@ class ReportViewer(QWidget):
                 "quarter": period_inp["quarter_combo"].currentData(),
                 "year": period_inp["year_combo"].currentData(),
             }
-        self.filter_widget.build_filters(self.current_report.get_filter_definitions())
-        for name, val in previous.items():
-            inp = self.filter_widget.inputs.get(name)
-            if not inp:
-                continue
-            if inp.get("type") == "combo":
-                combo = inp["widget"]
-                idx = combo.findData(val)
-                if idx >= 0:
-                    combo.setCurrentIndex(idx)
-                if name == "period" and period_state:
-                    for key, combo_key in (
-                        ("month", "month_combo"),
-                        ("quarter", "quarter_combo"),
-                        ("year", "year_combo"),
-                    ):
-                        if combo_key in inp and period_state.get(key) is not None:
-                            c = inp[combo_key]
-                            i = c.findData(period_state[key])
-                            if i >= 0:
-                                c.setCurrentIndex(i)
-            elif inp.get("type") == "date_range" and isinstance(val, dict):
-                start_d = val.get("start")
-                end_d = val.get("end")
-                picker = inp.get("picker")
-                if picker is not None and start_d is not None and end_d is not None:
-                    picker.set_range(start_d, end_d)
-                elif start_d is not None and end_d is not None:
-                    inp["start"].setDate(QDate(start_d.year, start_d.month, start_d.day))
-                    inp["end"].setDate(QDate(end_d.year, end_d.month, end_d.day))
+
+        self.filter_widget.set_building(True)
+        try:
+            self.filter_widget.build_filters(self.current_report.get_filter_definitions())
+            for name, val in previous.items():
+                inp = self.filter_widget.inputs.get(name)
+                if not inp:
+                    continue
+                if inp.get("type") == "combo":
+                    combo = inp["widget"]
+                    idx = combo.findData(val)
+                    if idx >= 0:
+                        combo.setCurrentIndex(idx)
+                    if name == "period" and period_state:
+                        for key, combo_key in (
+                            ("month", "month_combo"),
+                            ("quarter", "quarter_combo"),
+                            ("year", "year_combo"),
+                        ):
+                            if combo_key in inp and period_state.get(key) is not None:
+                                c = inp[combo_key]
+                                i = c.findData(period_state[key])
+                                if i >= 0:
+                                    c.setCurrentIndex(i)
+                elif inp.get("type") == "date_range" and isinstance(val, dict):
+                    start_d = val.get("start")
+                    end_d = val.get("end")
+                    picker = inp.get("picker")
+                    if picker is not None and start_d is not None and end_d is not None:
+                        picker.set_range(start_d, end_d)
+                    elif start_d is not None and end_d is not None:
+                        inp["start"].setDate(QDate(start_d.year, start_d.month, start_d.day))
+                        inp["end"].setDate(QDate(end_d.year, end_d.month, end_d.day))
+        finally:
+            self.filter_widget.set_building(False)
 
     def _on_nav_clicked(self, report_id: str) -> None:
-        """Handle sidebar report button click."""
-        self._report_generation += 1
-        self.current_report = self.registry.get_report_by_id(report_id)
-        if not self.current_report:
+        """Open a report full-width and immediately auto-run it."""
+        self._filter_reload_timer.stop()
+        report = self.registry.get_report_by_id(report_id)
+        if not report:
             return
+        self.current_report = report
 
-        # Show header
-        self.report_title.setText(self.current_report.name.replace("&&", "&"))
-        self.report_description.setText(category_label(self.current_report.category))
+        # Update header & quick switcher
+        self.report_title.setText(report.name.replace("&&", "&"))
+        self.report_description.setText(category_label(report.category))
         self._update_favorite_button()
+        self.report_switcher.blockSignals(True)
+        try:
+            idx = self.report_switcher.findData(report.id)
+            if idx >= 0:
+                self.report_switcher.setCurrentIndex(idx)
+        finally:
+            self.report_switcher.blockSignals(False)
         self.report_header.setVisible(True)
 
-        # Show filter bar
-        self.filter_widget.build_filters(self.current_report.get_filter_definitions())
-        self.btn_run.setEnabled(True)
+        # Keep Hub cards checked state in sync
+        for btn in self.findChildren(QPushButton, "ReportNavItem"):
+            btn.setChecked(btn.property("report_id") == report.id)
+
+        # Build filters without firing spurious change signal
+        self.filter_widget.build_filters(report.get_filter_definitions())
         self.filter_bar.setVisible(True)
 
-        # Reset content to empty state
+        # Switch to full-width detail view & reset content
         self._overlay.hide_loading()
         self._full_df = pd.DataFrame()
         self.table_model.set_data(pd.DataFrame())
         self._clear_totals_row()
-        self.content_stack.setCurrentIndex(0)
+        self._clear_summary_cards()
         self.action_bar.setVisible(False)
         self.pagination.setVisible(False)
-        self._clear_summary_cards()
+        self._empty_state_mode = "idle"
+        self.empty_state_widget.set_title(_t("report_viewer.empty_title"))
+        self.empty_state_widget.set_subtitle(_t("report_viewer.empty_subtitle"))
+        self.content_stack.setCurrentIndex(0)
+        self.main_stack.setCurrentWidget(self.detail_page)
+        self.detail_page.setFocus(Qt.FocusReason.OtherFocusReason)
+
+        self.run_report()
 
     # ------------------------------------------------------------------
-    # Summary cards (#543)
+    # Live status & Summary cards (#543)
     # ------------------------------------------------------------------
+
+    def _set_live_status(self, text: str, state: str = "ready") -> None:
+        self._live_status_state = state
+        self.lbl_live_status.setText(text)
+        self.lbl_live_status.setProperty("state", state)
+        has_text = bool(text)
+        self.lbl_live_status.setVisible(has_text)
+        self._status_group.setVisible(has_text)
+        style = self.lbl_live_status.style()
+        if style is not None:
+            style.unpolish(self.lbl_live_status)
+            style.polish(self.lbl_live_status)
+        self.lbl_live_status.adjustSize()
+        self._status_group.adjustSize()
+        self._status_group.updateGeometry()
+        if self.filter_bar.layout() is not None:
+            self.filter_bar.layout().invalidate()
+            self.filter_bar.layout().activate()
+
+    def _schedule_auto_run(self) -> None:
+        if self.current_report is not None:
+            self._filter_reload_timer.start()
 
     def _clear_summary_cards(self) -> None:
         """Clear all cards from the summary row and hide the container (#543)."""
@@ -870,11 +1303,12 @@ class ReportViewer(QWidget):
         self.summary_container.setVisible(True)
 
     # ------------------------------------------------------------------
-    # Report execution
+    # Report execution (non-blocking auto-run)
     # ------------------------------------------------------------------
 
     def run_report(self):
-        """Run the currently selected report in a background thread using the active filter values."""
+        """Run the currently selected report in a background thread using active filter values."""
+        self._filter_reload_timer.stop()
         if not self.current_report:
             return
 
@@ -882,8 +1316,7 @@ class ReportViewer(QWidget):
         generation = self._report_generation
         filters = self.filter_widget.get_filter_values()
 
-        self._overlay.show_loading(_t("report_viewer.generating"))
-        self.btn_run.setEnabled(False)
+        self._set_live_status(_t("report_viewer.status_updating"), "loading")
 
         from cbpos.core.services.auth_service import AuthService
 
@@ -903,32 +1336,31 @@ class ReportViewer(QWidget):
         if isinstance(sender, ReportWorker) and sender.generation != self._report_generation:
             return
 
-        self._overlay.hide_loading()
-        self.btn_run.setEnabled(True)
         self._full_df = df
         has_data = not df.empty
 
         if has_data:
+            self._empty_state_mode = "idle"
+            self.content_stack.setCurrentIndex(1)
             self.pagination.set_total(len(df))
             self._show_current_page()
             self._update_totals_row()
-            self.content_stack.setCurrentIndex(1)
-            row_count = len(df)
-            self.row_count_label.setText(_t("common.row_count", count=row_count))
+            self.row_count_label.setText(_t("common.row_count", count=len(df)))
             self.action_bar.setVisible(True)
             self._update_summary_cards()
+            self._last_updated_time = datetime.now().strftime("%H:%M:%S")
+            self._set_live_status(_t("report_viewer.status_updated", time=self._last_updated_time), "ready")
         else:
             self.table_model.set_data(df)
             self._clear_totals_row()
-            self.content_stack.setCurrentIndex(0)
+            self._clear_summary_cards()
             self.action_bar.setVisible(False)
             self.pagination.setVisible(False)
-            self._clear_summary_cards()
-            QMessageBox.information(
-                self,
-                _t("report_viewer.report_title"),
-                _t("report_viewer.no_data"),
-            )
+            self._empty_state_mode = "no_data"
+            self.empty_state_widget.set_title(_t("report_viewer.no_data_title"))
+            self.empty_state_widget.set_subtitle(_t("report_viewer.no_data"))
+            self.content_stack.setCurrentIndex(0)
+            self._set_live_status(_t("report_viewer.status_no_data"), "empty")
 
     def _clear_totals_row(self) -> None:
         """Clear and hide the pinned totals row."""
@@ -937,33 +1369,44 @@ class ReportViewer(QWidget):
         self.totals_view.setVisible(False)
 
     def _update_totals_row(self) -> None:
-        """Populate and align the pinned totals row from ``self._full_df``."""
+        """Populate and align the pinned totals row from ``self._full_df`` (hidden for single-row reports)."""
         render_hints = self.current_report.get_render_hints() if self.current_report else {}
+        self.table_view.set_render_hints(render_hints)
+        if self._full_df is None or len(self._full_df) <= 1:
+            self._clear_totals_row()
+            self.table_view.recompute_fill_widths()
+            return
+
         result = compute_pinned_totals(self._full_df, render_hints, _t("report_viewer.totals_label"))
         if result is None:
             self._clear_totals_row()
+            self.table_view.recompute_fill_widths()
             return
 
         totals_df, totals_hints = result
         self.totals_model.set_data(totals_df, render_hints=totals_hints)
         self.totals_view.setVisible(True)
-        # Ensure main table columns never shrink narrower than the bold totals label/sum.
         self.totals_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         min_widths = {
             col: self.totals_view.sizeHintForColumn(col) + 4 for col in range(self.totals_model.columnCount())
         }
         self.totals_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self.table_view.set_min_column_widths(min_widths)
-        self.table_view.resizeColumnsToContents()
+        self.table_view.recompute_fill_widths()
         self._sync_totals_columns()
         row_h = max(self.totals_view.rowHeight(0), 34)
         self.totals_view.setFixedHeight(row_h + 2)
 
     def _on_table_column_resized(self, logical_index: int, _old_size: int, new_size: int) -> None:
-        if self.totals_view.isVisible() and logical_index < self.totals_model.columnCount():
+        if not self.totals_view.isHidden() and logical_index < self.totals_model.columnCount():
             self.totals_view.setColumnWidth(logical_index, new_size)
 
     def _sync_totals_columns(self) -> None:
+        if self.totals_view.isHidden():
+            return
+        vbar = self.table_view.verticalScrollBar()
+        right_margin = vbar.width() if vbar.isVisible() else 0
+        self.totals_view.setViewportMargins(0, 0, right_margin, 0)
         for col in range(self.totals_model.columnCount()):
             self.totals_view.setColumnWidth(col, self.table_view.columnWidth(col))
 
@@ -973,7 +1416,9 @@ class ReportViewer(QWidget):
         end = self.pagination.end_index
         page_df = self._full_df.iloc[start:end].reset_index(drop=True)
         render_hints = self.current_report.get_render_hints() if self.current_report else {}
+        self.table_view.set_render_hints(render_hints)
         self.table_model.set_data(page_df, render_hints=render_hints)
+        self.table_view.recompute_fill_widths()
         if self.totals_view.isVisible():
             self._sync_totals_columns()
 
@@ -985,9 +1430,18 @@ class ReportViewer(QWidget):
         if isinstance(sender, ReportWorker) and sender.generation != self._report_generation:
             return
 
-        self._overlay.hide_loading()
-        self.btn_run.setEnabled(True)
-        QMessageBox.critical(self, _t("common.error"), _t("report_viewer.generation_failed", error=error_msg))
+        self._full_df = pd.DataFrame()
+        self.table_model.set_data(pd.DataFrame())
+        self._clear_totals_row()
+        self._clear_summary_cards()
+        self.action_bar.setVisible(False)
+        self.pagination.setVisible(False)
+        self._empty_state_mode = "error"
+        self._last_error_msg = error_msg
+        self.empty_state_widget.set_title(_t("common.error"))
+        self.empty_state_widget.set_subtitle(_t("report_viewer.generation_failed", error=error_msg))
+        self.content_stack.setCurrentIndex(0)
+        self._set_live_status(_t("report_viewer.status_error"), "error")
 
     # ------------------------------------------------------------------
     # Export / Print / Email

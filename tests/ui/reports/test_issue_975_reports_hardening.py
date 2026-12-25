@@ -10,8 +10,9 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QWidget
 
+from cbpos.core.constants.features import Features
 from cbpos.core.constants.status import ShiftStatus
-from cbpos.core.models import Category, Customer, Product, Role, Shift, StockMovement, User
+from cbpos.core.models import Category, Customer, FeatureFlag, Product, Role, Shift, StockMovement, User
 from cbpos.core.reports import register_all_reports
 from cbpos.core.reports.definitions.audit_reports import StockMovementReport
 from cbpos.core.reports.definitions.credit_report import CustomerCreditReport
@@ -20,6 +21,7 @@ from cbpos.core.reports.definitions.inventory_reports import InventoryValuationR
 from cbpos.core.reports.definitions.shift_variance_report import ShiftVarianceReport
 from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.services.feature_flags import FeatureFlags
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t, get_language, set_language
 from cbpos.ui.views.reports.report_viewer import ReportViewer, ReportWorker, compute_pinned_totals
@@ -69,14 +71,24 @@ def test_issue_975_sidebar_nav_wraps_without_clipping_and_exposes_tooltips(
     theme: str,
     lang: str,
 ):
-    """U0-REPORTS-001: every report button wraps within bounded sidebar width and sets full tooltip."""
+    """U0-REPORTS-001: every Catalog Hub report card wraps cleanly without clipping and sets full tooltip."""
+    for feat in (Features.WARRANTY, Features.CREDIT_BOOK):
+        row = db_session.query(FeatureFlag).filter_by(name=feat).first()
+        if row is None:
+            db_session.add(FeatureFlag(name=feat, enabled=True))
+        else:
+            row.enabled = True
+    db_session.commit()
+    FeatureFlags.invalidate_cache()
+    ConfigService.get("vat_registered")
+    monkeypatch.setitem(ConfigService._settings, "vat_registered", True)
+
     win, viewer = _build_viewer(monkeypatch, theme, lang, width=1366, height=768)
     try:
-        sidebar = viewer.splitter.widget(0)
-        assert sidebar.maximumWidth() <= 360
+        assert viewer.main_stack.currentWidget() is viewer.hub_page
 
         nav_buttons = viewer.findChildren(QPushButton, "ReportNavItem")
-        assert len(nav_buttons) >= 16
+        assert len(nav_buttons) >= 23
         for btn in nav_buttons:
             assert btn.hasHeightForWidth() is True
             assert btn.toolTip() == btn.text().replace("&&", "&")
@@ -84,6 +96,7 @@ def test_issue_975_sidebar_nav_wraps_without_clipping_and_exposes_tooltips(
     finally:
         win.close()
         win.deleteLater()
+        FeatureFlags.invalidate_cache()
 
 
 def test_issue_975_legacy_reports_emit_decimal_not_float(db_session):

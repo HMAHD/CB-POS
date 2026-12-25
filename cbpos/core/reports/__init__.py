@@ -17,9 +17,16 @@ def register_all_reports():
     registry = ReportRegistry()
 
     # Sales
+    from cbpos.core.reports.definitions.product_and_discount_reports import (
+        DiscountsOverridesReport,
+        SalesByProductReport,
+    )
+
     registry.register(DailySalesSummaryReport)
     registry.register(SalesByCategoryReport)
+    registry.register(SalesByProductReport)
     registry.register(CashierPerformanceReport)
+    registry.register(DiscountsOverridesReport)
 
     # Inventory
     registry.register(InventoryValuationReport)

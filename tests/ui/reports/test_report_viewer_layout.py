@@ -78,35 +78,39 @@ def _right(widget: QWidget, viewer: ReportViewer) -> int:
 
 
 @pytest.mark.parametrize("lang", ["en", "si", "ta"])
-def test_run_report_sits_right_after_the_filters(reports_screen, lang):
+def test_no_run_button_and_live_status_sits_after_filters(reports_screen, lang):
     viewer = reports_screen(1366, 768, lang)
     _open_report(viewer, "daily_sales_summary")
 
-    last_filter = viewer.filter_widget.inputs["date_range"]["end"]
-    gap = _left(viewer.btn_run, viewer) - _right(last_filter, viewer)
+    assert not hasattr(viewer, "btn_run")
+    assert viewer.findChild(QPushButton, "RunReportBtn") is None
+    assert not viewer.lbl_live_status.isHidden()
 
-    assert 0 <= gap <= 24
+    last_filter = viewer.filter_widget.inputs["date_range"]["end"]
+    gap = _left(viewer.lbl_live_status, viewer) - _right(last_filter, viewer)
+    assert 0 <= gap <= 48
 
 
 @pytest.mark.parametrize("lang", ["en", "si", "ta"])
-def test_filters_and_run_report_fit_a_1024_window_unsqueezed(reports_screen, lang):
+def test_filters_and_live_status_fit_a_1024_window_unsqueezed(reports_screen, lang):
     viewer = reports_screen(1024, 768, lang)
     _open_report(viewer, "daily_sales_summary")
 
     misfits = [
         w.objectName()
-        for w in (viewer.filter_widget, viewer.btn_run)
+        for w in (viewer.filter_widget, viewer.lbl_live_status)
         if w.width() < w.sizeHint().width() or w.mapTo(viewer.window(), QPoint(w.width(), 0)).x() > 1024
     ]
     assert misfits == []
 
 
 def _run_report_with_rows(viewer: ReportViewer, qtbot, monkeypatch) -> None:
-    """Open a report and run it, with the report returning a page of rows."""
-    _open_report(viewer, "daily_sales_summary")
+    """Open a report with deterministic rows auto-loaded."""
+    from cbpos.core.services.report_service import ReportService
+
     rows = pd.DataFrame({"Date": ["2026-10-01"] * 3, "Total Sales": [1250.0, 980.5, 40.0]})
-    monkeypatch.setattr(viewer.current_report, "generate", lambda _filters: rows)
-    viewer.btn_run.click()
+    monkeypatch.setattr(ReportService, "run", lambda *_a, **_k: rows)
+    _open_report(viewer, "daily_sales_summary")
     qtbot.waitUntil(viewer.action_bar.isVisible, timeout=3000)
     QApplication.processEvents()
 

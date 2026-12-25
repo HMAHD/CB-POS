@@ -97,11 +97,11 @@ class TestElevationAndSurfaceTokens:
         assert "border-left: 3px solid #0D6EFD;" in guide_match.group(1)
 
     def test_sidebar_dividers_defined(self):
-        """Sidebar dividers use #CED4DA in Light mode and #3E3E42 in Dark mode."""
+        """Sidebar and Reports Hub dividers use #CED4DA in Light mode and #3E3E42 in Dark mode."""
         light_css = _strip_comments(_load("light.qss"))
         assert "#CED4DA" in re.search(r"QWidget#PriceListSidebarPanel\s*\{([^}]+)\}", light_css).group(1)
-        assert "#CED4DA" in re.search(r"#ReportSidebarPanel\s*\{([^}]+)\}", light_css).group(1)
+        assert "#CED4DA" in re.search(r"#ReportHubHeader\s*\{([^}]+)\}", light_css).group(1)
 
         dark_css = _strip_comments(_load("dark.qss"))
         assert "#3E3E42" in re.search(r"QWidget#PriceListSidebarPanel\s*\{([^}]+)\}", dark_css).group(1)
-        assert "#3E3E42" in re.search(r"#ReportSidebarPanel\s*\{([^}]+)\}", dark_css).group(1)
+        assert "#3E3E42" in re.search(r"#ReportHubHeader\s*\{([^}]+)\}", dark_css).group(1)

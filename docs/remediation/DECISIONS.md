@@ -255,3 +255,10 @@ Add a `Settings → System` toggle `instant_barcode_scan` defaulting to `True` s
 **D62 — 2026-12-25 — #1100 — Credit limit Manager PIN override.**
 Keep a customer's credit limit as a hard stop by default at checkout, with an optional Manager PIN override that is recorded in `AuditLog` when a supervisor authorizes exceeding the limit.
 
+## 2026-12-25 — Reports EGM Polish & Catalog Decisions
+
+**D63 — 2026-12-25 — Reports KPI coverage, fail-closed feature gating, and Sales catalog rebalance.**
+1. **KPI summary cards:** Display full-width responsive `InfoCard` KPI strips (semantic theme tokens, `ROUND_HALF_UP` via `round_money()`) on all reports except `TaxFilingSummaryReport` (already a vertical key-value filing sheet where cards duplicate rows and risk confusing Output vs. Net VAT). Suppress `#ReportTotalsView` on 1-row tables to eliminate triple repetition, and never sum mixed-sign Voids/Refunds (`VoidRefundReport` sets `"total_columns": []`).
+2. **Fail-closed feature gating:** Add `required_feature: str | None = None` on `BaseReport`. Gate the 5 Warranty reports on `Features.WARRANTY` (via `WarrantyService.is_enabled()`) and the 2 Credit reports on `Features.CREDIT_BOOK` (via `feature_visible()`), enforced in both `ReportService.available_reports()` and `ReportService.run()` and refreshed in `ReportViewer.showEvent()`.
+3. **Sales catalog rebalance:** Add `SalesByProductReport` (`sales_by_product`) and `DiscountsOverridesReport` (`discounts_overrides`) under `CATEGORY_SALES` using pure `Decimal` math, void exclusion, and full EN/SI/TA i18n.
+

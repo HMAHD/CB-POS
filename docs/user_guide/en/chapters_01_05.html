@@ -1,0 +1,708 @@
+<!-- ==================== COVER PAGE ==================== -->
+<section class="cover" id="cover">
+  <div class="cover-masthead">
+    <img src="{{LOGO_DARK}}" alt="CB POS">
+    <span class="cover-edition">Edition 1.5.0 · 2026</span>
+  </div>
+
+  <div class="cover-hero">
+    <h1 class="cover-title">Run a <em>calmer</em>,<br>sharper shop.</h1>
+    <p class="cover-desc">A plain-English A–Z playbook for Sri Lankan grocery, hardware, pharmacy, and retail teams. Built to keep your counter fast, your stock honest, and your data completely offline.</p>
+  </div>
+
+  <figure class="cover-preview">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" alt="CB POS Checkout Screen">
+  </figure>
+
+  <footer class="cover-foot">
+    <span>Ceylon Byte (Pvt) Ltd</span>
+    <span>ceybyte.com · English Edition</span>
+  </footer>
+</section>
+
+<!-- ==================== HOW EVERYTHING CONNECTS ==================== -->
+<section class="architecture" id="architecture">
+  <div class="ch-eyebrow">Before You Begin · The Big Picture</div>
+  <h2 class="ch-title">How Everything Connects</h2>
+  <p class="ch-quote">“Enter a fact once at the moment it happens, and let every ledger agree for the rest of the day.”</p>
+  <p class="lead">
+    Many small shops run on four separate habits: a paper credit book, a WhatsApp price chat, a spreadsheet that falls behind, and a calculator at closing time. CB POS replaces that patchwork with one quiet offline record. When you receive a delivery, ring up a sale, collect a credit balance, or log a warranty repair, every related screen updates together automatically.
+  </p>
+
+  <svg class="flow-svg" viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CB POS six-stage daily shop workflow diagram">
+    <defs>
+      <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#475569"/>
+      </marker>
+      <marker id="flowArrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#00779B"/>
+      </marker>
+    </defs>
+
+    <!-- Editorial paper frame -->
+    <rect x="6" y="6" width="948" height="288" rx="6" fill="#F2EFE8" stroke="#D5D1C8" stroke-width="1.5"/>
+    <text x="28" y="34" font-family="Noto Sans, sans-serif" font-size="11" font-weight="600" fill="#475569" letter-spacing="1.4">THE DAILY SHOP LOOP · ONE OFFLINE RECORD</text>
+    <line x1="28" y1="45" x2="932" y2="45" stroke="#D5D1C8" stroke-width="1"/>
+
+    <!-- Stage 1 -->
+    <g transform="translate(26, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">01</text>
+      <text x="14" y="50" font-family="Noto Sans, sans-serif" font-size="12.5" font-weight="700" fill="#0A1628">Suppliers &amp; POs</text>
+      <text x="14" y="70" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Low-stock alerts</text>
+      <text x="14" y="86" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Order by supplier</text>
+      <text x="14" y="103" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#00779B">Ch 6 · Ch 7</text>
+    </g>
+
+    <line x1="162" y1="125" x2="178" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 2 -->
+    <g transform="translate(180, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">02</text>
+      <text x="14" y="50" font-family="Noto Sans, sans-serif" font-size="12.5" font-weight="700" fill="#0A1628">GRN &amp; Costing</text>
+      <text x="14" y="70" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Batch, expiry &amp; MRP</text>
+      <text x="14" y="86" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Input VAT &amp; bills</text>
+      <text x="14" y="103" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#00779B">Ch 7</text>
+    </g>
+
+    <line x1="316" y1="125" x2="332" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 3 -->
+    <g transform="translate(334, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">03</text>
+      <text x="14" y="50" font-family="Noto Sans, sans-serif" font-size="12.5" font-weight="700" fill="#0A1628">Catalog &amp; Prices</text>
+      <text x="14" y="70" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Labels &amp; Price Board</text>
+      <text x="14" y="86" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Lists &amp; promotions</text>
+      <text x="14" y="103" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#00779B">Ch 5 · Ch 6 · Ch 9</text>
+    </g>
+
+    <line x1="470" y1="125" x2="486" y2="125" stroke="#00779B" stroke-width="2" marker-end="url(#flowArrowTeal)"/>
+
+    <!-- Stage 4 (Focal: POS Counter) -->
+    <g transform="translate(488, 60)">
+      <rect width="144" height="130" rx="4" fill="#0A1628" stroke="#0A1628" stroke-width="1.2"/>
+      <rect width="144" height="4" rx="2" fill="#00779B"/>
+      <text x="14" y="29" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#F2EFE8">04</text>
+      <text x="14" y="52" font-family="Noto Sans, sans-serif" font-size="13" font-weight="700" fill="#FAF9F6">POS Counter</text>
+      <text x="14" y="73" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#D5D1C8">Shifts &amp; cash drawer</text>
+      <text x="14" y="89" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#D5D1C8">Credit &amp; loyalty pts</text>
+      <text x="14" y="105" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#D5D1C8">Serial &amp; autosave</text>
+      <text x="14" y="121" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#FAF9F6">Ch 3 · Ch 4 · Ch 8 · Ch 10</text>
+    </g>
+
+    <line x1="632" y1="125" x2="648" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 5 -->
+    <g transform="translate(650, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#00779B"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">05</text>
+      <text x="14" y="50" font-family="Noto Sans, sans-serif" font-size="12.5" font-weight="700" fill="#0A1628">Docs &amp; Tax</text>
+      <text x="14" y="70" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Commercial invoices</text>
+      <text x="14" y="86" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">VAT Tax Invoices</text>
+      <text x="14" y="103" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#00779B">Ch 11</text>
+    </g>
+
+    <line x1="782" y1="125" x2="798" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 6 -->
+    <g transform="translate(800, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#475569"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">06</text>
+      <text x="14" y="50" font-family="Noto Sans, sans-serif" font-size="12.5" font-weight="700" fill="#0A1628">Reports &amp; Safety</text>
+      <text x="14" y="70" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">23 reports &amp; PDFs</text>
+      <text x="14" y="86" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Encrypted backups</text>
+      <text x="14" y="103" font-family="Noto Sans, sans-serif" font-size="9.5" fill="#00779B">Ch 12 · Ch 15</text>
+    </g>
+
+    <!-- Feedback loop -->
+    <path d="M 866 182 L 866 226 L 94 226 L 94 185" fill="none" stroke="#00779B" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#flowArrowTeal)"/>
+    <rect x="304" y="213" width="352" height="25" rx="3" fill="#FAF9F6" stroke="#00779B" stroke-width="1"/>
+    <text x="480" y="230" text-anchor="middle" font-family="Noto Sans, sans-serif" font-size="10.5" font-weight="600" fill="#0A1628">Today's sales and stock counts guide tomorrow's reorders</text>
+
+    <!-- Foundation line -->
+    <line x1="28" y1="256" x2="932" y2="256" stroke="#D5D1C8" stroke-width="1"/>
+    <text x="480" y="276" text-anchor="middle" font-family="Noto Sans, sans-serif" font-size="10.5" fill="#475569">Supported beneath every step by:  Roles &amp; Audit Logs (Ch 13)  ·  Settings (Ch 14)  ·  LAN Sync &amp; Backups (Ch 15)</text>
+  </svg>
+
+  <h3>Where to Start</h3>
+  <div class="start-grid">
+    <div class="start-col">
+      <h4>Brand-new shop owner</h4>
+      <p>Read <strong>Chapter 1</strong> to complete the Setup Wizard and set your Admin PIN. Move to <strong>Chapter 5</strong> to add your first products, then set a backup password in <strong>Chapter 15</strong> before opening day.</p>
+    </div>
+    <div class="start-col">
+      <h4>Cashier on day one</h4>
+      <p>You only need three chapters to run a smooth shift: signing in (<strong>Chapter 1</strong>), billing at the counter (<strong>Chapter 3</strong>), and counting your drawer at close (<strong>Chapter 4</strong>). Keep <strong>Chapter 17</strong> handy for shortcuts.</p>
+    </div>
+    <div class="start-col">
+      <h4>Moving from Excel or another POS</h4>
+      <p>Start with <strong>Chapter 5</strong> to download the ready-made Excel template and import your full catalog in minutes. Check <strong>Chapter 7</strong> for opening stock values and <strong>Chapter 8</strong> for customer credit balances.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== TABLE OF CONTENTS ==================== -->
+<section class="toc" id="toc">
+  <div class="ch-eyebrow">Contents</div>
+  <h2 class="ch-title">Table of Contents</h2>
+  <p class="lead">Read front to back when setting up a new shop, or turn straight to the task in front of you today.</p>
+
+  <div class="toc-part">
+    <h3 class="toc-part-title">Part I — Getting Started &amp; Daily Selling</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-1"><span class="toc-num">01</span><span class="toc-name">First Launch, Setup Wizard &amp; Signing In</span><span class="toc-desc">4-step wizard, SmartScreen, default PIN safety, and daily login</span></a></li>
+      <li><a href="#ch-2"><span class="toc-num">02</span><span class="toc-name">Finding Your Way Around &amp; the Daily Dashboard</span><span class="toc-desc">Sidebar, top bar, Shift+F1 help, KPIs, tax totals, and alert tiles</span></a></li>
+      <li><a href="#ch-3"><span class="toc-num">03</span><span class="toc-name">Counter Mastery — Point of Sale Checkout</span><span class="toc-desc">Search modes, F2–F9 shortcuts, hold/proforma/credit, refunds &amp; autosave</span></a></li>
+      <li><a href="#ch-4"><span class="toc-num">04</span><span class="toc-name">Shifts, Cash Drawer &amp; End-of-Day Closing</span><span class="toc-desc">Opening float, cash in/out, X-Read vs Z-Read, blind count &amp; variance</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part">
+    <h3 class="toc-part-title">Part II — Stock, Suppliers &amp; Pricing</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-5"><span class="toc-num">05</span><span class="toc-name">Inventory, Products, Categories, Units, CSV Import &amp; Labels</span><span class="toc-desc">Item types, trilingual names, Excel templates &amp; barcode stickers</span></a></li>
+      <li><a href="#ch-6"><span class="toc-num">06</span><span class="toc-name">Stock Control, Adjustments, Stock Count, Reorder &amp; Batch Expiry</span><span class="toc-desc">Movements, shrinkage control, live counts &amp; expiring-stock rescue</span></a></li>
+      <li><a href="#ch-7"><span class="toc-num">07</span><span class="toc-name">Purchasing — Suppliers, Purchase Orders, GRN &amp; Payables</span><span class="toc-desc">PO workflow, AVCO costing, input VAT &amp; supplier ledger</span></a></li>
+      <li><a href="#ch-8"><span class="toc-num">08</span><span class="toc-name">Customers, Credit Book, Statements &amp; Loyalty Points</span><span class="toc-desc">Credit limits, repayments, printable statements &amp; point rewards</span></a></li>
+      <li><a href="#ch-9"><span class="toc-num">09</span><span class="toc-name">Pricing Power — Price Lists, Bulk Adjust, Price Board &amp; Promotions</span><span class="toc-desc">Wholesale tiers, rounding, F11 daily updates &amp; discount rules</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part">
+    <h3 class="toc-part-title">Part III — Protection, Documents &amp; Insight</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-10"><span class="toc-num">10</span><span class="toc-name">Warranty, Serial Numbers, Claims Board &amp; Extended Plans</span><span class="toc-desc">IMEI capture, F9 lookup, repair tracking &amp; supplier RMAs</span></a></li>
+      <li><a href="#ch-11"><span class="toc-num">11</span><span class="toc-name">Documents Browser, Commercial Invoices &amp; 2026 VAT Tax Invoices</span><span class="toc-desc">Buyer TINs, atomic serials, ORIGINAL/COPY stamps &amp; PDF exports</span></a></li>
+      <li><a href="#ch-12"><span class="toc-num">12</span><span class="toc-name">Reports Catalog Hub (All 23 Reports) &amp; Branded Exports</span><span class="toc-desc">Sales, stock, tax, audit, warranty, Excel, PDF &amp; email</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part">
+    <h3 class="toc-part-title">Part IV — Teams, Setup &amp; Everyday Playbooks</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-13"><span class="toc-num">13</span><span class="toc-name">Users, Roles, Permissions &amp; Audit Trails</span><span class="toc-desc">Unique PINs, least-privilege roles, overrides &amp; activity history</span></a></li>
+      <li><a href="#ch-14"><span class="toc-num">14</span><span class="toc-name">Settings A–Z (All 11 Pages)</span><span class="toc-desc">Shop info, tax, numbering, hardware, receipts, network &amp; features</span></a></li>
+      <li><a href="#ch-15"><span class="toc-num">15</span><span class="toc-name">Multi-Terminal Sync &amp; Data Safety Backup Playbook</span><span class="toc-desc">Main PC + tills, LAN sync, encrypted backups &amp; safe restore</span></a></li>
+      <li><a href="#ch-16"><span class="toc-num">16</span><span class="toc-name">Real-World Workflows — A Day in the Life of Your Shop</span><span class="toc-desc">Morning opening to night closing routines for Sri Lankan stores</span></a></li>
+      <li><a href="#ch-17"><span class="toc-num">17</span><span class="toc-name">Quick Reference — Shortcuts, Troubleshooting, License &amp; Privacy</span><span class="toc-desc">Hotkeys, common fixes, support contacts &amp; offline promise</span></a></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 1 ==================== -->
+<section class="chapter" id="ch-1">
+  <div class="ch-eyebrow">Chapter 01 · Getting Started</div>
+  <h2 class="ch-title">First Launch, Setup Wizard &amp; Signing In</h2>
+  <p class="ch-quote">“Five quiet minutes on day one saves months of guesswork at the counter.”</p>
+  <p class="lead">
+    Setting up CB POS does not require an internet connection, a cloud subscription, or a technical visit. On your very first launch, a short four-step Setup Wizard configures your shop identity, picks smart defaults for your trade, connects your printer, and protects your Admin account with a private PIN.
+  </p>
+
+  <aside class="warn-note">
+    <strong>Windows SmartScreen message on first install:</strong> Because CB POS is a free community release distributed directly by Ceylon Byte, Windows Defender SmartScreen may show <em>“Windows protected your PC”</em> the first time you run the installer. Check that you downloaded the installer from the official CeyByte page, then click <strong>More info</strong> followed by <strong>Run anyway</strong>.
+  </aside>
+
+  <h3>The 4-Step Setup Wizard</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/02_setup_wizard.png" alt="CB POS Setup Wizard">
+    <figcaption><strong>CB POS - Setup Wizard:</strong> Four short screens prepare your receipts, business features, printer width, and private Admin PIN before your first customer walks in.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>Step-by-step walkthrough</h4>
+      <ol class="step-list">
+        <li><strong>Step 1 of 4 — Shop Information:</strong> Enter your <strong>Shop Name *</strong> (required), <strong>Address</strong>, <strong>Phone</strong>, and optional <strong>VAT Number</strong>. These lines print at the top of every receipt and invoice. Click <strong>Next</strong>.</li>
+        <li><strong>Step 2 of 4 — Shop Type:</strong> Pick the closest match for your store: Grocery, Pharmacy, Hardware, Clothing, Phone/Electronics, Bookshop, Bakery, or Other. CB POS turns on helpful features automatically, such as batch expiry for pharmacies or warranty tracking for electronics. You can change this anytime in Settings.</li>
+        <li><strong>Step 3 of 4 — Hardware Setup:</strong> Select a <strong>Receipt Printer</strong> (Windows printer, Network printer by IP, or USB direct using VID:PID), an optional <strong>A4 Printer</strong> for invoices, and your <strong>Paper Width</strong> (<strong>80mm</strong> or <strong>58mm</strong>). If your printer is still in the box, leave it as <strong>(None)</strong> and finish setup now.</li>
+        <li><strong>Step 4 of 4 — Security:</strong> Create your <strong>Admin PIN *</strong> (digits only, 4 to 6 digits) and type it again in <strong>Confirm PIN *</strong>. Click <strong>Finish</strong>.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>Quick day-one checklist</h4>
+      <ul class="check-list">
+        <li>Exact shop name verified as it appears on your bill book or registration.</li>
+        <li>Phone number entered with area code so customers can reach you from the receipt.</li>
+        <li>VAT number added only if your shop is VAT-registered.</li>
+        <li>Receipt roll width confirmed: <strong>80mm</strong> (standard wide) or <strong>58mm</strong> (compact).</li>
+        <li>Admin PIN memorised and written down somewhere safe — never taped to the monitor.</li>
+      </ul>
+      <aside class="warn-note">
+        <strong>Default credentials safety check:</strong> If a fresh database is ever initialized outside the wizard, CB POS creates a fallback Admin account (username <code>admin</code>, PIN <code>1234</code>). Never run a live shop with <code>1234</code>. Change the Admin PIN right away, and give every cashier their own personal PIN in Chapter 13.
+      </aside>
+    </div>
+  </div>
+
+  <h3>Signing In Every Morning</h3>
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/01_login.png" alt="CB POS Trilingual Login Screen with PIN Numpad">
+    <figcaption><strong>PIN Login Screen:</strong> Built for fast keyboard or touchscreen sign-in with the trilingual greeting <em>Welcome / ආයුබෝවන් / வணக்கம்</em>, built-in lockout protection, and safe cart holding when cashiers change shifts.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>Trilingual greeting:</strong> Displays <em>Welcome / ආයුබෝවන් / வணக்கம்</em> so every staff member feels at home from the first second.</li>
+    <li><strong>PIN input field:</strong> Type your 4–6 digit PIN on a physical keyboard and press <strong>Enter</strong>. Each PIN belongs to exactly one person — you never have to pick a username from a list.</li>
+    <li><strong>On-screen numpad:</strong> Ideal for touchscreens. Tap digits <strong>0–9</strong>, clear with <strong>C</strong>, and submit with <strong>Enter</strong>.</li>
+    <li><strong>Lockout &amp; held-bill safety:</strong> Repeated wrong PINs count down your remaining tries before briefly locking the till. If you sign out while items are still in the cart, CB POS parks them automatically and shows the exact Held Bill number to recall with <strong>F7</strong>.</li>
+  </ol>
+
+  <aside class="scenario-note">
+    <strong>A typical Monday morning in Maharagama:</strong> You arrive at 7:45 AM, wake the PC, tap your 4-digit Admin PIN, and check yesterday's closing numbers. At 8:00 AM your cashier signs in with their own PIN. When lunch relief takes over at 1:00 PM while a regular customer is still choosing groceries, locking out automatically saves that open cart as a Held Bill — nothing disappears.
+  </aside>
+
+  <aside class="pro-note">
+    <strong>Why separate PINs matter:</strong> Sharing one Admin PIN feels convenient during week one, until a cash drawer comes up short or a discount looks unusual. Individual PINs take two minutes to create in Chapter 13 and ensure every bill, void, and cash drop records the real person's name.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>Connects to:</strong> Shop details print on <em>Receipts &amp; VAT Invoices (Ch 11)</em> · Printers serve <em>POS Checkout (Ch 3)</em> and <em>Label Printing (Ch 5)</em> · Individual PINs are managed in <em>Users &amp; Roles (Ch 13)</em>.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 2 ==================== -->
+<section class="chapter" id="ch-2">
+  <div class="ch-eyebrow">Chapter 02 · Command Centre</div>
+  <h2 class="ch-title">Finding Your Way Around &amp; the Daily Dashboard</h2>
+  <p class="ch-quote">“Five quiet minutes with the Dashboard tells you more than a whole evening with a calculator.”</p>
+  <p class="lead">
+    Every tool in CB POS sits inside one calm left sidebar — no hidden drop-down mazes, no crowded toolbars. Across the top stays a slim persistent bar with a live clock, a direct <strong>POS / Sales</strong> button, <strong>Help &amp; About</strong> (<code>Shift+F1</code>), and <strong>Logout</strong>. Your home screen, the <strong>Dashboard</strong>, turns completed receipts into clear sales patterns, tax figures, and early-warning cards automatically.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/03_dashboard.png" alt="CB POS Daily Dashboard">
+    <figcaption><strong>Daily Dashboard:</strong> Monthly Sales comparison, custom Periodic Reports, peak hourly demand, live VAT and SSCL totals, plus early-warning cards for expiring batches and overdue warranty claims.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>Left navigation sidebar:</strong> Switches cleanly between your core areas — Dashboard, Inventory, Purchasing, Customers, Reports, Documents, Users, Price Lists, Promotions, Stock Control, and Warranty &amp; Repairs. Click the collapse control whenever you want wider table space on a laptop screen.</li>
+    <li><strong>Top bar &amp; quick help:</strong> Shows the live date and clock alongside the primary <strong>POS / Sales</strong> button to jump straight to the counter. Press <code>Shift+F1</code> from any screen to open <strong>Help &amp; About</strong> with your version number, licence details, and documentation links (plain <code>F1</code> opens counter keyboard shortcuts inside POS).</li>
+    <li><strong>Monthly Sales chart:</strong> Use the left and right arrows beside the year heading to compare this year against last year. Beside the chart you will see <strong>Total Sales</strong> and your <strong>Top performing month</strong>.</li>
+    <li><strong>Periodic Reports date range:</strong> Pick any custom start and end date, then press Refresh to pull newly completed bills from other registers.</li>
+    <li><strong>KPI summary row &amp; Hourly Sales:</strong> Displays <strong>Avg Order Value</strong>, <strong>Items Sold</strong>, <strong>Unique Customers</strong>, <strong>Transactions</strong>, <strong>Net Revenue</strong>, <strong>VAT Collected</strong>, and <strong>SSCL Liability</strong>. The <strong>Hourly Sales</strong> chart highlights your real rush windows.</li>
+    <li><strong>Top rankings &amp; alert tiles:</strong> Lists <strong>Top Products</strong>, <strong>Top Selling Groups</strong>, and <strong>Top Customers</strong> for the selected period, paired with two quiet action tiles: <strong>Expiring Soon</strong> (click <strong>View Batches</strong> to jump straight to Chapter 6) and <strong>Warranty Claims</strong> (<em>Open Claims</em>, <em>Ready for Pickup</em>, and <em>At Supplier (&gt; 14 days)</em>).</li>
+  </ol>
+
+  <div class="two-col">
+    <div>
+      <h4>A 60-second morning reading routine</h4>
+      <ol class="step-list">
+        <li>Glance at <strong>Expiring Soon</strong> and click <strong>View Batches</strong> if any medicines, snacks, or milk packets are approaching expiry.</li>
+        <li>Check <strong>Warranty Claims</strong> so items marked <em>Ready for Pickup</em> or waiting with a supplier past 14 days get a quick phone call.</li>
+        <li>Switch the <strong>Periodic Reports</strong> range to yesterday to confirm <strong>Transactions</strong> and <strong>Net Revenue</strong> match your closing Z-Report.</li>
+        <li>Tap <strong>POS / Sales</strong> in the top bar to open the counter.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>Who sees which sidebar tabs?</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Sidebar Area</th>
+            <th>Cashier</th>
+            <th>Owner / Manager</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>POS / Sales</strong></td>
+            <td>Always visible</td>
+            <td>Always visible</td>
+          </tr>
+          <tr>
+            <td><strong>Inventory &amp; Stock</strong></td>
+            <td>Hidden unless granted</td>
+            <td>Full access</td>
+          </tr>
+          <tr>
+            <td><strong>Reports &amp; Documents</strong></td>
+            <td>Limited or hidden</td>
+            <td>Full access + margins</td>
+          </tr>
+          <tr>
+            <td><strong>Users &amp; Settings</strong></td>
+            <td>Hidden</td>
+            <td>Admin (or Manager override)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="pro-note">
+    <strong>Why the screen stays responsive:</strong> Dashboard totals load in the background without freezing the window. Even after years of receipts, you can switch views or open the POS counter immediately while charts finish refreshing.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>Connects to:</strong> Live figures come from <em>POS Checkout (Ch 3)</em>, <em>Batch Expiry (Ch 6)</em>, and <em>Warranty Claims (Ch 10)</em> · Deeper printable summaries live in <em>Reports Catalog (Ch 12)</em>.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 3 ==================== -->
+<section class="chapter" id="ch-3">
+  <div class="ch-eyebrow">Chapter 03 · Front Counter</div>
+  <h2 class="ch-title">Counter Mastery — Point of Sale Checkout</h2>
+  <p class="ch-quote">“When a queue stretches to the door, your fingers should know the next key without looking up.”</p>
+  <p class="lead">
+    The Point of Sale screen is built for steady keyboard and barcode speed — you can ring up an entire basket without touching the mouse. It handles weighted goods, batch expiry choices, serial numbers, split payments, loyalty redemptions, and official VAT Tax Invoices while silently backing up your open cart in case of a sudden power cut.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" alt="CB POS Main Checkout Screen">
+    <figcaption><strong>POS Checkout Screen:</strong> Search and scan bar across the top, clear live cart with tax breakdown in the centre, customer badge on the right, and dedicated buttons for Hold, Recall, Qty, Drawer, Void, Refund, and Pay.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>Unified search &amp; scan bar:</strong> Works with any USB barcode scanner or keyboard. Switch search modes between <strong>All</strong>, <strong>Barcode</strong>, <strong>Code</strong>, or <strong>Name</strong>. Press <strong>F3</strong> anytime to open Advanced Search.</li>
+    <li><strong>Live cart &amp; line controls:</strong> Move through rows with arrow keys (or <strong>PgUp</strong> / <strong>PgDn</strong>). Shows quantity, unit price, applied discounts, line tax, and running total. Right-click any line for quick actions.</li>
+    <li><strong>Customer &amp; loyalty panel:</strong> Starts as <em>Walk-in Customer</em>. Click <strong>+ Select</strong> (or press <strong>F2</strong>) to attach a regular shopper, apply their wholesale Price List automatically, view their loyalty points, or enable a Credit sale.</li>
+    <li><strong>Orders &amp; Transaction panel:</strong> One-click access to <strong>Customer</strong>, <strong>Search</strong>, <strong>Qty</strong>, <strong>Hold</strong> (<code>F6</code>), <strong>Recall</strong> (<code>F7</code>), <strong>Drawer</strong> (<code>F8</code>), <strong>Void</strong>, <strong>Refund</strong>, and <strong>Pay</strong> (<code>F5</code> / <code>F10</code>).</li>
+  </ol>
+
+  <div class="two-col">
+    <div>
+      <h4>Ringing up a sale from scan to receipt</h4>
+      <ol class="step-list">
+        <li><strong>Scan or search:</strong> Scan an item or type a few letters of its name, then press <strong>Enter</strong>. For loose or weighted items (like red dhal, sugar, or vegetables), type the exact weight when prompted.</li>
+        <li><strong>Handle special item prompts:</strong> Batch-tracked stock (such as pharmacy items) asks you to pick the exact batch showing expiry and MRP. Serialized goods ask for the IMEI or serial number. Age-restricted items ask for a quick confirmation.</li>
+        <li><strong>Adjust lines swiftly:</strong> Use <code>F4</code> to change quantity, <code>Ctrl+L</code> for a line discount, <code>Ctrl+B</code> for a bill discount, <code>Ctrl+P</code> for a price override (automatically blocked on fixed MRP items), <code>Ctrl+N</code> to add a note, <code>Ctrl+Backspace</code> to remove a line, or <code>Ctrl+Z</code> to undo an accidental removal.</li>
+        <li><strong>Collect payment:</strong> Press <code>F5</code> or <code>F10</code> to open the Payment dialog — or press <code>F12</code> for quick cash close when enabled in Settings.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>Essential counter shortcuts (<code>F1</code> shows all)</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>F1</code></td><td>Open counter Keyboard Shortcuts overlay</td></tr>
+          <tr><td><code>F2</code></td><td>Select or change customer</td></tr>
+          <tr><td><code>F3</code></td><td>Advanced product search</td></tr>
+          <tr><td><code>F4</code></td><td>Change selected line quantity</td></tr>
+          <tr><td><code>F5</code> / <code>F10</code></td><td>Open Payment dialog</td></tr>
+          <tr><td><code>F6</code></td><td>Hold (suspend) current bill</td></tr>
+          <tr><td><code>F7</code></td><td>Recall a held bill</td></tr>
+          <tr><td><code>F8</code></td><td>Open cash drawer</td></tr>
+          <tr><td><code>F9</code></td><td>Warranty check lookup</td></tr>
+          <tr><td><code>F11</code></td><td>Daily Price Board (if enabled)</td></tr>
+          <tr><td><code>F12</code></td><td>Quick cash close (in Payment: Finish Sale)</td></tr>
+          <tr><td><code>Ctrl+Alt+C</code></td><td>Open built-in calculator</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Hold vs. Proforma vs. Credit Sale — Which One Should I Use?</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Situation at the Counter</th>
+        <th>Use This</th>
+        <th>Stock Deducted?</th>
+        <th>Payment Taken?</th>
+        <th>Where to Find It Later</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Customer stepped back to grab sugar while others wait</td>
+        <td><strong>Hold Bill</strong> (<code>F6</code>)</td>
+        <td>No — cart is only parked</td>
+        <td>No</td>
+        <td>Press <strong>Recall</strong> (<code>F7</code>) right at the counter</td>
+      </tr>
+      <tr>
+        <td>School, office, or contractor asks for a written price quote</td>
+        <td><strong>Proforma Invoice</strong></td>
+        <td>No — quote only</td>
+        <td>No</td>
+        <td><strong>Documents</strong> browser → convert straight to a sale (Ch 11)</td>
+      </tr>
+      <tr>
+        <td>Trusted regular takes goods today and pays at month-end</td>
+        <td><strong>Credit Sale</strong></td>
+        <td>Yes — sale is completed</td>
+        <td>Recorded on customer balance</td>
+        <td><strong>Customers</strong> credit ledger &amp; printable statement (Ch 8)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Taking Split Payments, Loyalty &amp; Tax Invoices</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/05_pos_payment.png" alt="CB POS Payment Dialog">
+    <figcaption><strong>Payment Dialog:</strong> Mix Cash, Card, QR, Bank Transfer, or Credit on a single bill, redeem loyalty points as an instant discount, and issue a Section 20 VAT Tax Invoice when needed.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>Payment method &amp; split tenders:</strong> Pick a method, enter the amount, and click <strong>ADD PAYMENT (↵)</strong>. For a Rs. 4,500 bill split between card and cash, add Rs. 2,000 Card first — CB POS immediately displays <strong>Remaining: Rs. 2,500.00</strong>. Non-cash methods are safely capped so nobody can overcharge a card or credit account by mistake.</li>
+    <li><strong>Loyalty Redemption:</strong> When a customer is attached and Loyalty is enabled, click <strong>Redeem Points</strong> to subtract their reward value directly from the bill total.</li>
+    <li><strong>VAT Tax Invoice option:</strong> For VAT-registered business buyers, tick the option to issue an official VAT Tax Invoice and supply their name, address, and 9-digit TIN (explained fully in Chapter 11).</li>
+    <li><strong>Finish &amp; print:</strong> Once Remaining reaches <code>0.00</code>, click <strong>FINISH SALE (F12)</strong>. Change due appears clearly, the receipt prints, and the cash drawer opens. A printer hiccup never loses your saved sale.</li>
+  </ol>
+
+  <h3>Void vs. Refund — Fixing Mistakes Cleanly</h3>
+  <p>
+    Use <strong>Void</strong> only to cancel the current open cart before payment (or with manager approval on an eligible un-invoiced error, always recording a reason). Once a customer has paid and walked out with a receipt, use <strong>Refund</strong> so stock counts, cash totals, and tax records remain spotless. If an official VAT Tax Invoice was issued, CB POS blocks raw voiding to protect your statutory tax trail.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/08_pos_refund.png" alt="CB POS Refund Dialog">
+    <figcaption><strong>Process Refund:</strong> Look up any receipt number, set exact return quantities or click <strong>Return all remaining</strong>, choose a reason, and confirm the tender to give back.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>Click <strong>Refund</strong> on the POS panel, enter the receipt number, and look up the original sale (or browse recent bills in <strong>Sales History</strong> below).</li>
+    <li>Enter each returned quantity (or click <strong>Return all remaining</strong>) and pick a clear reason: <em>Damaged</em>, <em>Wrong item</em>, <em>Customer changed mind</em>, <em>Expired</em>, or <em>Other</em>. Serialized items prompt you to tick the exact serial/IMEI coming back.</li>
+    <li>Confirm how the money goes back — Cash, Credit Book, or Card/QR reversal. Authorized managers can override the refund tender with a logged reason.</li>
+    <li>Complete the refund. Stock returns to inventory automatically and the original receipt status updates to <em>Part refunded</em> or <em>Refunded</em>.</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/09_pos_sale_history.png" alt="CB POS Sale History Dialog">
+    <figcaption><strong>Sales History:</strong> Search by receipt number or customer, inspect line items and payment method, reprint receipts, issue or view a Tax Invoice, or jump straight into Process Refund.</figcaption>
+  </figure>
+
+  <aside class="scenario-note">
+    <strong>Power-cut autosave in action:</strong> Suppose a storm blinks the lights in the middle of a 30-item grocery basket — even without a UPS on the till. CB POS silently saves your active cart in the background under <strong>Power-Cut Autosave</strong>. When the PC restarts and you sign back in, your basket is ready to restore without re-scanning every packet.
+  </aside>
+
+  <aside class="warn-note">
+    <strong>Fail-closed safety rule:</strong> If a rare error stops a sale from saving to the database, CB POS alerts you clearly that the sale was <strong>NOT saved</strong> and tells you not to hand over the goods. Press <code>F6</code> to hold the cart safely or retry once resolved.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>Connects to:</strong> Payments roll into <em>Shifts (Ch 4)</em> · Stock updates inside <em>Inventory (Ch 5)</em> · Credit sales post to <em>Customers (Ch 8)</em> · Tax Invoices store in <em>Documents (Ch 11)</em>.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 4 ==================== -->
+<section class="chapter" id="ch-4">
+  <div class="ch-eyebrow">Chapter 04 · Cash Control</div>
+  <h2 class="ch-title">Shifts, Cash Drawer &amp; End-of-Day Closing</h2>
+  <p class="ch-quote">“An honest drawer is counted twice: once before the first bill, and once after the last.”</p>
+  <p class="lead">
+    Every morning starts with small change in the drawer, and most days include at least one quick cash payout to a bread van or milk supplier. CB POS tracks each cashier inside a dedicated <strong>Shift</strong> using a blind cash count at start and close, clear Cash In / Cash Out entries, mid-day X-Read checks, and an audited Z-Report at night.
+  </p>
+
+  <div class="two-col">
+    <div>
+      <h4>Starting a shift (opening float)</h4>
+      <ol class="step-list">
+        <li>Right after your first sign-in of the day, the <strong>Start Shift</strong> dialog opens automatically — it cannot be skipped so every sale belongs to a real cash float.</li>
+        <li>Count the notes and coins waiting inside the drawer (using the denomination widget or total box) and confirm the opening amount.</li>
+        <li>Click <strong>Start Shift</strong> to open the counter.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>X-Read vs. Z-Read at a glance</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Slip</th>
+            <th>When to Print</th>
+            <th>Closes Shift?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>X-Read</strong></td>
+            <td>Mid-day check or lunch handover peek</td>
+            <td><strong>No</strong> — selling continues normally</td>
+          </tr>
+          <tr>
+            <td><strong>Z-Report</strong></td>
+            <td>End of cashier shift or shop closing</td>
+            <td><strong>Yes</strong> — locks totals &amp; logs variance</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Managing Cash During the Day</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/06_pos_shift_mgmt.png" alt="CB POS Shift Management Dialog">
+    <figcaption><strong>Shift Dialog:</strong> View live figures so far this shift (sales by tender, Cash In, Cash Out, and Expected Cash), print an X-Read, manage stale shifts, or click <strong>End Shift</strong>.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>So far this shift:</strong> Live totals broken down by Cash, Card, Credit, QR/Mobile, Cheque, and Bank Transfer sales, plus transaction and void counts.</li>
+    <li><strong>Cash In:</strong> Record non-sale cash placed into the drawer — for example, Rs. 5,000 in Rs. 100 notes brought in for change.</li>
+    <li><strong>Cash Out:</strong> Record every petty payout the moment it happens — for example, Rs. 1,200 paid to the bakery van. Always add a short, clear reason.</li>
+    <li><strong>Print X-Read:</strong> Prints a calm mid-day summary slip without interrupting the shift.</li>
+    <li><strong>Stale shift warning:</strong> If yesterday's shift was left open longer than 24 hours (or on another terminal), CB POS labels it <strong>Stale Shift</strong> so managers can inspect it via <strong>View other stale shift(s)</strong> or close it cleanly with <strong>Force Close…</strong> and a mandatory reason.</li>
+  </ol>
+
+  <h3>Closing the Day in Two Calm Steps</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/07_pos_shift_close.png" alt="CB POS Close Shift Wizard">
+    <figcaption><strong>Close Shift (2 Steps):</strong> Step 1 counts the actual drawer cash blindly before showing expected totals. Step 2 reviews variance, requires a reason if not zero, prints the Z-Report, and offers a backup.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>Open the <strong>Shift</strong> dialog and click <strong>End Shift</strong>.</li>
+    <li><strong>Step 1: Count Cash (Blind Count):</strong> Count every real note and coin in the drawer — including your opening float — without seeing the system's expected figure first. A blind count prevents honest guesswork and builds real accountability. Click <strong>Next</strong>.</li>
+    <li><strong>Step 2: Review &amp; Close:</strong> CB POS reveals <strong>Expected</strong>, <strong>Actual</strong>, and <strong>Variance</strong> side by side. If variance is anything other than <code>0.00</code>, pick a reason category (<em>Till Error</em>, <em>Miscounted</em>, <em>Unexplained Shortage</em>, or <em>Other</em>) and type a clear note under <strong>Reason for Variance</strong>.</li>
+    <li><strong>Print Z-Report &amp; Back Up:</strong> Click <strong>Close Shift &amp; Print</strong>. If your printer is turned off or out of paper, CB POS tells you the shift is safely closed and offers <strong>Try Again</strong> or <strong>Continue Without Printing</strong>. Right afterward, accept the prompt to save an encrypted backup onto a USB drive or second folder.</li>
+  </ol>
+
+  <aside class="scenario-note">
+    <strong>Handling a Rs. 200 shortage calmly:</strong> Before worrying about theft, check three everyday causes first: an unlogged <strong>Cash Out</strong> paid to a delivery rider, a note tucked under the plastic coin tray, or a customer who received wrong change. Record the real count honestly and note your finding — over a week, the <em>Shift Variance Report</em> (Chapter 12) shows whether it was a one-off slip or a repeating pattern.
+  </aside>
+
+  <aside class="pro-note">
+    <strong>A steady Kandy grocery habit:</strong> Keep a small Rs. 5,000 float box aside. At closing, count Rs. 5,000 back into tomorrow's float box first, then envelope the remaining cash to match the Z-Report net figure. Opening the next morning takes less than a minute.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>Connects to:</strong> Pulls tender totals from <em>POS Checkout (Ch 3)</em> · Triggers <em>Encrypted Backups (Ch 15)</em> · Variance &amp; Cash Movement history feed <em>Reports (Ch 12)</em> and <em>Audit Logs (Ch 13)</em>.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 5 ==================== -->
+<section class="chapter" id="ch-5">
+  <div class="ch-eyebrow">Chapter 05 · Product Catalog</div>
+  <h2 class="ch-title">Inventory, Products, Categories, Units, CSV Import &amp; Labels</h2>
+  <p class="ch-quote">“Clean product names and accurate units turn slow typing into effortless scanning.”</p>
+  <p class="lead">
+    Your <strong>Inventory</strong> hub keeps every item your shop buys or sells in one tidy catalog. Add products one at a time, import thousands from Excel or CSV, buy rice by the 50 kg sack and sell it by the 500 g packet, track combos and services, store Sinhala and Tamil names alongside English, and print sharp barcode stickers right at your counter.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/10_inventory.png" alt="CB POS Inventory Screen">
+    <figcaption><strong>Inventory Hub:</strong> Fast paginated catalog search by barcode or name, with direct buttons for adding products, adjusting stock (<code>Ctrl+J</code>), importing Excel/CSV files, managing categories and units, and printing labels.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>Catalog search &amp; table:</strong> Type a barcode or partial product name to filter instantly. Click any row to edit details or check stock history.</li>
+    <li><strong>Add &amp; Adjust controls:</strong> Create new items, jump straight into quick stock adjustments (<code>Ctrl+J</code>, covered in Chapter 6), or adjust cost manually with proper permission.</li>
+    <li><strong>Setup &amp; bulk tools:</strong> Launch <strong>Categories</strong>, <strong>Manage Units</strong>, <strong>Import Products (Excel / CSV)</strong>, and <strong>Print Labels</strong> without leaving the screen.</li>
+  </ol>
+
+  <h3>Item Types You Can Sell</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Item Type</th>
+        <th>Everyday Example</th>
+        <th>How CB POS Handles It</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Simple item</strong></td>
+        <td>Biscuit packet, soap bar, padlock</td>
+        <td>Standard barcode scan, unit count deducted on sale.</td>
+      </tr>
+      <tr>
+        <td><strong>Weighted item</strong></td>
+        <td>Red dhal, onions, nails sold per kg</td>
+        <td>Prompts for weight (up to 3 decimals) or parses weighing-scale barcodes.</td>
+      </tr>
+      <tr>
+        <td><strong>Service item</strong></td>
+        <td>Photocopying, phone repair labour, delivery fee</td>
+        <td>Sold at the counter with zero stock tracking required.</td>
+      </tr>
+      <tr>
+        <td><strong>Composite (bundle)</strong></td>
+        <td>New Year hamper, gift pack, combo meal</td>
+        <td>Deducts every listed child component from stock automatically when sold.</td>
+      </tr>
+      <tr>
+        <td><strong>Batch-tracked item</strong></td>
+        <td>Medicine strips, milk powder, yogurt</td>
+        <td>Tracks lot numbers, expiry dates, and MRP; prompts cashier to pick a batch.</td>
+      </tr>
+      <tr>
+        <td><strong>Serial / IMEI item</strong></td>
+        <td>Smartphones, blenders, power drills</td>
+        <td>Captures each unique serial/IMEI at sale for warranty lookup and returns.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Inside the 5-Tab Product Editor</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/11_product_editor_general.png" alt="Product Editor General Tab">
+    <figcaption><strong>Product Editor — General Tab:</strong> Enter trilingual names (EN, SI, TA), scan or auto-generate a barcode, assign a category, set selling and cost prices, and toggle checkout rules.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>General tab:</strong> Type <strong>Name (EN)*</strong> (required), plus optional <strong>Name (SI)</strong> and <strong>Name (TA)</strong> so receipts and shelf labels print cleanly in the language your customers read. Leave <strong>Barcode*</strong> blank to auto-generate one. Set <strong>Category</strong>, <strong>Selling Price*</strong>, and toggle smart checkout rules: <strong>Allow Price Override at Checkout</strong> (turn off for fixed MRP items), <strong>Price Changes Often</strong> (adds eggs or vegetables to the <code>F11</code> Price Board), <strong>Track Batches &amp; Expiry</strong>, and <strong>Age-Restricted Item</strong>.</li>
+    <li><strong>Inventory tab:</strong> Configure <strong>Stock Qty</strong>, <strong>Reorder Point</strong>, <strong>Preferred Qty</strong>, <strong>Default Supplier</strong>, and <strong>Unit of Measurement</strong>. Buy in cartons and sell by the piece? Pick a <strong>Purchase Unit</strong> and enter the <strong>Conversion Factor</strong> (for example, <em>1 Case = 24 pcs</em>). You can also mark the item as a <strong>Weighted Item</strong> or <strong>Service Item</strong> here.</li>
+    <li><strong>Composition tab:</strong> Build hampers or bundles by adding child component barcodes and quantities.</li>
+    <li><strong>Image tab:</strong> Upload a product photo for quick visual confirmation (or clear it anytime).</li>
+    <li><strong>Warranty tab:</strong> Shown when Warranty is enabled for your shop type (pictured below).</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/12_product_editor_warranty.png" alt="Product Editor Warranty Tab">
+    <figcaption><strong>Product Editor — Warranty Tab:</strong> Inherit the category default, select a specific warranty policy, choose whether serial/IMEI entry is Off, Optional, or Required at checkout, or mark an item as an Extended Warranty Plan.</figcaption>
+  </figure>
+
+  <h3>Organising Categories &amp; Units</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/13_category_manager.png" alt="Category Manager Dialog">
+    <figcaption><strong>Category Manager:</strong> Build clean top-level categories with one level of subcategories, assign colors, link a default warranty policy, and configure permitted VAT/SSCL exemptions. Use <code>Ctrl+N</code> (new) and <code>Ctrl+S</code> (save).</figcaption>
+  </figure>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/14_unit_manager.png" alt="Unit Manager Dialog">
+    <figcaption><strong>Manage Units:</strong> Define measuring units such as <em>pcs</em>, <em>kg</em>, <em>g</em>, <em>bottle</em>, or <em>meter</em> with decimal precision — use <code>0</code> decimals for whole items and <code>3</code> for grams and kilos.</figcaption>
+  </figure>
+
+  <h3>Bulk Excel / CSV Import</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/15_csv_import.png" alt="Excel and CSV Import Dialog">
+    <figcaption><strong>Import Products (Excel / CSV):</strong> Download the guided <code>.xlsx</code> template (recommended) with built-in Category and Unit dropdowns, safe 13-digit barcodes, and full Sinhala/Tamil text support.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>Clean 4-step import workflow</h4>
+      <ol class="step-list">
+        <li>Click <strong>Download Excel Template (.xlsx)</strong> (or CSV if preferred) and fill in your products neatly in Excel.</li>
+        <li>Click <strong>Choose File</strong> and pick your saved spreadsheet.</li>
+        <li>Choose how to handle existing barcodes: <strong>Skip existing (safe)</strong> or <strong>Update details (keep stock &amp; cost)</strong>. Tick <strong>Create missing categories automatically</strong> if you want new groups built on the fly.</li>
+        <li>Click <strong>Import</strong>. Review Created, Updated, Skipped, and Failed counts — if any row had a typo, click <strong>Download Error Report (.csv)</strong>, fix just those rows, and re-import.</li>
+      </ol>
+    </div>
+    <div>
+      <aside class="pro-note">
+        <strong>Safe re-import trick:</strong> Already live and simply want to add missing Sinhala or Tamil names across 500 items? Export your products, fill in the name columns in Excel, and import using <strong>Update details (keep stock &amp; cost)</strong>. Your live shelf counts and AVCO costs stay completely untouched.
+      </aside>
+      <aside class="warn-note">
+        <strong>Multi-terminal note:</strong> On a secondary till connected to a Main PC, the product catalog stays read-only so two tills never overwrite each other. Add or edit items on the Main PC and they sync across every till automatically.
+      </aside>
+    </div>
+  </div>
+
+  <h3>Printing Barcode &amp; Shelf Labels</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/16_label_print.png" alt="Print Labels Dialog">
+    <figcaption><strong>Print Labels:</strong> Search and queue items, set copy counts, preview layouts live before printing, and send crisp EN, SI, TA, or bilingual stickers to your label or receipt printer.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>Scan or search each item inside <strong>Print Labels</strong> and enter how many stickers you need under <strong>Qty</strong>.</li>
+    <li>Choose your label size (such as <code>50 × 30 mm</code>, <code>40 × 25 mm</code>, <code>58 mm (Receipt)</code>, or a Custom size down to <code>25 × 15 mm</code>) and pick your preferred language layout.</li>
+    <li>Click <strong>Preview Labels</strong> to confirm alignment and Sinhala/Tamil text clarity before using sticker rolls.</li>
+    <li>Click <strong>Print Labels</strong> (<code>Ctrl+P</code>). If printing fails, verify your printer selection under <em>Settings → Hardware</em>.</li>
+  </ol>
+
+  <footer class="connect-foot">
+    <strong>Connects to:</strong> Costs update automatically through <em>GRNs (Ch 7)</em> · Stock adjustments and counts live in <em>Stock Control (Ch 6)</em> · Checkout prompts obey these rules in <em>POS Checkout (Ch 3)</em>.
+  </footer>
+</section>

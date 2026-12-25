@@ -69,3 +69,6 @@ customer_ui_redesign_preview.html
 
 # Local git worktrees
 /.worktrees/
+
+# User Guide build output & captured screenshots — regenerable
+docs/user_guide/_build/

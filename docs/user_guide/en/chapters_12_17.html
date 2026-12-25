@@ -1,0 +1,1019 @@
+<!-- ======================================================================
+     CB POS v1.5.0 — Editorial Retail Playbook (Style 3)
+     Chapters 12–17 & Editorial Colophon (Pure HTML Body Fragment)
+     ====================================================================== -->
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 12 — BUSINESS INTELLIGENCE & ALL 23 REPORTS
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-12">
+  <div class="ch-eyebrow">Chapter 12 &middot; Business Intelligence</div>
+  <h1 class="ch-title">Knowing Your Numbers: The Reports Hub &amp; All 23 Reports</h1>
+  <p class="ch-quote">&ldquo;A calm shop owner does not wait until December to discover which shelf makes money and which discount quietly eats the margin.&rdquo;</p>
+  <p class="lead">Most shopkeepers lose an entire Sunday at month-end copying paper slips into a spreadsheet. CB POS removes that chore. Inside <strong>Management &rarr; Reports</strong>, 23 ready-made reports answer your everyday sales, stock, tax, credit, audit, and warranty questions in seconds — with live filters, printed packs, Excel workbooks, and direct email built in.</p>
+
+  <h2 class="section-head">12.1 Inside the Reports Catalog Hub</h2>
+  <p>When you open <strong>Reports</strong>, CB POS greets you with a calm card catalog arranged in a fixed business order that never shifts when you switch between English, Sinhala, and Tamil: <strong>Sales &rarr; Inventory &rarr; Financial &rarr; Audit &rarr; Warranty</strong>.</p>
+  <p>Use the search box at the top to jump straight to any report by name. Click the small star icon in the corner of any report card to pin it to your <strong>Favorites</strong> group at the top of the screen. Reports that belong to a module you have turned off — such as Credit Book, Warranty, or VAT — stay neatly hidden until you enable them, so your team only sees what your shop actually uses.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/35_reports_hub.png" alt="CB POS Reports Catalog Hub grouped by Sales, Inventory, Financial, Audit, and Warranty">
+    <figcaption class="shot-cap"><strong>Figure 12.1 &mdash; Reports Catalog Hub.</strong> Search any report instantly, star daily favorites to keep them at the top, and open each report at full screen width. Disabled feature modules and restricted profit reports stay safely hidden.</figcaption>
+  </figure>
+
+  <h2 class="section-head">12.2 Auto-Run Filters, Summary Totals &amp; Background Speed</h2>
+  <p>Every report opens in a full-width viewer built for reading long tables without strain. You do not need to hunt for a separate &ldquo;Generate&rdquo; button. Change a date preset, cashier, category, or supplier filter, and the report runs again automatically in the background — keeping the screen smooth and responsive even across a full year of receipts.</p>
+  <p>Above the table, summary KPI cards calculate totals across <em>all</em> matching records, not just the page on screen. Beneath the table, a pinned totals row stays locked in view as you scroll. On narrow laptop screens, horizontal scrolling stays neat and column values align clearly so rupees, quantities, and percentages are easy to scan at a glance.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/36_reports_detail.png" alt="CB POS full-width report viewer showing live filters, KPI summary cards, and export buttons">
+    <figcaption class="shot-cap"><strong>Figure 12.2 &mdash; Full-Width Report Viewer.</strong> Live Auto-Run filters refresh the table on a background thread. Key figures sit above the data, grand totals stay pinned below, and Print, PDF, Excel, and Email sit one click away.</figcaption>
+  </figure>
+
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><strong>Auto-Run Filters:</strong> Adjust date ranges, cashiers, categories, or suppliers and watch the table update immediately.</div>
+    <div class="key-item"><span class="key-num">2</span><strong>KPI Strip:</strong> Totals calculated across the entire filtered result, never just the current visible page.</div>
+    <div class="key-item"><span class="key-num">3</span><strong>Pinned Footer:</strong> Grand totals stay anchored at the bottom edge while you scroll through hundreds of rows.</div>
+    <div class="key-item"><span class="key-num">4</span><strong>One-Click Exports:</strong> Send the exact filtered view straight to your printer, Corporate Navy PDF, Excel (<code>.xlsx</code>), or Email.</div>
+  </div>
+
+  <h2 class="section-head">12.3 Complete Directory of All 23 Reports</h2>
+  <p>Every report is checked against the logged-in user&rsquo;s permissions. Cashiers can check daily operations only if you grant access, while sensitive profit margins and tax filings stay restricted to owners and managers.</p>
+
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Report Name</th>
+        <th>What Question It Answers</th>
+        <th>When to Run</th>
+        <th>Gate / Access</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="table-group">
+        <td colspan="5"><strong>Sales Reports (6)</strong></td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td><strong>Daily Sales Summary</strong><br><span class="muted"><code>daily_sales_summary</code></span></td>
+        <td>How much revenue did the shop make each day, and how many completed bills were rung up?</td>
+        <td>Every evening</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td><strong>Sales by Category</strong><br><span class="muted"><code>sales_by_category</code></span></td>
+        <td>Which departments bring in the most turnover, and which ones are slowing down?</td>
+        <td>Weekly / Monthly</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>3</td>
+        <td><strong>Sales by Product</strong><br><span class="muted"><code>sales_by_product</code></span></td>
+        <td>Which exact items are fast-moving best-sellers, and what share of gross revenue does each earn?</td>
+        <td>Weekly / Before reordering</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td><strong>Cashier Performance</strong><br><span class="muted"><code>cashier_performance</code></span></td>
+        <td>How many bills and what sales volume did each staff member handle during the period?</td>
+        <td>Weekly / Payroll</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>5</td>
+        <td><strong>Discounts &amp; Price Overrides</strong><br><span class="muted"><code>discounts_overrides</code></span></td>
+        <td>Where is margin leaking to line discounts, bill discounts, loyalty redemptions, or manual price cuts?</td>
+        <td>Weekly audit</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>6</td>
+        <td><strong>Payment Method Summary</strong><br><span class="muted"><code>payment_method_summary</code></span></td>
+        <td>How much arrived through Cash, Card, Credit, Cheque, Bank Transfer, or QR payments?</td>
+        <td>Daily / Bank check</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+
+      <tr class="table-group">
+        <td colspan="5"><strong>Inventory Reports (2)</strong></td>
+      </tr>
+      <tr>
+        <td>7</td>
+        <td><strong>Inventory Valuation</strong><br><span class="muted"><code>inventory_valuation</code></span></td>
+        <td>How much cash is tied up on the shelves at average cost (AVCO) compared with full retail value?</td>
+        <td>Monthly / Audit</td>
+        <td>Always on &middot; <code>inventory.view</code></td>
+      </tr>
+      <tr>
+        <td>8</td>
+        <td><strong>Low Stock Alert</strong><br><span class="muted"><code>low_stock</code></span></td>
+        <td>Which items have dropped below their reorder point, and which supplier should we call first?</td>
+        <td>Daily / Before PO</td>
+        <td>Always on &middot; <code>inventory.view</code></td>
+      </tr>
+
+      <tr class="table-group">
+        <td colspan="5"><strong>Financial Reports (6)</strong></td>
+      </tr>
+      <tr>
+        <td>9</td>
+        <td><strong>Profit &amp; Loss Statement</strong><br><span class="muted"><code>profit_loss</code></span></td>
+        <td>What is our real gross profit and margin percentage after subtracting cost of goods sold and SSCL expense?</td>
+        <td>Weekly / Monthly</td>
+        <td>Owner/Mgr &middot; <code>view_profit</code></td>
+      </tr>
+      <tr>
+        <td>10</td>
+        <td><strong>Tax Liability Report</strong><br><span class="muted"><code>tax_liability</code></span></td>
+        <td>Per invoice, how much Output VAT, SSCL expense, and GRN Input VAT make up our net VAT liability?</td>
+        <td>Monthly / Tax review</td>
+        <td>Requires VAT enabled &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>11</td>
+        <td><strong>Tax Filing Summary</strong><br><span class="muted"><code>tax_filing_summary</code></span></td>
+        <td>What neat section-by-section totals should I hand my accountant for Inland Revenue filing?</td>
+        <td>Monthly / Quarterly</td>
+        <td>Requires VAT enabled &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>12</td>
+        <td><strong>Cash Flow Report</strong><br><span class="muted"><code>cash_flow</code></span></td>
+        <td>Did more real money enter the business than leave it across sales, collections, expenses, and supplier bills?</td>
+        <td>Weekly / Monthly</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>13</td>
+        <td><strong>Customer Credit Report</strong><br><span class="muted"><code>customer_credit</code></span></td>
+        <td>How much credit is extended across account customers, and how much room remains under each limit?</td>
+        <td>Weekly</td>
+        <td>Feature: <code>credit_book</code> &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>14</td>
+        <td><strong>Overdue Customers</strong><br><span class="muted"><code>overdue_customers</code></span></td>
+        <td>Which credit customers have unpaid balances past due, for how many days, and when did they last pay?</td>
+        <td>Daily / Weekly</td>
+        <td>Feature: <code>credit_book</code> &middot; <code>view_sales</code></td>
+      </tr>
+
+      <tr class="table-group">
+        <td colspan="5"><strong>Audit &amp; Loss-Prevention Reports (4)</strong></td>
+      </tr>
+      <tr>
+        <td>15</td>
+        <td><strong>Stock Movement Audit</strong><br><span class="muted"><code>stock_movement</code></span></td>
+        <td>Why did a product&rsquo;s shelf count change — sale, GRN, damage, return, or stock count adjustment — and who did it?</td>
+        <td>Whenever counts differ</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>16</td>
+        <td><strong>Cash Movement Audit</strong><br><span class="muted"><code>cash_movement_audit</code></span></td>
+        <td>Which cash-in floats and cash-out petty expenses passed through the drawer, with exact user and reason?</td>
+        <td>Daily / Shift end</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>17</td>
+        <td><strong>Shift Variance Report</strong><br><span class="muted"><code>shift_variance</code></span></td>
+        <td>Which shifts closed short or over compared with expected drawer cash, and what notes did the cashier leave?</td>
+        <td>Daily / Weekly</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+      <tr>
+        <td>18</td>
+        <td><strong>Void &amp; Refund Report</strong><br><span class="muted"><code>void_refund</code></span></td>
+        <td>Who voided or refunded bills, which original receipt was affected, what was the reason, and who approved it?</td>
+        <td>Daily / Weekly</td>
+        <td>Always on &middot; <code>view_sales</code></td>
+      </tr>
+
+      <tr class="table-group">
+        <td colspan="5"><strong>Warranty &amp; RMA Reports (5)</strong></td>
+      </tr>
+      <tr>
+        <td>19</td>
+        <td><strong>Active Warranties</strong><br><span class="muted"><code>warranty_active</code></span></td>
+        <td>Which sold units and serial numbers are currently covered, until when, and how much extended plan revenue came in?</td>
+        <td>Weekly / Lookup</td>
+        <td>Feature: <code>warranty</code> &middot; <code>warranty.view</code></td>
+      </tr>
+      <tr>
+        <td>20</td>
+        <td><strong>Expiring Warranties</strong><br><span class="muted"><code>warranty_expiring</code></span></td>
+        <td>Which customer warranties expire in the next 30, 60, or 90 days for follow-ups or renewal offers?</td>
+        <td>Monthly</td>
+        <td>Feature: <code>warranty</code> &middot; <code>warranty.view</code></td>
+      </tr>
+      <tr>
+        <td>21</td>
+        <td><strong>Claims Register</strong><br><span class="muted"><code>warranty_claims_register</code></span></td>
+        <td>What is the live status, resolution, and age of every open, supplier-dispatched, and closed repair claim?</td>
+        <td>Daily / Weekly</td>
+        <td>Feature: <code>warranty</code> &middot; <code>warranty.view</code></td>
+      </tr>
+      <tr>
+        <td>22</td>
+        <td><strong>Claims by Product / Supplier</strong><br><span class="muted"><code>warranty_claims_by_product_supplier</code></span></td>
+        <td>Which model or distributor produces the highest failure rate, replacement count, and slowest turnaround?</td>
+        <td>Monthly / Buying review</td>
+        <td>Feature: <code>warranty</code> &middot; <code>warranty.view</code></td>
+      </tr>
+      <tr>
+        <td>23</td>
+        <td><strong>Claim Cost Analysis</strong><br><span class="muted"><code>warranty_claim_cost</code></span></td>
+        <td>What did replacements and repairs truly cost the shop after subtracting customer charges and supplier credits?</td>
+        <td>Monthly / Finance</td>
+        <td>Feature: <code>warranty</code> &middot; <code>view_profit</code> + <code>warranty.view</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="scenario-note">
+    <strong>A Note on Profit &amp; SSCL in Sri Lanka:</strong> Because CB POS treats SSCL as a business cost calculated on your taxable turnover preset rather than an extra line added to the customer&rsquo;s bill, the <em>Profit &amp; Loss Statement</em> subtracts SSCL expense directly from revenue and cost of goods sold. Your reported gross profit reflects what you actually keep.
+  </div>
+
+  <h2 class="section-head">12.4 Clean Exports &amp; The Email Report Dialog</h2>
+  <p>Sharing numbers with your accountant, partner, or bank manager should take ten seconds, not ten minutes. CB POS offers three polished ways out of every report viewer:</p>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Unified Corporate Navy PDF</h3>
+      <p>Prints and exports crisp A4 documents stamped with your shop name, active date filters, KPI summary strip, deep navy table headers, right-aligned currency columns, and HarfBuzz-shaped Noto Sans vector glyphs. Sinhala and Tamil item names stay sharp at every zoom level — never blurry screenshots.</p>
+    </div>
+    <div>
+      <h3 class="sub-head">Accountant Excel (<code>.xlsx</code>) &amp; Direct Print</h3>
+      <p>Excel exports write true numeric values (not text strings) so your accountant can sum, pivot, and filter columns immediately without cleaning cells. Column widths adjust automatically for Sinhala and Tamil scripts, and files write atomically so a sudden interruption never leaves a broken workbook behind.</p>
+    </div>
+  </div>
+
+  <h3 class="sub-head">Sending Reports by Email</h3>
+  <p>Click <strong>Email</strong> on any report to open the redesigned <strong>Email Report Dialog</strong>. A live readiness banner at the top confirms whether your SMTP mail server is ready. Enter one or several comma-separated recipient addresses, pick <strong>PDF</strong>, <strong>Excel</strong>, or <strong>Both</strong>, review the automatically prepared subject and KPI summary note, and press <span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> (or click <strong>Send</strong>). Sending happens in the background so your counter stays responsive. If the internet drops or a password is mistyped, the dialog stays open with a clear hint so you can fix it and retry in one click without retyping anything.</p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/37_email_report.png" alt="CB POS Email Report Dialog with SMTP status, attachment format selector, and KPI summary body">
+    <figcaption class="shot-cap"><strong>Figure 12.3 &mdash; Email Report Dialog.</strong> Shows live SMTP readiness, smart attachment pills (PDF, Excel, or Both), a pre-filled subject and KPI summary, keyboard send (<span class="kbd">Ctrl</span>+<span class="kbd">Enter</span>), and safe in-dialog retry if sending fails.</figcaption>
+  </figure>
+
+  <div class="pro-note">
+    <strong>Daily Auto-Report on Autopilot:</strong> Configure Gmail SMTP once in <em>Settings &rarr; Shop Info &rarr; Email</em> and tick <strong>Enable Daily Auto-Report</strong> (for example, at 21:00). CB POS emails your <em>Daily Sales Summary</em> every night automatically — peaceful news when you are away from the shop.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How this connects:</strong> Sales &amp; Shifts &rarr; GRN &amp; AVCO Cost &rarr; All 23 Reports &rarr; Unified PDF / Excel / Print &rarr; Email Dialog &amp; Daily Auto-Report.
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 13 — USERS, ROLES, PERMISSIONS & AUDIT TRAILS
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-13">
+  <div class="ch-eyebrow">Chapter 13 &middot; Security &amp; Accountability</div>
+  <h1 class="ch-title">Users, Roles, Manager Override &amp; Audit Trails</h1>
+  <p class="ch-quote">&ldquo;Trust is easier to keep when every till login belongs to one real person, and every exception leaves a quiet, honest paper trail.&rdquo;</p>
+  <p class="lead">Sharing a single &ldquo;Admin&rdquo; account creates two problems at once: staff can accidentally alter prices or view profits, and when something goes wrong, nobody can tell what happened. In <strong>Management &rarr; Users &amp; Roles</strong>, every team member receives their own fast PIN login, tailored permissions, and respectful accountability.</p>
+
+  <h2 class="section-head">13.1 Staff Accounts, Built-in Roles &amp; Permissions</h2>
+  <p>Create a personal account for every owner, supervisor, and cashier. When a staff member leaves your shop, simply <strong>deactivate</strong> their account rather than deleting it — every past receipt, shift close, and stock entry stays intact for years of clean audits.</p>
+  <p>CB POS enforces collision-free security rules automatically. Every active user must hold a <strong>unique PIN</strong> so a PIN unambiguously identifies the real person at the counter. When you reactivate a former employee, CB POS asks for a fresh PIN. To prevent accidental lockouts, CB POS always protects the <strong>last active Admin</strong> account from being deleted or demoted. No user can change their own role or grant a permission they do not hold themselves.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/38_users_roles.png" alt="CB POS Users and Roles management screen showing staff accounts and role controls">
+    <figcaption class="shot-cap"><strong>Figure 13.1 &mdash; Users &amp; Roles.</strong> Add staff with unique PINs, safely deactivate leavers while preserving history, and launch the Role Manager and granular Permission Dialog to customize access for your shop.</figcaption>
+  </figure>
+
+  <div class="keep-together">
+  <h3 class="sub-head">Role Comparison Matrix</h3>
+  <p>Start with the three built-in roles below, or create custom roles (such as <em>Storekeeper</em> or <em>Accountant</em>) inside the Role Manager whenever your shop grows.</p>
+
+  <table class="decision-table">
+    <thead>
+      <tr>
+        <th>Capability Area</th>
+        <th>Admin</th>
+        <th>Manager</th>
+        <th>Cashier</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>POS Sales, Scan, Hold &amp; Recall</strong></td>
+        <td>Yes</td>
+        <td>Yes</td>
+        <td>Yes</td>
+      </tr>
+      <tr>
+        <td><strong>Own Shift Open, Cash In/Out &amp; Close</strong></td>
+        <td>Yes</td>
+        <td>Yes</td>
+        <td>Yes</td>
+      </tr>
+      <tr>
+        <td><strong>Void Bills, Refunds &amp; Price Overrides</strong></td>
+        <td>Yes</td>
+        <td>Yes (Approve via PIN)</td>
+        <td>Override PIN required</td>
+      </tr>
+      <tr>
+        <td><strong>Force-Close Stale Shifts (&gt; 24 hrs)</strong></td>
+        <td>Yes</td>
+        <td>Yes</td>
+        <td>No</td>
+      </tr>
+      <tr>
+        <td><strong>Inventory, POs, GRNs &amp; Stock Counts</strong></td>
+        <td>Full access</td>
+        <td>Operational access</td>
+        <td>Lookup only (if enabled)</td>
+      </tr>
+      <tr>
+        <td><strong>Warranty Claims &amp; Supplier RMA</strong></td>
+        <td>Full access</td>
+        <td>Full access</td>
+        <td>F9 Lookup at counter</td>
+      </tr>
+      <tr>
+        <td><strong>Operational Sales &amp; Stock Reports</strong></td>
+        <td>Yes</td>
+        <td>Yes</td>
+        <td>Restricted by default</td>
+      </tr>
+      <tr>
+        <td><strong>Profit &amp; Loss &amp; Claim Cost Reports</strong></td>
+        <td>Yes</td>
+        <td>Optional (permission)</td>
+        <td>No</td>
+      </tr>
+      <tr>
+        <td><strong>Settings, Backups, Users &amp; Roles</strong></td>
+        <td>Full control</td>
+        <td>No (unless granted)</td>
+        <td>No</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 class="section-head">13.2 Manager Override Without Holding Up the Queue</h2>
+  <p>Imagine an evening rush at 6:30 PM. A cashier accidentally double-scans a tin of milk powder or needs to honor a promised discount above their limit. Instead of closing the register, logging out, logging in as the manager, and logging back in, CB POS opens the compact <strong>Manager Override Dialog</strong> right over the cart.</p>
+  <p>The supervisor steps over, types their personal PIN, and the restricted action runs immediately. The cashier stays logged in, the line keeps moving, and CB POS records <em>both</em> names — the cashier who requested the action and the supervisor who approved it.</p>
+
+  <h2 class="section-head">13.3 Brute-Force Lockout, Idle Lock &amp; The Audit Log</h2>
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Login Lockout &amp; Idle Auto-Lock</h3>
+      <p>In <em>Settings &rarr; System &rarr; Security</em>, set the maximum wrong PIN attempts (default <strong>5 tries</strong>, range 3–20) and temporary lockout duration (default <strong>300 seconds</strong>, range 30–3600). Repeated wrong guesses pause login automatically so nobody can guess a supervisor&rsquo;s PIN by trial and error.</p>
+      <p>Turn on <strong>Lock screen when idle</strong> (1–60 minutes) for shared counters. When a cashier walks into the storeroom, the screen locks cleanly without losing a single item in their open cart.</p>
+    </div>
+    <div>
+      <h3 class="sub-head">Unbreakable AuditLog Accountability</h3>
+      <p>Every critical event writes a permanent row inside the local <strong><code>AuditLog</code></strong> containing the timestamp, acting user, approving supervisor (when overridden), exact reason, and before/after details. Covered events include:</p>
+      <ul class="checklist">
+        <li>Voids, full/partial refunds, and manual price overrides</li>
+        <li>Tax rate, Settings, feature-flag, and user-role edits</li>
+        <li>Stock adjustments, GRN reversals, and serial corrections</li>
+        <li>Warranty claim resolutions and supplier RMA dispatches</li>
+        <li>Shift force-closes, backups, and database restores</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="warn-note">
+    <strong>Keep Two Admin PINs Safe Offline:</strong> CB POS protects your last active Admin from accidental removal, but if the sole owner forgets their PIN, you will need a backup Admin account to reset it. Assign a trusted second Admin (such as a spouse or co-owner) and keep both PINs written down in a locked safe.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How this connects:</strong> Users &amp; Roles &rarr; Unique PIN Login &amp; Idle Lock &rarr; Manager Override &rarr; Permanent AuditLog &rarr; Void, Discount &amp; Shift Variance Reports.
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 14 — SETTINGS A–Z (ALL 11 PAGES)
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-14">
+  <div class="ch-eyebrow">Chapter 14 &middot; Complete Configuration</div>
+  <h1 class="ch-title">Settings A–Z: All 11 Pages Explained</h1>
+  <p class="ch-quote">&ldquo;Good tools adapt quietly to the way your shop already works — not the other way around.&rdquo;</p>
+  <p class="lead">Instead of dumping dozens of confusing checkboxes into one crowded window, CB POS organizes every option across <strong>11 clean sidebar pages</strong>. The first seven configuration pages track unsaved edits so you can adjust several areas and click <strong>Save All</strong> once. The last four operational tool pages load on demand for speed and save every change immediately.</p>
+
+  <h2 class="section-head">14.1 Quick Index of All 11 Settings Pages</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Sidebar Page</th>
+        <th>Tabs / Layout</th>
+        <th>What Lives Here</th>
+        <th>Save Behavior</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td><strong>Shop Info</strong></td>
+        <td>Business &middot; Banking &middot; Email &middot; Appearance</td>
+        <td>Shop name, address, VAT/TIN, currency (<code>Rs.</code>), bank details, Gmail SMTP, daily auto-report, font size, theme, and language.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td><strong>Sales &amp; Tax</strong></td>
+        <td>Sales &middot; Tax</td>
+        <td>Search mode, max cashier discount, loyalty rules, credit defaults, VAT &amp; SSCL rates, SSCL turnover presets, item tax exemptions.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>3</td>
+        <td><strong>Documents</strong></td>
+        <td>Numbering</td>
+        <td>Unique Terminal ID (synced with Network), yearly/monthly/never reset, live templates for Sale, Purchase, and Return numbers.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td><strong>Hardware</strong></td>
+        <td>Printers &middot; Cut &amp; Drawer &middot; Weighing Scale</td>
+        <td>Spooler / Network IP / USB direct printer setup, 58mm/80mm paper width, cutter, cash drawer pin, scale barcode prefix, test buttons.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>5</td>
+        <td><strong>Receipt</strong></td>
+        <td>Content &middot; Display + Live Preview</td>
+        <td>Logo, headers/footers, barcode, WhatsApp/website QR code, warranty card print mode, and Sinhala/Tamil thermal font choice.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>6</td>
+        <td><strong>System</strong></td>
+        <td>Security &middot; POS Behavior &middot; Features &middot; Backup &middot; Updates</td>
+        <td>Idle lock, login lockout, void reason, instant scan, negative stock, auto-barcodes, auto-backup on close, update check toggle.</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>7</td>
+        <td><strong>Network</strong></td>
+        <td>Mode &middot; Server &middot; Migration &middot; LAN Sync</td>
+        <td>Standalone SQLite, PostgreSQL server (port <code>5432</code>), one-time data migration, and Multi-Terminal LAN Sync (port <code>5555</code>).</td>
+        <td>Save All</td>
+      </tr>
+      <tr>
+        <td>8</td>
+        <td><strong>Payments</strong></td>
+        <td>Payment Method Cards</td>
+        <td>Cash, Card, Credit, QR, Cheque, Transfer, or custom tenders with shortcuts, cash-drawer trigger, and history-safe deactivation.</td>
+        <td>Auto-Save</td>
+      </tr>
+      <tr>
+        <td>9</td>
+        <td><strong>Data Safety</strong></td>
+        <td>Backup &middot; Restore &middot; Maintenance &middot; Export Data</td>
+        <td>Encrypted shop backup password, manual backups, verify &amp; restore, VACUUM, integrity check, and Excel/CSV table export.</td>
+        <td>Auto-Save</td>
+      </tr>
+      <tr>
+        <td>10</td>
+        <td><strong>Admin Tools</strong></td>
+        <td>Database &middot; Error Logs &middot; Hardware</td>
+        <td>App version &amp; update check, DB path/counts/integrity check, local error log viewer &amp; export, deep hardware diagnostics.</td>
+        <td>Auto-Save</td>
+      </tr>
+      <tr>
+        <td>11</td>
+        <td><strong>Features</strong></td>
+        <td>Feature Toggle Cards</td>
+        <td>Instant switches for all 9 optional modules. Automatically read-only on synced Till terminals for catalog safety.</td>
+        <td>Auto-Save</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>On the bottom action bar, a small status line names any pages with unsaved edits. Changes that affect the whole window — language, theme, font size, database mode, or terminal role — offer a calm <strong>Restart now / Apply next launch</strong> prompt (never forcing a restart while a bill is open in the cart).</p>
+
+  <h2 class="section-head">14.2 Shop Info, Documents, System &amp; Payments (Pages 1, 3, 6 &amp; 8)</h2>
+  <p>These four pages cover your shop&rsquo;s everyday identity, numbering discipline, counter safety, and tender types.</p>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Page 1 &middot; Shop Info</h3>
+      <ul class="checklist">
+        <li><strong>Business:</strong> Legal shop name, street address, phone, VAT registration number, company Tax ID, and currency symbol (default <code>Rs.</code>). Typing a new currency symbol updates money fields live on the Sales &amp; Tax page too.</li>
+        <li><strong>Banking:</strong> Bank name, account number, and branch printed on wholesale invoices and quotations.</li>
+        <li><strong>Email:</strong> One-click <strong>Use Gmail</strong> preset (<code>smtp.gmail.com</code>, port <code>587</code>), built-in step-by-step guide, SMTP credentials, and <strong>Enable Daily Auto-Report</strong> time and recipient address.</li>
+        <li><strong>Appearance:</strong> Base font size (8–24 pt), <strong>Ceylon Night</strong> (dark) or <strong>Ceylon Day</strong> (light) theme, and interface language — English, සිංහල, or தமிழ்.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="sub-head">Page 3 &middot; Documents</h3>
+      <ul class="checklist">
+        <li><strong>Terminal ID:</strong> Unique code for this till (for example, <code>TERM-01</code>). Automatically stays synchronized with the <strong>Network</strong> page so edits on one page never overwrite the other.</li>
+        <li><strong>Reset Period:</strong> Choose whether sequence numbers reset <strong>Yearly</strong>, <strong>Monthly</strong>, or <strong>Never</strong>.</li>
+        <li><strong>Number Templates:</strong> Live previews verify Sale (<code>INV-{Y}-{seq:05d}</code>), Purchase (<code>GRN-{Y}-{seq:05d}</code>), and Return (<code>CN-{Y}-{seq:05d}</code>) patterns as you type — blocking invalid formats before you save. Under LAN Sync, CB POS adds your Terminal ID prefix automatically to prevent collisions.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Page 6 &middot; System</h3>
+      <p>Organized into five focused tabs that shape how CB POS behaves at a busy counter:</p>
+      <ul class="checklist">
+        <li><strong>Security:</strong> Idle screen lock (1–60 min), mandatory void reason, max failed login attempts (3–20), and lockout seconds (30–3600).</li>
+        <li><strong>POS Behavior:</strong> Quick Pay (<span class="kbd">F12</span>), post-sale receipt options dialog, auto-select barcode match, instant barcode scan (adds Qty 1 immediately), and sound effects.</li>
+        <li><strong>Features (Inventory):</strong> Allow negative stock, auto-generate barcodes for new items, and base warranty switch.</li>
+        <li><strong>Backup:</strong> Auto-backup when closing CB POS, retention count (1–50 snapshots), and custom backup folder path.</li>
+        <li><strong>Updates:</strong> Toggle automatic startup version checks (downloads only a tiny version file; zero shop data sent) plus a manual <strong>Check for updates now</strong> button.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="sub-head">Page 8 &middot; Payments</h3>
+      <p>Manage every tender button your cashiers see at checkout — <strong>Cash</strong>, <strong>Card</strong>, <strong>Credit</strong>, <strong>QR</strong>, <strong>Cheque</strong>, <strong>Bank Transfer</strong>, or custom local wallets.</p>
+      <p>Each card lets you toggle active status, edit display names, assign keyboard shortcuts (with built-in conflict detection against reserved POS keys), and decide whether the tender kicks open the cash drawer. CB POS protects your history: once a payment method has been used on a real sale, it can only be <strong>deactivated</strong>, never deleted or renamed out from under past reports.</p>
+    </div>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.3 Page 2 &middot; Sales &amp; Tax</h2>
+  <p>Configure counter defaults — search mode, cashier maximum discount limit, loyalty earn/redeem ratios, and credit limit behavior — alongside Sri Lankan tax rules. If your business is VAT-registered, enable VAT here and enter your statutory rate (default <strong>18%</strong>). Turn on <strong>Item-level tax exemptions</strong> if you sell zero-rated or exempt essentials alongside taxable goods.</p>
+  <p>If your shop crosses the Social Security Contribution Levy (SSCL) threshold, tick <strong>SSCL Registered</strong> and pick your official turnover preset: <strong>Retail (50%)</strong>, <strong>Manufacturer (85%)</strong>, <strong>Distributor (25%)</strong>, or <strong>Custom</strong> (default rate <strong>2.5%</strong>). Remember: CB POS models SSCL as a business cost inside your <em>Profit &amp; Loss</em> and tax reports rather than adding it as an extra charge on top of the customer&rsquo;s bill.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/39_settings_shop_tax.png" alt="CB POS Settings Sales and Tax page showing VAT and SSCL turnover presets">
+    <figcaption class="shot-cap"><strong>Figure 14.1 &mdash; Page 2 &middot; Sales &amp; Tax.</strong> Set default counter rules, VAT rate, item exemptions, and Sri Lankan SSCL presets (Retail 50%, Manufacturer 85%, Distributor 25%, or Custom). Changes apply safely inside the Save All bar.</figcaption>
+  </figure>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.4 Page 5 &middot; Receipt Designer (Live Preview)</h2>
+  <p>Design receipts customers are proud to keep — and watch every tweak appear instantly in the live 58mm or 80mm preview on the right. Upload a clean monochrome shop logo, write warm header and footer messages, merge duplicate lines, print invoice barcodes, show VAT/SSCL breakdowns, add a WhatsApp or website QR code, and choose whether warranty cards print automatically, on prompt, or only on demand.</p>
+  <p>Because Sinhala and Tamil characters naturally sit taller and wider than Latin letters, CB POS gives you dedicated receipt font presets: <strong>Clear (Noto Sans)</strong> for balanced readability on 58mm and 80mm rolls, <strong>Compact (Yaldevi)</strong> for narrower Sinhala spacing that fits up to 26% more text per line, and <strong>Windows Nirmala UI</strong> (shown only on Windows PCs where it is installed).</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/40_settings_receipt.png" alt="CB POS Settings Receipt page with Content and Display tabs beside a live thermal preview">
+    <figcaption class="shot-cap"><strong>Figure 14.2 &mdash; Page 5 &middot; Receipt Live Preview.</strong> Toggle your logo, QR code, barcodes, warranty cards, and Indic font preset (Noto Sans Clear, Yaldevi Compact, or Windows Nirmala UI) while checking exact line wrapping at 58mm or 80mm before printing a test slip.</figcaption>
+  </figure>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.5 Page 4 &middot; Hardware (Printers, Drawer &amp; Scales)</h2>
+  <p>Connect your thermal receipt printer using the method that fits your counter: <strong>Windows / System Spooler</strong> (easiest with vendor drivers), <strong>Network IP</strong> (Ethernet thermal printers), or <strong>Direct USB</strong>. Assign a separate <strong>A4 Printer</strong> for statutory VAT Tax Invoices and reports, pick <strong>80mm</strong> or <strong>58mm</strong> paper width, set auto-print and copy counts (1–5), and hit <strong>Refresh Printer List</strong> if you plugged a USB cable in after opening CB POS.</p>
+  <p>Under <strong>Cut &amp; Drawer</strong>, configure partial or full auto-cut, extra feed lines, cash-only drawer popping, and drawer kick pin (<strong>Pin 2</strong> or <strong>Pin 5</strong>). Under <strong>Weighing Scale</strong>, enter your scale&rsquo;s 2-digit barcode prefix and decimal format so supermarket deli/produce stickers scan straight into the cart with exact grams and prices. Run <strong>Test Print</strong> and test drawer kick before opening your doors.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/41_settings_hardware.png" alt="CB POS Settings Hardware page with printer connection, paper width, cutter, drawer, and weighing scale tabs">
+    <figcaption class="shot-cap"><strong>Figure 14.3 &mdash; Page 4 &middot; Hardware.</strong> Choose spooler, network IP, or direct USB printing, pair a separate A4 printer, tune cutter feed and cash-drawer pin (2 or 5), configure weighing scale prefixes, and test every device directly from this screen.</figcaption>
+  </figure>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.6 Page 7 &middot; Network (Standalone, LAN Sync &amp; PostgreSQL)</h2>
+  <p>Your database setup grows quietly with your shop. Start on <strong>Standalone</strong> (built-in local SQLite file, zero servers required). When you add a second or third checkout desk, open the <strong>LAN Sync</strong> tab to turn your office computer into the <strong>Main PC (Hub)</strong> on default port <code>5555</code> and pair extra tills using a matching Shared Secret and unique Terminal IDs. Larger supermarkets with dedicated IT support can switch to <strong>PostgreSQL Network Mode</strong> (default port <code>5432</code>) and copy existing shop history once using the guided <strong>Migration</strong> tab.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/42_settings_network.png" alt="CB POS Settings Network page showing Standalone, Server, Migration, and LAN Sync tabs">
+    <figcaption class="shot-cap"><strong>Figure 14.4 &mdash; Page 7 &middot; Network.</strong> Move cleanly from a single PC to Multi-Terminal LAN Sync (port <code>5555</code>) or a shared PostgreSQL server (port <code>5432</code>) with one-time migration and built-in connection testing.</figcaption>
+  </figure>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.7 Page 9 &middot; Data Safety (Backups, Restore &amp; Export)</h2>
+  <p>Four focused tabs protect years of business records: <strong>Backup</strong> (create, clean, delete, and set your one encrypted shop backup password), <strong>Restore</strong> (verify backup integrity and password before restoring, with an automatic pre-restore safety snapshot), <strong>Maintenance</strong> (inspect database size, run SQLite <code>VACUUM</code> optimization, and check integrity), and <strong>Export Data</strong> (save products, customers, or sales cleanly to Excel <code>.xlsx</code> or CSV).</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/43_settings_data_safety.png" alt="CB POS Settings Data Safety page with Backup, Restore, Maintenance, and Export Data tabs">
+    <figcaption class="shot-cap"><strong>Figure 14.5 &mdash; Page 9 &middot; Data Safety.</strong> Protect manual, auto-close, and pre-restore snapshots with one encrypted shop password. Verify any file before restoring, tune database speed, and export portable Excel or CSV copies anytime.</figcaption>
+  </figure>
+  </div>
+
+  <div class="keep-together">
+  <h2 class="section-head">14.8 Page 11 &middot; Features &amp; All 8 First-Run Shop Presets</h2>
+  <p>Keep your screen uncluttered by turning on only the modules your shop actually runs today. All <strong>9 implemented feature cards</strong> save immediately when flipped: <strong>Warranty &amp; Repairs</strong>, <strong>Credit Book</strong>, <strong>Serial &amp; IMEI Tracking</strong>, <strong>Cheque Payments</strong>, <strong>Power-Cut Autosave</strong>, <strong>Price Board</strong>, <strong>Purchase-Unit Conversion</strong>, <strong>Batches &amp; Lot Tracking</strong>, and <strong>Expiry Date Tracking</strong>. On synced LAN Sync till terminals, these switches appear read-only with a clear banner so feature rules always stay controlled from the Main PC.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/44_settings_features.png" alt="CB POS Settings Features page displaying card-based toggles for optional shop modules">
+    <figcaption class="shot-cap"><strong>Figure 14.6 &mdash; Page 11 &middot; Features.</strong> Enable or hide any of the 9 optional modules instantly — no restart required. Synced Till terminals show read-only status because catalog and module flags are owned by the Main PC.</figcaption>
+  </figure>
+  </div>
+
+  <h3 class="sub-head">The 8 First-Run Shop Presets</h3>
+  <p>During the very first launch, picking your shop type automatically seeds sensible units, trilingual starter categories, and preset modules — and you can adjust the 9 toggleable flags anytime afterward:</p>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Shop Preset</th>
+        <th>Starter Units</th>
+        <th>Key Features Switched On by Default</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Grocery / Mini-Mart</strong></td>
+        <td><code>pcs</code>, <code>kg</code>, <code>g</code>, <code>pk</code></td>
+        <td>Batches, Weight Scale, Price Board, Credit Book, Unit Conversion, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Pharmacy</strong></td>
+        <td><code>pcs</code>, <code>tab</code>, <code>cap</code>, <code>btl</code></td>
+        <td>Expiry Dates, Batches, Credit Book, Cheques, Unit Conversion, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Hardware Store</strong></td>
+        <td><code>pcs</code>, <code>ft</code>, <code>m</code>, <code>kg</code>, <code>roll</code></td>
+        <td>Weight Scale, Price Board, Credit Book, Cheques, Quotations, Unit Conversion, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Phone &amp; Electronics</strong></td>
+        <td><code>pcs</code></td>
+        <td>Warranty, Serial/IMEI Tracking, Credit Book, Cheques, Quotations, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Clothing &amp; Textiles</strong></td>
+        <td><code>pcs</code></td>
+        <td>Variants, Power-Cut Autosave (with Men&rsquo;s, Women&rsquo;s, Kids&rsquo;, and Accessories categories)</td>
+      </tr>
+      <tr>
+        <td><strong>Bookshop / Stationery</strong></td>
+        <td><code>pcs</code></td>
+        <td>Credit Book, Cheques, Quotations, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Bakery &amp; Pastry</strong></td>
+        <td><code>pcs</code>, <code>kg</code></td>
+        <td>Expiry Dates, Weight Scale, Price Board, Quotations, Power-Cut Autosave</td>
+      </tr>
+      <tr>
+        <td><strong>Other / Custom</strong></td>
+        <td><code>pcs</code></td>
+        <td>Clean blank slate with Power-Cut Autosave switched on</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="section-head">14.9 Page 10 &middot; Admin Tools (Diagnostics &amp; Local Logs)</h2>
+  <p>When something looks unusual on a machine, <strong>Admin Tools</strong> gives owners and technicians safe, offline answers without hunting through hidden system folders. The top bar displays your installed CB POS version alongside a manual <strong>Check for Updates</strong> button (automatic startup update checks live under <em>System &rarr; Updates</em>). Three tabs handle day-to-day troubleshooting:</p>
+  <ul class="checklist">
+    <li><strong>Database:</strong> Inspect the live database file path, SQLite version, per-table row counts, and run a background <code>PRAGMA integrity_check</code> without freezing the screen.</li>
+    <li><strong>Error Logs:</strong> Search, filter, export, or clear local application error logs. Logs stay strictly on your own computer — CB POS never uploads them anywhere.</li>
+    <li><strong>Hardware:</strong> Run deeper diagnostic tests against your receipt printer and cash drawer straight from one calm console.</li>
+  </ul>
+  <p class="muted">For business audit history (voids, cash drawer moves, stock changes, and shift variances), see the four Audit reports in Chapter 12 and the permanent <code>AuditLog</code> described in Chapter 13. Scheduled daily email reports live under <em>Shop Info &rarr; Email</em>.</p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/45_settings_admin_tools.png" alt="CB POS Settings Admin Tools page showing Database, Error Logs, and Hardware diagnostic tabs">
+    <figcaption class="shot-cap"><strong>Figure 14.7 &mdash; Page 10 &middot; Admin Tools.</strong> Check database integrity and row counts, filter or export strictly local error logs, run printer and drawer tests, and manually check for a new CB POS release.</figcaption>
+  </figure>
+
+  <div class="connect-foot">
+    <strong>How this connects:</strong> Shop Info &amp; Features &rarr; Sales &amp; Tax &rarr; Documents (Terminal ID) &rarr; Hardware &amp; Receipt Preview &rarr; System &amp; Network &rarr; Payments, Data Safety &amp; Admin Tools.
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 15 — MULTI-TERMINAL SYNC & BULLETPROOF BACKUP PLAYBOOK
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-15">
+  <div class="ch-eyebrow">Chapter 15 &middot; Scaling &amp; Resilience</div>
+  <h1 class="ch-title">Growing Your Shop: Multi-Terminal Sync &amp; Bulletproof Backups</h1>
+  <p class="ch-quote">&ldquo;A busy Saturday line is a wonderful problem to have. A dead hard drive on Sunday morning should never be.&rdquo;</p>
+  <p class="lead">Two milestones define a growing Sri Lankan retail shop: opening a second checkout counter so customers stop waiting, and building a calm backup habit that survives power cuts, spilled tea, or stolen hardware. Here is the plain-English playbook for both.</p>
+
+  <h2 class="section-head">15.1 Choosing Your Setup: Standalone vs LAN Sync vs PostgreSQL</h2>
+  <table class="decision-table">
+    <thead>
+      <tr>
+        <th>Decision Point</th>
+        <th>Standalone (1 PC)</th>
+        <th>LAN Sync (Recommended 2–5 Tills)</th>
+        <th>PostgreSQL Network Mode</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Best Fit</strong></td>
+        <td>Single-counter shop or kiosk</td>
+        <td>2–5 counters on one shop router or switch</td>
+        <td>Supermarkets or 5+ tills with IT support</td>
+      </tr>
+      <tr>
+        <td><strong>Where Data Lives</strong></td>
+        <td>Local SQLite (<code>cbpos.db</code>)</td>
+        <td>Local SQLite on <em>every</em> PC, auto-synced</td>
+        <td>One central PostgreSQL server (port <code>5432</code>)</td>
+      </tr>
+      <tr>
+        <td><strong>If Router or Wi-Fi Drops</strong></td>
+        <td>Unaffected (100% offline)</td>
+        <td><strong>Keeps ringing up sales.</strong> Syncs automatically once the LAN returns</td>
+        <td>Tills pause until server connection returns</td>
+      </tr>
+      <tr>
+        <td><strong>Editing Products &amp; Features</strong></td>
+        <td>Full editing</td>
+        <td>Edit on <strong>Main PC (Hub)</strong>; Tills are read-only for catalog safety</td>
+        <td>Any permitted Admin or Manager PC</td>
+      </tr>
+      <tr>
+        <td><strong>Setup Effort &amp; Port</strong></td>
+        <td>Zero — default out of the box</td>
+        <td>About 5 minutes &middot; default port <code>5555</code> + Shared Secret</td>
+        <td>Install PostgreSQL &middot; port <code>5432</code> + 1-time Migration tab</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Setting Up LAN Sync (Port <code>5555</code>)</h3>
+      <ol class="step-list">
+        <li>On your main computer, open <em>Settings &rarr; Network &rarr; LAN Sync</em>. Choose <strong>Main PC (Hub)</strong>, note its local IP address and port (default <code>5555</code>), and set a strong <strong>Shared Secret</strong>.</li>
+        <li>On each extra till, select <strong>Terminal (Connect to Main)</strong>, assign a unique <strong>Terminal ID</strong> (for example, <code>TILL-2</code> — 2 to 16 uppercase letters, digits, or dashes), enter <code>IP:5555</code>, and paste the exact same Shared Secret.</li>
+        <li>Click <strong>Test Sync Connection</strong>, press <strong>Save All</strong>, and restart both computers.</li>
+        <li>Allow port <strong>5555</strong> through Windows Firewall on your <em>Private</em> shop network if prompted.</li>
+        <li>Replaced a till PC? Click <strong>Release ID&hellip;</strong> inside the Main PC&rsquo;s <em>Registered Terminals</em> list. Replaced the Main PC? Use <strong>Forget Trusted Main PC</strong> on the till to pair cleanly with the new hub.</li>
+      </ol>
+    </div>
+    <div>
+      <h3 class="sub-head">Switching to PostgreSQL (Port <code>5432</code>)</h3>
+      <ol class="step-list">
+        <li>Install PostgreSQL on your dedicated main server PC and create an empty database and login user.</li>
+        <li>Open <em>Settings &rarr; Network &rarr; Server</em>. Enter the server Host IP, Port (<code>5432</code>), Database Name, Username, and Password, then click <strong>Test Connection</strong>.</li>
+        <li>Open the <strong>Migration</strong> tab and run <strong>Upload Local Data to Server</strong> <em>once</em> to copy products, customers, stock, and sales history safely.</li>
+        <li>Switch the <strong>Mode</strong> tab to <strong>Network</strong>, click <strong>Save All</strong>, and restart CB POS. Point every additional register to that same server address.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="warn-note">
+    <strong>Keep Terminal IDs Unique Across Every Till:</strong> Whether you run LAN Sync or PostgreSQL, give each counter its own Terminal ID (such as <code>MAIN</code>, <code>TILL-2</code>, <code>TILL-3</code>). Because the <em>Documents</em> and <em>Network</em> pages stay synchronized automatically, unique IDs keep both standard receipts and statutory VAT Tax Invoice serials strictly collision-free.
+  </div>
+
+  <h2 class="section-head">15.2 The Encrypted 3-2-1 Backup Playbook</h2>
+  <p>Follow the classic <strong>3-2-1 rule</strong> — three copies of your data, on two different types of storage, with one copy kept away from the shop building. CB POS makes this nearly effortless:</p>
+
+  <ol class="step-list">
+    <li><strong>Set One Shop Backup Password:</strong> In <em>Settings &rarr; Data Safety &rarr; Backup</em>, choose a strong, memorable shop password. That single password encrypts <strong>manual backups</strong>, <strong>auto-backups when closing CB POS</strong>, and the <strong>automatic safety snapshot created before every restore</strong>. Write it down and keep it in a locked safe — nobody, not even CeyByte, can unlock an encrypted backup without it.</li>
+    <li><strong>Keep Auto-Backup on Close Enabled:</strong> Under <em>Settings &rarr; System &rarr; Backup</em>, leave <strong>Auto-Backup on Close</strong> ticked and keep <strong>14–30 snapshots</strong>. If you point the backup folder to a Google Drive or OneDrive synced folder, your off-site copy happens automatically every evening.</li>
+    <li><strong>Take a Weekly Pen-Drive Copy Home:</strong> Every Sunday night, click <strong>Create Backup Now</strong> and copy the latest encrypted file onto a labeled USB drive kept at home — not taped beside the till.</li>
+    <li><strong>Verify Before You Restore:</strong> Setting up a replacement PC? Install CB POS, open <em>Settings &rarr; Data Safety &rarr; Restore</em>, browse to your backup file, and click <strong>Verify Backup</strong> first to confirm both file integrity and password. Only then click <strong>Restore Backup</strong>. CB POS saves a safety copy of whatever is currently on disk before overwriting anything.</li>
+    <li><strong>Run Monthly Maintenance:</strong> Once a month, open the <strong>Maintenance</strong> tab, check database size, run <strong>Integrity Check</strong> (confirms zero disk corruption), and click <strong>Optimize (VACUUM)</strong> so searches stay snappy year after year.</li>
+  </ol>
+
+  <div class="pro-note">
+    <strong>Power-Cut Peace of Mind:</strong> Leave <strong>Power-Cut Autosave</strong> switched on in <em>Settings &rarr; Features</em> (enabled by default in all 8 shop presets). If electricity drops while a cashier has 25 items in the cart, restart the computer and open CB POS — the unfinished bill sits right where you left it. Pairing your Main PC with a modest 650VA–1000VA UPS protects hardware and keeps billing smooth through short brownouts.
+  </div>
+
+  <h2 class="section-head">15.3 Daily Closing Checklist</h2>
+  <p>Print and tape this five-minute rhythm beside the counter so every cashier finishes the evening calmly:</p>
+  <ul class="checklist">
+    <li>Confirm no held/suspended bills remain forgotten unless meant for tomorrow&rsquo;s pickup.</li>
+    <li>Record any remaining petty cash receipts (tea, bags, courier) as <strong>Cash Out</strong> entries with clear reasons.</li>
+    <li>Count physical notes and coins carefully, enter the actual drawer cash, and close the shift to print the <strong>Z-Read</strong>.</li>
+    <li>Confirm your nightly <strong>Daily Sales Summary</strong> email arrived (or scan the <em>Shift Variance</em> report for shortages).</li>
+    <li>Close CB POS normally so <strong>Auto-Backup on Close</strong> saves today&rsquo;s encrypted snapshot before turning off the PC. On Sundays, copy the newest backup file to your off-site USB drive.</li>
+  </ul>
+
+  <div class="connect-foot">
+    <strong>How this connects:</strong> Settings &rarr; Network &rarr; Documents (Terminal ID) &rarr; System (Auto-Backup) &rarr; Data Safety (Encrypted Restore &amp; Maintenance).
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 16 — FOUR COMPLETE "DAY IN THE LIFE" WORKFLOWS
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-16">
+  <div class="ch-eyebrow">Chapter 16 &middot; A Day in the Life</div>
+  <h1 class="ch-title">Four Complete Workflows from Opening to Month-End</h1>
+  <p class="ch-quote">&ldquo;Learning each screen one by one teaches you the buttons. Walking a full day teaches you the rhythm of the shop.&rdquo;</p>
+  <p class="lead">Every sale, purchase, warranty claim, and credit payment inside CB POS runs inside <strong>one safe database transaction</strong> — meaning no half-finished records, automatic <code>StockMovement</code> rows, ledger-backed balances, and instant updates across all 23 reports. Here are four complete stories showing how the whole system connects.</p>
+
+  <!-- WORKFLOW 1 -->
+  <article class="workflow-story">
+    <div class="workflow-meta">Workflow 01 &middot; Every Shop &middot; Daily Rhythm</div>
+    <h2 class="section-head">Morning Opening to Night Z-Read</h2>
+    <p><strong>The Flow:</strong> PIN Login &rarr; Open Shift (Float) &rarr; Checkout &amp; Petty Cash &rarr; Mid-Day X-Read &rarr; Blind Count &amp; Z-Read &rarr; Auto-Report &amp; Encrypted Backup.</p>
+    <ol class="step-list">
+      <li><strong>8:00 AM &mdash; Open the Shift:</strong> The cashier signs in with their unique PIN, counts the starting coin-and-note float (for example, <code>Rs. 10,000.00</code>), and opens the shift.</li>
+      <li><strong>All Day &mdash; Fast Billing &amp; Honest Petty Cash:</strong> Ring up cash, card, QR, and split tenders smoothly (<span class="kbd">F5</span>/<span class="kbd">F10</span>, or instant cash with <span class="kbd">F12</span>). When you need <code>Rs. 450.00</code> for shop tea or shopping bags, record a <strong>Cash Out</strong> entry with a clear reason — never simply pull notes from the drawer.</li>
+      <li><strong>2:00 PM &mdash; Mid-Day Check:</strong> Open Shift Management and print an <strong>X-Read</strong> to check expected drawer cash without closing the shift.</li>
+      <li><strong>8:30 PM &mdash; Close &amp; Reconcile:</strong> Count the physical cash, enter the actual amount, and click <strong>End Shift</strong>. CB POS calculates the exact variance, prints the <strong>Z-Read</strong>, and writes any shortage or overage straight into the <em>Shift Variance Report</em>.</li>
+      <li><strong>9:00 PM &mdash; Close Up Calmly:</strong> CB POS sends the automatic <em>Daily Sales Summary</em> email to the owner&rsquo;s inbox and writes an encrypted snapshot on exit.</li>
+    </ol>
+  </article>
+
+  <!-- WORKFLOW 2 -->
+  <article class="workflow-story">
+    <div class="workflow-meta">Workflow 02 &middot; Purchasing &middot; Margin Accuracy</div>
+    <h2 class="section-head">Supplier PO &rarr; GRN &rarr; AVCO Cost &rarr; Stock &amp; Payables</h2>
+    <p><strong>The Flow:</strong> Low Stock Alert &rarr; Purchase Order (PO) &rarr; Receive Goods (GRN) &rarr; AVCO Recalculation &rarr; StockMovement &amp; Payable Ledger &rarr; Pay Supplier.</p>
+    <ol class="step-list">
+      <li><strong>Spot Shortages Before Shelves Empty:</strong> Open the <strong>Low Stock Alert</strong> report to review items below their reorder point, grouped neatly by preferred supplier.</li>
+      <li><strong>Issue a Purchase Order:</strong> Create a PO for your distributor. With <em>Unit Conversion</em> enabled, order in bulk cartons (for example, 5 boxes &times; 24 pcs = 120 base pieces) without manual math.</li>
+      <li><strong>Receive the Delivery (GRN):</strong> When the lorry arrives, convert the PO into a <strong>GRN</strong>. Enter exact delivered quantities, the supplier&rsquo;s invoice number, batch/expiry dates (if enabled), and any Input VAT for your monthly tax report.</li>
+      <li><strong>Automatic Behind-the-Scenes Accounting:</strong> Saving the GRN updates stock quantities, writes <code>StockMovement</code> rows, recalculates your weighted <strong>Average Cost (AVCO)</strong> so future <em>Profit &amp; Loss</em> margins stay honest, and adds the unpaid bill to your Supplier Payables ledger.</li>
+      <li><strong>Settle the Distributor:</strong> Pay by cash, bank transfer, or post-dated cheque. The supplier statement balance drops immediately and the outflow appears in the <em>Cash Flow Report</em>.</li>
+    </ol>
+  </article>
+
+  <!-- WORKFLOW 3 -->
+  <article class="workflow-story">
+    <div class="workflow-meta">Workflow 03 &middot; Electronics &amp; Appliances &middot; Post-Sale Trust</div>
+    <h2 class="section-head">Serial &amp; Warranty Sale &rarr; Claim &rarr; Supplier RMA</h2>
+    <p><strong>The Flow:</strong> Sale with Serial/IMEI &rarr; Auto-Registered Warranty &rarr; <span class="kbd">F9</span> Counter Lookup &rarr; Claim Intake &rarr; Supplier Dispatch (RMA) &rarr; Outcome &amp; Collection.</p>
+    <ol class="step-list">
+      <li><strong>Capture at Checkout:</strong> Scan a phone, blender, or power drill. Because <em>Serial &amp; IMEI Tracking</em> and <em>Warranty</em> are enabled, CB POS prompts for the serial number, attaches the Manufacturer Warranty policy (plus any paid Extended Plan), snapshots the exact terms and exclusions, and prints the warranty card.</li>
+      <li><strong>Five Months Later &mdash; Instant Lookup:</strong> A customer returns with a faulty charging port and a faded thermal slip. Press <span class="kbd">F9</span>, scan the serial on the box, and verify active coverage in two seconds.</li>
+      <li><strong>Intake &amp; Supplier Dispatch:</strong> Log a claim on the <strong>Warranty Claims Board</strong>, hand the customer a printed intake slip, inspect the unit, and mark it <strong>Send to Supplier</strong> with the distributor&rsquo;s reference number.</li>
+      <li><strong>Chase Slow Agents &amp; Close Cleanly:</strong> Check the <em>Overdue at Supplier (&gt; 14 days)</em> filter every week so no repair sits forgotten. When the unit returns repaired or credited, record supplier credit or repair cost, mark <strong>Resolved</strong> (or swap cleanly from stock), and mark <strong>Collected</strong> on pickup. Review <em>Claims by Product / Supplier</em> monthly before reordering unreliable models.</li>
+    </ol>
+  </article>
+
+  <!-- WORKFLOW 4 -->
+  <article class="workflow-story">
+    <div class="workflow-meta">Workflow 04 &middot; Wholesale &amp; Credit Book &middot; Cash Control</div>
+    <h2 class="section-head">Credit Customer &rarr; Monthly Statement &rarr; Receive Payment</h2>
+    <p><strong>The Flow:</strong> Credit Limit &rarr; Credit Sale (+ VAT Tax Invoice) &rarr; Overdue Report &rarr; Monthly Account Statement &rarr; Receive Payment.</p>
+    <ol class="step-list">
+      <li><strong>Set Clear Terms Up Front:</strong> Create a customer profile for a trusted hotel, contractor, or regular household with a sensible <strong>Credit Limit</strong> (for example, <code>Rs. 150,000.00</code>) and a verified 9-digit TIN if they request statutory VAT Tax Invoices.</li>
+      <li><strong>Sell on Account Safely:</strong> Select the customer (<span class="kbd">F2</span>) during checkout and complete the bill with the <strong>Credit</strong> tender. CB POS writes a ledger entry automatically and blocks any sale that exceeds the limit unless a manager approves an override.</li>
+      <li><strong>Follow Up With Clarity:</strong> At month-end, review the <strong>Overdue Customers</strong> report to see days overdue and last payment date, then print or export the customer&rsquo;s clean <strong>Account Statement</strong>.</li>
+      <li><strong>Record Payments &amp; Restore Credit:</strong> When the buyer settles <code>Rs. 80,000.00</code> by cheque or bank transfer, click <strong>Receive Payment</strong>. Their outstanding balance drops immediately, available credit resets, and the receipt updates both the <em>Cash Flow</em> and <em>Payment Method Summary</em> reports.</li>
+    </ol>
+  </article>
+
+  <div class="connect-foot">
+    <strong>One connected ledger:</strong> Every workflow above writes atomic stock, cash, credit, tax, and audit records automatically — so the 23 reports in Chapter 12 stay accurate without double entry.
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     CHAPTER 17 — QUICK REFERENCE, TROUBLESHOOTING, ABOUT, LICENSE & PRIVACY
+     ══════════════════════════════════════════════════════════════════════ -->
+<section class="chapter" id="ch-17">
+  <div class="ch-eyebrow">Chapter 17 &middot; Quick Reference &amp; Trust</div>
+  <h1 class="ch-title">Keyboard Shortcuts, Troubleshooting &amp; Our Privacy Promise</h1>
+  <p class="ch-quote">&ldquo;Keep one calm cheat sheet beside the till. Most counter hiccups take thirty seconds to fix once you know where to look.&rdquo;</p>
+  <p class="lead">Print this chapter for your cash counter. Inside, you will find every live keyboard shortcut from the Sales screen, plain-English fixes for the seven most common real-world issues, the About &amp; Help dialog, and our transparent open-source, zero-telemetry guarantee.</p>
+
+  <h2 class="section-head">17.1 Complete Keyboard Shortcuts Table</h2>
+  <p>Press <span class="kbd">F1</span> anytime on the Sales screen to display this exact list inside CB POS.</p>
+
+  <div class="two-col">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Shortcut</th>
+          <th>Sales Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><span class="kbd">F1</span></td><td>Open Keyboard Shortcuts help screen</td></tr>
+        <tr><td><span class="kbd">F2</span></td><td>Select customer</td></tr>
+        <tr><td><span class="kbd">F3</span></td><td>Advanced product search</td></tr>
+        <tr><td><span class="kbd">F4</span></td><td>Change selected line quantity</td></tr>
+        <tr><td><span class="kbd">F5</span></td><td>Process payment (all methods)</td></tr>
+        <tr><td><span class="kbd">F6</span></td><td>Hold / Suspend current bill</td></tr>
+        <tr><td><span class="kbd">F7</span></td><td>Recall suspended bill</td></tr>
+        <tr><td><span class="kbd">F8</span></td><td>Open cash drawer</td></tr>
+        <tr><td><span class="kbd">F9</span></td><td>Warranty check &amp; lookup</td></tr>
+        <tr><td><span class="kbd">F10</span></td><td>Process payment (alternate key)</td></tr>
+        <tr><td><span class="kbd">F11</span></td><td>Price Board (daily prices)*</td></tr>
+        <tr><td><span class="kbd">F12</span></td><td>Quick close (instant cash sale)</td></tr>
+        <tr><td><span class="kbd">Shift</span>+<span class="kbd">F1</span></td><td>About &amp; Help dialog (Settings header)</td></tr>
+      </tbody>
+    </table>
+
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Shortcut</th>
+          <th>Cart &amp; Editing Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">B</span></td><td>Apply bill-level discount</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">L</span></td><td>Apply line-level discount</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">P</span></td><td>Override selected line price</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Backspace</span></td><td>Remove selected cart line</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">N</span></td><td>Add note to selected line</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">D</span></td><td>Open cash drawer</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></td><td>Undo remove cart item</td></tr>
+        <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Alt</span>+<span class="kbd">C</span></td><td>Open built-in calculator</td></tr>
+        <tr><td><span class="kbd">PgUp</span></td><td>Jump to first cart item</td></tr>
+        <tr><td><span class="kbd">PgDn</span></td><td>Jump to last cart item</td></tr>
+        <tr><td><span class="kbd">&uarr;</span> / <span class="kbd">&darr;</span></td><td>Navigate cart items</td></tr>
+        <tr><td><span class="kbd">Enter</span></td><td>Add product from search</td></tr>
+        <tr><td><span class="kbd">Delete</span></td><td>Void current bill</td></tr>
+        <tr><td><span class="kbd">Esc</span></td><td>Close dialog / Cancel</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">*<span class="kbd">F11</span> appears inside the <span class="kbd">F1</span> overlay only when the <strong>Price Board</strong> feature is switched on and you are working on a writable terminal (Standalone or Main PC).</p>
+
+  <h2 class="section-head">17.2 Practical Troubleshooting Guide</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>What Happened</th>
+        <th>Most Likely Cause</th>
+        <th>Quick Plain-English Fix</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Windows SmartScreen says &ldquo;Windows protected your PC&rdquo;</strong></td>
+        <td>Fresh open-source desktop installer without a paid commercial certificate yet.</td>
+        <td>Confirm you downloaded strictly from official <code>github.com/ceybyte/cbpos-releases</code> or <code>ceybyte.com</code>. Click <strong>More info</strong> &rarr; <strong>Run anyway</strong> once. Updates never erase shop data.</td>
+      </tr>
+      <tr>
+        <td><strong>Thermal printer is silent / drawer will not pop</strong></td>
+        <td>Loose USB cable, empty paper roll, paused Windows queue, or wrong printer/pin selected.</td>
+        <td>Check power light and paper roll. Open <em>Settings &rarr; Hardware &rarr; Printers</em>, click <strong>Refresh Printer List</strong>, pick your printer, and press <strong>Test Print</strong>. For a stuck cash drawer, switch <em>Drawer pin</em> between <strong>Pin 2</strong> and <strong>Pin 5</strong> under <em>Cut &amp; Drawer</em>.</td>
+      </tr>
+      <tr>
+        <td><strong>Barcode scanner does not add items (or types odd characters)</strong></td>
+        <td>Scanner is not in USB HID keyboard mode or is missing the Enter (CR/LF) suffix.</td>
+        <td>Scan any product into Notepad first — it should type digits followed by a new line. If not, scan the &ldquo;Add CR/LF (Enter) Suffix&rdquo; barcode in your scanner booklet. Then confirm <strong>Instant Barcode Scan</strong> is on in <em>Settings &rarr; System &rarr; POS Behavior</em>.</td>
+      </tr>
+      <tr>
+        <td><strong>Cashier or Admin forgot PIN</strong></td>
+        <td>Misplaced PIN, or temporary lockout after repeated wrong guesses.</td>
+        <td>Wait out the lockout timer if triggered. Another active Admin opens <strong>Management &rarr; Users &amp; Roles</strong>, edits the staff account, and saves a fresh unique PIN. Keep two trusted Admin accounts at all times.</td>
+      </tr>
+      <tr>
+        <td><strong>&ldquo;Stale Shift&rdquo; warning (&gt; 24 hours open)</strong></td>
+        <td>Yesterday&rsquo;s cashier closed the computer without ending their shift.</td>
+        <td>In Shift Management, click <strong>Force Close&hellip;</strong> (Manager or Admin permission required). Enter counted drawer cash — or choose unknown if unsure — and open a fresh shift for today.</td>
+      </tr>
+      <tr>
+        <td><strong>LAN Sync shows offline or unauthorized</strong></td>
+        <td>Main PC IP changed, Windows Firewall blocked port <code>5555</code>, or Shared Secret mismatch.</td>
+        <td>Keep billing — local SQLite keeps working offline. Check that the Main PC is on, verify its IP inside <em>Settings &rarr; Network &rarr; LAN Sync</em>, allow port <strong>5555</strong> on your Private network firewall, confirm identical Shared Secrets, and click <strong>Test Sync Connection</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>Gmail SMTP email fails (&ldquo;535&rdquo; / Auth error)</strong></td>
+        <td>Using a regular Gmail login password instead of a 16-character Google App Password.</td>
+        <td>Visit <code>myaccount.google.com &rarr; Security</code>, enable <strong>2-Step Verification</strong>, create an <strong>App Password</strong> named &ldquo;CB POS&rdquo;, click <strong>Use Gmail</strong> in <em>Settings &rarr; Shop Info &rarr; Email</em>, and paste the 16 characters with no spaces.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="section-head">17.3 About &amp; Help, GNU GPLv3 License &amp; Zero-Telemetry Guarantee</h2>
+  <div class="two-col-wide">
+    <div>
+      <h3 class="sub-head">About &amp; Help Dialog</h3>
+      <p>Open <strong>Help &amp; About</strong> from the sidebar or Settings header (<span class="kbd">Shift</span>+<span class="kbd">F1</span>) anytime to verify your exact CB POS version, open this User Guide, check for updates, report a bug, suggest an improvement, or read the full <code>LICENSE</code>, <code>PRIVACY.md</code>, and <code>THIRD_PARTY_NOTICES.txt</code> right inside the app.</p>
+
+      <h3 class="sub-head">Open-Source Freedom (GNU GPLv3)</h3>
+      <p>CB POS is free software licensed under the <strong>GNU General Public License v3.0 (GPLv3)</strong>. You are free to install it, run it across every counter in your shop, inspect the source code, and keep owning 100% of your sales, stock, and tax history — never locked behind monthly SaaS subscriptions or proprietary file formats.</p>
+
+      <h3 class="sub-head">Zero-Telemetry Privacy Guarantee</h3>
+      <p>CB POS contains <strong>zero telemetry</strong> — no Google Analytics, no Mixpanel or PostHog, no Sentry or Crashlytics beacons, and no advertising IDs. Network traffic occurs <em>only</em> along five user-controlled paths:</p>
+      <ul class="checklist">
+        <li><strong>Update checks:</strong> Optional HTTPS check to GitHub Releases (disable in <em>Settings &rarr; System &rarr; Updates</em>). No shop data sent.</li>
+        <li><strong>SMTP Email:</strong> Connects directly from your PC to <em>your</em> mail server — never through CeyByte.</li>
+        <li><strong>LAN Sync:</strong> Stays strictly inside your shop&rsquo;s private local network (default port <code>5555</code>).</li>
+        <li><strong>Optional PostgreSQL:</strong> Connects only to the database server you configure.</li>
+        <li><strong>External links:</strong> Opens in your web browser with zero prefilled shop data.</li>
+      </ul>
+
+      <p><strong>Where your local shop data lives:</strong><br>
+        Windows: <code>%LOCALAPPDATA%\CB POS</code><br>
+        macOS: <code>~/Library/Application Support/CB POS</code><br>
+        Linux: <code>~/.local/share/cbpos</code></p>
+    </div>
+
+    <div>
+      <figure class="dialog-shot">
+        <img src="{{SCREENSHOTS}}/46_about_dialog.png" alt="CB POS About, Help, Feedback and Legal Dialog">
+        <figcaption class="shot-cap"><strong>Figure 17.1 &mdash; About &amp; Help Dialog.</strong> One-click access to the User Guide, update checker, GitHub source code, bug reports, feature requests, GNU GPLv3 License, Privacy Notice, and third-party notices.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <!-- ── Editorial Colophon ───────────────────────────────────────────── -->
+  <footer class="colophon">
+    <h2 class="section-head">Colophon</h2>
+    <p><strong>CB POS v1.5.0 &mdash; Editorial Retail Playbook</strong><br>
+    Written for Sri Lankan shopkeepers, cashiers, storekeepers, and accountants who deserve calm, trustworthy tools.</p>
+    <div class="two-col">
+      <div>
+        <p><strong>Publisher &amp; Maintainer</strong><br>
+        Ceylon Byte (Pvt) Ltd (CeyByte)<br>
+        Website: <a href="https://ceybyte.com">ceybyte.com</a><br>
+        Releases &amp; Source: <a href="https://github.com/ceybyte/cbpos-releases">github.com/ceybyte/cbpos-releases</a><br>
+        Privacy Inquiries: <a href="mailto:privacy@ceybyte.com">privacy@ceybyte.com</a></p>
+      </div>
+      <div>
+        <p><strong>Edition &amp; Localization</strong><br>
+        Edition: <code>v1.5.0</code> (English Edition)<br>
+        Prepared for Sinhala (සිංහල) &amp; Tamil (தமிழ்) localization<br>
+        License: <strong>GNU GPLv3</strong> &middot; Offline-First &middot; Zero Telemetry</p>
+      </div>
+    </div>
+  </footer>
+</section>

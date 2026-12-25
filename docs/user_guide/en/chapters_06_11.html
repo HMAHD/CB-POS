@@ -1,0 +1,672 @@
+<!-- ==================== CHAPTER 6 ==================== -->
+<section class="chapter" id="ch-6">
+  <div class="ch-eyebrow">Chapter 06 &middot; Stock Accuracy &amp; Expiry Care</div>
+  <h1 class="ch-title">Stock Control, Stock Counts, Reorder &amp; Batch Expiry</h1>
+  <p class="ch-quote">&ldquo;You do not lose stock all at once. You lose it one broken bottle, one forgotten carton, and one expired packet at a time.&rdquo;</p>
+  <p class="lead">
+    When your screen says 18 bottles of cooking oil but the shelf only holds 11, guessing never fixes the leak.
+    <strong>Stock Control</strong> puts three calm tools side by side &mdash; <strong>Reorder</strong>, <strong>Stock Count</strong>, and <strong>Adjustments</strong> &mdash; alongside the <strong>Expiring &amp; Expired Batches</strong> rescue window.
+    Every single change writes a permanent stock movement with a user, a reason, and a timestamp, so nothing ever disappears in silence.
+  </p>
+
+  <h2 class="section-head">6.1 Finding Your Way Around Stock Control</h2>
+  <p>
+    Open <strong>Stock Control</strong> from the left sidebar to manage shelf accuracy across all three tabs.
+    If you spot a damaged packet while browsing products, you can also jump straight to an adjustment from <strong>Inventory</strong> by pressing <span class="kbd">Ctrl+J</span>.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/17_stock_control.png" alt="CB POS Stock Control screen showing the Adjustments tab and audit history">
+    <figcaption class="shot-cap"><strong>Stock Control &mdash; Adjustments:</strong> A full, searchable ledger of every damaged, expired, theft, found, or manual stock correction across your shop.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Three Working Tabs</strong>Switch cleanly between <strong>Reorder</strong>, <strong>Stock Count</strong>, and <strong>Adjustments</strong> without leaving the workspace.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Search &amp; Filter History</strong>Look up any product name, barcode, or written reason to see who adjusted stock and what the new quantity became.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Adjust Stock Action</strong>Click <strong>Adjust Stock</strong> to log breakage, expiry, theft, found items, or opening corrections with a required reason.</div></div>
+  </div>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 18%;">Tab</th>
+          <th style="width: 34%;">What It Handles</th>
+          <th style="width: 24%;">When to Open It</th>
+          <th style="width: 24%;">Connected Module</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Reorder</strong></td>
+          <td>Items where current stock is at or below the reorder point, grouped by supplier.</td>
+          <td>Daily or before calling distributors.</td>
+          <td><strong>Purchasing</strong> (creates one PO per supplier).</td>
+        </tr>
+        <tr>
+          <td><strong>Stock Count</strong></td>
+          <td>Guided physical counts with draft autosave, live-sale tracking, and variance review.</td>
+          <td>Weekly cycle count or monthly full count.</td>
+          <td><strong>Inventory Valuation</strong> &amp; <strong>Stock Movement Audit</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>Adjustments</strong></td>
+          <td>One-off manual corrections for damage, expiry, theft, found stock, or other causes.</td>
+          <td>The moment you spot a missing or spoiled item.</td>
+          <td><strong>Audit Log</strong> &amp; <strong>Profit/Loss</strong> reports.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section-head">6.2 Running a Stock Count Without Closing the Shop</h2>
+  <p>
+    Most small shops put off stock takes because they fear shutting the doors on paying customers.
+    In CB POS, you can count one aisle on a quiet Tuesday morning while the front counter keeps ringing up bills.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/18_stock_take.png" alt="CB POS Stock Control Stock Count tab showing live counting and variance review">
+    <figcaption class="shot-cap"><strong>Stock Count:</strong> Count a single category or the whole store, save drafts automatically as you go, and inspect Net Variance against Total Discrepancy before applying changes.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Category or Full Scope</strong>Pick one shelf group (such as <em>Beverages</em>) or <strong>All Categories</strong> and load items in one click, or scan straight down the aisle.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Auto-Saved Drafts</strong>Stop halfway to serve a rush. Your draft waits safely under <strong>History</strong> until you return.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Live-Shop Protection</strong>If an item sells or arrives on a GRN after you counted it, CB POS tracks that difference and folds it into the final math automatically.</div></div>
+  </div>
+
+  <div class="two-col-wide">
+    <ol class="step-list">
+      <li>Open <strong>Stock Control &rarr; Stock Count &rarr; New Count</strong>. Add a short note such as <em>&ldquo;May Rice &amp; Dry Goods Count.&rdquo;</em></li>
+      <li>Choose a <strong>Category</strong> (or <strong>All Categories</strong>) and click <strong>Load Products</strong>. Walk the shelf and type the real physical quantity you see.</li>
+      <li>Every entry saves as a <strong>Draft</strong> automatically. If a customer interrupts you, pick up right where you stopped later.</li>
+      <li>Click <strong>Finalize Count</strong> to review both <strong>Net variance</strong> (surpluses minus shortages at cost) and <strong>Total discrepancy</strong> (every mismatch counted, even if two errors cancel each other out).</li>
+      <li>When the numbers look honest, click <strong>Approve &amp; Apply</strong>. CB POS posts every adjustment together in one safe transaction.</li>
+    </ol>
+    <div class="checklist">
+      <h3 class="sub-head">Before You Click Approve &amp; Apply</h3>
+      <ul>
+        <li>Check high-value shortages twice in the storeroom before accepting them.</li>
+        <li>Notice any alert saying items were sold or received while you counted &mdash; CB POS includes them automatically.</li>
+        <li>Remember why <strong>Total discrepancy</strong> matters: being +5 on one oil brand and &minus;5 on another hides a Rs. 0 net variance, yet it still reveals scanning mix-ups.</li>
+        <li>Count one fast-moving category every week instead of saving 2,000 items for one exhausting Sunday.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="section-head">6.3 Smart Reordering Before Best-Sellers Run Dry</h2>
+  <p>
+    Running out of your fastest-moving milk powder or soap sends regulars to the shop down the road.
+    The <strong>Reorder</strong> tab gathers every item at or below its reorder point and groups the list neatly by default supplier.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/19_reorder.png" alt="CB POS Stock Control Reorder tab grouped by supplier">
+    <figcaption class="shot-cap"><strong>Reorder Tab:</strong> Review every low-stock line, tweak reorder thresholds on the spot, and convert mixed selections into clean per-supplier Purchase Orders.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Grouped by Supplier</strong>Low-stock items sit under their default distributor so you can build an order list during a quick phone check.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Split Into Separate POs</strong>Tick items from three different suppliers and click <strong>Create Purchase Order(s)</strong> &mdash; CB POS creates one tidy PO per supplier automatically.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Quick Level Tuning</strong>Use <strong>Adjust Reorder Level</strong> right on a row when school holidays or Avurudu demand rises.</div></div>
+  </div>
+
+  <h2 class="section-head">6.4 Batch Tracking, FEFO Picking &amp; Expiry Rescue</h2>
+  <p>
+    For pharmacies, groceries, cosmetics, and packaged foods, CB POS tracks individual stock lots with a <strong>Batch No</strong>, <strong>Expiry Date</strong> (entered as <code>MM/YY</code> and saved as the last day of that month), and optional per-batch <strong>MRP</strong>.
+    When selling, CB POS uses <strong>FEFO (First-Expiry-First-Out)</strong> order: batches that expire soonest appear first, followed by oldest received stock, so newer deliveries never sit in front of older packets.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/20_expiring_batches.png" alt="CB POS Expiring and Expired Batches rescue dialog">
+    <figcaption class="shot-cap"><strong>Expiring &amp; Expired Batches:</strong> Open this four-tab rescue window from the Dashboard&rsquo;s <em>Expiring Soon</em> card (<strong>View Batches</strong>) to clear near-expiry stock or write off expired goods cleanly.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Four Clear Time Windows</h3>
+      <p>Switch between <strong>&lt; 30 Days</strong>, <strong>&lt; 60 Days</strong>, <strong>&lt; 90 Days</strong>, and <strong>Expired</strong> to spot risk early. Each row displays the product, <strong>Batch No</strong>, <strong>Expiry Date</strong>, <strong>MRP</strong>, <strong>Qty on Hand</strong>, and current status badge.</p>
+    </div>
+    <div>
+      <h3 class="sub-head">Two Active Actions Today</h3>
+      <ul class="checklist">
+        <li><strong>Discount / Clearance:</strong> Move near-expiry stock quickly while it is still safe to use and recover your cash.</li>
+        <li><strong>Write-off / Mark Expired:</strong> Remove already-expired batches from sellable stock with a recorded adjustment so cashiers cannot accidentally scan them out.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="warn-note">
+    <strong>Honest Note on Expired Batch Returns (v1.5.0):</strong> The <strong>Return to Supplier</strong> button inside <em>Expiring &amp; Expired Batches</em> is intentionally disabled in v1.5.0 (<em>&ldquo;Supplier returns are not available in this version.&rdquo;</em>). When a distributor takes back expired goods and issues a replacement or credit, use <strong>Write-off / Mark Expired</strong> to remove the batch, record any supplier credit with <strong>Adjust Balance</strong> under <strong>Purchasing &rarr; Payables</strong>, and keep a note of the distributor&rsquo;s credit slip number.
+  </div>
+
+  <div class="pro-note">
+    <strong>Gampaha Pharmacy Routine:</strong> Check the <strong>&lt; 90 Days</strong> tab on the first Monday of every month. Ninety days gives you enough breathing room to contact your rep or discount slow creams long before they turn into dead stock on the <strong>Expired</strong> tab.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> Low-stock items on <strong>Reorder</strong> feed directly into <strong>Purchasing</strong> (Ch 7). Batches and expiry dates enter during <strong>GRN</strong> receiving (Ch 7) and drive <strong>FEFO</strong> selection at <strong>POS Checkout</strong> (Ch 3). Every variance and write-off appears in <strong>Stock Movement Audit</strong> (Ch 12).
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 7 ==================== -->
+<section class="chapter" id="ch-7">
+  <div class="ch-eyebrow">Chapter 07 &middot; Buying, Costing &amp; Suppliers</div>
+  <h1 class="ch-title">Purchasing &mdash; Suppliers, Purchase Orders, GRN &amp; Payables</h1>
+  <p class="ch-quote">&ldquo;You make your profit when you buy accurately, not only when you sell at the counter.&rdquo;</p>
+  <p class="lead">
+    When a delivery lorry arrives with 40 cartons and a handwritten invoice, tucking paper slips into a cash drawer guarantees confusion three weeks later.
+    <strong>Purchasing</strong> organizes every step from placing the order to settling the supplier cheque across four clean tabs: <strong>Suppliers</strong>, <strong>Purchase Orders</strong>, <strong>Goods Received</strong>, and <strong>Payables</strong>.
+  </p>
+
+  <h2 class="section-head">7.1 Step 1 &mdash; Suppliers &amp; Purchase Orders</h2>
+  <p>
+    Start by saving your distributors once under <strong>Suppliers</strong> with their contact person, phone number, tax/TIN number, and credit <strong>Payment Terms (days)</strong>.
+    Then build formal <strong>Purchase Orders</strong> whenever you restock &mdash; either manually with <strong>+ New PO</strong> or straight from Chapter 6&rsquo;s <strong>Reorder</strong> screen.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/21_purchasing_suppliers.png" alt="CB POS Purchasing Suppliers tab">
+    <figcaption class="shot-cap"><strong>Suppliers Tab:</strong> Keep every distributor&rsquo;s company details, contact phone, Tax/TIN number, payment terms, and active status in one tidy directory.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Supplier Directory</strong>Search by company name or contact, and deactivate old distributors safely without losing past GRNs or ledgers.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Payment Terms (Days)</strong>Store each supplier&rsquo;s credit window (for example, 14 or 30 days) so CB POS flags overdue bills accurately.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Tax / TIN Record</strong>Keep VAT-registered distributor TINs handy alongside every incoming invoice for clean monthly reconciliation.</div></div>
+  </div>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/22_purchasing_orders.png" alt="CB POS Purchasing Purchase Orders tab">
+    <figcaption class="shot-cap"><strong>Purchase Orders Tab:</strong> Draft orders, mark them Ordered, track partial deliveries cleanly, print or export PDF orders for WhatsApp, or cancel with a logged reason.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Clear Order Lifecycle</strong>Track orders through <em>Draft</em>, <em>Ordered</em>, <em>Partly Received</em>, <em>Received</em>, and <em>Cancelled</em> so nothing gets double-ordered.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Print or Share PDF</strong>Export a clean Purchase Order PDF to send directly to your distributor&rsquo;s rep on WhatsApp or email.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>One-Click Receiving</strong>Select any open PO and click <strong>Receive Goods</strong> to load its exact lines into a new GRN without retyping.</div></div>
+  </div>
+
+  <h2 class="section-head">7.2 Step 2 &mdash; Receiving Deliveries (GRN), Unit Conversion &amp; Discrepancy Checks</h2>
+  <p>
+    A <strong>Goods Received Note (GRN)</strong> is the single moment incoming stock becomes official inside CB POS.
+    It raises stock on hand, recalculates your weighted-average cost (AVCO), records batch and expiry details, captures deductible Input VAT, and updates what you owe the supplier &mdash; all in one transaction.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/23_purchasing_grn.png" alt="CB POS New Goods Received Note entry screen">
+    <figcaption class="shot-cap"><strong>New GRN:</strong> Load an open PO or enter items freely, receive in purchase units (cases or bags), enter batch/expiry/MRP and supplier VAT, then click <strong>Commit Stock</strong>.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Receive Against Order</strong>Choose your supplier and click <strong>Load</strong> next to <em>Receive against Order</em>, then enter the vendor&rsquo;s paper invoice number in <strong>Ref #</strong>.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Purchase Units &amp; Batches</strong>Type received cases or sacks alongside batch number, expiry (<code>MM/YY</code>), and MRP. CB POS converts them into individual selling units automatically.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Input VAT &amp; Commit Stock</strong>Enter <strong>VAT on Invoice</strong> from a valid supplier tax invoice to track deductible input VAT, then click <strong>Commit Stock</strong>.</div></div>
+  </div>
+
+  <div class="two-col-wide">
+    <div>
+      <h3 class="sub-head">Unit Conversion: Buy by Carton, Sell by Piece</h3>
+      <p>
+        Configure a product&rsquo;s <strong>Purchase Unit</strong> and <strong>Conversion Factor</strong> once inside the Product Editor (Ch 5).
+        For example, if you buy soap in cases of 24 bars (<code>1 Case = 24 pcs</code>), enter <strong>5</strong> cases and <strong>Rs. 3,840.00</strong> per case on the GRN.
+        CB POS converts that automatically to <strong>120 pcs</strong> added to stock at <strong>Rs. 160.00</strong> per bar.
+        The same works for 50 kg rice sacks sold in kilograms or grams.
+      </p>
+      <h3 class="sub-head">PO-to-GRN Discrepancy Check</h3>
+      <p>
+        Suppliers rarely deliver every line identically &mdash; two cartons may be short or a batch price may have risen.
+        When you click <strong>Commit Stock</strong> against a PO, CB POS compares what you received against what you ordered and displays a clear discrepancy list before saving.
+        Double-check the lorry invoice, confirm the real count, and the remaining balance stays neatly open as <em>Partly Received</em> for next week&rsquo;s delivery.
+      </p>
+    </div>
+    <div class="scenario-note">
+      <h3 class="sub-head">Worked Example &mdash; AVCO Weighted-Average Cost</h3>
+      <p>Suppose your grocery already holds <strong>10 tins</strong> of milk powder bought at <strong>Rs. 900.00</strong> each (stock value = <strong>Rs. 9,000.00</strong>).</p>
+      <p>Today&rsquo;s lorry delivers <strong>10 new tins</strong> at a higher wholesale price of <strong>Rs. 1,000.00</strong> each (new delivery = <strong>Rs. 10,000.00</strong>).</p>
+      <p>CB POS adds both layers together: <code>(Rs. 9,000 + Rs. 10,000) &divide; 20 tins</code> = <strong>Rs. 950.00</strong> per tin.</p>
+      <p>Your profit reports now use <strong>Rs. 950.00</strong> as the real cost &mdash; neither understating profit with the new price nor overstating it with the old price.</p>
+    </div>
+  </div>
+
+  <h2 class="section-head">7.3 Step 3 &mdash; Supplier Payables, Payments &amp; Running Ledger</h2>
+  <p>
+    Every committed credit GRN automatically adds a charge to that supplier&rsquo;s ledger.
+    You never have to maintain a second notebook to remember which cheque cleared or which invoice is 10 days past terms.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/24_purchasing_payables.png" alt="CB POS Purchasing Payables tab showing supplier balances and overdue status">
+    <figcaption class="shot-cap"><strong>Payables Tab:</strong> See every supplier&rsquo;s current payable, overdue days, and last payment date at a glance. Double-click any row or click <strong>Open Ledger</strong> for the full history.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Balance &amp; Overdue Clarity</strong>Sort who you owe, how many days an invoice sits past payment terms, and when you last settled an account.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Partial or Full Payments</strong>Click <strong>Make Payment</strong>, tick <strong>Pay full balance</strong> or enter a partial rupee amount, pick Cash, Cheque, or Bank Transfer, and save the reference number.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Credits Stay Visible</strong>Overpaid a distributor or logged a return credit? CB POS clearly shows <em>&ldquo;Supplier owes you Rs. X&rdquo;</em> so no credit is forgotten.</div></div>
+  </div>
+
+  <div class="pro-note">
+    <strong>Audit-Ready Opening Balances:</strong> Switching from a paper supplier book? Enter your current unpaid amount once using <strong>Adjust Balance</strong> inside the supplier&rsquo;s ledger and write a clear note such as <em>&ldquo;Opening balance from paper ledger p.18.&rdquo;</em> Every adjustment stays recorded permanently with your name and date.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> <strong>Reorder</strong> (Ch 6) creates draft POs automatically. Committing a <strong>GRN</strong> updates stock and batches in <strong>Inventory</strong> (Ch 5 &amp; Ch 6), feeds <strong>AVCO</strong> into Profit &amp; Loss, and sends deductible <strong>Input VAT</strong> into <strong>Tax Liability</strong> and <strong>Tax Filing Summary</strong> (Ch 12).
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 8 ==================== -->
+<section class="chapter" id="ch-8">
+  <div class="ch-eyebrow">Chapter 08 &middot; Regulars, Credit &amp; Rewards</div>
+  <h1 class="ch-title">Customers, Credit Book, Statements &amp; Loyalty Points</h1>
+  <p class="ch-quote">&ldquo;Good neighbourhood credit is built on trust &mdash; and nothing protects trust better than a clean, shared record.&rdquo;</p>
+  <p class="lead">
+    Every Sri Lankan shopkeeper knows the awkward silence when a loyal customer asks, <em>&ldquo;Didn&rsquo;t I settle Rs. 3,000 last Friday?&rdquo;</em>
+    The <strong>Customers</strong> module replaces dog-eared exercise books with a ledger-backed credit book, clear credit limits, overdue tracking, printable statements, and automatic loyalty points.
+  </p>
+
+  <h2 class="section-head">8.1 The Credit Book &amp; Ledger-Only Balances</h2>
+  <p>
+    Every rupee a customer owes is calculated directly from their <strong>ledger entries</strong> &mdash; credit sales, refunds credited back, payments received, and reasoned manual adjustments.
+    CB POS never relies on a single editable balance box that can drift out of sync.
+    If you ever question a total, the chronological running ledger explains every single rupee down to the exact receipt number.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/25_customers_credit.png" alt="CB POS Customers and Credit Book screen">
+    <figcaption class="shot-cap"><strong>Customers &amp; Credit Book:</strong> Inspect Outstanding Debt, Available Credit, Credit Limit, Loyalty Points, and Last Payment across every regular account. Press <span class="kbd">Enter</span> or double-click a row to open their full ledger.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Customer Summary KPIs</strong>See at a glance how much credit is currently out, how much remains available under the limit, and how many points the buyer holds.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Date-Filtered Ledger</strong>Inside <strong>Open Ledger</strong>, jump between <strong>Last 30 Days</strong>, <strong>This Month</strong>, custom <strong>From / To</strong> dates, or <strong>View All Time</strong> to answer any question in seconds.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Clean Statements</strong>Click <strong>Print Statement</strong> to produce a clear, itemized PDF or printed summary of bills and payments before month-end follow-up.</div></div>
+  </div>
+
+  <h2 class="section-head">8.2 Credit Limits vs. Overdue Warnings</h2>
+  <p>
+    CB POS separates two distinct questions about every account customer so you can manage cashflow calmly without embarrassing regulars unnecessarily.
+  </p>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 24%;">Protection</th>
+          <th style="width: 30%;">What It Checks</th>
+          <th style="width: 26%;">How It Is Set</th>
+          <th style="width: 20%;">Where You Watch It</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Credit Limit</strong></td>
+          <td>Total outstanding debt compared to the maximum amount you allow this buyer to owe.</td>
+          <td>Per customer (with a shop default in <em>Settings &rarr; Sales &amp; Tax</em>; <code>0</code> means no credit).</td>
+          <td>At <strong>POS Checkout</strong> and in the <strong>Customer Credit Report</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>Overdue Tracking</strong></td>
+          <td>How many days have passed since the oldest unpaid credit charge compared to their payment terms.</td>
+          <td>Per customer <strong>Payment Terms (days)</strong> field.</td>
+          <td>In the <strong>Overdue Customers</strong> report, sorted by days overdue.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="scenario-note">
+    <h3 class="sub-head">Worked Example &mdash; Two Different Risks</h3>
+    <p><strong>Mr. Perera (Local Contractor)</strong> has a credit limit of <strong>Rs. 50,000.00</strong> and <strong>30-day</strong> terms. Today he owes <strong>Rs. 48,000.00</strong> from last week&rsquo;s cement order &mdash; he is <em>not overdue</em>, yet a new Rs. 5,000.00 credit bill pushes him past his limit.</p>
+    <p><strong>Silva Tea Room</strong> has a credit limit of <strong>Rs. 20,000.00</strong> and <strong>14-day</strong> terms. They owe only <strong>Rs. 4,500.00</strong>, well under the limit &mdash; but the bill is <strong>38 days old</strong>, so they appear at the top of <strong>Overdue Customers</strong> with <strong>24 days overdue</strong>.</p>
+  </div>
+
+  <h2 class="section-head">8.3 Receiving Repayments Safely</h2>
+  <p>
+    When a regular stops by with cash, a cheque, or a bank transfer slip, click <strong>Receive Payment</strong> from either the Customers list or the customer&rsquo;s ledger.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/26_receive_payment.png" alt="CB POS Receive Payment dialog">
+    <figcaption class="shot-cap"><strong>Receive Payment:</strong> Shows current Outstanding debt and Limit, offers one-tap <strong>Pay Full</strong>, blocks paying debt with Credit, and updates the ledger immediately upon saving.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>Select the customer and confirm their current <strong>Outstanding</strong> balance shown inside the dialog.</li>
+    <li>Type a partial payment amount, or tap <strong>Pay Full</strong> to clear the entire balance.</li>
+    <li>Choose Cash, Card, Bank Transfer, or Cheque (CB POS blocks Credit as a repayment method so nobody pays debt with more debt). Add a cheque number or transfer reference and optional note.</li>
+    <li>Click <strong>Record Payment</strong>. CB POS writes the ledger entry and updates available credit right away.</li>
+  </ol>
+
+  <h2 class="section-head">8.4 Loyalty Points: Earn on Spend, Redeem as Discount</h2>
+  <p>
+    When loyalty is enabled in <em>Settings &rarr; System</em>, attached customers earn whole points automatically based on the <strong>final bill amount after all discounts and redemptions</strong> (using the earning ratio set in <em>Settings &rarr; Sales &amp; Tax</em>).
+    At checkout, redemption works strictly as a <strong>real rupee discount on the bill</strong> &mdash; never as a fake payment tender.
+  </p>
+  <ul class="checklist">
+    <li><strong>Minimum threshold &amp; cap:</strong> CB POS checks your shop&rsquo;s minimum points required before redeeming and ensures the rupee discount never exceeds the bill total.</li>
+    <li><strong>Clean reversals:</strong> If a sale is refunded or voided, earned points reverse and redeemed points return to the customer&rsquo;s balance automatically (capped safely at what was originally redeemed).</li>
+    <li><strong>Goodwill adjustments:</strong> Managers can click <strong>Adjust Points</strong> inside the customer&rsquo;s ledger to award bonus points or fix an earlier mistake with a written reason.</li>
+  </ul>
+
+  <div class="pro-note">
+    <strong>Negombo Hardware Tip:</strong> Pair a contractor&rsquo;s account with a wholesale <strong>Price List</strong> (Ch 9) <em>and</em> a firm credit limit. When the cashier selects their name with <span class="kbd">F2</span>, their trade prices load automatically and their limit stays protected &mdash; zero awkward guesswork at the counter.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> Attach customers at <strong>POS Checkout</strong> (<span class="kbd">F2</span>, Ch 3) for credit sales, trade price lists, and loyalty points. Print statements here, and review shop-wide receivables weekly in <strong>Customer Credit Report</strong> and <strong>Overdue Customers</strong> (Ch 12).
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 9 ==================== -->
+<section class="chapter" id="ch-9">
+  <div class="ch-eyebrow">Chapter 09 &middot; Margins, Daily Rates &amp; Campaigns</div>
+  <h1 class="ch-title">Pricing Power &mdash; Price Lists, Bulk Adjust, Price Board &amp; Promotions</h1>
+  <p class="ch-quote">&ldquo;Strong margins rarely come from big markups. They come from changing fast-moving prices on time and never discounting below cost by mistake.&rdquo;</p>
+  <p class="lead">
+    Vegetables, eggs, fish, and coconut oil move almost every morning. Wholesale hotel buyers expect trade pricing. Slow evening hours beg for a timed bakery discount.
+    CB POS puts all three tools under one roof &mdash; <strong>Price Lists</strong>, the <span class="kbd">F11</span> <strong>Price Board</strong>, and scheduled <strong>Promotions</strong> &mdash; with clear rules so every cashier rings up the exact right price automatically.
+  </p>
+
+  <h2 class="section-head">9.1 Price Lists &amp; Safe Bulk Adjustment</h2>
+  <p>
+    Use <strong>Price Lists</strong> to give repeat buyer groups &mdash; such as Wholesale, Hotel Buyers, Staff, or VIP members &mdash; dedicated rates that activate the moment you attach that customer to a sale.
+    Add optional <strong>Start Date</strong> and <strong>End Date</strong> windows for seasonal trade rates.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/27_pricelists.png" alt="CB POS Price Lists and Bulk Adjust management view">
+    <figcaption class="shot-cap"><strong>Price Lists:</strong> Manage active customer tiers, double-click any row to override an individual price, and run Bulk Adjust with live margin previews and below-cost warnings.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Active &amp; Dated Tiers</strong>Create named lists in the sidebar, toggle <strong>Active</strong>, and assign optional start/end dates so temporary offers expire cleanly.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Per-Item Overrides</strong>Double-click any product (or click <strong>Set Price</strong>) to set a special price. Click <strong>Remove Special Price</strong> to return it to standard retail.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Bulk Adjust With Preview</strong>Update selected items, one category, or all products using <em>Percentage Discount</em>, <em>Fixed Discount</em>, <em>Fixed Markup</em>, or <em>Margin over Cost</em> &mdash; before touching live prices.</div></div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Smart Rounding Options</h3>
+      <p>Inside <strong>Bulk Adjust...</strong>, keep shelf labels tidy with four rounding modes:</p>
+      <ul class="checklist">
+        <li>Exact 2 decimals (for strict trade invoices).</li>
+        <li>Nearest <strong>Rs. 1.00</strong> (clean everyday cash pricing).</li>
+        <li>Nearest <strong>Rs. 5.00</strong> (faster change handling in busy markets).</li>
+        <li><strong>Charm Pricing (.99)</strong> (classic retail shelf presentation).</li>
+      </ul>
+    </div>
+    <div class="warn-note">
+      <strong>Below-Cost Safety Net:</strong> Before clicking <strong>Apply Adjustments</strong>, scan the <strong>Preview Impact</strong> table. Any product whose new rate drops below its purchase cost flashes a clear <strong>Below Cost (&minus;Rs. X)</strong> warning so you never sell at a hidden loss.
+    </div>
+  </div>
+
+  <h2 class="section-head">9.2 Morning Updates in 30 Seconds &mdash; Price Board (<span class="kbd">F11</span>)</h2>
+  <p>
+    Mark fast-changing items &mdash; vegetables, eggs, fish, gas, or cement &mdash; with <strong>Price Changes Often (Daily Price Board)</strong> inside the Product Editor (Ch 5).
+    Every morning, press <span class="kbd">F11</span> from the POS counter to open one calm price-editing table (available when enabled in <em>Settings &rarr; Features</em> and on editable terminals).
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/28_price_board.png" alt="CB POS F11 Daily Price Board dialog">
+    <figcaption class="shot-cap"><strong>Daily Price Board (<span class="kbd">F11</span>):</strong> Edit every fluctuating item in one table, watch the live count of changed rows, and click <strong>Save &amp; Print Labels</strong> to update shelves right away.</figcaption>
+  </figure>
+
+  <h2 class="section-head">9.3 Scheduled Promotions &amp; the Best-Of Pricing Rule</h2>
+  <p>
+    Build time-boxed campaigns under <strong>Promotions &amp; Campaigns</strong> for festive weekends, clearance pushes, or quiet afternoon hours.
+    Every campaign can target <strong>All Products</strong> or one specific <strong>Category</strong>, restrict to chosen weekdays (quick buttons for <strong>All Days</strong>, <strong>Weekdays</strong>, and <strong>Weekend</strong>), and even limit to daily hours (including overnight windows such as <code>22:00 to 04:00</code>).
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/29_promotions.png" alt="CB POS Promotions and Campaigns list view">
+    <figcaption class="shot-cap"><strong>Promotions &amp; Campaigns:</strong> See every active, upcoming, and expired offer with instant <strong>On/Off</strong> toggles, daily hours, weekday schedules, and scope at a glance.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Quick On/Off Control</strong>Pause or reactivate any campaign with one toggle without deleting its dates or category setup.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Schedule &amp; Scope Visibility</strong>Read <em>Daily Hours</em> (or <em>All Day</em>), start/end timestamps, and whether a rule applies store-wide or to one category.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Status Badges</strong>Clear labels flag <em>Upcoming</em>, <em>Expired</em>, and any unsupported legacy promotion types immediately.</div></div>
+  </div>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/30_promotion_dialog.png" alt="CB POS New or Edit Promotion dialog">
+    <figcaption class="shot-cap"><strong>New / Edit Promotion:</strong> Pick <strong>Percentage</strong> or <strong>Fixed Amount</strong>, set start/end dates, tick optional days and <strong>Limit to specific hours each day</strong>, and review overlap alerts before saving.</figcaption>
+  </figure>
+
+  <div class="scenario-note">
+    <h3 class="sub-head">How Price Lists &amp; Promotions Combine &mdash; Best-Of Rule (Default)</h3>
+    <p>By default, CB POS uses <strong>best-of mode</strong> (<em>Stack promotions with custom price lists</em> is <strong>off</strong> in <em>Settings &rarr; Sales &amp; Tax</em>). Customers automatically receive whichever single price is lowest &mdash; never double-discounted by surprise:</p>
+    <p>Suppose a bag of flour normally sells at <strong>Rs. 1,000.00</strong>. A hotel buyer&rsquo;s <strong>Wholesale Price List</strong> sets it to <strong>Rs. 920.00</strong>. On Friday evening, a <strong>10% Happy Hour</strong> promotion lowers retail to <strong>Rs. 900.00</strong>.</p>
+    <p>In <strong>best-of mode</strong>, the buyer pays <strong>Rs. 900.00</strong> (the cheapest of Rs. 1,000, Rs. 920, and Rs. 900). If you deliberately turn <strong>stacking on</strong> in Settings, the 10% promo discounts the Rs. 920 list price to <strong>Rs. 828.00</strong> instead.</p>
+  </div>
+
+  <div class="warn-note">
+    <strong>Honest Note on Legacy BOGO Promotions (v1.5.0):</strong> New campaigns in v1.5.0 support <strong>Percentage</strong> and <strong>Fixed Amount</strong> discounts. Older <strong>Buy One Get One</strong> records stay visible so no history is lost, but display the badge <strong>Not applied (type not supported yet)</strong> and do not apply automatically at checkout. During overlapping valid promotions, CB POS always picks the lowest price for the customer and alerts you when saving an overlap.
+  </div>
+
+  <div class="pro-note">
+    <strong>Colombo Bakery Move:</strong> Create a <strong>Bakery Evening 20% Off</strong> promotion scoped to <em>Breads &amp; Pastries</em> running <strong>All Days</strong> from <strong>18:30 to 20:30</strong>. Unsold buns clear quickly before closing with zero mental math at the till.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> Customer price lists and promotions evaluate silently inside <strong>POS Checkout</strong> (Ch 3). Updated <strong>Price Board</strong> items send straight to <strong>Print Labels</strong> (Ch 5). Every rupee discounted feeds <strong>Discounts &amp; Price Overrides</strong> (Ch 12).
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 10 ==================== -->
+<section class="chapter" id="ch-10">
+  <div class="ch-eyebrow">Chapter 10 &middot; Post-Sale Protection &amp; Repairs</div>
+  <h1 class="ch-title">Warranty, Serial Numbers, Claims Board &amp; Extended Plans</h1>
+  <p class="ch-quote">&ldquo;Thermal receipts fade in six months. A good warranty record should still be crystal clear on day 364.&rdquo;</p>
+  <p class="lead">
+    When a shopper returns eight months after buying a blender or smartphone, hunting through faded paper slips costs time and goodwill.
+    Enable <strong>Warranty &amp; Repairs</strong> (and <strong>Serial &amp; IMEI Tracking</strong>) in <em>Settings &rarr; Features</em> to snapshot exact promises at checkout, look up any item in two seconds with <span class="kbd">F9</span>, and track every repair or supplier RMA right through collection.
+  </p>
+
+  <h2 class="section-head">10.1 Reusable Warranty Policies &amp; the Snapshot Promise</h2>
+  <p>
+    Build your standard warranty templates once under <strong>Warranty Policies</strong>.
+    Every policy stores English, Sinhala, and Tamil names, a duration (Days, Months, or Years), a remedy (<em>Repair or Replace</em>, <em>Repair Only</em>, <em>Replace Only</em>, or <em>Refund</em>), provider details, and exclusions such as liquid or physical damage.
+    The moment a sale completes, CB POS <strong>permanently snapshots</strong> those exact terms onto the customer&rsquo;s warranty record &mdash; so editing a policy next year never breaks the promise you gave last year&rsquo;s buyer.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/31_warranty_policies.png" alt="CB POS Warranty Policies management screen">
+    <figcaption class="shot-cap"><strong>Warranty Policies:</strong> Define reusable Shop, Manufacturer, and Extended Warranty templates with trilingual names, remedies, exclusions, and safe active/inactive toggles.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Three Policy Types</strong>Use <strong>Shop Warranty</strong> for in-house fixes, <strong>Manufacturer Warranty</strong> for agent/brand coverage, and <strong>Extended Warranty</strong> for paid add-on plans.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong><code>AFTER_BASE</code> Extended Rule</strong>Paid extended plans default to <code>AFTER_BASE</code>, meaning extra coverage begins <em>after</em> the base warranty expires rather than overlapping it.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Snapshotted Exclusions</strong>Terms typed once appear automatically on printed warranty cards, lookups, and statutory Tax Invoices where relevant.</div></div>
+  </div>
+
+  <div class="scenario-note">
+    <h3 class="sub-head">Worked Example &mdash; How <code>AFTER_BASE</code> Protects Your Promise</h3>
+    <p>A customer buys a rice cooker on <strong>1 March 2026</strong> with a <strong>12-month Manufacturer Warranty</strong> (valid until <strong>28 February 2027</strong>) and adds a paid <strong>12-month Extended Warranty Plan</strong>.</p>
+    <p>Because the extended policy uses <code>AFTER_BASE</code>, it does not waste a single day running alongside year one. It starts on <strong>1 March 2027</strong> and runs cleanly through <strong>29 February 2028</strong> &mdash; two full years of protection.</p>
+  </div>
+
+  <h2 class="section-head">10.2 Tracking Repairs &amp; Supplier RMAs on the Claims Board</h2>
+  <p>
+    No customer unit should ever vanish on a back-room shelf or inside a distributor&rsquo;s WhatsApp chat.
+    The <strong>Warranty Claims Board</strong> uses a calm master-detail layout with coverage badges (<em>Covered</em> vs. <em>Out of Warranty / Chargeable</em>) and a strict status timeline from intake to customer collection.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/32_warranty_claims.png" alt="CB POS Warranty Claims Board showing master-detail lifecycle view">
+    <figcaption class="shot-cap"><strong>Warranty Claims Board:</strong> Filter open repairs, supplier dispatches, overdue returns (&gt; 14 days), resolved jobs, and collected units side by side with full defect notes and history.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Queue Filters</strong>Jump straight to <em>Open Claims</em>, <em>At Supplier</em>, or <strong>Overdue at Supplier (&gt; 14 days)</strong> so slow distributors get followed up promptly.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Full Detail Panel</strong>Inspect the customer&rsquo;s phone, exact serial/IMEI, reported defect, supplier dispatch reference, and complete step-by-step history.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Stock-Safe Resolution</strong>Choosing <strong>Replace from Stock</strong> deducts the replacement unit automatically and writes a proper <code>StockMovement</code>.</div></div>
+  </div>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 24%;">Claim Status</th>
+          <th style="width: 38%;">What It Means in Your Shop</th>
+          <th style="width: 38%;">Typical Next Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>INTAKE</code></td>
+          <td>Customer has handed in the item; fault notes recorded and intake slip printed.</td>
+          <td>Move to inspection, dispatch to supplier, or reject if excluded.</td>
+        </tr>
+        <tr>
+          <td><code>IN_INSPECTION</code></td>
+          <td>Your technician is checking whether the fault is genuine or physical/liquid damage.</td>
+          <td>Send to distributor, resolve in-house, or reject with reason.</td>
+        </tr>
+        <tr>
+          <td><code>SUPPLIER_DISPATCHED</code></td>
+          <td>Sent out to the brand agent or distributor for repair or swap.</td>
+          <td>Watch the <strong>Overdue (&gt; 14 days)</strong> filter until it returns.</td>
+        </tr>
+        <tr>
+          <td><code>SUPPLIER_RETURNED</code></td>
+          <td>Unit is back in your shop; supplier credit or repair cost logged.</td>
+          <td>Record final outcome and move to <code>RESOLVED</code>.</td>
+        </tr>
+        <tr>
+          <td><code>RESOLVED</code></td>
+          <td>Repaired, replaced from stock, or refunded. Customer charge logged if out of warranty.</td>
+          <td>Call the customer for pickup.</td>
+        </tr>
+        <tr>
+          <td><code>COLLECTED</code></td>
+          <td>Customer has received the unit and the claim is closed cleanly.</td>
+          <td>Complete (archived in Claims Register &amp; Cost reports).</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section-head">10.3 Two-Second Counter Lookup (<span class="kbd">F9</span>) &amp; Serial Corrections</h2>
+  <p>
+    During a busy evening queue, press <span class="kbd">F9</span> anywhere in POS Checkout to open <strong>Warranty Lookup</strong>.
+    Focus lands immediately on the search box so you can scan a serial/IMEI barcode straight from the box &mdash; or type a receipt number, warranty code, customer name, or phone number.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/33_warranty_lookup.png" alt="CB POS F9 Warranty Lookup dialog">
+    <figcaption class="shot-cap"><strong>Warranty Lookup (<span class="kbd">F9</span>):</strong> Scan any serial or IMEI to verify active status, expiry date, remedy, and snapshotted exclusions &mdash; or fix a typoed serial with a mandatory audit reason.</figcaption>
+  </figure>
+
+  <div class="warn-note">
+    <strong>Audited Serial Correction:</strong> Mistyped one digit of an IMEI during a rushed checkout? Managers with permission can correct the serial right inside <strong>Warranty Lookup</strong>. CB POS demands a clear written reason (such as <em>&ldquo;Corrected serial number entered incorrectly at checkout&rdquo;</em>) and records both the old and new serial in the <strong>Audit Log</strong>.
+  </div>
+
+  <div class="pro-note">
+    <strong>Simple Retention Habit:</strong> Switch <em>Print warranty cards</em> in <em>Settings &rarr; Receipt &rarr; Display</em> to <strong>Ask after checkout</strong> or <strong>Always print</strong>. Then review the <strong>Expiring Warranties</strong> report each month to remind happy customers before their coverage ends.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> Policies attach to products or categories in <strong>Inventory</strong> (Ch 5). Serial/IMEI capture runs during <strong>POS Checkout</strong> (Ch 3). Warranty coverage and repair expenses feed <strong>5 Warranty Reports</strong> including <em>Claims Register</em> and <em>Claim Cost Analysis</em> (Ch 12).
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 11 ==================== -->
+<section class="chapter" id="ch-11">
+  <div class="ch-eyebrow">Chapter 11 &middot; Paper Trail &amp; IRD Compliance</div>
+  <h1 class="ch-title">Documents Browser, Quotations &amp; 2026 Statutory VAT Tax Invoices</h1>
+  <p class="ch-quote">&ldquo;When an accountant or tax officer asks for an invoice from eight months ago, it should take ten seconds &mdash; not a whole afternoon.&rdquo;</p>
+  <p class="lead">
+    Every receipt, quotation, purchase record, and voided bill your shop produces gathers inside one searchable <strong>Document Browser</strong>.
+    For VAT-registered businesses, CB POS also produces statutory A4 PDF Tax Invoices formatted for Sri Lanka&rsquo;s <strong>VAT Act No. 14 of 2002 (Section 20)</strong> and <strong>2026 Gazette rules</strong> &mdash; with gap-free serial numbers, strict <code>[ ORIGINAL ]</code> / <code>[ COPY ONLY ]</code> stamping, and razor-sharp Sinhala and Tamil vector text.
+  </p>
+
+  <h2 class="section-head">11.1 Using the Unified Document Browser</h2>
+  <p>
+    Open <strong>Documents</strong> from the sidebar to browse your complete paper trail in a calm master-detail layout.
+    Use arrow keys to step through the left-hand list while line items, tax figures, payments, notes, and party details update instantly on the right.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/34_documents.png" alt="CB POS unified Document Browser showing filters, document list, and right-hand detail panel">
+    <figcaption class="shot-cap"><strong>Document Browser:</strong> Filter by type, status, or date range, search any document number, convert quotations straight into sales, reprint receipts, transfer orders, or void with an audit trail.</figcaption>
+  </figure>
+  <div class="screen-key">
+    <div class="key-item"><span class="key-num">1</span><div><strong>Type, Status &amp; Date Filters</strong>Narrow quickly by <strong>Type</strong> (<em>All</em>, <em>Sales</em>, <em>Purchases</em>, <em>Proforma</em>), <strong>Status</strong> (<em>Completed</em>, <em>Void</em>, <em>Draft</em>, <em>Quote</em>, <em>Expired</em>, <em>Converted</em>), and <strong>From / To</strong> dates.</div></div>
+    <div class="key-item"><span class="key-num">2</span><div><strong>Live Detail Panel</strong>Inspect every line item, unit price, discount, VAT (18%), SSCL (2.5%), net revenue, expiry date, and payment tender without opening popups.</div></div>
+    <div class="key-item"><span class="key-num">3</span><div><strong>Direct Actions</strong>Click <strong>Reprint</strong>, <strong>Convert to Sale</strong> (for quotations), <strong>Refund</strong>, <strong>Void</strong>, or <strong>Transfer</strong> (reassign an order to another active user).</div></div>
+  </div>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 22%;">Document Type</th>
+          <th style="width: 34%;">What You Use It For</th>
+          <th style="width: 22%;">Typical Statuses</th>
+          <th style="width: 22%;">Key Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Sales</strong> (Receipts &amp; Bills)</td>
+          <td>Completed counter bills, refunds linked to an original sale, and cancelled bills.</td>
+          <td><code>Completed</code>, <code>Void</code></td>
+          <td>Reprint, Refund, Void, Transfer.</td>
+        </tr>
+        <tr>
+          <td><strong>Purchases</strong> (GRN Records)</td>
+          <td>Incoming stock notes received from suppliers with invoice references and totals.</td>
+          <td><code>Completed</code>, <code>Draft</code></td>
+          <td>Review line items, cost totals &amp; supplier link.</td>
+        </tr>
+        <tr>
+          <td><strong>Proforma / Quotations</strong></td>
+          <td>Formal price quotes for schools, offices, builders, or wholesale buyers.</td>
+          <td><code>Quote</code>, <code>Converted</code>, <code>Expired</code></td>
+          <td><strong>+ New Proforma</strong>, Reprint, <strong>Convert to Sale</strong> into POS cart.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section-head">11.2 2026 Statutory VAT Tax Invoices</h2>
+  <p>
+    When VAT is enabled in <em>Settings &rarr; Sales &amp; Tax</em> and your shop&rsquo;s 9-digit TIN is configured, ticking <strong>Issue official VAT Tax Invoice</strong> at checkout generates a compliant A4 Tax Invoice under strict Sri Lankan IRD rules.
+  </p>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Atomic Serial Format: <code>YYMMM_QQQQ_XXXXX</code></h3>
+      <p>Every Tax Invoice takes a database-locked, gap-free serial number tracked per monthly prefix:</p>
+      <ul class="checklist">
+        <li><code>YYMMM</code> &mdash; 2-digit year and invariant 3-letter month (e.g., <code>26DEC</code>).</li>
+        <li><code>QQQQ</code> &mdash; Your register&rsquo;s unique <strong>Terminal ID</strong> (set in <em>Settings &rarr; Documents</em>, e.g., <code>MAIN</code> or <code>TERM01</code>).</li>
+        <li><code>XXXXX</code> &mdash; 5-digit sequential counter resetting each month (e.g., <code>00042</code>).</li>
+        <li><strong>Credit Notes:</strong> Refunds on a Tax Invoice automatically add the <code>CN_</code> prefix (e.g., <code>CN_26DEC_TERM01_00001</code>).</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="sub-head"><code>[ ORIGINAL ]</code> vs. <code>[ COPY ONLY ]</code> Protection</h3>
+      <p>CB POS enforces single-original stamping automatically so your audit trail stays airtight:</p>
+      <ul class="checklist">
+        <li>Only the <strong>first successful print or PDF export</strong> receives the <strong><code>[ ORIGINAL ]</code></strong> marking and saves <code>original_printed_at</code>.</li>
+        <li>If saving the PDF fails on disk, the <strong>ORIGINAL</strong> mark is <em>not</em> wasted &mdash; you can fix the folder or printer and try again cleanly.</li>
+        <li>Every later reprint automatically stamps <strong><code>[ COPY ONLY ]</code></strong> and logs the incremented print count.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <h3 class="sub-head">Mandatory Buyer Checks &amp; 28-Day Window</h3>
+      <p>
+        Before issuing a statutory Tax Invoice, CB POS validates three buyer fields: <strong>Name</strong>, <strong>Address</strong>, and an exact <strong>9-digit TIN</strong> (digits only).
+        A Tax Invoice must also be issued within the <strong>28-day statutory window</strong> measured from the original sale date.
+        Each generated A4 PDF displays the issue date, supply date, itemized values, VAT/SSCL breakdown, payment method, warranty snapshot (when applicable), signature blocks, and the retention reminder to keep records for at least 5 years.
+      </p>
+    </div>
+    <div class="pro-note">
+      <strong>Crisp Sinhala &amp; Tamil Vector PDFs:</strong> CB POS shapes Sinhala (&#x0DC3;&#x0DD2;&#x0D82;&#x0DC4;&#x0DBD;) and Tamil (&#x0BA4;&#x0BAE;&#x0BBF;&#x0BB4;&#x0BCD;) through <strong>HarfBuzz + Noto Sans vector glyphs</strong> instead of blurry screenshots. Names, addresses, and items stay razor-sharp at any zoom level, remain searchable inside PDF viewers, and email quickly as compact files.
+    </div>
+  </div>
+
+  <div class="warn-note">
+    <strong>Multi-Till Safety Rule:</strong> Running two or more computers on LAN Sync or PostgreSQL? Assign a unique <strong>Terminal ID</strong> to every register in <em>Settings &rarr; Documents</em> (for example, <code>TERM01</code>, <code>TERM02</code>). That prevents serial collisions across tills and keeps every Tax Invoice sequence clean and traceable.
+  </div>
+
+  <div class="connect-foot">
+    <strong>How This Chapter Connects:</strong> Invoices and quotations begin at <strong>POS Checkout</strong> (Ch 3) or <strong>+ New Proforma</strong> here. Tax Invoice totals, Credit Notes, and Input VAT from <strong>Purchasing</strong> (Ch 7) reconcile together inside <strong>Tax Liability</strong> and <strong>Tax Filing Summary</strong> (Ch 12).
+  </div>
+</section>

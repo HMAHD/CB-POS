@@ -13,9 +13,9 @@ sys.path.insert(0, os.path.abspath(".."))
 import cbpos.core.models  # noqa: F401
 
 project = "CB POS"
-copyright = "2025, Ceylon Byte"
+copyright = "2026, Ceylon Byte"
 author = "Akash Hasendra"
-release = "1.3.0"
+release = "1.5.0"
 
 extensions = [
     "sphinx.ext.autodoc",
@@ -43,6 +43,7 @@ exclude_patterns = [
     "agents/**",
     "archive/**",
     "adr/**",
+    "user_guide/**",
 ]
 
 html_theme = "shibuya"

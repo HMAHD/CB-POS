@@ -1,0 +1,1205 @@
+/* ============================================================================
+   CB POS v1.5.0 — Editorial Retail Playbook Stylesheet (Style 3)
+   Warm alabaster A4 portrait print manual engineered for EN, SI, and TA.
+   Tokens resolved by scripts/build_user_guide.py:
+     {{FONTS_DIR}} -> file://.../cbpos/assets/fonts
+   ============================================================================ */
+
+/* ── Bundled Multilingual Fonts (exact filenames in cbpos/assets/fonts/) ──── */
+@font-face {
+  font-family: "Noto Sans";
+  src: url("{{FONTS_DIR}}/Noto_Sans/static/NotoSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans";
+  src: url("{{FONTS_DIR}}/Noto_Sans/static/NotoSans-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans";
+  src: url("{{FONTS_DIR}}/Noto_Sans/static/NotoSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans";
+  src: url("{{FONTS_DIR}}/Noto_Sans/static/NotoSans-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Noto Sans Sinhala";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Sinhala/static/NotoSansSinhala-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Sinhala";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Sinhala/static/NotoSansSinhala-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Sinhala";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Sinhala/static/NotoSansSinhala-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Sinhala";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Sinhala/static/NotoSansSinhala-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Noto Sans Tamil";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Tamil/static/NotoSansTamil-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Tamil";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Tamil/static/NotoSansTamil-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Tamil";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Tamil/static/NotoSansTamil-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Sans Tamil";
+  src: url("{{FONTS_DIR}}/Noto_Sans_Tamil/static/NotoSansTamil-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+/* ── Palette & Typography Variables ───────────────────────────────────────── */
+:root {
+  --paper: #FAF9F6;
+  --paper-alt: #F4F1EA;
+  --stone-bg: #F2EFE8;
+  --stone-soft: #EDEAE2;
+  --stone-rule: #D5D1C8;
+  --stone-deep: #C5BFAF;
+  --navy: #0A1628;
+  --ink: #1F2933;
+  --ink-secondary: #334155;
+  --ink-muted: #526071;
+  --ink-chrome: #6B7280;
+  --teal: #00779B;
+  --teal-soft: #EEF5F7;
+  --terracotta: #B4533C;
+  --terracotta-soft: #FBF2EF;
+  --frame-border: #1E293B;
+  --font-body: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+  --font-display: "Instrument Serif", "Baskerville", "Georgia", serif;
+  --font-mono: ui-monospace, "SF Mono", "Menlo", "Consolas", monospace;
+}
+
+html[lang="si"] {
+  --font-body: "Noto Sans Sinhala", "Noto Sans", sans-serif;
+  --font-display: "Noto Sans Sinhala", "Noto Sans", sans-serif;
+}
+
+html[lang="ta"] {
+  --font-body: "Noto Sans Tamil", "Noto Sans", sans-serif;
+  --font-display: "Noto Sans Tamil", "Noto Sans", sans-serif;
+}
+
+/* ── A4 Paged Media & Running Chrome ──────────────────────────────────────── */
+@page {
+  size: A4 portrait;
+  margin: 11.5mm 10.5mm 12mm 10.5mm;
+  background: #FAF9F6;
+
+  @top-left {
+    content: "CB POS Playbook · Edition 1.5.0";
+    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    font-size: 7pt;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6B7280;
+    white-space: nowrap;
+    vertical-align: bottom;
+    padding-bottom: 2mm;
+    margin-bottom: 2.5mm;
+    border-bottom: 0.6pt solid #D5D1C8;
+  }
+
+  @top-center {
+    content: "\00a0";
+    vertical-align: bottom;
+    padding-bottom: 2mm;
+    margin-bottom: 2.5mm;
+    border-bottom: 0.6pt solid #D5D1C8;
+  }
+
+  @top-right {
+    content: "\00a0";
+    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    font-size: 7pt;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6B7280;
+    white-space: nowrap;
+    vertical-align: bottom;
+    padding-bottom: 2mm;
+    margin-bottom: 2.5mm;
+    border-bottom: 0.6pt solid #D5D1C8;
+  }
+
+  @bottom-left {
+    content: "Ceylon Byte (Pvt) Ltd · Offline-First · Zero Telemetry";
+    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    font-size: 7pt;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: #6B7280;
+    white-space: nowrap;
+    vertical-align: top;
+    padding-top: 2mm;
+    margin-top: 2.5mm;
+    border-top: 0.6pt solid #D5D1C8;
+  }
+
+  @bottom-center {
+    content: "\00a0";
+    vertical-align: top;
+    padding-top: 2mm;
+    margin-top: 2.5mm;
+    border-top: 0.6pt solid #D5D1C8;
+  }
+
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    font-size: 7pt;
+    font-weight: 600;
+    color: #0A1628;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    vertical-align: top;
+    padding-top: 2mm;
+    margin-top: 2.5mm;
+    border-top: 0.6pt solid #D5D1C8;
+  }
+}
+
+@page :first {
+  margin: 0;
+  background: #FAF9F6;
+
+  @top-left { content: none; border: none; }
+  @top-center { content: none; border: none; }
+  @top-right { content: none; border: none; }
+  @bottom-left { content: none; border: none; }
+  @bottom-center { content: none; border: none; }
+  @bottom-right { content: none; border: none; }
+}
+
+/* ── Base Document Reset ──────────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 8.95pt;
+  line-height: 1.46;
+  -webkit-font-smoothing: antialiased;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+html[lang="si"] body,
+html[lang="ta"] body {
+  line-height: 1.62;
+  font-size: 8.85pt;
+}
+
+p {
+  margin: 0 0 5.5pt;
+}
+
+a {
+  color: var(--teal);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+strong {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 8.1pt;
+  background: var(--stone-bg);
+  border: 0.5pt solid var(--stone-rule);
+  border-radius: 2pt;
+  padding: 0.3pt 3pt;
+  color: var(--navy);
+}
+
+/* ── Cover Page (Edge-to-Edge A4 Portrait) ────────────────────────────────── */
+.cover {
+  width: 210mm;
+  height: 296mm;
+  padding: 15mm 15mm 12mm;
+  background: var(--paper);
+  color: var(--navy);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  page-break-after: always;
+  break-after: page;
+}
+
+.cover-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 4.5mm;
+  border-bottom: 1.4pt solid var(--navy);
+  font-size: 8.2pt;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--navy);
+}
+
+.cover-masthead img {
+  height: 9.5mm;
+  width: auto;
+  display: block;
+}
+
+.cover-hero {
+  margin-top: 16mm;
+  margin-bottom: 8mm;
+}
+
+.cover-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 56pt;
+  line-height: 0.96;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--navy);
+}
+
+html[lang="si"] .cover-title,
+html[lang="ta"] .cover-title {
+  font-weight: 700;
+  font-size: 38pt;
+  line-height: 1.18;
+  letter-spacing: 0;
+}
+
+.cover-title em {
+  font-style: italic;
+  color: var(--teal);
+}
+
+html[lang="si"] .cover-title em,
+html[lang="ta"] .cover-title em {
+  font-style: normal;
+  color: var(--teal);
+}
+
+.cover-desc {
+  margin: 6.5mm 0 0;
+  font-size: 11.8pt;
+  line-height: 1.56;
+  color: var(--ink-secondary);
+  max-width: 142mm;
+}
+
+html[lang="si"] .cover-desc,
+html[lang="ta"] .cover-desc {
+  font-size: 10.6pt;
+  line-height: 1.66;
+}
+
+.cover-preview {
+  margin-top: auto;
+  padding-top: 6mm;
+}
+
+.cover-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 120mm;
+  object-fit: contain;
+  border: 0.9pt solid var(--frame-border);
+  border-radius: 3pt;
+  box-shadow: 0 5pt 16pt rgba(10, 22, 40, 0.16);
+}
+
+.cover-foot {
+  margin-top: 6.5mm;
+  padding-top: 3.5mm;
+  border-top: 0.7pt solid var(--stone-rule);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 7.8pt;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+/* ── Front Matter: Architecture & Table of Contents ───────────────────────── */
+body > .architecture,
+body > .toc {
+  break-before: page;
+  page-break-before: always;
+}
+
+.architecture {
+  string-set: section-label "How CB POS Connects";
+  padding-top: 2pt;
+}
+
+.flow-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 10pt 0 10pt;
+  background: var(--paper-alt);
+  border: 0.6pt solid var(--stone-rule);
+  border-radius: 2.5pt;
+  padding: 6pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.toc {
+  string-set: section-label "Contents";
+  padding-top: 2pt;
+}
+
+.toc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12pt 16pt;
+  margin-top: 10pt;
+}
+
+.toc-part {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.toc-part-title {
+  margin: 0 0 5pt;
+  padding-bottom: 3pt;
+  border-bottom: 1.1pt solid var(--navy);
+  font-size: 7.6pt;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+.toc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7pt;
+  padding: 3.4pt 0;
+  border-bottom: 0.5pt solid var(--stone-rule);
+  color: inherit;
+  text-decoration: none;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.toc-row:last-child {
+  border-bottom: none;
+}
+
+.toc-row a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.toc-row:hover {
+  color: var(--teal);
+  text-decoration: none;
+}
+
+.toc-num {
+  flex: 0 0 18pt;
+  font-family: var(--font-mono);
+  font-size: 7.8pt;
+  font-weight: 600;
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+}
+
+.toc-title {
+  display: block;
+  font-size: 8.7pt;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--navy);
+}
+
+.toc-sub {
+  display: block;
+  font-size: 7.5pt;
+  line-height: 1.34;
+  color: var(--ink-muted);
+  margin-top: 1pt;
+}
+
+/* HTML uses .toc-part > ol.toc-list > li > a > (.toc-num, .toc-name, .toc-desc) */
+.toc-part {
+  margin-bottom: 10pt;
+}
+
+.toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc-list li {
+  margin: 0;
+  padding: 0;
+  border-bottom: 0.5pt solid var(--stone-rule);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.toc-list li:last-child {
+  border-bottom: none;
+}
+
+.toc-list a {
+  display: grid;
+  grid-template-columns: 24pt 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8pt;
+  row-gap: 1.5pt;
+  align-items: baseline;
+  padding: 4.5pt 2pt;
+  color: inherit;
+  text-decoration: none;
+}
+
+.toc-list .toc-num {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-family: var(--font-mono);
+  font-size: 8.6pt;
+  font-weight: 700;
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.5pt;
+}
+
+.toc-list .toc-name {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 9.1pt;
+  font-weight: 600;
+  line-height: 1.28;
+  color: var(--navy);
+}
+
+.toc-list .toc-desc {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: 7.8pt;
+  line-height: 1.32;
+  color: var(--ink-muted);
+}
+
+/* ── Chapters & Editorial Heading Hierarchy ───────────────────────────────── */
+.chapter {
+  break-before: page;
+  page-break-before: always;
+  padding-top: 1pt;
+}
+
+.ch-eyebrow {
+  font-size: 7.8pt;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--teal);
+  margin: 0 0 3.5pt;
+  string-set: section-label content();
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.ch-title {
+  margin: 0 0 5.5pt;
+  font-family: var(--font-display);
+  font-size: 24.5pt;
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.01em;
+  color: var(--navy);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+html[lang="si"] .ch-title,
+html[lang="ta"] .ch-title {
+  font-weight: 700;
+  font-size: 18.5pt;
+  line-height: 1.24;
+  letter-spacing: 0;
+}
+
+.ch-quote {
+  margin: 0 0 6.5pt;
+  padding: 1pt 0 1pt 9pt;
+  border-left: 2pt solid var(--teal);
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 11.8pt;
+  line-height: 1.3;
+  color: var(--ink-secondary);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+html[lang="si"] .ch-quote,
+html[lang="ta"] .ch-quote {
+  font-style: normal;
+  font-size: 9.6pt;
+  line-height: 1.54;
+}
+
+.lead {
+  font-size: 9.3pt;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+  margin: 0 0 7pt;
+}
+
+html[lang="si"] .lead,
+html[lang="ta"] .lead {
+  font-size: 9.1pt;
+  line-height: 1.62;
+}
+
+h2, .section-head {
+  margin: 10pt 0 4pt;
+  padding-bottom: 2pt;
+  border-bottom: 0.9pt solid var(--stone-rule);
+  font-size: 10.2pt;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--navy);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.section-head + p {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+h3, .sub-head {
+  margin: 7.5pt 0 3.5pt;
+  font-size: 8.3pt;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--teal);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+h4 {
+  margin: 6.5pt 0 3pt;
+  font-size: 8.7pt;
+  font-weight: 700;
+  color: var(--navy);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.keep-together {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+html[lang="si"] h3,
+html[lang="si"] .sub-head,
+html[lang="ta"] h3,
+html[lang="ta"] .sub-head {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 9.1pt;
+}
+
+/* ── Large, Sharp, Uncramped Screenshots ──────────────────────────────────── */
+.full-shot {
+  margin: 6.5pt 0 5pt;
+  padding: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.full-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 112mm;
+  object-fit: contain;
+  border: 0.9pt solid #1E293B;
+  border-radius: 2.5pt;
+  box-shadow: 0 3pt 10pt rgba(10, 22, 40, 0.13);
+}
+
+.dialog-shot {
+  margin: 6.5pt 0 5pt;
+  padding: 0;
+  text-align: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.dialog-shot img {
+  display: block;
+  width: 88%;
+  max-width: 165mm;
+  height: auto;
+  max-height: 102mm;
+  object-fit: contain;
+  margin: 0 auto;
+  border: 0.9pt solid #1E293B;
+  border-radius: 2.5pt;
+  box-shadow: 0 3pt 10pt rgba(10, 22, 40, 0.13);
+}
+
+.shot-cap,
+.full-shot figcaption,
+.dialog-shot figcaption {
+  margin-top: 3.5pt;
+  font-size: 7.9pt;
+  line-height: 1.38;
+  color: #526071;
+  text-align: left;
+}
+
+.shot-cap strong,
+.full-shot figcaption strong,
+.dialog-shot figcaption strong {
+  color: var(--navy);
+}
+
+/* ── Numbered "On This Screen" Key Legend ─────────────────────────────────── */
+.screen-key {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5.5pt 12pt;
+  margin: 5pt 0 7pt;
+  padding: 6pt 0;
+  border-top: 0.6pt solid var(--stone-rule);
+  border-bottom: 0.6pt solid var(--stone-rule);
+  list-style: none;
+  counter-reset: sk;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+ol.screen-key li {
+  position: relative;
+  counter-increment: sk;
+  padding-left: 18.5pt;
+  font-size: 7.9pt;
+  line-height: 1.36;
+  color: var(--ink-secondary);
+}
+
+ol.screen-key li::before {
+  content: counter(sk);
+  position: absolute;
+  left: 0;
+  top: 0.8pt;
+  width: 13pt;
+  height: 13pt;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #FFFFFF;
+  font-size: 7pt;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+ol.screen-key li strong {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.key-item {
+  display: flex;
+  gap: 6pt;
+  align-items: flex-start;
+  font-size: 7.9pt;
+  line-height: 1.36;
+  color: var(--ink-secondary);
+}
+
+.key-num {
+  flex: 0 0 13pt;
+  height: 13pt;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #FFFFFF;
+  font-size: 7pt;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.8pt;
+}
+
+.key-item > div > strong:first-child {
+  display: block;
+  font-size: 8.1pt;
+  color: var(--navy);
+  margin-bottom: 0.5pt;
+}
+
+/* ── Two-Column Editorial Grids ───────────────────────────────────────────── */
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10pt 15pt;
+  margin: 6pt 0 8pt;
+}
+
+.two-col-wide {
+  display: grid;
+  grid-template-columns: 1.22fr 0.78fr;
+  gap: 10pt 15pt;
+  margin: 6pt 0 8pt;
+}
+
+/* ── Lists: Steps & Checklists ────────────────────────────────────────────── */
+.step-list {
+  margin: 3pt 0 8pt;
+  padding-left: 14pt;
+  font-size: 8.9pt;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.step-list li {
+  margin-bottom: 3.5pt;
+}
+
+.step-list li::marker {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.checklist {
+  margin: 3pt 0 8pt;
+  padding: 0;
+  list-style: none;
+  font-size: 8.7pt;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+}
+
+.checklist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist > h3,
+.checklist > .sub-head {
+  margin-top: 0;
+}
+
+.checklist li {
+  position: relative;
+  padding: 1.8pt 0 1.8pt 13pt;
+}
+
+.checklist li::before {
+  content: "□";
+  position: absolute;
+  left: 0;
+  top: 1.6pt;
+  color: var(--teal);
+  font-weight: 700;
+}
+
+/* ── Editorial Tables (Zero Heavy Excel Gridlines) ────────────────────────── */
+.decision-table,
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 5pt 0 9pt;
+  font-size: 8.2pt;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.decision-table thead th,
+.data-table thead th {
+  text-align: left;
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy);
+  padding: 4.5pt 6pt 4pt;
+  border-top: 0.6pt solid var(--stone-rule);
+  border-bottom: 1.2pt solid var(--navy);
+  background: var(--stone-soft);
+}
+
+html[lang="si"] .decision-table thead th,
+html[lang="si"] .data-table thead th,
+html[lang="ta"] .decision-table thead th,
+html[lang="ta"] .data-table thead th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 8pt;
+}
+
+.decision-table tbody td,
+.data-table tbody td {
+  padding: 3.4pt 5.5pt;
+  border-bottom: 0.5pt solid #DFDCD3;
+  vertical-align: top;
+}
+
+.decision-table tbody tr:nth-child(even),
+.data-table tbody tr:nth-child(even) {
+  background: var(--paper-alt);
+}
+
+.decision-table tbody tr,
+.data-table tbody tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.data-table tbody tr.table-group,
+.decision-table tbody tr.table-group {
+  background: var(--stone-soft) !important;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.data-table tbody tr.table-group td,
+.decision-table tbody tr.table-group td {
+  font-size: 7.7pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--navy);
+  padding: 4pt 6pt;
+  border-top: 0.8pt solid var(--stone-deep);
+  border-bottom: 0.7pt solid var(--stone-deep);
+}
+
+.decision-table thead,
+.data-table thead {
+  display: table-header-group;
+}
+
+.num,
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Quiet Editorial Notes (Left-Rule Only, Zero Boxy AI Alerts) ──────────── */
+.scenario-note,
+.pro-note,
+.warn-note {
+  margin: 5pt 0 6pt;
+  padding: 4.8pt 8.5pt 4.8pt 9pt;
+  font-size: 8.3pt;
+  line-height: 1.42;
+  color: var(--ink-secondary);
+  border-radius: 0 2pt 2pt 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.scenario-note {
+  background: var(--stone-bg);
+  border-left: 2pt solid var(--navy);
+}
+
+.pro-note {
+  background: var(--teal-soft);
+  border-left: 2pt solid var(--teal);
+}
+
+.warn-note {
+  background: var(--terracotta-soft);
+  border-left: 2pt solid var(--terracotta);
+}
+
+.scenario-note strong,
+.pro-note strong {
+  color: var(--navy);
+}
+
+.warn-note strong {
+  color: var(--terracotta);
+}
+
+.connect-foot {
+  margin-top: 7pt;
+  padding: 5pt 8.5pt;
+  background: var(--stone-bg);
+  border-top: 0.9pt solid var(--stone-deep);
+  font-size: 8pt;
+  line-height: 1.38;
+  color: var(--ink-secondary);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.connect-foot strong {
+  color: var(--navy);
+}
+
+/* ── End-to-End Workflow Stories ──────────────────────────────────────────── */
+.workflow-story {
+  margin: 8pt 0 10pt;
+  padding-top: 5pt;
+  border-top: 0.9pt solid var(--stone-rule);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.workflow-story > h2,
+.workflow-story > h3,
+.workflow-story > .section-head,
+.workflow-story > .sub-head {
+  margin-top: 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.workflow-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5pt 14pt;
+  margin: 2pt 0 6pt;
+  padding: 4pt 8pt;
+  background: var(--stone-soft);
+  border-left: 2pt solid var(--teal);
+  font-size: 7.9pt;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  break-inside: avoid;
+  page-break-inside: avoid;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.workflow-meta strong {
+  color: var(--navy);
+}
+
+/* ── Inline Tokens: Keyboard Keys, Monospace, Editorial Tags ──────────────── */
+.kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 7.2pt;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 0.6pt 3.2pt;
+  color: var(--navy);
+  background: #FFFFFF;
+  border: 0.6pt solid #BDB7AB;
+  border-bottom-width: 1.1pt;
+  border-radius: 2pt;
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 8.1pt;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+}
+
+.tag {
+  display: inline-block;
+  font-size: 6.9pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1pt 4pt;
+  border: 0.5pt solid var(--stone-deep);
+  border-radius: 2pt;
+  background: var(--stone-soft);
+  color: var(--ink-secondary);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* ── Colophon (Closing Credits & Edition Metadata) ────────────────────────── */
+.colophon {
+  margin-top: 10pt;
+  padding-top: 7pt;
+  border-top: 1.2pt solid var(--navy);
+  font-size: 7.9pt;
+  line-height: 1.44;
+  color: var(--ink-muted);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.colophon strong {
+  color: var(--navy);
+}
+
+.colophon p {
+  margin: 0 0 4pt;
+}
+
+/* ── Final micro-pagination polish (zero orphan 1-word / 6-line tails) ────── */
+#ch-1 .dialog-shot img {
+  max-height: 95mm;
+}
+
+#ch-2 .full-shot img {
+  max-height: 82mm;
+}
+
+#ch-2 .screen-key {
+  padding: 3.5pt 0;
+  margin: 3.5pt 0 4.5pt;
+  gap: 3pt 10pt;
+}
+
+#ch-2 .screen-key li {
+  font-size: 7.4pt;
+  line-height: 1.28;
+}
+
+#ch-2 .two-col {
+  margin: 3pt 0;
+  gap: 6pt 12pt;
+}
+
+#ch-2 .step-list {
+  font-size: 7.9pt;
+  line-height: 1.32;
+  margin-bottom: 2pt;
+}
+
+#ch-2 .data-table td,
+#ch-2 .decision-table td {
+  padding: 2pt 4.5pt;
+  font-size: 7.5pt;
+  line-height: 1.26;
+}
+
+#ch-2 .pro-note,
+#ch-2 .connect-foot {
+  margin: 3pt 0;
+  padding: 3pt 7pt;
+  font-size: 7.6pt;
+  line-height: 1.3;
+}
+
+#ch-8 .full-shot img {
+  max-height: 98mm;
+}
+
+#ch-8 .decision-table td,
+#ch-8 .data-table td {
+  padding: 2.5pt 5pt;
+  font-size: 7.9pt;
+  line-height: 1.32;
+}
+
+#ch-8 .pro-note,
+#ch-8 .scenario-note,
+#ch-8 .warn-note,
+#ch-8 .connect-foot {
+  margin: 3.5pt 0;
+  padding: 3.5pt 8pt;
+  font-size: 8pt;
+  line-height: 1.34;
+}
+
+#ch-8 .checklist li {
+  padding: 1pt 0 1pt 13pt;
+  font-size: 8.2pt;
+  line-height: 1.35;
+}
+
+#ch-17 .data-table tbody td,
+#ch-17 .decision-table tbody td {
+  padding: 2.8pt 5pt;
+  font-size: 7.85pt;
+  line-height: 1.34;
+}
+
+#ch-17 .colophon {
+  margin-top: 6pt;
+  padding-top: 5pt;
+  font-size: 7.7pt;
+  line-height: 1.36;
+}
+
+#ch-17 .checklist li {
+  padding: 1pt 0 1pt 13pt;
+  font-size: 8.1pt;
+  line-height: 1.36;
+}
+
+#ch-17 .dialog-shot img {
+  max-height: 78mm;
+}

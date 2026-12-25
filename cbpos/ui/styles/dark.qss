@@ -3945,6 +3945,11 @@ QPlainTextEdit#CsvImportErrorsView {
     padding: 8px;
 }
 
+QComboBox#CsvImportMapCombo {
+    padding: 3px 10px;
+    min-height: 22px;
+}
+
 /* ── Add/Edit Supplier Dialog ── */
 QDialog#SupplierDialog {
     background-color: {{SURFACE_0}};

@@ -105,8 +105,10 @@ class CsvImportDialog(QDialog):
         main_layout.addWidget(self.stack, 1)
 
         self.page_choose = QWidget()
+        self.page_choose.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._init_choose_page()
         self.stack.addWidget(self.page_choose)
+        self.page_choose.setFocus()
 
         self.page_preview = QWidget()
         self._init_preview_page()
@@ -197,14 +199,14 @@ class CsvImportDialog(QDialog):
 
         self.mapping_scroll = QScrollArea()
         self.mapping_scroll.setWidgetResizable(True)
-        self.mapping_scroll.setMinimumHeight(180)
-        self.mapping_scroll.setMaximumHeight(240)
+        self.mapping_scroll.setMinimumHeight(240)
+        self.mapping_scroll.setMaximumHeight(290)
         self.mapping_container = QWidget()
         self.mapping_layout = QVBoxLayout(self.mapping_container)
-        self.mapping_layout.setContentsMargins(8, 8, 8, 8)
-        self.mapping_layout.setSpacing(6)
+        self.mapping_layout.setContentsMargins(6, 6, 6, 6)
+        self.mapping_layout.setSpacing(4)
         self.mapping_scroll.setWidget(self.mapping_container)
-        layout.addWidget(self.mapping_scroll)
+        layout.addWidget(self.mapping_scroll, 2)
 
         # Options stacked cleanly on 2 rows so SI/TA labels never clip (#1095)
         dup_row = QHBoxLayout()
@@ -278,6 +280,7 @@ class CsvImportDialog(QDialog):
 
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
+        self.result_label.setVisible(False)
         layout.addWidget(self.result_label)
 
         self.lbl_errors_heading = QLabel()
@@ -457,6 +460,7 @@ class CsvImportDialog(QDialog):
             row_layout.addWidget(lbl_arrow)
 
             combo = QComboBox()
+            combo.setObjectName("CsvImportMapCombo")
             combo.setMinimumWidth(220)
             combo.setMaximumWidth(320)
             for field_key, translation_key in AVAILABLE_TARGET_FIELDS:

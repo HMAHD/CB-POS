@@ -621,11 +621,13 @@ class CustomerCreditService:
                 .first()
             )
 
-            available = customer.credit_limit - customer.current_debt
+            credit_limit = customer.credit_limit if customer.credit_limit is not None else Decimal("0.00")
+            current_debt = customer.current_debt if customer.current_debt is not None else Decimal("0.00")
+            available = credit_limit - current_debt
 
             return {
-                "current_debt": customer.current_debt,
-                "credit_limit": customer.credit_limit,
+                "current_debt": current_debt,
+                "credit_limit": credit_limit,
                 "available": available if available > 0 else Decimal("0.00"),
                 "last_payment_date": last_payment.timestamp if last_payment else None,
                 "total_purchases": Decimal(str(total_purchases)),

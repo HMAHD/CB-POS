@@ -2077,6 +2077,43 @@ QWidget#SettingsContent QTextEdit:focus {
 QWidget#SettingsContent QLabel {
     color: {{TEXT_SOFT}};
     font-size: 14px;
+    background: transparent;
+}
+
+QRadioButton {
+    background: transparent;
+    color: {{TEXT_SOFT}};
+    spacing: 8px;
+}
+
+QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border-radius: 9px;
+    border: 2px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_2}};
+}
+
+QRadioButton::indicator:hover {
+    border-color: {{ACCENT}};
+}
+
+QRadioButton::indicator:checked {
+    width: 8px;
+    height: 8px;
+    border-radius: 9px;
+    border: 5px solid {{ACCENT}};
+    background-color: {{SURFACE_1}};
+}
+
+QRadioButton::indicator:disabled {
+    border-color: {{BORDER}};
+    background-color: {{SURFACE_1}};
+}
+
+QPushButton#ReceiptLogoBtn {
+    padding: 2px 12px;
+    min-height: 0px;
 }
 
 /* The rule above (#ID-scoped) out-ranks the shared muted/warning-hint
@@ -2130,6 +2167,7 @@ QCheckBox:disabled, QRadioButton:disabled,
 QLabel:disabled,
 QWidget#SettingsContent QLabel:disabled {
     color: {{TEXT_DISABLED}};
+    background: transparent;
 }
 
 QCheckBox::indicator:disabled {
@@ -3232,6 +3270,63 @@ QFrame#NetworkCard {
     margin-top: 10px;
 }
 
+QFrame#NetworkCard QLabel,
+QFrame#StatusCard QLabel,
+QFrame#MigrationCard QLabel,
+QFrame#FeatureCard QLabel,
+QFrame#SyncCodeBox QLabel,
+QFrame#SyncPairingBox QLabel,
+QFrame#RegisteredTerminalsBox QLabel,
+QFrame#NetworkPairingCodeBox QLabel {
+    background: transparent;
+}
+
+/* Progressive disclosure stepper header (Network -> Server) */
+QFrame#NetworkStepper {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+}
+
+QWidget#SettingsContent QLabel#NetworkStepBadge,
+QLabel#NetworkStepBadge {
+    font-size: 12px;
+    font-weight: bold;
+    padding: 4px 12px;
+    border-radius: 12px;
+    background: transparent;
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid {{BORDER}};
+}
+
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="active"],
+QLabel#NetworkStepBadge[stepState="active"] {
+    background-color: {{ACCENT_BG}};
+    color: {{ACCENT}};
+    border-color: {{ACCENT}};
+}
+
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="done"],
+QLabel#NetworkStepBadge[stepState="done"] {
+    background-color: {{SUCCESS_BG}};
+    color: {{SUCCESS}};
+    border-color: {{SUCCESS}};
+}
+
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="error"],
+QLabel#NetworkStepBadge[stepState="error"] {
+    background-color: {{DANGER_BG}};
+    color: {{DANGER}};
+    border-color: {{DANGER}};
+}
+
+QWidget#SettingsContent QLabel#NetworkStepArrow,
+QLabel#NetworkStepArrow {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
 QLabel#CardTitle {
     font-size: 16px;
     font-weight: bold;
@@ -3240,6 +3335,7 @@ QLabel#CardTitle {
     background: transparent;
 }
 
+QWidget#SettingsContent QFrame#NetworkCard QLabel#IPHelper,
 QLabel#IPHelper {
     color: {{ACCENT_HOVER}};
     font-size: 13px;
@@ -3349,7 +3445,7 @@ QLabel#MigrationInfo {
 /* Migration Button (Purple Solid - Brand Accent) */
 QPushButton#BtnMigrate {
     background-color: {{ACCENT}};
-    color: white;
+    color: {{ON_ACCENT}};
     border: none;
     border-radius: 6px;
     padding: 14px 24px;
@@ -3359,7 +3455,7 @@ QPushButton#BtnMigrate {
 }
 
 QPushButton#BtnMigrate:hover {
-    background-color: {{ACCENT}};
+    background-color: {{ACCENT_HOVER}};
 }
 
 QPushButton#BtnMigrate:pressed {
@@ -3374,7 +3470,7 @@ QPushButton#BtnMigrate:disabled {
 /* Warning Footer */
 QLabel#NetworkWarning {
     background-color: rgba(255, 193, 7, 0.1);
-    color: {{WARNING}};
+    color: {{WARNING_TEXT}};
     border: 1px solid rgba(255, 193, 7, 0.3);
     border-radius: 6px;
     padding: 12px;
@@ -3518,11 +3614,14 @@ QLabel#ReceiptPreviewTitle {
     background: transparent;
     padding: 4px 0;
 }
+QWidget#SettingsContent QTextBrowser#ReceiptPreviewBrowser,
 QTextBrowser#ReceiptPreviewBrowser {
-    background-color: {{BORDER_STRONG}};
-    color: {{TEXT}};
+    background-color: {{RECEIPT_STAGE_BG}};
+    color: {{RECEIPT_INK}};
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 6px;
+    padding: 0px;
+    min-height: 0px;
 }
 
 /* ── BackupRestoreDialog & ValuationDialog (light theme) ───────── */
@@ -5648,6 +5747,7 @@ QLabel#SerialWarningLabel {
 
 QLabel#LabelReceiptNote,
 QLabel#WarrantyResultCount,
+QWidget#SettingsContent QLabel#MaintenanceStatSub,
 QLabel#MaintenanceStatSub {
     color: {{TEXT_SECONDARY}};
     font-size: 11px;
@@ -5803,6 +5903,7 @@ QLabel#AdminHardwareHeading {
     background: transparent;
 }
 
+QWidget#SettingsContent QLabel#MaintenanceStatLabel,
 QLabel#MaintenanceStatLabel {
     font-size: 12px;
     font-weight: bold;
@@ -5810,6 +5911,7 @@ QLabel#MaintenanceStatLabel {
     background: transparent;
 }
 
+QWidget#SettingsContent QLabel#MaintenanceStatValue,
 QLabel#MaintenanceStatValue {
     font-size: 22px;
     font-weight: bold;

@@ -1522,7 +1522,8 @@
     "db_btn_check_integrity": "ஒருமைப்பாடு சரிபார்",
     "db_integrity_checking": "சரிபார்க்கிறோம்...",
     "db_integrity_passed": "டேட்டாபேஸ் ஒருமைப்பாடு சோதனை வெற்றி. எந்த சேதமும் கிடைக்கல.",
-    "db_integrity_failed": "ஒருமைப்பாடு சோதனையில் ஒரு பிரச்சினை: {message}"
+    "db_integrity_failed": "ஒருமைப்பாடு சோதனையில் ஒரு பிரச்சினை: {message}",
+    "default_print_spooler": "கணினி இயல்புநிலை அச்சுப்பொறி"
   },
   "data_safety": {
     "title": "தரவு பாதுகாப்பு",
@@ -1654,7 +1655,11 @@
     "backup_type_auto": "ஆட்டோ",
     "backup_type_snapshot": "பாதுகாப்பு ஸ்நேப்ஷாட்",
     "backup_header_actions": "செயல்கள்",
-    "btn_restore_row": "ரீஸ்டோர்"
+    "btn_restore_row": "ரீஸ்டோர்",
+    "maintenance_db_size_sub": "SQLite சேமிப்பகம்",
+    "maintenance_products_sub": "பொருள் பட்டியல்",
+    "maintenance_customers_sub": "செயலில் உள்ள கணக்குகள்",
+    "maintenance_sales_sub": "முடிந்த விற்பனைகள்"
   },
   "payment_methods": {
     "title": "பணம் செலுத்தும் முறைகள்",
@@ -2428,7 +2433,12 @@
       "guide_terminal_mode_step3_title": "தானியங்கி ஒத்திசைவு",
       "guide_terminal_mode_step3_detail": "விற்பனை மற்றும் இருப்புத் தரவு அனைத்து கவுண்டர்களிலும் தானாகவே ஒத்திசைக்கப்படும்.",
       "guide_terminal_mode_note": "இணைக்கப்பட்ட அனைத்து கணினிகளிலும் பகிரப்பட்ட கடவுச்சொல் ஒரே மாதிரியாக இருக்க வேண்டும்.",
-      "hint_sync_port": "இயல்புநிலை போர்ட் 5555. மற்றொரு மென்பொருளுடன் முரண்பட்டால் மட்டுமே மாற்றவும்."
+      "hint_sync_port": "இயல்புநிலை போர்ட் 5555. மற்றொரு மென்பொருளுடன் முரண்பட்டால் மட்டுமே மாற்றவும்.",
+      "schema_check_error": "டேட்டாபேஸைச் சரிபார்க்க முடியவில்லை: {error}",
+      "stepper_connect": "1. இணைப்பு",
+      "stepper_database": "2. தரவுத்தளம்",
+      "stepper_switch": "3. மாறு",
+      "migration_test_first_hint": "தரவை மாற்ற முதலில் சர்வர் டேபில் இணைப்பைச் சரிபாருங்க."
     },
     "loyalty": {
       "title": "லாயல்டி",

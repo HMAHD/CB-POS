@@ -1559,7 +1559,8 @@
     "db_btn_check_integrity": "Check Integrity",
     "db_integrity_checking": "Checking...",
     "db_integrity_passed": "Database integrity check passed. No corruption detected.",
-    "db_integrity_failed": "Integrity check found a problem: {message}"
+    "db_integrity_failed": "Integrity check found a problem: {message}",
+    "default_print_spooler": "System Default Print Spooler"
   },
   "data_safety": {
     "title": "Data Safety",
@@ -1691,7 +1692,11 @@
     "backup_type_auto": "Auto",
     "backup_type_snapshot": "Safety snapshot",
     "backup_header_actions": "Actions",
-    "btn_restore_row": "Restore"
+    "btn_restore_row": "Restore",
+    "maintenance_db_size_sub": "SQLite Storage",
+    "maintenance_products_sub": "Catalog Items",
+    "maintenance_customers_sub": "Active Accounts",
+    "maintenance_sales_sub": "Completed Orders"
   },
   "payment_methods": {
     "title": "Payment Methods",
@@ -2465,7 +2470,12 @@
       "btn_release_id": "Release ID…",
       "release_confirm_title": "Release Terminal ID",
       "release_confirm_msg": "Are you sure you want to release terminal ID '{terminal_id}'? This will allow another machine or clean install to claim this ID.",
-      "release_success": "Terminal ID '{terminal_id}' has been released."
+      "release_success": "Terminal ID '{terminal_id}' has been released.",
+      "schema_check_error": "Error checking database schema: {error}",
+      "stepper_connect": "1. Connect",
+      "stepper_database": "2. Database",
+      "stepper_switch": "3. Switch",
+      "migration_test_first_hint": "Test your server connection on the Server tab first to enable migration."
     },
     "loyalty": {
       "title": "Loyalty",

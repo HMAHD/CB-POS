@@ -106,6 +106,7 @@ class HardwarePage(SettingsPage):
         beh_form.addRow("", self.chk_auto_print)
 
         self.spin_copies = QSpinBox()
+        self.spin_copies.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.spin_copies.setRange(1, 5)
         self.spin_copies.setFixedWidth(200)
         self._lbl_copies = QLabel()
@@ -122,6 +123,7 @@ class HardwarePage(SettingsPage):
         test_row.addWidget(self.btn_test_print)
 
         self.btn_open_drawer = QPushButton()
+        self.btn_open_drawer.setProperty("class", "secondary")
         self.btn_open_drawer.clicked.connect(self._test_drawer)
         test_row.addWidget(self.btn_open_drawer)
 
@@ -132,13 +134,14 @@ class HardwarePage(SettingsPage):
         for pin in DRAWER_PINS:
             self.combo_drawer_pin.addItem(str(pin), pin)
         test_row.addWidget(self.combo_drawer_pin)
+        test_row.addStretch(1)
+        vbox_printer.addLayout(test_row)
 
-        # Test outcome, styled success/warning next to the buttons (#624).
+        # Test outcome on its own wrapped row so SI/TA status never squeezes buttons (#624, #1093).
         self.lbl_test_result = QLabel()
         self.lbl_test_result.setWordWrap(True)
         self.lbl_test_result.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        test_row.addWidget(self.lbl_test_result, 1)
-        vbox_printer.addLayout(test_row)
+        vbox_printer.addWidget(self.lbl_test_result)
 
         self.tabs.addTab(tab_printer, "")
 
@@ -155,6 +158,7 @@ class HardwarePage(SettingsPage):
         cut_form.setVerticalSpacing(10)
 
         self.chk_auto_cut = QCheckBox()
+        self.chk_auto_cut.toggled.connect(self._toggle_cut_fields)
         cut_form.addRow("", self.chk_auto_cut)
         # Tear-bar advice lives in a hint, not the checkbox text: "Disable for..." next to a box that
         # enables auto-cut read as "tick to disable" (#575).
@@ -168,9 +172,12 @@ class HardwarePage(SettingsPage):
         cut_form.addRow(self._lbl_cut_type, self.combo_cut_type)
 
         self.spin_feed_lines = QSpinBox()
+        self.spin_feed_lines.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.spin_feed_lines.setRange(1, 8)
+        self.spin_feed_lines.setFixedWidth(200)
         self._lbl_feed_lines = QLabel()
         cut_form.addRow(self._lbl_feed_lines, self.spin_feed_lines)
+        self._toggle_cut_fields(self.chk_auto_cut.isChecked())
         vbox_cut.addLayout(cut_form)
 
         # Section: Cash Drawer
@@ -437,6 +444,12 @@ class HardwarePage(SettingsPage):
             raise ValueError(_t("settings.hardware.ip_required"))
         if p_type == PrinterType.USB and parse_usb_id(p_path) is None:
             raise ValueError(_t("settings.hardware.usb_id_invalid"))
+
+    def _toggle_cut_fields(self, enabled: bool) -> None:
+        self.combo_cut_type.setEnabled(enabled)
+        self._lbl_cut_type.setEnabled(enabled)
+        self.spin_feed_lines.setEnabled(enabled)
+        self._lbl_feed_lines.setEnabled(enabled)
 
     def _test_print(self) -> None:
         """Send a test slip to the printer shown on screen (saved or not), off the UI thread."""

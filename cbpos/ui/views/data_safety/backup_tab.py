@@ -115,7 +115,7 @@ class BackupTabWidget(QWidget):
         dir_layout.addWidget(self.lbl_backup_dir, 1)
 
         self.btn_change_dir = QPushButton()
-        self.btn_change_dir.setFixedWidth(100)
+        self.btn_change_dir.setMinimumWidth(100)
         self.btn_change_dir.clicked.connect(self._change_backup_dir)
         dir_layout.addWidget(self.btn_change_dir)
         standalone_layout.addLayout(dir_layout)
@@ -189,7 +189,6 @@ class BackupTabWidget(QWidget):
         standalone_layout.addLayout(btn_layout)
 
         layout.addWidget(self.standalone_container, 1)
-        layout.addStretch(1)
         self._apply_mode()
 
     def _refresh_backup_list(self) -> None:

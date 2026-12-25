@@ -65,7 +65,10 @@ class SettingsView(QWidget):
     settings_saved = pyqtSignal()
 
     SHOP_INFO_PAGE = 0  # stack index of ShopInfoPage
+    SALES_TAX_PAGE = 1  # stack index of SalesTaxPage
+    DOCUMENTS_PAGE = 2  # stack index of DocumentPage
     HARDWARE_PAGE = 3  # stack index of HardwarePage
+    NETWORK_PAGE = 6  # stack index of NetworkPage
 
     def __init__(self):
         """Build the UI, load current settings, and register the translation callback."""
@@ -154,9 +157,37 @@ class SettingsView(QWidget):
 
         for page in self.pages:
             self.stack.addWidget(page)
+            # Re-measure after mounting under QWidget#SettingsContent (14px QSS).
+            page.equalize_form_labels()
 
         # Money spin boxes follow the currency symbol as it is typed (#555).
-        self.pages[0].input_currency.textChanged.connect(self.pages[1].set_currency_symbol)
+        self.pages[self.SHOP_INFO_PAGE].input_currency.textChanged.connect(
+            self.pages[self.SALES_TAX_PAGE].set_currency_symbol
+        )
+
+        # Keep DocumentPage and NetworkPage terminal_id in sync so NetworkPage.save()
+        # never silently clobbers edits made on the Documents page (#1093).
+        doc_page = self.pages[self.DOCUMENTS_PAGE]
+        net_page = self.pages[self.NETWORK_PAGE]
+        doc_tid = doc_page.input_terminal_id
+        net_tid = net_page.input_terminal_id
+
+        def _sync_doc_to_net(text: str) -> None:
+            if net_tid.text() != text:
+                net_tid.blockSignals(True)
+                net_tid.setText(text)
+                net_tid.blockSignals(False)
+
+        def _sync_net_to_doc(text: str) -> None:
+            if doc_tid.text() != text:
+                doc_tid.blockSignals(True)
+                doc_tid.setText(text)
+                doc_tid.blockSignals(False)
+                doc_page._update_previews()
+
+        doc_tid.textChanged.connect(_sync_doc_to_net)
+        net_tid.textChanged.connect(_sync_net_to_doc)
+        doc_page.defaults_restored.connect(lambda: _sync_doc_to_net(doc_tid.text()))
 
         # Operational views (self-contained, no load/save) are built on first
         # visit, not on Settings open: they cost ~300 ms of UI-thread time (#1080).

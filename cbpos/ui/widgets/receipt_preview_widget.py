@@ -18,17 +18,19 @@ import base64
 import hashlib
 import io
 import logging
+import weakref
 from html import escape
 from typing import Any
 
 from PIL import Image, UnidentifiedImageError
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget
 
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.text_scripts import needs_raster
 from cbpos.core.utils.thermal_image import dither_for_thermal_print
-from cbpos.i18n import _t
+from cbpos.i18n import _t, register_language_callback, unregister_language_callback
 
 logger = logging.getLogger(__name__)
 
@@ -54,13 +56,25 @@ class ReceiptPreviewWidget(QWidget):
     _PAPER_PX = {"80mm": 302, "58mm": 220}
     _CHAR_COLS = {"80mm": 42, "58mm": 32}
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, show_title: bool = True) -> None:
         """Create an empty 80mm preview; call ``set_commands()`` to render a receipt."""
         super().__init__(parent)
         self._commands: list[dict[str, Any]] = []
         self._paper_width = "80mm"
         self._font_preset: str = "clear"
+        self._show_title = show_title
         self._init_ui()
+        self_ref = weakref.ref(self)
+
+        def _on_lang() -> None:
+            w = self_ref()
+            if w is not None:
+                w._update_title_text()
+                if w._commands:
+                    w._render()
+
+        register_language_callback(_on_lang, owner=self)
+        call_on_destroyed(self, unregister_language_callback, _on_lang)
 
     def set_font_preset(self, preset: str) -> None:
         """Set receipt font preset ('clear', 'compact', 'nirmala') and re-render."""
@@ -86,9 +100,11 @@ class ReceiptPreviewWidget(QWidget):
         # below (which is what an unused scroll area normally looks like).
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        self._lbl_title = QLabel(_t("receipt_preview.title"))
+        self._lbl_title = QLabel()
         self._lbl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._lbl_title.setObjectName("ReceiptPreviewTitle")
+        self._lbl_title.setVisible(self._show_title)
+        self._update_title_text()
         layout.addWidget(self._lbl_title)
 
         self._browser = QTextBrowser()
@@ -131,13 +147,16 @@ class ReceiptPreviewWidget(QWidget):
         self._commands = commands or []
         self._render()
 
+    def _update_title_text(self) -> None:
+        self._lbl_title.setText(f"{_t('receipt_preview.title')} ({self._paper_width})")
+
     def set_paper_width(self, width: str) -> None:
         """Set paper width ("80mm" or "58mm") and re-render."""
         if width not in self._PAPER_PX:
             width = "80mm"
         if width != self._paper_width:
             self._paper_width = width
-            self._lbl_title.setText(_t("receipt_preview.title") + f" ({width})")
+            self._update_title_text()
             self._browser.setFixedWidth(self._target_browser_width())
             self._render()
 
@@ -153,9 +172,38 @@ class ReceiptPreviewWidget(QWidget):
     def _resize_to_content(self) -> None:
         """Grow the browser's height to fit its whole document."""
         doc = self._browser.document()
-        doc.setTextWidth(self._browser.viewport().width() or self._browser.width())
         frame = self._browser.frameWidth() * 2
-        self._browser.setFixedHeight(int(doc.size().height()) + frame + 12)
+        text_w = self._browser.viewport().width() or (self._target_browser_width() - frame)
+        doc.setTextWidth(text_w)
+        margins = self._browser.contentsMargins()
+        target_h = int(doc.size().height()) + frame + margins.top() + margins.bottom() + 16
+        if target_h != self._browser.height():
+            self._browser.setFixedHeight(target_h)
+
+    def _schedule_resize(self) -> None:
+        """Schedule a deferred resize without holding a strong reference to *self*."""
+        self_ref = weakref.ref(self)
+
+        def _run() -> None:
+            w = self_ref()
+            if w is not None:
+                try:
+                    w._resize_to_content()
+                except RuntimeError:
+                    pass
+
+        QTimer.singleShot(0, _run)
+
+    def showEvent(self, event) -> None:
+        """Re-measure after show so QSS polish cannot leave the preview clipped."""
+        super().showEvent(event)
+        self._schedule_resize()
+
+    def changeEvent(self, event) -> None:
+        """Re-measure on theme/style changes so QSS padding never clips the receipt."""
+        super().changeEvent(event)
+        if event is not None and event.type() in (QEvent.Type.StyleChange, QEvent.Type.Polish):
+            self._schedule_resize()
 
     def _render(self) -> None:
         """Convert the command list into styled HTML and display it."""

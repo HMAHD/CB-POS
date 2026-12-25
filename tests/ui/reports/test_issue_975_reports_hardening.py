@@ -69,11 +69,10 @@ def test_issue_975_sidebar_nav_wraps_without_clipping_and_exposes_tooltips(
     theme: str,
     lang: str,
 ):
-    """U0-REPORTS-001: every report button wraps within bounded sidebar width and sets full tooltip."""
+    """U0-REPORTS-001: every Catalog Hub report card wraps cleanly without clipping and sets full tooltip."""
     win, viewer = _build_viewer(monkeypatch, theme, lang, width=1366, height=768)
     try:
-        sidebar = viewer.splitter.widget(0)
-        assert sidebar.maximumWidth() <= 360
+        assert viewer.main_stack.currentWidget() is viewer.hub_page
 
         nav_buttons = viewer.findChildren(QPushButton, "ReportNavItem")
         assert len(nav_buttons) >= 16

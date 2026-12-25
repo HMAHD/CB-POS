@@ -82,6 +82,7 @@ class Icons:
     STORE = "fa5s.store"
 
     # Actions
+    BACK = "fa5s.arrow-left"
     ADD = "fa5s.plus"
     EDIT = "fa5s.edit"
     DELETE = "fa5s.trash"

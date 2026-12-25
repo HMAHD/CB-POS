@@ -2870,7 +2870,19 @@
     "print_failed": "அறிக்கையை பிரிண்ட் பண்ண முடியல. பிரிண்டரை செக் பண்ணிட்டு திரும்ப முயற்சி பண்ணுங்க.\n\n{error}",
     "print_title": "CB POS - {name}",
     "generated_on": "உருவாக்கப்பட்ட தேதி:",
-    "totals_label": "மொத்தம்"
+    "totals_label": "மொத்தம்",
+    "hub_title": "அறிக்கைகள்",
+    "hub_subtitle": "நேரடி வடிகட்டிகளுடன் முழு அகலத்தில் பார்க்க அறிக்கையைத் தேர்ந்தெடுக்கவும்.",
+    "search_placeholder": "அறிக்கைகளைத் தேடு...",
+    "category_all": "அனைத்தும்",
+    "btn_all_reports": "அனைத்து அறிக்கைகள்",
+    "switch_report_tooltip": "வேறொரு அறிக்கைக்கு மாறவும்",
+    "no_matching_reports": "உங்கள் தேடலுக்கு பொருந்தும் அறிக்கைகள் இல்லை.",
+    "no_data_title": "தரவு எதுவும் கிடைக்கவில்லை",
+    "status_updating": "புதுப்பிக்கிறது...",
+    "status_updated": "புதுப்பிக்கப்பட்டது {time}",
+    "status_no_data": "பொருந்தும் பதிவுகள் இல்லை",
+    "status_error": "ஏற்றம் தோல்வி"
   },
   "manager_override": {
     "title": "மேலாளர் அங்கீகாரம்",

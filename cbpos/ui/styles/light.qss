@@ -610,7 +610,6 @@ QCheckBox:focus, QRadioButton:focus {
 /* Accent-filled buttons: an accent ring would vanish into the fill. */
 QPushButton[class="accent"]:focus,
 QPushButton#BtnSearchSelect:focus,
-#RunReportBtn:focus,
 QPushButton#CreditAddBtn:focus,
 QPushButton#PayablePayBtn:focus,
 QPushButton#DocNewQuotationBtn:focus,
@@ -4009,33 +4008,73 @@ QLabel#ProductImagePreview {
    REPORT VIEWER — Data Observatory (Light)
    ═══════════════════════════════════════════════════════════════════════ */
 
-#ReportViewer {
+#ReportViewer,
+#ReportMainStack,
+#ReportHubPage {
     background-color: {{SURFACE_0}};
 }
 
-/* ── Splitter ── */
-#ReportSplitter::handle {
-    background-color: {{SURFACE_2}};
-    width: 1px;
-}
-
-/* ── Sidebar ── */
-#ReportSidebarPanel {
+/* ── Catalog Hub ── */
+#ReportHubHeader {
     background-color: {{ON_ACCENT}};
-    border-right: 1px solid {{BORDER_STRONG}};
-}
-
-#ReportSidebarTitle {
-    color: {{ACCENT}};
-    font-size: 12px;
-    font-weight: bold;
-    letter-spacing: 3px;
-    padding: 18px 20px 14px 20px;
-    background: transparent;
     border-bottom: 1px solid {{BORDER_STRONG}};
 }
 
-#ReportSidebarScroll {
+#ReportHubTitle {
+    color: {{TEXT}};
+    font-size: 20px;
+    font-weight: bold;
+    background: transparent;
+}
+
+#ReportHubSubtitle {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
+#ReportHubSearch {
+    background-color: {{SURFACE_0}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 13px;
+}
+
+#ReportHubSearch:focus {
+    border-color: {{ACCENT}};
+}
+
+#ReportHubCategoryBar {
+    background-color: {{ON_ACCENT}};
+    border-bottom: 1px solid {{BORDER_STRONG}};
+}
+
+QPushButton#ReportHubCatPill {
+    background-color: {{SURFACE_0}};
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 12px;
+    min-height: 28px;
+    padding: 4px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+}
+
+QPushButton#ReportHubCatPill:hover {
+    color: {{TEXT}};
+    border-color: {{ACCENT}};
+}
+
+QPushButton#ReportHubCatPill:checked {
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
+    border-color: {{ACCENT}};
+}
+
+#ReportHubScroll {
     background: transparent;
     border: none;
 }
@@ -4044,17 +4083,24 @@ QLabel#ProductImagePreview {
     background: transparent;
 }
 
+#ReportHubEmptySearch {
+    color: {{TEXT_SECONDARY}};
+    font-size: 13px;
+    background: transparent;
+    padding: 32px;
+}
+
 /* Category header */
 #ReportCategoryLabel {
-    color: {{TEXT_DISABLED}};
+    color: {{TEXT_SECONDARY}};
     font-size: 11px;
     font-weight: bold;
     background: transparent;
 }
 
 #ReportCategoryCount {
-    color: {{TEXT_DISABLED}};
-    background-color: {{SURFACE_0}};
+    color: {{TEXT_SECONDARY}};
+    background-color: {{SURFACE_2}};
     font-size: 10px;
     font-weight: bold;
     border-radius: 8px;
@@ -4062,28 +4108,28 @@ QLabel#ProductImagePreview {
     max-height: 16px;
 }
 
-/* Report nav items */
+/* Report Catalog Cards */
 QPushButton#ReportNavItem {
-    background-color: transparent;
-    color: {{TEXT_SECONDARY}};
-    border: none;
-    border-left: 3px solid transparent;
-    border-radius: 0px;
-    font-size: 14px;
+    background-color: {{ON_ACCENT}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 8px;
+    font-size: 13px;
     text-align: left;
-    padding: 11px 12px 11px 14px;
+    padding: 12px 14px;
+    outline: none;
 }
 
 QPushButton#ReportNavItem:hover {
     background-color: {{SURFACE_0}};
     color: {{TEXT}};
-    border-left: 3px solid {{BORDER_STRONG}};
+    border-color: {{ACCENT}};
 }
 
 QPushButton#ReportNavItem:checked {
     background-color: {{SURFACE_2}};
     color: {{ACCENT}};
-    border-left: 3px solid {{ACCENT}};
+    border: 1px solid {{ACCENT}};
     font-weight: bold;
 }
 
@@ -4098,17 +4144,40 @@ QPushButton#ReportNavItem:checked {
     border-bottom: 1px solid {{SURFACE_2}};
 }
 
+QPushButton#ReportBackBtn {
+    background-color: {{SURFACE_0}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+}
+
+QPushButton#ReportBackBtn:hover {
+    background-color: {{SURFACE_2}};
+    border-color: {{ACCENT}};
+}
+
+QPushButton#ReportBackBtn:focus {
+    border-color: {{ACCENT}};
+}
+
 #ReportTitle {
     color: {{TEXT}};
-    font-size: 20px;
+    font-size: 17px;
     font-weight: bold;
     background: transparent;
 }
 
 #ReportDescription {
     color: {{ACCENT}};
-    font-size: 13px;
-    background: transparent;
+    background-color: {{SURFACE_2}};
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
 }
 
 QPushButton#ReportFavoriteBtn {
@@ -4123,6 +4192,20 @@ QPushButton#ReportFavoriteBtn:hover {
     border-color: {{BORDER_STRONG}};
 }
 
+QComboBox#ReportQuickSwitcher {
+    background-color: {{ON_ACCENT}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 4px 24px 4px 10px;
+    font-size: 13px;
+}
+
+QComboBox#ReportQuickSwitcher:focus {
+    border-color: {{ACCENT}};
+}
+
 /* ── Filter Bar ── */
 #ReportFilterBar {
     background-color: {{ON_ACCENT}};
@@ -4130,15 +4213,18 @@ QPushButton#ReportFavoriteBtn:hover {
     min-height: 48px;
 }
 
-#ReportFilterWidget {
-    background: transparent;
+#ReportFilterWidget,
+#ReportFilterBar QWidget#ReportFilterGroup,
+#ReportFilterBar QWidget#ReportDateRangePicker,
+#ReportFilterBar QLabel#DateRangeSeparator,
+#ReportFilterBar QLabel#ReportFilterLabel {
+    background-color: transparent;
 }
 
 #ReportFilterLabel {
     color: {{TEXT_SECONDARY}};
     font-size: 11px;
     font-weight: bold;
-    background: transparent;
 }
 
 #ReportDateEdit {
@@ -4159,29 +4245,21 @@ QPushButton#ReportFavoriteBtn:hover {
     min-height: 28px;
 }
 
-#RunReportBtn {
-    background-color: {{ACCENT}};
-    color: {{ON_ACCENT}};
-    font-weight: bold;
-    font-size: 13px;
-    border: none;
-    border-radius: 6px;
-    padding: 7px 20px;
-    min-width: 0px;
-    min-height: 28px;
-}
-
-#RunReportBtn:hover {
-    background-color: {{ACCENT_HOVER}};
-}
-
-#RunReportBtn:pressed {
-    background-color: {{ACCENT_HOVER}};
-}
-
-#RunReportBtn:disabled {
+QLabel#ReportLiveStatus {
     background-color: {{SURFACE_2}};
-    color: {{TEXT_DISABLED}};
+    color: {{TEXT_SECONDARY}};
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QLabel#ReportLiveStatus[state="loading"] {
+    color: {{ACCENT}};
+}
+
+QLabel#ReportLiveStatus[state="error"] {
+    color: {{DANGER}};
 }
 
 /* ── Data Table ── */

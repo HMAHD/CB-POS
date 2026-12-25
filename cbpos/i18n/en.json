@@ -2907,7 +2907,19 @@
     "print_failed": "Couldn't print the report. Check the printer and try again.\n\n{error}",
     "print_title": "CB POS - {name}",
     "generated_on": "Generated on:",
-    "totals_label": "Total"
+    "totals_label": "Total",
+    "hub_title": "Reports",
+    "hub_subtitle": "Select a report to open it full-width with live filters.",
+    "search_placeholder": "Search reports...",
+    "category_all": "All",
+    "btn_all_reports": "All Reports",
+    "switch_report_tooltip": "Jump to another report",
+    "no_matching_reports": "No reports match your search.",
+    "no_data_title": "No Data Found",
+    "status_updating": "Updating...",
+    "status_updated": "Updated {time}",
+    "status_no_data": "No matching records",
+    "status_error": "Load failed"
   },
   "manager_override": {
     "title": "Manager Override",

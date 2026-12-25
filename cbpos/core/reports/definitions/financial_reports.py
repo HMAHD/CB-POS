@@ -11,6 +11,7 @@ from cbpos.core.database import get_db_session
 from cbpos.core.models import Purchase, Sale
 from cbpos.core.reports.base_report import CATEGORY_FINANCIAL, DATE, MONEY, PERCENT, TEXT, BaseReport, report_columns
 from cbpos.core.reports.sale_filters import completed_sales, date_bounds, refund_documents, revenue_documents
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, percent_str, sum_decimal_col
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.payment_service import classify_method_name
 from cbpos.core.services.tax_service import TaxService
@@ -66,6 +67,38 @@ class ProfitLossReport(BaseReport):
             "total_row_column": "Invoice #",
             "total_row_values": ["TOTAL"],
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Net Revenue, COGS & SSCL, Gross Profit, Gross Margin %."""
+        if df is None or df.empty:
+            return [
+                kpi_card("net_revenue", "reports.summary_net_revenue", currency_str(0), "fa5s.shopping-cart", "ACCENT"),
+                kpi_card("cogs_sscl", "reports.summary_cogs_sscl", currency_str(0), "fa5s.receipt", "WARNING"),
+                kpi_card(
+                    "gross_profit", "reports.summary_gross_profit", currency_str(0), "fa5s.money-bill-wave", "SUCCESS"
+                ),
+                kpi_card("gross_margin", "reports.summary_gross_margin", "0.00%", "fa5s.percent", "ACCENT"),
+            ]
+        exclude = {"exclude_col": "Invoice #", "exclude_values": {"TOTAL"}}
+        net_rev = sum_decimal_col(df, "Revenue", **exclude)
+        cogs = sum_decimal_col(df, "Cost (COGS)", **exclude)
+        sscl = sum_decimal_col(df, "SSCL Expense", **exclude)
+        gp = sum_decimal_col(df, "Gross Profit", **exclude)
+        margin = round_money((gp / net_rev) * Decimal("100")) if net_rev != Decimal("0.00") else Decimal("0.00")
+        return [
+            kpi_card(
+                "net_revenue", "reports.summary_net_revenue", currency_str(net_rev), "fa5s.shopping-cart", "ACCENT"
+            ),
+            kpi_card("cogs_sscl", "reports.summary_cogs_sscl", currency_str(cogs + sscl), "fa5s.receipt", "WARNING"),
+            kpi_card(
+                "gross_profit",
+                "reports.summary_gross_profit",
+                currency_str(gp),
+                "fa5s.money-bill-wave",
+                "SUCCESS" if gp >= Decimal("0.00") else "DANGER",
+            ),
+            kpi_card("gross_margin", "reports.summary_gross_margin", percent_str(margin), "fa5s.percent", "ACCENT"),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """List revenue, cost (COGS), SSCL expense, gross profit and margin per completed revenue document.
@@ -193,6 +226,59 @@ class TaxLiabilityReport(BaseReport):
             "total_row_column": "Invoice #",
             "total_row_values": ["NET VAT LIABILITY", "TOTAL SALES", "TOTAL REFUNDS", "NET TOTALS"],
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Output VAT, Input VAT, Net VAT Payable, SSCL Liability."""
+        if df is None or df.empty:
+            return [
+                kpi_card(
+                    "output_vat", "reports.summary_output_vat", currency_str(0), "fa5s.file-invoice-dollar", "ACCENT"
+                ),
+                kpi_card("input_vat", "reports.summary_input_vat", currency_str(0), "fa5s.truck", "SUCCESS"),
+                kpi_card(
+                    "net_vat_payable", "reports.summary_net_vat_payable", currency_str(0), "fa5s.landmark", "WARNING"
+                ),
+                kpi_card("sscl_liability", "reports.summary_sscl_liability", currency_str(0), "fa5s.percent", "ACCENT"),
+            ]
+        inv_col = df["Invoice #"] if "Invoice #" in df.columns else pd.Series(dtype=str)
+        net_vat_rows = df[inv_col == "NET VAT LIABILITY"]
+        net_totals_rows = df[inv_col == "NET TOTALS"]
+        total_sales_rows = df[inv_col == "TOTAL SALES"]
+        if not net_vat_rows.empty:
+            row = net_vat_rows.iloc[0]
+            output_vat = sum_decimal_col(net_vat_rows, "VAT")
+            input_vat = sum_decimal_col(net_vat_rows, "Input VAT")
+            net_vat = sum_decimal_col(net_vat_rows, "Net VAT Liability")
+            if not net_totals_rows.empty:
+                sscl = sum_decimal_col(net_totals_rows, "SSCL")
+            elif not total_sales_rows.empty:
+                sscl = sum_decimal_col(total_sales_rows, "SSCL")
+            else:
+                sscl = sum_decimal_col(net_vat_rows, "SSCL") if pd.notna(row.get("SSCL")) else Decimal("0.00")
+        else:
+            skip = {"TOTAL SALES", "TOTAL REFUNDS", "NET TOTALS", "NET VAT LIABILITY"}
+            output_vat = sum_decimal_col(df, "VAT", exclude_col="Invoice #", exclude_values=skip)
+            input_vat = sum_decimal_col(df, "Input VAT", exclude_col="Invoice #", exclude_values=skip)
+            net_vat = output_vat - input_vat
+            sscl = sum_decimal_col(df, "SSCL", exclude_col="Invoice #", exclude_values=skip)
+        return [
+            kpi_card(
+                "output_vat",
+                "reports.summary_output_vat",
+                currency_str(output_vat),
+                "fa5s.file-invoice-dollar",
+                "ACCENT",
+            ),
+            kpi_card("input_vat", "reports.summary_input_vat", currency_str(input_vat), "fa5s.truck", "SUCCESS"),
+            kpi_card(
+                "net_vat_payable",
+                "reports.summary_net_vat_payable",
+                currency_str(net_vat),
+                "fa5s.landmark",
+                "WARNING" if net_vat >= Decimal("0.00") else "SUCCESS",
+            ),
+            kpi_card("sscl_liability", "reports.summary_sscl_liability", currency_str(sscl), "fa5s.percent", "ACCENT"),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """List each sale's total, net revenue, VAT, and SSCL within the range,

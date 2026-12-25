@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from cbpos.core.reports.base_report import CATEGORY_FAVORITES, INT, MONEY, QTY, category_label
+from cbpos.core.reports.base_report import CATEGORY_FAVORITES, DATE, INT, MONEY, QTY, TEXT, category_label
 from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.export_service import ExportService
@@ -310,20 +310,121 @@ class _ReportCardButton(QPushButton):
         star_icon.paint(painter, icon_rect, Qt.AlignmentFlag.AlignCenter)
 
 
+_NON_STRETCH_COLUMNS = frozenset({"Type", "Status", "Scope", "Terminal", "Phone", "Barcode"})
+
+
 class _ReportTableView(QTableView):
-    """QTableView that honors extra minimum widths needed by the aligned totals footer."""
+    """QTableView that preserves natural content floors (#261) and fills narrow tables to 100% width."""
+
+    widths_recomputed = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._min_column_widths: dict[int, int] = {}
+        self._fill_column_widths: dict[int, int] = {}
+        self._render_hints: dict[str, Any] = {}
+        self._recomputing_fill = False
 
     def set_min_column_widths(self, widths: dict[int, int]) -> None:
         """Set per-column floor widths so aligned footer labels/sums never truncate."""
         self._min_column_widths = dict(widths)
 
+    def set_render_hints(self, hints: dict[str, Any] | None) -> None:
+        """Store active report render hints for semantic column-fill weighting."""
+        self._render_hints = dict(hints or {})
+
     def sizeHintForColumn(self, column: int) -> int:
-        """Include aligned totals-row width when ResizeToContents computes column width."""
-        return max(super().sizeHintForColumn(column), self._min_column_widths.get(column, 0))
+        """Include aligned totals-row floor and proportional fill width under ResizeToContents."""
+        return max(
+            super().sizeHintForColumn(column),
+            self._min_column_widths.get(column, 0),
+            self._fill_column_widths.get(column, 0),
+        )
+
+    def recompute_fill_widths(self) -> None:
+        """Distribute viewport slack proportionally when natural column widths fit inside viewport."""
+        if self._recomputing_fill:
+            return
+        model = self.model()
+        if model is None:
+            return
+        col_count = model.columnCount()
+        avail = self.viewport().width()
+        if col_count == 0 or avail <= 0:
+            return
+
+        self._recomputing_fill = True
+        try:
+            header = self.horizontalHeader()
+            min_sec = header.minimumSectionSize()
+            col_defs = self._render_hints.get("columns") or {}
+            color_col = self._render_hints.get("color_column")
+
+            self._fill_column_widths = {}
+            natural: dict[int, int] = {}
+            weights: dict[int, float] = {}
+            has_weighted_text = False
+
+            for c in range(col_count):
+                col_name = (
+                    str(model._data.columns[c]) if hasattr(model, "_data") and c < len(model._data.columns) else ""
+                )
+                hdr_w = header.sectionSizeHint(c)
+                cell_w = super().sizeHintForColumn(c)
+                tot_w = self._min_column_widths.get(c, 0)
+                natural[c] = max(min_sec, hdr_w, cell_w, tot_w)
+
+                col_type = (col_defs.get(col_name) or {}).get("type")
+                if col_name == color_col or col_name in _NON_STRETCH_COLUMNS:
+                    weights[c] = 0.0
+                elif col_type == TEXT:
+                    weights[c] = 3.0
+                    has_weighted_text = True
+                elif col_type == DATE:
+                    weights[c] = 0.8
+                else:
+                    weights[c] = 1.0
+
+            if not has_weighted_text:
+                for c in range(col_count):
+                    col_name = (
+                        str(model._data.columns[c]) if hasattr(model, "_data") and c < len(model._data.columns) else ""
+                    )
+                    if (col_defs.get(col_name) or {}).get("type") == DATE:
+                        weights[c] = 1.5
+
+            total_nat = sum(natural.values())
+            if total_nat >= avail:
+                self._fill_column_widths = {}
+            else:
+                if sum(weights.values()) <= 0.0:
+                    weights = dict.fromkeys(range(col_count), 1.0)
+                total_w = sum(weights.values())
+                slack = avail - total_nat
+                fill: dict[int, int] = {}
+                assigned = 0
+                best_col = max(range(col_count), key=lambda c: weights[c])
+                for c in range(col_count):
+                    if weights[c] <= 0.0:
+                        fill[c] = natural[c]
+                        assigned += fill[c]
+                    else:
+                        add = int(slack * (weights[c] / total_w))
+                        fill[c] = natural[c] + add
+                        assigned += fill[c]
+                remainder = avail - assigned
+                if remainder != 0:
+                    fill[best_col] = max(natural[best_col], fill[best_col] + remainder)
+                self._fill_column_widths = fill
+
+            self.resizeColumnsToContents()
+            self.widths_recomputed.emit()
+        finally:
+            self._recomputing_fill = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.recompute_fill_widths()
 
 
 class ReportViewer(QWidget):
@@ -340,6 +441,7 @@ class ReportViewer(QWidget):
         self._report_generation = 0
         self._hub_category = "all"
         self._sidebar_vat_active: bool | None = None
+        self._sidebar_feature_snapshot: tuple[tuple[str, bool], ...] | None = None
         self._empty_state_mode = "idle"  # "idle" | "no_data" | "error"
         self._last_error_msg = ""
         self._live_status_state = "ready"
@@ -441,14 +543,14 @@ class ReportViewer(QWidget):
         # Single-row report header (wraps cleanly on narrow / large-font Tamil screens)
         self.report_header = QWidget()
         self.report_header.setObjectName("ReportHeader")
-        header_flow = FlowLayout(self.report_header, spacing=10)
+        header_flow = FlowLayout(self.report_header, spacing=10, space_between=True)
         header_flow.setContentsMargins(16, 10, 16, 10)
         rh_sp = self.report_header.sizePolicy()
         rh_sp.setHeightForWidth(True)
         self.report_header.setSizePolicy(rh_sp)
 
         header_left = QWidget()
-        header_left.setObjectName("ReportFilterGroup")
+        header_left.setObjectName("ReportHeaderLeft")
         header_left_layout = QHBoxLayout(header_left)
         header_left_layout.setContentsMargins(0, 0, 0, 0)
         header_left_layout.setSpacing(10)
@@ -518,10 +620,10 @@ class ReportViewer(QWidget):
         self.filter_bar.setVisible(False)
         content_layout.addWidget(self.filter_bar)
 
-        # Summary Row (#543)
+        # Summary Row (#543) — stretches cards evenly across full width while still wrapping when narrow
         self.summary_container = QWidget()
         self.summary_container.setObjectName("ReportSummaryContainer")
-        self.summary_layout = FlowLayout(self.summary_container, spacing=12)
+        self.summary_layout = FlowLayout(self.summary_container, spacing=12, stretch_items=True)
         self.summary_layout.setContentsMargins(16, 8, 16, 10)
         summary_sp = self.summary_container.sizePolicy()
         summary_sp.setHeightForWidth(True)
@@ -554,6 +656,7 @@ class ReportViewer(QWidget):
         self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table_view.verticalHeader().setVisible(False)
         self.table_view.horizontalHeader().sectionResized.connect(self._on_table_column_resized)
+        self.table_view.widths_recomputed.connect(self._sync_totals_columns)
         table_layout.addWidget(self.table_view, 1)
 
         self.totals_view = QTableView()
@@ -643,11 +746,14 @@ class ReportViewer(QWidget):
         self.retranslate_ui()
 
     def _refresh_theme_icons(self) -> None:
-        """Refresh themed icons on back button, header star, and hub cards."""
+        """Refresh themed icons on back button, header star, KPI cards, and hub cards."""
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         Icons.apply_button_icon(self.btn_back, Icons.BACK, tokens["TEXT_SECONDARY"])
         if self.current_report is not None:
             self._update_favorite_button()
+        for card in self._summary_cards:
+            if hasattr(card, "refresh_theme"):
+                card.refresh_theme()
         for btn in self.findChildren(_ReportCardButton, "ReportNavItem"):
             btn.refresh_star_icon()
             btn.update()
@@ -701,10 +807,19 @@ class ReportViewer(QWidget):
 
         self._rebuild_sidebar()
 
+    def _feature_snapshot(self) -> tuple[tuple[str, bool], ...]:
+        from cbpos.core.services.report_service import ReportService
+
+        features = sorted({r.required_feature for r in self.registry._all_reports.values() if r.required_feature})
+        return tuple((feat, ReportService.is_feature_enabled(feat)) for feat in features)
+
     def showEvent(self, event) -> None:
-        """Refresh catalog when VAT registration changed while away on Settings."""
+        """Refresh catalog when VAT registration or gated feature flags changed while away."""
         super().showEvent(event)
-        if TaxService.is_vat_active() != self._sidebar_vat_active:
+        if (
+            TaxService.is_vat_active() != self._sidebar_vat_active
+            or self._feature_snapshot() != self._sidebar_feature_snapshot
+        ):
             self._rebuild_sidebar()
         if self.main_stack.currentWidget() is self.hub_page:
             self.hub_page.setFocus(Qt.FocusReason.OtherFocusReason)
@@ -723,8 +838,9 @@ class ReportViewer(QWidget):
         return []
 
     def _visible_reports_by_category(self) -> tuple[bool, dict[str, list[Any]], list[Any]]:
-        """Return (vat_active, reports_by_category, favorite_reports) respecting VAT and permissions."""
+        """Return (vat_active, reports_by_category, favorite_reports) respecting VAT, features, and permissions."""
         vat_active = self._sidebar_vat_active = TaxService.is_vat_active()
+        self._sidebar_feature_snapshot = self._feature_snapshot()
 
         from cbpos.core.services.auth_service import AuthService
         from cbpos.core.services.report_service import ReportService
@@ -733,15 +849,14 @@ class ReportViewer(QWidget):
         if current_user is not None and getattr(current_user, "role_id", None) is not None:
             allowed_reports = set(ReportService.available_reports(current_user))
         else:
-            allowed_reports = None
+            allowed_reports = set(ReportService.available_reports(None))
 
         reports_by_cat: dict[str, list[Any]] = {}
         for category in self.registry.get_all_categories():
             visible = [
                 r
                 for r in self.registry.get_reports_by_category(category)
-                if (not getattr(r, "requires_vat", False) or vat_active)
-                and (allowed_reports is None or r in allowed_reports)
+                if (not getattr(r, "requires_vat", False) or vat_active) and r in allowed_reports
             ]
             if visible:
                 reports_by_cat[category] = visible
@@ -749,9 +864,7 @@ class ReportViewer(QWidget):
         fav_reports = []
         for r_id in self._get_favorite_ids():
             r = self.registry.get_report_by_id(r_id)
-            if r and (not getattr(r, "requires_vat", False) or vat_active):
-                if allowed_reports is not None and r not in allowed_reports:
-                    continue
+            if r and (not getattr(r, "requires_vat", False) or vat_active) and r in allowed_reports:
                 fav_reports.append(r)
 
         return vat_active, reports_by_cat, fav_reports
@@ -1228,10 +1341,10 @@ class ReportViewer(QWidget):
 
         if has_data:
             self._empty_state_mode = "idle"
+            self.content_stack.setCurrentIndex(1)
             self.pagination.set_total(len(df))
             self._show_current_page()
             self._update_totals_row()
-            self.content_stack.setCurrentIndex(1)
             self.row_count_label.setText(_t("common.row_count", count=len(df)))
             self.action_bar.setVisible(True)
             self._update_summary_cards()
@@ -1256,11 +1369,18 @@ class ReportViewer(QWidget):
         self.totals_view.setVisible(False)
 
     def _update_totals_row(self) -> None:
-        """Populate and align the pinned totals row from ``self._full_df``."""
+        """Populate and align the pinned totals row from ``self._full_df`` (hidden for single-row reports)."""
         render_hints = self.current_report.get_render_hints() if self.current_report else {}
+        self.table_view.set_render_hints(render_hints)
+        if self._full_df is None or len(self._full_df) <= 1:
+            self._clear_totals_row()
+            self.table_view.recompute_fill_widths()
+            return
+
         result = compute_pinned_totals(self._full_df, render_hints, _t("report_viewer.totals_label"))
         if result is None:
             self._clear_totals_row()
+            self.table_view.recompute_fill_widths()
             return
 
         totals_df, totals_hints = result
@@ -1272,16 +1392,21 @@ class ReportViewer(QWidget):
         }
         self.totals_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self.table_view.set_min_column_widths(min_widths)
-        self.table_view.resizeColumnsToContents()
+        self.table_view.recompute_fill_widths()
         self._sync_totals_columns()
         row_h = max(self.totals_view.rowHeight(0), 34)
         self.totals_view.setFixedHeight(row_h + 2)
 
     def _on_table_column_resized(self, logical_index: int, _old_size: int, new_size: int) -> None:
-        if self.totals_view.isVisible() and logical_index < self.totals_model.columnCount():
+        if not self.totals_view.isHidden() and logical_index < self.totals_model.columnCount():
             self.totals_view.setColumnWidth(logical_index, new_size)
 
     def _sync_totals_columns(self) -> None:
+        if self.totals_view.isHidden():
+            return
+        vbar = self.table_view.verticalScrollBar()
+        right_margin = vbar.width() if vbar.isVisible() else 0
+        self.totals_view.setViewportMargins(0, 0, right_margin, 0)
         for col in range(self.totals_model.columnCount()):
             self.totals_view.setColumnWidth(col, self.table_view.columnWidth(col))
 
@@ -1291,7 +1416,9 @@ class ReportViewer(QWidget):
         end = self.pagination.end_index
         page_df = self._full_df.iloc[start:end].reset_index(drop=True)
         render_hints = self.current_report.get_render_hints() if self.current_report else {}
+        self.table_view.set_render_hints(render_hints)
         self.table_model.set_data(page_df, render_hints=render_hints)
+        self.table_view.recompute_fill_widths()
         if self.totals_view.isVisible():
             self._sync_totals_columns()
 

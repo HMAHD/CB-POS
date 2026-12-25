@@ -9,6 +9,7 @@ from cbpos.core.database import get_db_session
 from cbpos.core.models import CashMovement, Sale, SalePayment
 from cbpos.core.reports.base_report import CATEGORY_FINANCIAL, MONEY, TEXT, BaseReport, report_columns
 from cbpos.core.reports.sale_filters import date_bounds
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card
 from cbpos.core.services.refund_breakdown import refund_cash_back
 from cbpos.i18n import _t
 
@@ -44,6 +45,38 @@ class CashFlowReport(BaseReport):
             "color_column": "Type",
             "color_map": {"Inflow": "success", "Outflow": "danger"},
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Total Inflows, Total Outflows, Net Cash Flow."""
+        if df is None or df.empty:
+            return [
+                kpi_card("inflows", "reports.summary_inflows", currency_str(0), "fa5s.check-circle", "SUCCESS"),
+                kpi_card("outflows", "reports.summary_outflows", currency_str(0), "fa5s.times-circle", "DANGER"),
+                kpi_card(
+                    "net_cash_flow", "reports.summary_net_cash_flow", currency_str(0), "fa5s.money-bill-wave", "ACCENT"
+                ),
+            ]
+        inflows = Decimal("0.00")
+        outflows = Decimal("0.00")
+        for _, row in df.iterrows():
+            r_type = str(row.get("Type") or "")
+            amt = Decimal(str(row.get("Amount") or 0))
+            if r_type == "Inflow":
+                inflows += amt
+            elif r_type == "Outflow":
+                outflows += abs(amt)
+        net = inflows - outflows
+        return [
+            kpi_card("inflows", "reports.summary_inflows", currency_str(inflows), "fa5s.check-circle", "SUCCESS"),
+            kpi_card("outflows", "reports.summary_outflows", currency_str(outflows), "fa5s.times-circle", "DANGER"),
+            kpi_card(
+                "net_cash_flow",
+                "reports.summary_net_cash_flow",
+                currency_str(net),
+                "fa5s.money-bill-wave",
+                "SUCCESS" if net >= 0 else "DANGER",
+            ),
+        ]
 
     def generate(self, filters: dict[str, Any] | None = None) -> pd.DataFrame:
         """Compute cash flow from payments grouped by PaymentMethodKind and drawer movements.

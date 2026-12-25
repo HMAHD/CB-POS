@@ -14,11 +14,20 @@ class FlowLayout(QLayout):
     edge by default, or the right edge with ``align_right=True``.
     """
 
-    def __init__(self, parent: QWidget | None = None, spacing: int = 8, align_right: bool = False) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        spacing: int = 8,
+        align_right: bool = False,
+        stretch_items: bool = False,
+        space_between: bool = False,
+    ) -> None:
         """Create the layout with the given gap between widgets and between rows."""
         super().__init__(parent)
         self._items: list[QLayoutItem] = []
         self._align_right = align_right
+        self._stretch_items = stretch_items
+        self._space_between = space_between
         self.setSpacing(spacing)
 
     # -- QLayout item bookkeeping ------------------------------------
@@ -115,10 +124,49 @@ class FlowLayout(QLayout):
                 y += gap
             row_height = max(hint.height() for _item, hint in row)
             width = sum(hint.width() for _item, hint in row) + gap * (len(row) - 1)
-            x = area.x() + (max(area.width() - width, 0) if self._align_right else 0)
-            for item, hint in row:
-                if apply:
-                    item.setGeometry(QRect(QPoint(x, y + (row_height - hint.height()) // 2), hint))
-                x += hint.width() + gap
+            extra = max(area.width() - width, 0)
+            if self._stretch_items and row and area.width() > 0:
+                equal_space = max(area.width() - gap * (len(row) - 1), 0)
+                equal_w = equal_space // len(row)
+                equal_rem = equal_space % len(row)
+                if all(hint.width() <= equal_w for _item, hint in row):
+                    x = area.x()
+                    for col_idx, (item, hint) in enumerate(row):
+                        w = equal_w + (1 if col_idx < equal_rem else 0)
+                        if apply:
+                            item.setGeometry(
+                                QRect(QPoint(x, y + (row_height - hint.height()) // 2), QSize(w, hint.height()))
+                            )
+                        x += w + gap
+                else:
+                    base_add = extra // len(row)
+                    rem = extra % len(row)
+                    x = area.x()
+                    for col_idx, (item, hint) in enumerate(row):
+                        add_w = base_add + (1 if col_idx < rem else 0)
+                        w = hint.width() + add_w
+                        if apply:
+                            item.setGeometry(
+                                QRect(QPoint(x, y + (row_height - hint.height()) // 2), QSize(w, hint.height()))
+                            )
+                        x += w + gap
+            elif self._space_between and len(row) >= 2 and extra > 0:
+                step_extra = extra // (len(row) - 1)
+                step_rem = extra % (len(row) - 1)
+                x = area.x()
+                for col_idx, (item, hint) in enumerate(row):
+                    if apply:
+                        item.setGeometry(QRect(QPoint(x, y + (row_height - hint.height()) // 2), hint))
+                    x += (
+                        hint.width()
+                        + gap
+                        + (step_extra + (1 if col_idx < step_rem else 0) if col_idx < len(row) - 1 else 0)
+                    )
+            else:
+                x = area.x() + (extra if self._align_right else 0)
+                for item, hint in row:
+                    if apply:
+                        item.setGeometry(QRect(QPoint(x, y + (row_height - hint.height()) // 2), hint))
+                    x += hint.width() + gap
             y += row_height
         return y - rect.y() + m.bottom()

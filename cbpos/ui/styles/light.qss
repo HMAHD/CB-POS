@@ -2102,18 +2102,6 @@ QPushButton#BtnPay[state="error"] {
     border: 2px solid {{DANGER}};
 }
 
-/* Dashboard Cards */
-QWidget#InfoCard {
-    background-color: {{ON_ACCENT}};
-    border: 1px solid {{SURFACE_3}};
-    border-radius: 8px;
-}
-
-QLabel#InfoCardTitle {
-    font-size: 12px;
-    color: {{TEXT_SECONDARY}};
-}
-
 /* Settings View — sidebar uses SidebarContainer + SidebarButton (shared with Management) */
 QWidget#SettingsContent {
     background-color: {{SURFACE_0}};
@@ -2987,7 +2975,6 @@ QLabel#InfoCardTitle {
     color: {{TEXT_SECONDARY}};  /* Muted gray for labels */
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.5px;
 }
 
 QLabel#InfoCardValue {
@@ -4092,7 +4079,7 @@ QPushButton#ReportHubCatPill:checked {
 
 /* Category header */
 #ReportCategoryLabel {
-    color: {{TEXT_SECONDARY}};
+    color: {{TEXT_SOFT}};
     font-size: 11px;
     font-weight: bold;
     background: transparent;
@@ -4142,6 +4129,11 @@ QPushButton#ReportNavItem:checked {
 #ReportHeader {
     background-color: {{ON_ACCENT}};
     border-bottom: 1px solid {{SURFACE_2}};
+}
+
+#ReportHeader QWidget#ReportHeaderLeft,
+#ReportSummaryContainer {
+    background-color: transparent;
 }
 
 QPushButton#ReportBackBtn {
@@ -4238,7 +4230,10 @@ QComboBox#ReportQuickSwitcher:focus {
     width: 18px;
 }
 
-#ReportFilterCombo {
+#ReportFilterCombo,
+#ReportMonthCombo,
+#ReportQuarterCombo,
+#ReportYearCombo {
     min-width: 0px;
     padding: 4px 20px 4px 8px;
     font-size: 13px;
@@ -4277,6 +4272,10 @@ QLabel#ReportLiveStatus[state="error"] {
 #ReportDataView::item {
     padding: 6px 12px;
     min-height: 18px;
+}
+
+#ReportDataView::item:hover {
+    background-color: {{SURFACE_1}};
 }
 
 #ReportTotalsView {

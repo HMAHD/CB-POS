@@ -6,6 +6,7 @@ import pandas as pd
 from cbpos.core.database import get_db_session
 from cbpos.core.models import Category, Product
 from cbpos.core.reports.base_report import CATEGORY_INVENTORY, MONEY, QTY, TEXT, BaseReport, report_columns
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, qty_str, sum_decimal_col
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.utils.money import round_money, round_quantity
 from cbpos.i18n import _t
@@ -83,63 +84,24 @@ class InventoryValuationReport(BaseReport):
         }
 
     def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
-        """Compute KPI summary cards for inventory valuation: Total Items, Asset Cost, Retail Value (#543)."""
-        from cbpos.core.services.config_service import ConfigService
-        from cbpos.ui.resources.icons import Icons
-
-        currency = ConfigService.get("currency_symbol") or "Rs."
-
+        """Compute KPI summary cards for inventory valuation: Total Items, Asset Cost, Retail Value, Potential Profit (#543)."""
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_items",
-                    "title": _t("reports.summary_total_items"),
-                    "value": "0",
-                    "icon": Icons.INVENTORY,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "cost_value",
-                    "title": _t("reports.summary_cost_value"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.PURCHASE,
-                    "color": "#F59E0B",
-                },
-                {
-                    "key": "retail_value",
-                    "title": _t("reports.summary_retail_value"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.PRICE_LIST,
-                    "color": "#10B981",
-                },
+                kpi_card("total_items", "reports.summary_total_items", "0", "fa5s.boxes", "ACCENT"),
+                kpi_card("cost_value", "reports.summary_cost_value", currency_str(0), "fa5s.truck", "WARNING"),
+                kpi_card("retail_value", "reports.summary_retail_value", currency_str(0), "fa5s.tags", "SUCCESS"),
             ]
 
         total_items = len(df)
-        cost_value = _sum_decimal_column(df, "Total Cost Value")
-        retail_value = _sum_decimal_column(df, "Total Retail Value")
+        cost_value = sum_decimal_col(df, "Total Cost Value")
+        retail_value = sum_decimal_col(df, "Total Retail Value")
 
         return [
-            {
-                "key": "total_items",
-                "title": _t("reports.summary_total_items"),
-                "value": f"{total_items:,}",
-                "icon": Icons.INVENTORY,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "cost_value",
-                "title": _t("reports.summary_cost_value"),
-                "value": f"{currency} {cost_value:,.2f}",
-                "icon": Icons.PURCHASE,
-                "color": "#F59E0B",
-            },
-            {
-                "key": "retail_value",
-                "title": _t("reports.summary_retail_value"),
-                "value": f"{currency} {retail_value:,.2f}",
-                "icon": Icons.PRICE_LIST,
-                "color": "#10B981",
-            },
+            kpi_card("total_items", "reports.summary_total_items", f"{total_items:,}", "fa5s.boxes", "ACCENT"),
+            kpi_card("cost_value", "reports.summary_cost_value", currency_str(cost_value), "fa5s.truck", "WARNING"),
+            kpi_card(
+                "retail_value", "reports.summary_retail_value", currency_str(retail_value), "fa5s.tags", "SUCCESS"
+            ),
         ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
@@ -225,6 +187,38 @@ class LowStockReport(BaseReport):
             ),
             "total_columns": ["Current Stock"],
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Items Below Reorder, Out of Stock, Est. Restock Qty."""
+        if df is None or df.empty:
+            return [
+                kpi_card("below_reorder", "reports.summary_below_reorder", "0", "fa5s.exclamation-triangle", "WARNING"),
+                kpi_card("out_of_stock", "reports.summary_out_of_stock", "0", "fa5s.times-circle", "DANGER"),
+                kpi_card("restock_qty", "reports.summary_restock_qty", "0.000", "fa5s.dolly", "ACCENT"),
+            ]
+        below_reorder = len(df)
+        out_of_stock = 0
+        restock_qty = Decimal("0.000")
+        for _, row in df.iterrows():
+            cur = Decimal(str(row.get("Current Stock") or 0))
+            pref = Decimal(str(row.get("Preferred Qty") or 0))
+            if cur <= 0:
+                out_of_stock += 1
+            if pref > cur:
+                restock_qty += pref - cur
+        return [
+            kpi_card(
+                "below_reorder",
+                "reports.summary_below_reorder",
+                f"{below_reorder:,}",
+                "fa5s.exclamation-triangle",
+                "WARNING",
+            ),
+            kpi_card(
+                "out_of_stock", "reports.summary_out_of_stock", f"{out_of_stock:,}", "fa5s.times-circle", "DANGER"
+            ),
+            kpi_card("restock_qty", "reports.summary_restock_qty", qty_str(restock_qty), "fa5s.dolly", "ACCENT"),
+        ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
         """List products where stock <= reorder point, with their default supplier."""

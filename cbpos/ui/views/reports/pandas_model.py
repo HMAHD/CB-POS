@@ -139,9 +139,14 @@ class PandasModel(QAbstractTableModel):
             return RIGHT_ALIGNED if self._is_right_aligned(col, value) else LEFT_ALIGNED
 
         elif role == Qt.ItemDataRole.FontRole:
-            if self._is_total_row(row):
+            is_total = self._is_total_row(row)
+            is_num_col = self._column_type(column_name) in NUMERIC_COLUMN_TYPES
+            if is_total or is_num_col:
                 font = QFont()
-                font.setBold(True)
+                if is_total:
+                    font.setBold(True)
+                if is_num_col and hasattr(QFont, "Tag"):
+                    font.setFeature(QFont.Tag(b"tnum"), 1)
                 return font
             return None
 
@@ -162,6 +167,8 @@ class PandasModel(QAbstractTableModel):
                     return status_color(color)  # theme-aware meaning (#559)
                 if color:
                     return QColor(color)
+            if self._column_type(column_name) in (MONEY, QTY) and _is_numeric(value) and value < 0:
+                return status_color("danger")
             return None
 
         return None

@@ -16,6 +16,7 @@ import pandas as pd
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import joinedload
 
+from cbpos.core.constants.features import Features
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.database import Database
 from cbpos.core.models import (
@@ -39,9 +40,9 @@ from cbpos.core.reports.base_report import (
     report_columns,
 )
 from cbpos.core.reports.sale_filters import completed_sales, date_bounds, refund_documents
-from cbpos.core.services.config_service import ConfigService
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, percent_str, sum_decimal_col, sum_int_col
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
-from cbpos.ui.resources.icons import Icons
 
 
 def _get_active_categories() -> list[dict[str, Any]]:
@@ -66,6 +67,8 @@ def _get_active_suppliers() -> list[dict[str, Any]]:
 
 class ActiveWarrantiesReport(BaseReport):
     """List of all registered warranties with derived status and extended plan revenue (#830)."""
+
+    required_feature = Features.WARRANTY
 
     @property
     def id(self) -> str:
@@ -258,63 +261,44 @@ class ActiveWarrantiesReport(BaseReport):
 
     def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
         """KPI summary cards."""
-        currency = ConfigService.get("currency_symbol") or "Rs."
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_warranties",
-                    "title": _t("reports.summary_total_warranties"),
-                    "value": "0",
-                    "icon": Icons.WARRANTY,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "active_warranties",
-                    "title": _t("reports.summary_active_warranties"),
-                    "value": "0",
-                    "icon": Icons.CHECK,
-                    "color": "#10B981",
-                },
-                {
-                    "key": "plan_revenue",
-                    "title": _t("reports.summary_plan_revenue"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.MONEY,
-                    "color": "#F59E0B",
-                },
+                kpi_card("total_warranties", "reports.summary_total_warranties", "0", "fa5s.shield-alt", "ACCENT"),
+                kpi_card("active_warranties", "reports.summary_active_warranties", "0", "fa5s.check-circle", "SUCCESS"),
+                kpi_card(
+                    "plan_revenue", "reports.summary_plan_revenue", currency_str(0), "fa5s.money-bill-wave", "WARNING"
+                ),
             ]
 
         total_count = len(df)
-        active_count = len(df[df["Status"].isin(["ACTIVE", "EXPIRING"])])
-        total_rev = df["Plan Revenue"].sum() if "Plan Revenue" in df.columns else Decimal("0.00")
+        active_count = len(df[df["Status"].isin(["ACTIVE", "EXPIRING"])]) if "Status" in df.columns else 0
+        total_rev = sum_decimal_col(df, "Plan Revenue")
 
         return [
-            {
-                "key": "total_warranties",
-                "title": _t("reports.summary_total_warranties"),
-                "value": str(total_count),
-                "icon": Icons.WARRANTY,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "active_warranties",
-                "title": _t("reports.summary_active_warranties"),
-                "value": str(active_count),
-                "icon": Icons.CHECK,
-                "color": "#10B981",
-            },
-            {
-                "key": "plan_revenue",
-                "title": _t("reports.summary_plan_revenue"),
-                "value": f"{currency} {total_rev:,.2f}",
-                "icon": Icons.MONEY,
-                "color": "#F59E0B",
-            },
+            kpi_card(
+                "total_warranties", "reports.summary_total_warranties", f"{total_count:,}", "fa5s.shield-alt", "ACCENT"
+            ),
+            kpi_card(
+                "active_warranties",
+                "reports.summary_active_warranties",
+                f"{active_count:,}",
+                "fa5s.check-circle",
+                "SUCCESS",
+            ),
+            kpi_card(
+                "plan_revenue",
+                "reports.summary_plan_revenue",
+                currency_str(total_rev),
+                "fa5s.money-bill-wave",
+                "WARNING",
+            ),
         ]
 
 
 class ExpiringWarrantiesReport(BaseReport):
     """Reminder list of warranties expiring within N days with customer phone (#830)."""
+
+    required_feature = Features.WARRANTY
 
     @property
     def id(self) -> str:
@@ -465,45 +449,31 @@ class ExpiringWarrantiesReport(BaseReport):
         """KPI summary cards."""
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_expiring",
-                    "title": _t("reports.summary_total_expiring"),
-                    "value": "0",
-                    "icon": Icons.WARNING,
-                    "color": "#F59E0B",
-                },
-                {
-                    "key": "urgent_7_days",
-                    "title": _t("reports.summary_urgent_7_days"),
-                    "value": "0",
-                    "icon": Icons.ALERT,
-                    "color": "#EF4444",
-                },
+                kpi_card(
+                    "total_expiring", "reports.summary_total_expiring", "0", "fa5s.exclamation-triangle", "WARNING"
+                ),
+                kpi_card("urgent_7_days", "reports.summary_urgent_7_days", "0", "fa5s.clock", "DANGER"),
             ]
 
         total_exp = len(df)
-        urgent_count = len(df[df["Days Remaining"] <= 7])
+        urgent_count = len(df[df["Days Remaining"] <= 7]) if "Days Remaining" in df.columns else 0
 
         return [
-            {
-                "key": "total_expiring",
-                "title": _t("reports.summary_total_expiring"),
-                "value": str(total_exp),
-                "icon": Icons.WARNING,
-                "color": "#F59E0B",
-            },
-            {
-                "key": "urgent_7_days",
-                "title": _t("reports.summary_urgent_7_days"),
-                "value": str(urgent_count),
-                "icon": Icons.ALERT,
-                "color": "#EF4444",
-            },
+            kpi_card(
+                "total_expiring",
+                "reports.summary_total_expiring",
+                f"{total_exp:,}",
+                "fa5s.exclamation-triangle",
+                "WARNING",
+            ),
+            kpi_card("urgent_7_days", "reports.summary_urgent_7_days", f"{urgent_count:,}", "fa5s.clock", "DANGER"),
         ]
 
 
 class ClaimsRegisterReport(BaseReport):
     """Chronological register of all warranty claims (#830)."""
+
+    required_feature = Features.WARRANTY
 
     @property
     def id(self) -> str:
@@ -688,60 +658,33 @@ class ClaimsRegisterReport(BaseReport):
         """KPI summary cards."""
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_claims",
-                    "title": _t("reports.summary_total_claims"),
-                    "value": "0",
-                    "icon": Icons.WARRANTY,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "open_claims",
-                    "title": _t("reports.summary_open_claims"),
-                    "value": "0",
-                    "icon": Icons.INFO,
-                    "color": "#F59E0B",
-                },
-                {
-                    "key": "resolved_claims",
-                    "title": _t("reports.summary_resolved_claims"),
-                    "value": "0",
-                    "icon": Icons.CHECK,
-                    "color": "#10B981",
-                },
+                kpi_card("total_claims", "reports.summary_total_claims", "0", "fa5s.shield-alt", "ACCENT"),
+                kpi_card("open_claims", "reports.summary_open_claims", "0", "fa5s.info-circle", "WARNING"),
+                kpi_card("resolved_claims", "reports.summary_resolved_claims", "0", "fa5s.check-circle", "SUCCESS"),
             ]
 
         total_claims = len(df)
-        open_count = len(df[df["Status"].isin(["INTAKE", "IN_INSPECTION", "SUPPLIER_DISPATCHED", "SUPPLIER_RETURNED"])])
-        resolved_count = len(df[df["Status"].isin(["RESOLVED", "COLLECTED"])])
+        open_statuses = ["INTAKE", "IN_INSPECTION", "SUPPLIER_DISPATCHED", "SUPPLIER_RETURNED"]
+        open_count = len(df[df["Status"].isin(open_statuses)]) if "Status" in df.columns else 0
+        resolved_count = len(df[df["Status"].isin(["RESOLVED", "COLLECTED"])]) if "Status" in df.columns else 0
 
         return [
-            {
-                "key": "total_claims",
-                "title": _t("reports.summary_total_claims"),
-                "value": str(total_claims),
-                "icon": Icons.WARRANTY,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "open_claims",
-                "title": _t("reports.summary_open_claims"),
-                "value": str(open_count),
-                "icon": Icons.INFO,
-                "color": "#F59E0B",
-            },
-            {
-                "key": "resolved_claims",
-                "title": _t("reports.summary_resolved_claims"),
-                "value": str(resolved_count),
-                "icon": Icons.CHECK,
-                "color": "#10B981",
-            },
+            kpi_card("total_claims", "reports.summary_total_claims", f"{total_claims:,}", "fa5s.shield-alt", "ACCENT"),
+            kpi_card("open_claims", "reports.summary_open_claims", f"{open_count:,}", "fa5s.info-circle", "WARNING"),
+            kpi_card(
+                "resolved_claims",
+                "reports.summary_resolved_claims",
+                f"{resolved_count:,}",
+                "fa5s.check-circle",
+                "SUCCESS",
+            ),
         ]
 
 
 class ClaimsByProductSupplierReport(BaseReport):
     """Defect rate, turnaround, and claim distribution grouped by product or supplier (#830)."""
+
+    required_feature = Features.WARRANTY
 
     @property
     def id(self) -> str:
@@ -996,50 +939,34 @@ class ClaimsByProductSupplierReport(BaseReport):
         """KPI summary cards."""
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_claims",
-                    "title": _t("reports.summary_total_claims"),
-                    "value": "0",
-                    "icon": Icons.WARRANTY,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "overall_claim_rate",
-                    "title": _t("reports.summary_claim_rate"),
-                    "value": "0.00%",
-                    "icon": Icons.ALERT,
-                    "color": "#F59E0B",
-                },
+                kpi_card("total_claims", "reports.summary_total_claims", "0", "fa5s.shield-alt", "ACCENT"),
+                kpi_card(
+                    "overall_claim_rate", "reports.summary_claim_rate", "0.00%", "fa5s.exclamation-triangle", "WARNING"
+                ),
             ]
 
-        total_claims = int(df["Total Claims"].sum()) if "Total Claims" in df.columns else 0
-        total_units = Decimal(str(df["Net Units Sold"].sum())) if "Net Units Sold" in df.columns else Decimal(0)
-
-        overall_rate = "0.00%"
-        if total_units > 0:
-            rate_val = (Decimal(total_claims) / total_units) * Decimal(100)
-            overall_rate = f"{rate_val:.2f}%"
+        total_claims = sum_int_col(df, "Total Claims")
+        total_units = sum_decimal_col(df, "Net Units Sold")
+        rate_val = (
+            round_money((Decimal(total_claims) / total_units) * Decimal("100")) if total_units > 0 else Decimal("0.00")
+        )
 
         return [
-            {
-                "key": "total_claims",
-                "title": _t("reports.summary_total_claims"),
-                "value": str(total_claims),
-                "icon": Icons.WARRANTY,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "overall_claim_rate",
-                "title": _t("reports.summary_claim_rate"),
-                "value": overall_rate,
-                "icon": Icons.ALERT,
-                "color": "#F59E0B",
-            },
+            kpi_card("total_claims", "reports.summary_total_claims", f"{total_claims:,}", "fa5s.shield-alt", "ACCENT"),
+            kpi_card(
+                "overall_claim_rate",
+                "reports.summary_claim_rate",
+                percent_str(rate_val),
+                "fa5s.exclamation-triangle",
+                "WARNING",
+            ),
         ]
 
 
 class ClaimCostReport(BaseReport):
     """Replacement cost, repair cost, recovery, and net claim cost (#830)."""
+
+    required_feature = Features.WARRANTY
 
     @property
     def id(self) -> str:
@@ -1177,56 +1104,27 @@ class ClaimCostReport(BaseReport):
 
     def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
         """KPI summary cards."""
-        currency = ConfigService.get("currency_symbol") or "Rs."
         if df is None or df.empty:
             return [
-                {
-                    "key": "total_claims",
-                    "title": _t("reports.summary_total_claims"),
-                    "value": "0",
-                    "icon": Icons.WARRANTY,
-                    "color": "#00BCEB",
-                },
-                {
-                    "key": "repair_costs",
-                    "title": _t("reports.summary_repair_costs"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.PRICE_LIST,
-                    "color": "#F59E0B",
-                },
-                {
-                    "key": "supplier_recovery",
-                    "title": _t("reports.summary_supplier_recovery"),
-                    "value": f"{currency} 0.00",
-                    "icon": Icons.PURCHASE,
-                    "color": "#10B981",
-                },
+                kpi_card("total_claims", "reports.summary_total_claims", "0", "fa5s.shield-alt", "ACCENT"),
+                kpi_card("repair_costs", "reports.summary_repair_costs", currency_str(0), "fa5s.tags", "WARNING"),
+                kpi_card(
+                    "supplier_recovery", "reports.summary_supplier_recovery", currency_str(0), "fa5s.truck", "SUCCESS"
+                ),
             ]
 
         total_claims = len(df)
-        total_rep = df["Repair Cost"].sum() if "Repair Cost" in df.columns else Decimal("0.00")
-        total_supp = df["Supplier Credit"].sum() if "Supplier Credit" in df.columns else Decimal("0.00")
+        total_rep = sum_decimal_col(df, "Repair Cost")
+        total_supp = sum_decimal_col(df, "Supplier Credit")
 
         return [
-            {
-                "key": "total_claims",
-                "title": _t("reports.summary_total_claims"),
-                "value": str(total_claims),
-                "icon": Icons.WARRANTY,
-                "color": "#00BCEB",
-            },
-            {
-                "key": "repair_costs",
-                "title": _t("reports.summary_repair_costs"),
-                "value": f"{currency} {total_rep:,.2f}",
-                "icon": Icons.PRICE_LIST,
-                "color": "#F59E0B",
-            },
-            {
-                "key": "supplier_recovery",
-                "title": _t("reports.summary_supplier_recovery"),
-                "value": f"{currency} {total_supp:,.2f}",
-                "icon": Icons.PURCHASE,
-                "color": "#10B981",
-            },
+            kpi_card("total_claims", "reports.summary_total_claims", f"{total_claims:,}", "fa5s.shield-alt", "ACCENT"),
+            kpi_card("repair_costs", "reports.summary_repair_costs", currency_str(total_rep), "fa5s.tags", "WARNING"),
+            kpi_card(
+                "supplier_recovery",
+                "reports.summary_supplier_recovery",
+                currency_str(total_supp),
+                "fa5s.truck",
+                "SUCCESS",
+            ),
         ]

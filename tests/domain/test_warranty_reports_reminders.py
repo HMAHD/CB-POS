@@ -16,11 +16,13 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
+from cbpos.core.constants.features import Features
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.models import (
     Category,
     Customer,
+    FeatureFlag,
     Permission,
     Product,
     Role,
@@ -52,15 +54,25 @@ from cbpos.core.reports.definitions.warranty_reports import (
 )
 from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.services.feature_flags import FeatureFlags
 from cbpos.core.services.report_service import ReportService
 from cbpos.core.services.scheduler_service import SchedulerService
 from cbpos.core.services.warranty_claim_service import WarrantyClaimService
 
 
 @pytest.fixture(autouse=True)
-def _reset_registry():
-    """Ensure report registry has standard reports registered."""
+def _reset_registry(db_session):
+    """Ensure report registry has standard reports registered and warranty feature is enabled."""
     register_all_reports()
+    row = db_session.query(FeatureFlag).filter_by(name=Features.WARRANTY).first()
+    if row is None:
+        db_session.add(FeatureFlag(name=Features.WARRANTY, enabled=True))
+    else:
+        row.enabled = True
+    db_session.commit()
+    FeatureFlags.invalidate_cache()
+    yield
+    FeatureFlags.invalidate_cache()
 
 
 def _create_user_with_permissions(session: Session, username: str, permissions: list[str]) -> User:

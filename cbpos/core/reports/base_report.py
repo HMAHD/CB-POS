@@ -76,6 +76,8 @@ class BaseReport(ABC):
         Not a display name: use :func:`category_label` to show it.
         """
 
+    required_feature: str | None = None
+
     @property
     def required_permission(self) -> str:
         """Required permission code to view or run this report.

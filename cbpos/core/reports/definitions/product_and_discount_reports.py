@@ -1,0 +1,360 @@
+"""Sales by Product (Top & Slow Sellers) and Discounts & Price Overrides reports."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+import pandas as pd
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import joinedload
+
+from cbpos.core.constants.status import DocumentStatus
+from cbpos.core.database import get_db_session
+from cbpos.core.models import Category, Product, Sale, SaleItem, User
+from cbpos.core.reports.base_report import (
+    CATEGORY_SALES,
+    DATE,
+    INT,
+    MONEY,
+    PERCENT,
+    QTY,
+    TEXT,
+    BaseReport,
+    report_columns,
+)
+from cbpos.core.reports.sale_filters import completed_sales, date_bounds
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, qty_str, sum_decimal_col, sum_int_col
+from cbpos.core.utils.money import round_money, round_quantity
+from cbpos.i18n import _t
+
+
+class SalesByProductReport(BaseReport):
+    """Per-product quantity sold, gross revenue, and share of sales within a date range."""
+
+    @property
+    def id(self) -> str:
+        """Report identifier."""
+        return "sales_by_product"
+
+    @property
+    def name(self) -> str:
+        """Display name."""
+        return _t("reports.sales_by_product")
+
+    @property
+    def category(self) -> str:
+        """Report category."""
+        return CATEGORY_SALES
+
+    def get_filter_definitions(self) -> list[dict[str, Any]]:
+        """Date range and optional category filter."""
+        with get_db_session() as session:
+            categories = session.query(Category).order_by(Category.name).all()
+            cat_options = [{"id": c.id, "label": c.name} for c in categories]
+
+        return [
+            {
+                "name": "date_range",
+                "type": "date_range",
+                "label": _t("reports.filter_date_range"),
+                "default_start": date.today(),
+                "default_end": date.today(),
+            },
+            {
+                "name": "category_id",
+                "type": "combo",
+                "label": _t("reports.filter_category"),
+                "options": [{"id": None, "label": _t("reports.all_categories")}, *cat_options],
+            },
+        ]
+
+    def get_render_hints(self) -> dict[str, Any]:
+        """Declare column types and totals for Qty Sold and Gross Revenue."""
+        return {
+            "columns": report_columns(
+                {
+                    "Barcode": TEXT,
+                    "Product": TEXT,
+                    "Category": TEXT,
+                    "Qty Sold": QTY,
+                    "Gross Revenue": MONEY,
+                    "Share %": PERCENT,
+                }
+            ),
+            "total_columns": ["Qty Sold", "Gross Revenue"],
+        }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Products Sold, Units Sold, Gross Revenue."""
+        if df is None or df.empty:
+            return [
+                kpi_card("products_sold", "reports.summary_products_sold", "0", "fa5s.boxes", "ACCENT"),
+                kpi_card("units_sold", "reports.summary_units_sold", "0.000", "fa5s.shopping-cart", "WARNING"),
+                kpi_card(
+                    "gross_revenue", "reports.summary_gross_revenue", currency_str(0), "fa5s.money-bill-wave", "SUCCESS"
+                ),
+            ]
+        products_sold = len(df)
+        units_sold = sum_decimal_col(df, "Qty Sold")
+        gross_rev = sum_decimal_col(df, "Gross Revenue")
+        return [
+            kpi_card("products_sold", "reports.summary_products_sold", f"{products_sold:,}", "fa5s.boxes", "ACCENT"),
+            kpi_card("units_sold", "reports.summary_units_sold", qty_str(units_sold), "fa5s.shopping-cart", "WARNING"),
+            kpi_card(
+                "gross_revenue",
+                "reports.summary_gross_revenue",
+                currency_str(gross_rev),
+                "fa5s.money-bill-wave",
+                "SUCCESS",
+            ),
+        ]
+
+    def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
+        """Aggregate net quantity sold, gross revenue, and share % per product."""
+        date_range = (filters or {}).get("date_range", {})
+        start_dt, end_dt = date_bounds(date_range)
+        category_id = (filters or {}).get("category_id")
+
+        with get_db_session() as session:
+            qty_expr = func.sum(
+                case(
+                    (Sale.refund_of_sale_id.is_not(None), -func.abs(SaleItem.qty)),
+                    else_=SaleItem.qty,
+                )
+            ).label("qty_sold")
+            rev_expr = func.sum(
+                case(
+                    (Sale.refund_of_sale_id.is_not(None), -func.abs(SaleItem.subtotal)),
+                    else_=SaleItem.subtotal,
+                )
+            ).label("gross_revenue")
+
+            stmt = (
+                select(
+                    Product.barcode.label("barcode"),
+                    Product.name_en.label("product_name"),
+                    Category.name.label("category_name"),
+                    qty_expr,
+                    rev_expr,
+                )
+                .select_from(SaleItem)
+                .join(Product, SaleItem.product_id == Product.id)
+                .outerjoin(Category, Product.category_id == Category.id)
+                .join(Sale, SaleItem.sale_id == Sale.id)
+                .where(Sale.status == DocumentStatus.COMPLETED)
+            )
+            if start_dt:
+                stmt = stmt.where(Sale.date >= start_dt)
+            if end_dt:
+                stmt = stmt.where(Sale.date < end_dt)
+            if category_id is not None:
+                stmt = stmt.where(Product.category_id == category_id)
+
+            stmt = stmt.group_by(Product.id, Product.barcode, Product.name_en, Category.name).order_by(rev_expr.desc())
+            results = session.execute(stmt).all()
+
+            total_rev = sum((round_money(r.gross_revenue or 0) for r in results), Decimal("0.00"))
+            data = []
+            for row in results:
+                rev = round_money(row.gross_revenue or 0)
+                qty = round_quantity(row.qty_sold or 0)
+                share = (
+                    round_money((rev / total_rev) * Decimal("100")) if total_rev > Decimal("0.00") else Decimal("0.00")
+                )
+                data.append(
+                    {
+                        "Barcode": row.barcode or "",
+                        "Product": row.product_name or "",
+                        "Category": row.category_name or _t("reports.uncategorized"),
+                        "Qty Sold": qty,
+                        "Gross Revenue": rev,
+                        "Share %": f"{share:.2f}%",
+                    }
+                )
+
+            if not data:
+                return pd.DataFrame(columns=["Barcode", "Product", "Category", "Qty Sold", "Gross Revenue", "Share %"])
+            return pd.DataFrame(data)
+
+
+class DiscountsOverridesReport(BaseReport):
+    """Completed invoices with line discounts, bill discounts, loyalty redemptions, or manual price overrides."""
+
+    @property
+    def id(self) -> str:
+        """Report identifier."""
+        return "discounts_overrides"
+
+    @property
+    def name(self) -> str:
+        """Display name."""
+        return _t("reports.discounts_overrides")
+
+    @property
+    def category(self) -> str:
+        """Report category."""
+        return CATEGORY_SALES
+
+    def get_filter_definitions(self) -> list[dict[str, Any]]:
+        """Date range and optional cashier filter."""
+        with get_db_session() as session:
+            users = session.query(User).order_by(User.username).all()
+            user_options = [{"id": u.id, "label": u.username} for u in users]
+
+        return [
+            {
+                "name": "date_range",
+                "type": "date_range",
+                "label": _t("reports.filter_date_range"),
+                "default_start": date.today(),
+                "default_end": date.today(),
+            },
+            {
+                "name": "user_id",
+                "type": "combo",
+                "label": _t("reports.filter_cashier"),
+                "options": [{"id": None, "label": _t("reports.filter_all_cashiers")}, *user_options],
+            },
+        ]
+
+    def get_render_hints(self) -> dict[str, Any]:
+        """Declare column types and totals for discounts and manual overrides."""
+        return {
+            "columns": report_columns(
+                {
+                    "Date": DATE,
+                    "Invoice #": TEXT,
+                    "Cashier": TEXT,
+                    "Line Discounts": MONEY,
+                    "Bill Discount": MONEY,
+                    "Loyalty Discount": MONEY,
+                    "Total Discount": MONEY,
+                    "Manual Overrides": INT,
+                }
+            ),
+            "total_columns": [
+                "Line Discounts",
+                "Bill Discount",
+                "Loyalty Discount",
+                "Total Discount",
+                "Manual Overrides",
+            ],
+        }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Discounted Bills, Total Discounts, Manual Overrides."""
+        if df is None or df.empty:
+            return [
+                kpi_card("discounted_bills", "reports.summary_discounted_bills", "0", "fa5s.file-invoice", "ACCENT"),
+                kpi_card("total_discounts", "reports.summary_total_discounts", currency_str(0), "fa5s.tags", "WARNING"),
+                kpi_card(
+                    "manual_overrides", "reports.summary_manual_overrides", "0", "fa5s.exclamation-triangle", "DANGER"
+                ),
+            ]
+        bills = len(df)
+        total_disc = sum_decimal_col(df, "Total Discount")
+        overrides = sum_int_col(df, "Manual Overrides")
+        return [
+            kpi_card(
+                "discounted_bills", "reports.summary_discounted_bills", f"{bills:,}", "fa5s.file-invoice", "ACCENT"
+            ),
+            kpi_card(
+                "total_discounts", "reports.summary_total_discounts", currency_str(total_disc), "fa5s.tags", "WARNING"
+            ),
+            kpi_card(
+                "manual_overrides",
+                "reports.summary_manual_overrides",
+                f"{overrides:,}",
+                "fa5s.exclamation-triangle",
+                "DANGER",
+            ),
+        ]
+
+    def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
+        """List completed invoices with line, bill, or loyalty discounts or manual price overrides."""
+        date_range = (filters or {}).get("date_range", {})
+        start_dt, end_dt = date_bounds(date_range)
+        user_id = (filters or {}).get("user_id")
+
+        with get_db_session() as session:
+            query = session.query(Sale).options(joinedload(Sale.items), joinedload(Sale.user)).filter(completed_sales())
+            if start_dt:
+                query = query.filter(Sale.date >= start_dt)
+            if end_dt:
+                query = query.filter(Sale.date < end_dt)
+            if user_id is not None:
+                query = query.filter(Sale.user_id == user_id)
+
+            sales = query.order_by(Sale.date.desc()).all()
+            data = []
+            for sale in sales:
+                line_disc = Decimal("0.00")
+                line_subtotal_sum = Decimal("0.00")
+                manual_overrides = 0
+
+                for item in sale.items:
+                    qty = item.qty or Decimal("0.000")
+                    unit_price = item.unit_price or Decimal("0.00")
+                    orig_price = item.original_price
+                    line_subtotal_sum += round_money(item.subtotal or (unit_price * qty))
+                    if orig_price is not None and orig_price > unit_price:
+                        line_disc += round_money((orig_price - unit_price) * qty)
+                    elif orig_price is None and item.discount_value:
+                        d_val = Decimal(str(item.discount_value))
+                        if (item.discount_type or "").upper() in ("PERCENTAGE", "PERCENT"):
+                            base_line = round_money(unit_price * qty)
+                            denom = Decimal("1") - (d_val / Decimal("100"))
+                            if denom > 0:
+                                orig_line = round_money(base_line / denom)
+                                line_disc += max(Decimal("0.00"), round_money(orig_line - base_line))
+                        else:
+                            line_disc += max(Decimal("0.00"), round_money(d_val))
+                    if getattr(item, "is_manual_price", False):
+                        manual_overrides += 1
+
+                line_disc = round_money(line_disc)
+
+                bill_disc = Decimal("0.00")
+                add_val = sale.additional_discount_value
+                if add_val:
+                    d_val = Decimal(str(add_val))
+                    if (sale.additional_discount_type or "").upper() in ("PERCENTAGE", "PERCENT"):
+                        bill_disc = round_money(line_subtotal_sum * (d_val / Decimal("100")))
+                    else:
+                        bill_disc = round_money(d_val)
+
+                loyalty_disc = round_money(sale.loyalty_points_value or Decimal("0.00"))
+                total_disc = round_money(line_disc + bill_disc + loyalty_disc)
+
+                if total_disc <= Decimal("0.00") and manual_overrides == 0:
+                    continue
+
+                data.append(
+                    {
+                        "Date": sale.date.strftime("%Y-%m-%d %H:%M") if sale.date else "",
+                        "Invoice #": sale.document_number or "",
+                        "Cashier": sale.user.username if sale.user else "",
+                        "Line Discounts": line_disc,
+                        "Bill Discount": bill_disc,
+                        "Loyalty Discount": loyalty_disc,
+                        "Total Discount": total_disc,
+                        "Manual Overrides": manual_overrides,
+                    }
+                )
+
+            if not data:
+                return pd.DataFrame(
+                    columns=[
+                        "Date",
+                        "Invoice #",
+                        "Cashier",
+                        "Line Discounts",
+                        "Bill Discount",
+                        "Loyalty Discount",
+                        "Total Discount",
+                        "Manual Overrides",
+                    ]
+                )
+            return pd.DataFrame(data)

@@ -200,17 +200,36 @@ class ReportService:
             }
 
     @staticmethod
+    def is_feature_enabled(feature_name: str | None) -> bool:
+        """Fail-closed check for a report's required feature flag."""
+        if not feature_name:
+            return True
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import feature_visible
+
+        if feature_name == Features.WARRANTY:
+            from cbpos.core.services.warranty_service import WarrantyService
+
+            return bool(WarrantyService.is_enabled())
+        return bool(feature_visible(feature_name))
+
+    @staticmethod
+    def is_report_feature_enabled(report: "BaseReport") -> bool:
+        """Return True when the report's required feature flag is enabled."""
+        return ReportService.is_feature_enabled(getattr(report, "required_feature", None))
+
+    @staticmethod
     def available_reports(user: Any = None) -> list["BaseReport"]:
-        """Return all reports that the given user has permission to view.
+        """Return all reports enabled by feature flags and permitted for the given user.
 
         If a user is provided and has a role, only reports whose required_permission
-        is granted to that role are returned. If user is None or has no role,
-        all registered reports are returned.
+        is granted to that role are returned. Reports whose ``required_feature`` is
+        disabled are always excluded.
         """
         from cbpos.core.reports.registry import ReportRegistry
         from cbpos.core.services.permission_service import PermissionService
 
-        all_reports = list(ReportRegistry()._all_reports.values())
+        all_reports = [r for r in ReportRegistry()._all_reports.values() if ReportService.is_report_feature_enabled(r)]
         if user is None or getattr(user, "role_id", None) is None:
             return all_reports
 
@@ -227,11 +246,11 @@ class ReportService:
 
     @staticmethod
     def run(report_id: str, params: dict[str, Any], user: Any = None) -> pd.DataFrame:
-        """Run a registered report by ID after verifying user permissions.
+        """Run a registered report by ID after verifying feature flags and user permissions.
 
         Scheduled auto-email reports (scheduler_service.py) run as the system
-        (user=None). When an authenticated user is provided, required_permission is
-        enforced before generating data.
+        (user=None). Disabled features always fail closed. When an authenticated user
+        is provided, required_permission is enforced before generating data.
         """
         from cbpos.core.reports.registry import ReportRegistry
         from cbpos.core.services.permission_service import PermissionService
@@ -239,6 +258,9 @@ class ReportService:
         report = ReportRegistry().get_report_by_id(report_id)
         if not report:
             raise ValueError(f"Unknown report: {report_id}")
+
+        if not ReportService.is_report_feature_enabled(report):
+            raise PermissionError(f"Feature disabled: {report.required_feature}")
 
         if user is not None and getattr(user, "role_id", None) is not None:
             perms = getattr(report, "required_permissions", (report.required_permission,))

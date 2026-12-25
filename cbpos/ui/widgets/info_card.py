@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 
 class InfoCard(QFrame):
@@ -35,7 +36,8 @@ class InfoCard(QFrame):
         self.setMaximumHeight(80)
 
         self._icon_name = icon_name
-        self._color = color or ThemeService.get_accent_color()
+        self._color_key = color
+        self._color = self._resolve_color()
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 10)
@@ -64,9 +66,20 @@ class InfoCard(QFrame):
 
         layout.addLayout(text_layout, 1)
 
+    def _resolve_color(self) -> str:
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        if self._color_key and self._color_key in tokens:
+            return tokens[self._color_key]
+        return self._color_key or ThemeService.get_accent_color()
+
+    def refresh_theme(self) -> None:
+        """Re-resolve semantic color tokens and repaint the card icon after a theme switch."""
+        self._color = self._resolve_color()
+        self._update_icon()
+
     def _update_icon(self) -> None:
-        """Render the icon pixmap using current icon name and color."""
-        pix = Icons.get(self._icon_name, self._color).pixmap(28, 28)
+        """Render the icon pixmap using current icon name and resolved theme color."""
+        pix = Icons.get(self._icon_name, self._resolve_color()).pixmap(28, 28)
         self.icon_lbl.setPixmap(pix)
 
     def set_value(self, value: str) -> None:
@@ -78,8 +91,9 @@ class InfoCard(QFrame):
         self.title_lbl.setText(str(title).upper())
 
     def set_icon(self, icon_name: str, color: str | None = None) -> None:
-        """Update the icon and accent color."""
+        """Update the icon and accent color (raw hex or THEME_TOKENS key)."""
         self._icon_name = icon_name
         if color:
-            self._color = color
+            self._color_key = color
+            self._color = self._resolve_color()
         self._update_icon()

@@ -7,6 +7,7 @@ from cbpos.core.constants.status import ShiftStatus
 from cbpos.core.database import get_db_session
 from cbpos.core.models import Shift, User
 from cbpos.core.reports.base_report import CATEGORY_AUDIT, DATE, MONEY, TEXT, BaseReport, report_columns
+from cbpos.core.reports.summary_helpers import currency_str, kpi_card, sum_decimal_col
 from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 
@@ -67,6 +68,37 @@ class ShiftVarianceReport(BaseReport):
             "color_map": {"Short": "danger", "Over": "warning", "Balanced": "success"},
             "total_columns": ["Expected", "Actual", "Variance"],
         }
+
+    def get_summary(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        """KPI summary cards: Closed Shifts, Short Shifts, Over Shifts, Net Variance."""
+        if df is None or df.empty:
+            return [
+                kpi_card("closed_shifts", "reports.summary_closed_shifts", "0", "fa5s.clock", "ACCENT"),
+                kpi_card("short_shifts", "reports.summary_short_shifts", "0", "fa5s.exclamation-triangle", "DANGER"),
+                kpi_card("over_shifts", "reports.summary_over_shifts", "0", "fa5s.info-circle", "WARNING"),
+                kpi_card(
+                    "net_variance", "reports.summary_net_variance", currency_str(0), "fa5s.balance-scale", "SUCCESS"
+                ),
+            ]
+        status_col = df["Status"] if "Status" in df.columns else pd.Series(dtype=str)
+        short_count = int((status_col == "Short").sum())
+        over_count = int((status_col == "Over").sum())
+        net_var = sum_decimal_col(df, "Variance")
+        var_tone = "DANGER" if net_var < 0 else ("WARNING" if net_var > 0 else "SUCCESS")
+        return [
+            kpi_card("closed_shifts", "reports.summary_closed_shifts", f"{len(df):,}", "fa5s.clock", "ACCENT"),
+            kpi_card(
+                "short_shifts",
+                "reports.summary_short_shifts",
+                f"{short_count:,}",
+                "fa5s.exclamation-triangle",
+                "DANGER",
+            ),
+            kpi_card("over_shifts", "reports.summary_over_shifts", f"{over_count:,}", "fa5s.info-circle", "WARNING"),
+            kpi_card(
+                "net_variance", "reports.summary_net_variance", currency_str(net_var), "fa5s.balance-scale", var_tone
+            ),
+        ]
 
     def generate(self, filters: dict[str, Any] = None) -> pd.DataFrame:
         """List closed shifts with their expected/actual cash and variance.

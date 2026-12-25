@@ -749,7 +749,9 @@
     "success_message": "{customer} ට {amount} ගෙවීමක් වාර්තා කළා.",
     "no_debt_hint": "මෙම පාරිභෝගිකයාට ගෙවීමට හිඟ ණය මුදලක් නැහැ.",
     "overpay_hint": "මුදල ({amount}) හිඟ ණය මුදල ({debt}) ඉක්මවයි.",
-    "no_methods_error": "ක්‍රියාත්මක ණය-නොවන ගෙවීම් ක්‍රම කිසිවක් සකසලා නැහැ."
+    "no_methods_error": "ක්‍රියාත්මක ණය-නොවන ගෙවීම් ක්‍රම කිසිවක් සකසලා නැහැ.",
+    "search_customer_placeholder": "පාරිභෝගිකයා සොයන්න හෝ තෝරන්න...",
+    "select_customer_prompt": "හිඟ මුදල සහ ණය සීමාව බැලීමට පාරිභෝගිකයෙක් තෝරන්න"
   },
   "stock_adjust": {
     "title": "තොග සකස් කිරීම — {name}",

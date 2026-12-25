@@ -749,7 +749,9 @@
     "success_message": "Payment of {amount} recorded for {customer}.",
     "no_debt_hint": "This customer has no outstanding credit balance.",
     "overpay_hint": "Amount ({amount}) exceeds outstanding debt ({debt}).",
-    "no_methods_error": "No active non-credit payment methods are configured."
+    "no_methods_error": "No active non-credit payment methods are configured.",
+    "search_customer_placeholder": "Search or select a customer...",
+    "select_customer_prompt": "Select a customer to view balance and credit limit"
   },
   "stock_adjust": {
     "title": "Adjust stock — {name}",

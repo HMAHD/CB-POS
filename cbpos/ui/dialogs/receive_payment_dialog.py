@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
 )
 
@@ -59,8 +60,8 @@ class ReceivePaymentDialog(QDialog):
 
         self.setWindowTitle(_t("receive_payment.title"))
         self.setObjectName("ReceivePaymentDialog")
-        self.setMinimumSize(540, 450)
-        self.resize(600, 500)
+        self.setMinimumSize(540, 520)
+        self.resize(600, 540)
         self.init_ui()
 
         if customer_id:
@@ -88,11 +89,13 @@ class ReceivePaymentDialog(QDialog):
         self.cmb_customer.setMinimumWidth(260)
         self.cmb_customer.setEditable(True)
         self.cmb_customer.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        customer_completer = QCompleter(self.cmb_customer.model(), self.cmb_customer)
-        customer_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        customer_completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        customer_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
-        self.cmb_customer.setCompleter(customer_completer)
+        if self.cmb_customer.lineEdit() is not None:
+            self.cmb_customer.lineEdit().setClearButtonEnabled(True)
+        self._customer_completer = QCompleter(self.cmb_customer.model(), self.cmb_customer)
+        self._customer_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._customer_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self._customer_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.cmb_customer.setCompleter(self._customer_completer)
         customer_layout.addWidget(self.lbl_customer)
         customer_layout.addWidget(self.cmb_customer, 1)
         layout.addLayout(customer_layout)
@@ -102,14 +105,27 @@ class ReceivePaymentDialog(QDialog):
         self.balance_frame.setObjectName("BalanceFrame")
         balance_layout = QHBoxLayout(self.balance_frame)
         balance_layout.setContentsMargins(14, 12, 14, 12)
+        self.lbl_balance_placeholder = QLabel("")
+        self.lbl_balance_placeholder.setProperty("class", "muted")
+        self.lbl_balance_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_balance_placeholder.setWordWrap(True)
         self.lbl_outstanding = QLabel("")
         self.lbl_outstanding.setProperty("class", "muted")
         self.lbl_limit = QLabel("")
         self.lbl_limit.setProperty("class", "muted")
+        balance_layout.addWidget(self.lbl_balance_placeholder, 1)
         balance_layout.addWidget(self.lbl_outstanding)
         balance_layout.addStretch()
         balance_layout.addWidget(self.lbl_limit)
         layout.addWidget(self.balance_frame)
+
+        # Unclipped inline warning banner (zero debt / overpayment / missing methods)
+        self.lbl_amount_hint = QLabel("")
+        self.lbl_amount_hint.setProperty("class", "warning-banner")
+        self.lbl_amount_hint.setWordWrap(True)
+        self.lbl_amount_hint.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.lbl_amount_hint.setVisible(False)
+        layout.addWidget(self.lbl_amount_hint)
 
         # Form Fields
         form_layout = QFormLayout()
@@ -133,13 +149,6 @@ class ReceivePaymentDialog(QDialog):
         amount_layout.addWidget(self.btn_pay_full)
 
         form_layout.addRow(self.lbl_amount, amount_layout)
-
-        # Inline hint label (zero debt / overpayment)
-        self.lbl_amount_hint = QLabel("")
-        self.lbl_amount_hint.setProperty("class", "warning-hint")
-        self.lbl_amount_hint.setWordWrap(True)
-        self.lbl_amount_hint.setVisible(False)
-        form_layout.addRow("", self.lbl_amount_hint)
 
         # Payment Method (loaded from DB, excluding Credit kind)
         self.lbl_method = QLabel("")
@@ -173,8 +182,11 @@ class ReceivePaymentDialog(QDialog):
         )
         layout.addLayout(footer_layout)
 
-        # Connect signal and load data AFTER all widgets exist
+        # Connect signals and load data AFTER all widgets exist
+        self._customer_completer.activated[str].connect(self._on_completer_activated)
+        self.cmb_customer.activated.connect(self.on_customer_changed)
         self.cmb_customer.currentIndexChanged.connect(self.on_customer_changed)
+        self.cmb_customer.editTextChanged.connect(self._on_customer_text_edited)
         self.load_customers_with_debt()
 
         # Apply translations and sync button states
@@ -186,6 +198,8 @@ class ReceivePaymentDialog(QDialog):
         self.setWindowTitle(_t("receive_payment.title"))
         self.title_label.setText(_t("receive_payment.title_alt"))
         self.lbl_customer.setText(_t("receive_payment.customer_label"))
+        if self.cmb_customer.lineEdit() is not None:
+            self.cmb_customer.lineEdit().setPlaceholderText(_t("receive_payment.search_customer_placeholder"))
         self.lbl_amount.setText(_t("receive_payment.amount_label"))
         self.lbl_method.setText(_t("receive_payment.method_label"))
         self.lbl_reference.setText(_t("receive_payment.reference_label"))
@@ -200,16 +214,20 @@ class ReceivePaymentDialog(QDialog):
 
     def _render_balance_labels(self) -> None:
         if not self.selected_customer_id:
-            self.lbl_outstanding.setText(_t("receive_payment.outstanding_default"))
-            self.lbl_outstanding.setProperty("class", "muted")
-            self.lbl_limit.setText(_t("receive_payment.limit_default"))
+            self.lbl_balance_placeholder.setText(_t("receive_payment.select_customer_prompt"))
+            self.lbl_balance_placeholder.setVisible(True)
+            self.lbl_outstanding.setVisible(False)
+            self.lbl_limit.setVisible(False)
         else:
+            self.lbl_balance_placeholder.setVisible(False)
+            self.lbl_outstanding.setVisible(True)
+            self.lbl_limit.setVisible(True)
             self.lbl_outstanding.setText(
                 f"{_t('receive_payment.outstanding_label')} {format_currency(self._current_debt)}"
             )
             self.lbl_outstanding.setProperty("class", "debit" if self._current_debt > Decimal("0.00") else "muted")
             self.lbl_limit.setText(f"{_t('receive_payment.limit_label')} {format_currency(self._current_limit)}")
-        refresh_style(self.lbl_outstanding)
+            refresh_style(self.lbl_outstanding)
 
     def _update_action_state(self) -> None:
         """Gate Pay Full / Record Payment and display inline validation hints."""
@@ -255,7 +273,6 @@ class ReceivePaymentDialog(QDialog):
         self._customers_by_id = {}
         self.cmb_customer.blockSignals(True)
         self.cmb_customer.clear()
-        self.cmb_customer.addItem(_t("receive_payment.select_customer"), None)
 
         for customer in customers:
             self._customers_by_id[customer.id] = customer
@@ -263,16 +280,49 @@ class ReceivePaymentDialog(QDialog):
             phone = f" · {customer.phone}" if getattr(customer, "phone", None) else ""
             debt_str = f" — {_t('receive_payment.debt_label')} {format_currency(debt)}" if debt > 0 else ""
             self.cmb_customer.addItem(f"{customer.name}{phone}{debt_str}", customer.id)
+
+        self.cmb_customer.setCurrentIndex(-1)
+        if self.cmb_customer.lineEdit() is not None:
+            self.cmb_customer.lineEdit().clear()
         self.cmb_customer.blockSignals(False)
 
-        if self.cmb_customer.completer():
-            self.cmb_customer.completer().setModel(self.cmb_customer.model())
+        if self._customer_completer is not None:
+            self._customer_completer.setModel(self.cmb_customer.model())
+
+    def _on_completer_activated(self, text: str) -> None:
+        """Sync combo selection and balance card when user picks from completer popup."""
+        idx = self.cmb_customer.findText(text, Qt.MatchFlag.MatchExactly)
+        if idx >= 0:
+            self.cmb_customer.blockSignals(True)
+            self.cmb_customer.setCurrentIndex(idx)
+            self.cmb_customer.blockSignals(False)
+            self.on_customer_changed(idx)
+
+    def _on_customer_text_edited(self, text: str) -> None:
+        """Keep selected_customer_id synced with typed text so balances never go stale."""
+        stripped = text.strip()
+        if not stripped:
+            if self.selected_customer_id is not None:
+                self.on_customer_changed(-1)
+            return
+        idx = self.cmb_customer.findText(stripped, Qt.MatchFlag.MatchExactly)
+        if idx >= 0:
+            cid = self.cmb_customer.itemData(idx)
+            if cid != self.selected_customer_id:
+                self.on_customer_changed(idx)
+        elif self.selected_customer_id is not None:
+            self.selected_customer_id = None
+            self._current_debt = Decimal("0.00")
+            self._current_limit = Decimal("0.00")
+            self._render_balance_labels()
+            self._update_action_state()
 
     def load_customer(self, customer_id: int) -> None:
         """Pre-select a customer in the combo box."""
         for i in range(self.cmb_customer.count()):
             if self.cmb_customer.itemData(i) == customer_id:
                 self.cmb_customer.setCurrentIndex(i)
+                self.on_customer_changed(i)
                 break
         self._reset_customer_cursor()
 
@@ -295,7 +345,11 @@ class ReceivePaymentDialog(QDialog):
 
     def on_customer_changed(self, index: int) -> None:
         """Update balance display when customer selection changes."""
-        customer_id = self.cmb_customer.currentData()
+        customer_id = self.cmb_customer.itemData(index) if index >= 0 else None
+        if customer_id is None and self.cmb_customer.currentText().strip():
+            match_idx = self.cmb_customer.findText(self.cmb_customer.currentText().strip(), Qt.MatchFlag.MatchExactly)
+            if match_idx >= 0:
+                customer_id = self.cmb_customer.itemData(match_idx)
         if not customer_id:
             self.selected_customer_id = None
             self._current_debt = Decimal("0.00")
@@ -305,10 +359,14 @@ class ReceivePaymentDialog(QDialog):
             return
 
         self.selected_customer_id = customer_id
-        summary = CustomerCreditService.get_customer_summary(customer_id)
+        summary = None
+        try:
+            summary = CustomerCreditService.get_customer_summary(customer_id)
+        except Exception as e:
+            logger.warning("Failed to fetch credit summary for customer %s: %s", customer_id, e)
         if summary:
-            self._current_debt = round_money(Decimal(str(summary["current_debt"] or "0.00")))
-            self._current_limit = round_money(Decimal(str(summary["credit_limit"] or "0.00")))
+            self._current_debt = round_money(Decimal(str(summary.get("current_debt") or "0.00")))
+            self._current_limit = round_money(Decimal(str(summary.get("credit_limit") or "0.00")))
         else:
             cached = self._customers_by_id.get(customer_id)
             self._current_debt = round_money(Decimal(str(getattr(cached, "current_debt", 0) or "0.00")))

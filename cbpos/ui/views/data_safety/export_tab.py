@@ -114,7 +114,7 @@ class ExportTabWidget(QWidget):
         btn_row.setSpacing(10)
         self.btn_do_export = QPushButton()
         self.btn_do_export.setProperty("class", "accent")
-        self.btn_do_export.setFixedWidth(140)
+        self.btn_do_export.setMinimumWidth(140)
         self.btn_do_export.clicked.connect(self._do_inline_export)
         btn_row.addWidget(self.btn_do_export)
 

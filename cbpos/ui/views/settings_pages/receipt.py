@@ -60,6 +60,7 @@ class ReceiptPage(SettingsPage):
 
         self._page_subtitle = QLabel()
         self._page_subtitle.setProperty("class", "muted")
+        self._page_subtitle.setWordWrap(True)
         root.addWidget(self._page_subtitle)
 
         # Copies/auto-print (Hardware) and document numbering format
@@ -84,18 +85,21 @@ class ReceiptPage(SettingsPage):
         left_layout.setSpacing(0)
 
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         left_layout.addWidget(self.tabs)
         split.addWidget(left_panel, 55)
 
         # --- Right: Live preview ---
         right_panel = QWidget()
+        right_panel.setMinimumWidth(376)
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(8)
+        right_layout.setSpacing(6)
 
-        # Preview header row: title on the left, width selector on the right (#573)
+        # Single compact preview header row: title, width selector, and Print Test Receipt
         preview_header_row = QHBoxLayout()
         preview_header_row.setContentsMargins(0, 0, 0, 0)
+        preview_header_row.setSpacing(8)
         self._lbl_preview_title = QLabel()
         self._lbl_preview_title.setObjectName("SettingsSectionTitle")
         preview_header_row.addWidget(self._lbl_preview_title)
@@ -109,37 +113,33 @@ class ReceiptPage(SettingsPage):
         self.combo_preview_width.addItem("58mm", "58mm")
         self.combo_preview_width.currentIndexChanged.connect(self._schedule_refresh)
         preview_header_row.addWidget(self.combo_preview_width)
+
+        self.btn_print_test = QPushButton()
+        self.btn_print_test.setProperty("class", "secondary")
+        self.btn_print_test.setFixedHeight(32)
+        self.btn_print_test.clicked.connect(self._on_print_test_clicked)
+        preview_header_row.addWidget(self.btn_print_test)
         right_layout.addLayout(preview_header_row)
+
+        self.lbl_print_test_status = QLabel()
+        self.lbl_print_test_status.setProperty("class", "muted")
+        self.lbl_print_test_status.setWordWrap(True)
+        self.lbl_print_test_status.setVisible(False)
+        right_layout.addWidget(self.lbl_print_test_status)
 
         # ReceiptPreviewWidget sizes its browser to the full receipt height
         # rather than scrolling internally -- a receipt with many items
         # easily exceeds the window's visible height, so this scroll area
-        # (kept below the width selector, which stays fixed at the top) is
-        # what actually lets the rest of a tall receipt be reached.
+        # (kept below the toolbar, which stays fixed at the top) lets the
+        # rest of a tall receipt be reached cleanly.
         preview_scroll = QScrollArea()
+        preview_scroll.setObjectName("SettingsScrollArea")
         preview_scroll.setWidgetResizable(True)
         preview_scroll.setFrameShape(QFrame.Shape.NoFrame)
         preview_scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        self._preview = ReceiptPreviewWidget()
+        self._preview = ReceiptPreviewWidget(show_title=False)
         preview_scroll.setWidget(self._preview)
         right_layout.addWidget(preview_scroll, 1)
-
-        # Action row below preview: "Print test receipt" button + status label (#925)
-        preview_actions = QHBoxLayout()
-        preview_actions.setContentsMargins(0, 4, 0, 0)
-        preview_actions.setSpacing(8)
-
-        self.btn_print_test = QPushButton()
-        self.btn_print_test.setProperty("class", "secondary")
-        self.btn_print_test.setFixedHeight(34)
-        self.btn_print_test.clicked.connect(self._on_print_test_clicked)
-        preview_actions.addWidget(self.btn_print_test)
-
-        self.lbl_print_test_status = QLabel()
-        self.lbl_print_test_status.setProperty("class", "muted")
-        preview_actions.addWidget(self.lbl_print_test_status, 1)
-
-        right_layout.addLayout(preview_actions)
 
         # PrintWorker test print tracking
         self._test_print_job_id: str | None = None
@@ -172,6 +172,7 @@ class ReceiptPage(SettingsPage):
         logo_row = QHBoxLayout()
         self.input_logo_path = QLineEdit()
         self.input_logo_path.setReadOnly(True)
+        self.input_logo_path.textChanged.connect(lambda txt: self.btn_clear_logo.setEnabled(bool(txt.strip())))
         self.btn_browse_logo = QPushButton()
         self.btn_browse_logo.setProperty("class", "secondary")
         self.btn_browse_logo.setFixedHeight(32)
@@ -179,6 +180,7 @@ class ReceiptPage(SettingsPage):
         self.btn_clear_logo = QPushButton()
         self.btn_clear_logo.setProperty("class", "secondary")
         self.btn_clear_logo.setFixedHeight(32)
+        self.btn_clear_logo.setEnabled(False)
         self.btn_clear_logo.clicked.connect(self._clear_logo)
         self.btn_logo_help = HelpIconButton(on_click=self._show_logo_guide)
         logo_row.addWidget(self.input_logo_path, 1)
@@ -327,10 +329,6 @@ class ReceiptPage(SettingsPage):
         self.chk_show_barcode = QCheckBox()
         self.chk_merge_items = QCheckBox()
         self.chk_show_tax = QCheckBox()
-
-        self._lbl_show_barcode = QLabel()
-        self._lbl_merge_items = QLabel()
-        self._lbl_tax_breakdown = QLabel()
 
         elem_form.addRow("", self.chk_show_barcode)
         elem_form.addRow("", self.chk_merge_items)
@@ -588,6 +586,7 @@ class ReceiptPage(SettingsPage):
         """Queue a test receipt print job on PrintWorker and track its job_id (#925)."""
         self.btn_print_test.setEnabled(False)
         self.lbl_print_test_status.setText(_t("settings.receipt.test_print_status_printing"))
+        self.lbl_print_test_status.setVisible(True)
 
         preview_width = self.combo_preview_width.currentData() or "80mm"
         selected_preset = self._current_selected_preset()
@@ -617,8 +616,10 @@ class ReceiptPage(SettingsPage):
         self.btn_print_test.setEnabled(True)
         if ok:
             self.lbl_print_test_status.setText(_t("settings.receipt.test_print_status_success"))
+            self.lbl_print_test_status.setVisible(True)
         else:
             self.lbl_print_test_status.setText(_t("settings.receipt.test_print_status_failed"))
+            self.lbl_print_test_status.setVisible(True)
             QMessageBox.warning(self, _t("common.error"), message or _t("settings.receipt.test_print_status_failed"))
 
     def _current_line_chars(self) -> int:

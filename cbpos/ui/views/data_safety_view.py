@@ -14,6 +14,7 @@ Uses QSS objectNames and class properties for theme compatibility.
 No hardcoded colors — works with both dark and light themes.
 """
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from cbpos.i18n import _t, register_language_callback
@@ -63,6 +64,7 @@ class DataSafetyView(QWidget):
 
         # Tabs — let QSS handle tab styling
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         for tab in (self.backup_tab, self.restore_tab, self.maintenance_tab, self.export_tab):
             self.tabs.addTab(tab, "")
         layout.addWidget(self.tabs, 1)

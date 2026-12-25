@@ -129,6 +129,7 @@ class AdminToolsView(QWidget):
         layout.addLayout(version_layout)
 
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         self.tabs.addTab(self._make_scrollable(self._build_database_tab()), "")
         self.tabs.addTab(self._build_logs_tab(), "")
         self.tabs.addTab(self._make_scrollable(self._build_hardware_tab()), "")
@@ -786,7 +787,7 @@ class AdminToolsView(QWidget):
 
         a4_sub = QVBoxLayout()
         a4_sub.setSpacing(4)
-        lbl_a4_hint = QLabel("System Default Print Spooler")
+        lbl_a4_hint = QLabel(_t("admin_tools.default_print_spooler"))
         lbl_a4_hint.setProperty("class", "muted")
         a4_sub.addWidget(lbl_a4_hint)
         a4_layout.addLayout(a4_sub)

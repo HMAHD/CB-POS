@@ -1,11 +1,13 @@
 """Data Safety -> Maintenance tab: database info, optimize (VACUUM), integrity check."""
 
 import logging
+import weakref
 
 from PyQt6.QtWidgets import QFrame, QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from cbpos.core.services.backup_service import BackupService
 from cbpos.core.services.theme_service import ThemeService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.utils.style_helpers import set_status_class
@@ -28,6 +30,16 @@ class MaintenanceTabWidget(QWidget):
         super().__init__(parent)
         self._overlay = overlay
         self._build_ui()
+        self._refresh_icons()
+        self_ref = weakref.ref(self)
+
+        def _on_theme_changed() -> None:
+            w = self_ref()
+            if w is not None:
+                w._refresh_icons()
+
+        ThemeService.register_theme_callback(_on_theme_changed, owner=self)
+        call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
         self.retranslate_ui()
 
     def _build_ui(self) -> None:
@@ -44,7 +56,7 @@ class MaintenanceTabWidget(QWidget):
         cards_row = QHBoxLayout()
         cards_row.setSpacing(12)
 
-        def _make_kpi_card(icon_name: str, title_lbl: QLabel, val_lbl: QLabel, subtitle_text: str) -> QFrame:
+        def _make_kpi_card(icon_name: str, title_lbl: QLabel, val_lbl: QLabel, sub_lbl: QLabel) -> QFrame:
             card = QFrame()
             card.setObjectName("StatCard")
             card_layout = QVBoxLayout(card)
@@ -63,35 +75,39 @@ class MaintenanceTabWidget(QWidget):
             val_lbl.setObjectName("MaintenanceStatValue")
             card_layout.addWidget(val_lbl)
 
-            sub = QLabel(subtitle_text)
-            sub.setObjectName("MaintenanceStatSub")
-            sub.setProperty("class", "muted")
-            card_layout.addWidget(sub)
+            sub_lbl.setObjectName("MaintenanceStatSub")
+            sub_lbl.setProperty("class", "muted")
+            card_layout.addWidget(sub_lbl)
 
             return card
 
         self.lbl_db_size = QLabel("--")
         self.lbl_db_size_label = QLabel()
+        self.lbl_db_size_sub = QLabel()
         cards_row.addWidget(
-            _make_kpi_card("fa5s.database", self.lbl_db_size_label, self.lbl_db_size, "SQLite Storage"), 1
+            _make_kpi_card("fa5s.database", self.lbl_db_size_label, self.lbl_db_size, self.lbl_db_size_sub), 1
         )
 
         self.lbl_products_count = QLabel("--")
         self.lbl_products_label = QLabel()
+        self.lbl_products_sub = QLabel()
         cards_row.addWidget(
-            _make_kpi_card(Icons.INVENTORY, self.lbl_products_label, self.lbl_products_count, "Catalog Items"), 1
+            _make_kpi_card(Icons.INVENTORY, self.lbl_products_label, self.lbl_products_count, self.lbl_products_sub), 1
         )
 
         self.lbl_customers_count = QLabel("--")
         self.lbl_customers_label = QLabel()
+        self.lbl_customers_sub = QLabel()
         cards_row.addWidget(
-            _make_kpi_card(Icons.CUSTOMERS, self.lbl_customers_label, self.lbl_customers_count, "Active Accounts"), 1
+            _make_kpi_card(Icons.CUSTOMERS, self.lbl_customers_label, self.lbl_customers_count, self.lbl_customers_sub),
+            1,
         )
 
         self.lbl_sales_count = QLabel("--")
         self.lbl_sales_label = QLabel()
+        self.lbl_sales_sub = QLabel()
         cards_row.addWidget(
-            _make_kpi_card(Icons.SALES, self.lbl_sales_label, self.lbl_sales_count, "Completed Orders"), 1
+            _make_kpi_card(Icons.SALES, self.lbl_sales_label, self.lbl_sales_count, self.lbl_sales_sub), 1
         )
 
         info_box_layout.addLayout(cards_row)
@@ -119,7 +135,6 @@ class MaintenanceTabWidget(QWidget):
 
         self.btn_vacuum = QPushButton()
         self.btn_vacuum.setProperty("class", "secondary")
-        self.btn_vacuum.setIcon(Icons.get("fa5s.sync", "white"))
         self.btn_vacuum.setMinimumWidth(150)
         self.btn_vacuum.clicked.connect(self._run_vacuum)
         optimize_row.addWidget(self.btn_vacuum)
@@ -147,7 +162,6 @@ class MaintenanceTabWidget(QWidget):
 
         self.btn_integrity = QPushButton()
         self.btn_integrity.setProperty("class", "secondary")
-        self.btn_integrity.setIcon(Icons.get("fa5s.shield-alt", "white"))
         self.btn_integrity.setMinimumWidth(150)
         self.btn_integrity.clicked.connect(self._run_integrity_check)
         integrity_row.addWidget(self.btn_integrity)
@@ -262,14 +276,23 @@ class MaintenanceTabWidget(QWidget):
                 _t("data_safety.maintenance_integrity_failed", message=message),
             )
 
+    def _refresh_icons(self) -> None:
+        icon_color = ThemeService.get_icon_color()
+        Icons.apply_button_icon(self.btn_vacuum, "fa5s.sync", icon_color, size=14, gap=6)
+        Icons.apply_button_icon(self.btn_integrity, "fa5s.shield-alt", icon_color, size=14, gap=6)
+
     def retranslate_ui(self) -> None:
         """Update all translatable strings."""
         self.notice_card.retranslate_ui()
         self.grp_info.setTitle(_t("data_safety.maintenance_group_info"))
         self.lbl_db_size_label.setText(_t("data_safety.maintenance_db_size"))
+        self.lbl_db_size_sub.setText(_t("data_safety.maintenance_db_size_sub"))
         self.lbl_products_label.setText(_t("data_safety.maintenance_products"))
+        self.lbl_products_sub.setText(_t("data_safety.maintenance_products_sub"))
         self.lbl_customers_label.setText(_t("data_safety.maintenance_customers"))
+        self.lbl_customers_sub.setText(_t("data_safety.maintenance_customers_sub"))
         self.lbl_sales_label.setText(_t("data_safety.maintenance_sales"))
+        self.lbl_sales_sub.setText(_t("data_safety.maintenance_sales_sub"))
         self.grp_actions.setTitle(_t("data_safety.maintenance_group_tools"))
         self.lbl_opt_title.setText(_t("data_safety.maintenance_optimize_title"))
         self.lbl_opt_desc.setText(_t("data_safety.maintenance_optimize_desc"))

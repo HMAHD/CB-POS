@@ -2077,6 +2077,13 @@ QWidget#SettingsContent QTextEdit:focus {
 QWidget#SettingsContent QLabel {
     color: {{TEXT_SOFT}};
     font-size: 14px;
+    background: transparent;
+}
+
+QRadioButton {
+    background: transparent;
+    color: {{TEXT_SOFT}};
+    spacing: 8px;
 }
 
 /* The rule above (#ID-scoped) out-ranks the shared muted/warning-hint
@@ -2130,6 +2137,7 @@ QCheckBox:disabled, QRadioButton:disabled,
 QLabel:disabled,
 QWidget#SettingsContent QLabel:disabled {
     color: {{TEXT_DISABLED}};
+    background: transparent;
 }
 
 QCheckBox::indicator:disabled {
@@ -3232,6 +3240,52 @@ QFrame#NetworkCard {
     margin-top: 10px;
 }
 
+QFrame#NetworkCard QLabel,
+QFrame#StatusCard QLabel,
+QFrame#MigrationCard QLabel,
+QFrame#FeatureCard QLabel,
+QFrame#SyncCodeBox QLabel,
+QFrame#SyncPairingBox QLabel,
+QFrame#RegisteredTerminalsBox QLabel,
+QFrame#NetworkPairingCodeBox QLabel {
+    background: transparent;
+}
+
+/* Progressive disclosure stepper header (Network -> Server) */
+QFrame#NetworkStepper {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 8px;
+}
+
+QLabel#NetworkStepBadge {
+    font-size: 12px;
+    font-weight: bold;
+    padding: 4px 12px;
+    border-radius: 12px;
+    background: transparent;
+    color: {{TEXT_DISABLED}};
+    border: 1px solid {{BORDER}};
+}
+
+QLabel#NetworkStepBadge[stepState="active"] {
+    background-color: {{ACCENT_BG}};
+    color: {{ACCENT}};
+    border-color: {{ACCENT}};
+}
+
+QLabel#NetworkStepBadge[stepState="done"] {
+    background-color: {{SUCCESS_BG}};
+    color: {{SUCCESS}};
+    border-color: {{SUCCESS}};
+}
+
+QLabel#NetworkStepArrow {
+    color: {{TEXT_DISABLED}};
+    font-size: 12px;
+    background: transparent;
+}
+
 QLabel#CardTitle {
     font-size: 16px;
     font-weight: bold;
@@ -3518,11 +3572,14 @@ QLabel#ReceiptPreviewTitle {
     background: transparent;
     padding: 4px 0;
 }
+QWidget#SettingsContent QTextBrowser#ReceiptPreviewBrowser,
 QTextBrowser#ReceiptPreviewBrowser {
-    background-color: {{BORDER_STRONG}};
-    color: {{TEXT}};
+    background-color: #C8C8C8;
+    color: #000000;
     border: 1px solid {{BORDER_STRONG}};
     border-radius: 6px;
+    padding: 0px;
+    min-height: 0px;
 }
 
 /* ── BackupRestoreDialog & ValuationDialog (light theme) ───────── */

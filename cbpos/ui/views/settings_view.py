@@ -158,6 +158,26 @@ class SettingsView(QWidget):
         # Money spin boxes follow the currency symbol as it is typed (#555).
         self.pages[0].input_currency.textChanged.connect(self.pages[1].set_currency_symbol)
 
+        # Keep DocumentPage and NetworkPage terminal_id in sync so NetworkPage.save()
+        # never silently clobbers edits made on the Documents page (#1093).
+        doc_tid = self.pages[2].input_terminal_id
+        net_tid = self.pages[6].input_terminal_id
+
+        def _sync_doc_to_net(text: str) -> None:
+            if net_tid.text() != text:
+                net_tid.blockSignals(True)
+                net_tid.setText(text)
+                net_tid.blockSignals(False)
+
+        def _sync_net_to_doc(text: str) -> None:
+            if doc_tid.text() != text:
+                doc_tid.blockSignals(True)
+                doc_tid.setText(text)
+                doc_tid.blockSignals(False)
+
+        doc_tid.textChanged.connect(_sync_doc_to_net)
+        net_tid.textChanged.connect(_sync_net_to_doc)
+
         # Operational views (self-contained, no load/save) are built on first
         # visit, not on Settings open: they cost ~300 ms of UI-thread time (#1080).
         # Each sits in a scroll area: Admin Tools alone needs ~770px, which

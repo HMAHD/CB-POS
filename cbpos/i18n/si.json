@@ -1522,7 +1522,8 @@
     "db_btn_check_integrity": "සම්පූර්ණත්වය පරීක්ෂා කරන්න",
     "db_integrity_checking": "පරීක්ෂා කරමින්...",
     "db_integrity_passed": "දත්ත සමුදායේ සම්පූර්ණත්ව පරීක්ෂාව සාර්ථකයි. කිසිම හානියක් හම්බුනේ නැහැ.",
-    "db_integrity_failed": "සම්පූර්ණත්ව පරීක්ෂාවේදී ගැටලුවක් හම්බුනා: {message}"
+    "db_integrity_failed": "සම්පූර්ණත්ව පරීක්ෂාවේදී ගැටලුවක් හම්බුනා: {message}",
+    "default_print_spooler": "පද්ධතියේ පෙරනිමි මුද්‍රණ ස්පූලරය"
   },
   "data_safety": {
     "title": "දත්ත ආරක්ෂාව",
@@ -1654,7 +1655,11 @@
     "backup_type_auto": "ස්වයංක්‍රීය",
     "backup_type_snapshot": "ආරක්ෂිත ස්නැප්ෂොට්",
     "backup_header_actions": "ක්‍රියා",
-    "btn_restore_row": "රිස්ටෝර්"
+    "btn_restore_row": "රිස්ටෝර්",
+    "maintenance_db_size_sub": "SQLite ගබඩාව",
+    "maintenance_products_sub": "භාණ්ඩ ලැයිස්තුව",
+    "maintenance_customers_sub": "සක්‍රිය ගිණුම්",
+    "maintenance_sales_sub": "සම්පූර්ණ ඇණවුම්"
   },
   "payment_methods": {
     "title": "ගෙවීම් ක්‍රම",
@@ -2428,7 +2433,12 @@
       "btn_release_id": "ID නිදහස් කරන්න…",
       "release_confirm_title": "ටර්මිනල් ID නිදහස් කිරීම",
       "release_confirm_msg": "'{terminal_id}' ටර්මිනල් ID එක නිදහස් කිරීමට ඔබට විශ්වාසද? මෙයින් වෙනත් පරිගණකයකට හෝ නැවත ස්ථාපනයකට මෙම ID එක භාවිතා කළ හැක.",
-      "release_success": "'{terminal_id}' ටර්මිනල් ID එක නිදහස් කරන ලදි."
+      "release_success": "'{terminal_id}' ටර්මිනල් ID එක නිදහස් කරන ලදි.",
+      "schema_check_error": "දත්ත ගබඩා ව්‍යුහය පරීක්ෂා කිරීමේ දෝෂයක්: {error}",
+      "stepper_connect": "1. සම්බන්ධ වෙන්න",
+      "stepper_database": "2. දත්ත ගබඩාව",
+      "stepper_switch": "3. මාරු කරන්න",
+      "migration_test_first_hint": "දත්ත මාරු කිරීමට පෙර Server ටැබ් එකෙන් සම්බන්ධතාවය පරීක්ෂා කරන්න."
     },
     "loyalty": {
       "title": "ලොයල්ටි",

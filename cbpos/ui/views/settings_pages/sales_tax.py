@@ -201,6 +201,7 @@ class SalesTaxPage(SettingsPage):
 
         self.set_currency_symbol(get_currency_symbol())
         self._toggle_tax_fields()
+        self._toggle_loyalty_fields(self.chk_enable_loyalty.isChecked())
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
 
@@ -356,8 +357,11 @@ class SalesTaxPage(SettingsPage):
     def _toggle_loyalty_fields(self, enabled: bool) -> None:
         """Enable or disable dependent settings controls based on loyalty toggle."""
         self.spin_points_ratio.setEnabled(enabled)
+        self._lbl_points_ratio.setEnabled(enabled)
         self.spin_point_value.setEnabled(enabled)
+        self._lbl_point_value.setEnabled(enabled)
         self.spin_min_redeem.setEnabled(enabled)
+        self._lbl_min_redeem.setEnabled(enabled)
         self.chk_show_on_receipt.setEnabled(enabled)
 
     def set_currency_symbol(self, symbol: str) -> None:
@@ -455,6 +459,8 @@ class SalesTaxPage(SettingsPage):
 
     def validate(self) -> None:
         """Validate sales, tax, and loyalty settings."""
+        if not self.chk_enable_loyalty.isChecked():
+            return
         if self.spin_points_ratio.value() < 1:
             raise ValueError(_t("settings.loyalty.error_points_ratio_positive"))
         if self.spin_point_value.value() <= 0:

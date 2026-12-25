@@ -158,7 +158,6 @@ class _MethodCard(QFrame):
         btn_edit = QPushButton(_t("payment_methods.btn_edit"))
         btn_edit.setObjectName("PMCardBtn")
         btn_edit.setProperty("class", "secondary")
-        btn_edit.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_edit.clicked.connect(lambda: self._parent_view._edit_method(self.method, self.has_history))
         btn_layout.addWidget(btn_edit)
 
@@ -171,7 +170,6 @@ class _MethodCard(QFrame):
         btn_toggle = QPushButton(toggle_text)
         btn_toggle.setObjectName("PMCardBtn")
         btn_toggle.setProperty("class", toggle_class)
-        btn_toggle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_toggle.clicked.connect(lambda: self._parent_view._toggle_method(self.method))
         btn_layout.addWidget(btn_toggle)
 

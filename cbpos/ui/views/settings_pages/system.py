@@ -95,14 +95,17 @@ class SystemPage(SettingsPage):
         self._tab_backup, self._form_backup = self._build_form_tab()
 
         self.chk_auto_backup = QCheckBox()
+        self.chk_auto_backup.toggled.connect(self._toggle_backup_fields)
         self._form_backup.addRow("", self.chk_auto_backup)
 
         self.spin_retention = QSpinBox()
         self.spin_retention.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.spin_retention.setRange(1, 50)
         self.spin_retention.setSuffix(" backups")
+        self.spin_retention.setFixedWidth(200)
         self._lbl_retention = QLabel()
         self._form_backup.addRow(self._lbl_retention, self.spin_retention)
+        self._toggle_backup_fields(self.chk_auto_backup.isChecked())
 
         backup_dir_layout = QHBoxLayout()
         self.input_backup_dir = QLineEdit()
@@ -221,6 +224,10 @@ class SystemPage(SettingsPage):
         """Enable or disable inactivity timeout minutes input based on checkbox."""
         self.spin_timeout.setEnabled(checked)
         self._lbl_timeout.setEnabled(checked)
+
+    def _toggle_backup_fields(self, enabled: bool) -> None:
+        self.spin_retention.setEnabled(enabled)
+        self._lbl_retention.setEnabled(enabled)
 
     def _browse_backup_dir(self) -> None:
         current = self.input_backup_dir.text() or ""

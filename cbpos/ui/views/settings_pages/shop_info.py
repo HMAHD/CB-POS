@@ -97,6 +97,7 @@ class ShopInfoPage(SettingsPage):
 
         self.chk_auto_report = QCheckBox()
         self._lbl_auto_report = QLabel()
+        self.chk_auto_report.toggled.connect(self._toggle_auto_report_fields)
         self._form_email.addRow(self._lbl_auto_report, self.chk_auto_report)
 
         self.time_auto_report = QTimeEdit()
@@ -108,6 +109,7 @@ class ShopInfoPage(SettingsPage):
         self.input_admin_email = QLineEdit()
         self._lbl_admin_email = QLabel()
         self._form_email.addRow(self._lbl_admin_email, self.input_admin_email)
+        self._toggle_auto_report_fields(self.chk_auto_report.isChecked())
 
         self.input_smtp_host = QLineEdit()
         self._lbl_smtp_host = QLabel()
@@ -226,6 +228,12 @@ class ShopInfoPage(SettingsPage):
         self._lbl_language.setText(_t("settings.shop_info.language"))
         self.lbl_restart.setText(_t("settings.shop_info.restart_hint"))
         self.equalize_form_labels()
+
+    def _toggle_auto_report_fields(self, enabled: bool) -> None:
+        self.time_auto_report.setEnabled(enabled)
+        self._lbl_report_time.setEnabled(enabled)
+        self.input_admin_email.setEnabled(enabled)
+        self._lbl_admin_email.setEnabled(enabled)
 
     def _prefill_gmail(self):
         """Pre-fill SMTP fields with Gmail defaults."""

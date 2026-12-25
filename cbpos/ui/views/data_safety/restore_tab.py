@@ -111,7 +111,7 @@ class RestoreTabWidget(QWidget):
         pwd_row.addWidget(self.input_restore_password, 1)
 
         self.btn_toggle_restore_pwd = QPushButton()
-        self.btn_toggle_restore_pwd.setFixedWidth(80)
+        self.btn_toggle_restore_pwd.setMinimumWidth(80)
         self.btn_toggle_restore_pwd.clicked.connect(self._toggle_restore_password_visibility)
         pwd_row.addWidget(self.btn_toggle_restore_pwd)
         file_layout.addLayout(pwd_row)
@@ -143,7 +143,6 @@ class RestoreTabWidget(QWidget):
         standalone_layout.addLayout(btn_layout)
 
         layout.addWidget(self.standalone_container, 1)
-        layout.addStretch(1)
         self._apply_mode()
 
     def _browse_restore_file(self) -> None:

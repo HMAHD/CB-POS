@@ -67,6 +67,7 @@ class NetworkPage(SettingsPage):
         self._current_pg_url = None
         self._network_secret = ""
         self._network_busy = False
+        self._loading = False
         self._sync_test_busy = False
         self._network_progress: QProgressDialog | None = None
         self._destroyed_flag = [False]
@@ -127,7 +128,9 @@ class NetworkPage(SettingsPage):
 
         self.cmb_db_mode = QComboBox()
         self.cmb_db_mode.setObjectName("StatusModeSelector")
-        self.cmb_db_mode.currentTextChanged.connect(self._on_mode_changed)
+        self.cmb_db_mode.currentIndexChanged.connect(
+            lambda _idx: self._on_mode_changed(self.cmb_db_mode.currentData() or "Standalone")
+        )
 
         self.lbl_db_mode_hint = QLabel()
         self.lbl_db_mode_hint.setProperty("class", "muted")
@@ -154,6 +157,30 @@ class NetworkPage(SettingsPage):
 
         # --- Tab 2: Server Configuration ---
         tab_server, server_layout = self._build_vbox_tab()
+
+        # Compact 1-row progressive-disclosure stepper (1. Connect -> 2. Database -> 3. Switch)
+        self.stepper_frame = QFrame()
+        self.stepper_frame.setObjectName("NetworkStepper")
+        stepper_layout = QHBoxLayout(self.stepper_frame)
+        stepper_layout.setContentsMargins(14, 10, 14, 10)
+        stepper_layout.setSpacing(10)
+        self.lbl_step1_badge = QLabel()
+        self.lbl_step1_badge.setObjectName("NetworkStepBadge")
+        self.lbl_step1_arrow = QLabel("→")
+        self.lbl_step1_arrow.setObjectName("NetworkStepArrow")
+        self.lbl_step2_badge = QLabel()
+        self.lbl_step2_badge.setObjectName("NetworkStepBadge")
+        self.lbl_step2_arrow = QLabel("→")
+        self.lbl_step2_arrow.setObjectName("NetworkStepArrow")
+        self.lbl_step3_badge = QLabel()
+        self.lbl_step3_badge.setObjectName("NetworkStepBadge")
+        stepper_layout.addWidget(self.lbl_step1_badge)
+        stepper_layout.addWidget(self.lbl_step1_arrow)
+        stepper_layout.addWidget(self.lbl_step2_badge)
+        stepper_layout.addWidget(self.lbl_step2_arrow)
+        stepper_layout.addWidget(self.lbl_step3_badge)
+        stepper_layout.addStretch(1)
+        server_layout.addWidget(self.stepper_frame)
 
         self.config_card = QFrame()
         self.config_card.setObjectName("NetworkCard")
@@ -261,6 +288,14 @@ class NetworkPage(SettingsPage):
         )
         grid_layout.addWidget(self.cmb_sslmode, 5, 1)
 
+        # Editing any Step 1 field invalidates the last connection test and hides Steps 2 & 3.
+        self.input_host.textChanged.connect(self._invalidate_connection_test)
+        self.input_port.valueChanged.connect(self._invalidate_connection_test)
+        self.input_dbname.textChanged.connect(self._invalidate_connection_test)
+        self.input_user.textChanged.connect(self._invalidate_connection_test)
+        self.input_password.textChanged.connect(self._invalidate_connection_test)
+        self.cmb_sslmode.currentIndexChanged.connect(self._invalidate_connection_test)
+
         config_layout.addLayout(grid_layout)
 
         test_btn_layout = QHBoxLayout()
@@ -318,6 +353,7 @@ class NetworkPage(SettingsPage):
         database_layout.addLayout(actions_layout)
 
         self.database_card.setEnabled(False)
+        self.database_card.setVisible(False)
         server_layout.addWidget(self.database_card)
 
         # Step 3: Confirm Card
@@ -336,12 +372,19 @@ class NetworkPage(SettingsPage):
         self.lbl_confirm_summary.setWordWrap(True)
         confirm_layout.addWidget(self.lbl_confirm_summary)
 
+        switch_row = QHBoxLayout()
         self.btn_switch = QPushButton()
+        self.btn_switch.setProperty("class", "primary")
+        self.btn_switch.setMinimumWidth(220)
         self.btn_switch.clicked.connect(self._on_switch_clicked)
-        confirm_layout.addWidget(self.btn_switch)
+        switch_row.addWidget(self.btn_switch)
+        switch_row.addStretch(1)
+        confirm_layout.addLayout(switch_row)
 
         self.confirm_card.setEnabled(False)
+        self.confirm_card.setVisible(False)
         server_layout.addWidget(self.confirm_card)
+        self._update_stepper_state()
 
         self.tabs.addTab(tab_server, "")
 
@@ -369,6 +412,11 @@ class NetworkPage(SettingsPage):
         self.btn_migrate.setEnabled(False)
         self.btn_migrate.clicked.connect(self._migrate_data)
         migration_layout.addWidget(self.btn_migrate)
+
+        self.lbl_migration_hint = QLabel()
+        self.lbl_migration_hint.setProperty("class", "muted")
+        self.lbl_migration_hint.setWordWrap(True)
+        migration_layout.addWidget(self.lbl_migration_hint)
 
         migrate_layout.addWidget(self.migration_card)
 
@@ -734,6 +782,9 @@ class NetworkPage(SettingsPage):
         self.btn_test.setToolTip(_t("settings.network.tooltip_test_connection"))
 
         self.lbl_database_step_title.setText(_t("network_setup.step_database"))
+        self.lbl_step1_badge.setText(_t("settings.network.stepper_connect"))
+        self.lbl_step2_badge.setText(_t("settings.network.stepper_database"))
+        self.lbl_step3_badge.setText(_t("settings.network.stepper_switch"))
         self.btn_copy_data.setText(_t("network_setup.copy_data"))
         self.btn_start_empty.setText(_t("network_setup.start_empty"))
         self.btn_make_main_update.setText(_t("network_setup.make_main_update"))
@@ -744,6 +795,8 @@ class NetworkPage(SettingsPage):
         # Migration tab
         self.lbl_migration_title.setText(_t("settings.network.migration_title"))
         self.lbl_migration_info.setText(_t("settings.network.migration_info"))
+        self.lbl_migration_hint.setText(_t("settings.network.migration_test_first_hint"))
+        self.lbl_migration_hint.setVisible(not self.connection_tested)
         self.btn_migrate.setText(_t("settings.network.btn_upload"))
         self.btn_migrate.setToolTip(_t("settings.network.tooltip_migrate"))
 
@@ -819,34 +872,39 @@ class NetworkPage(SettingsPage):
 
     def load(self, settings: dict):
         """Populate database mode, server connection and LAN sync fields from the settings dict."""
-        db_mode = settings.get("db_mode", "standalone")
-        mode_data = "Standalone" if db_mode == "standalone" else "Network"
-        idx = self.cmb_db_mode.findData(mode_data)
-        if idx >= 0:
-            self.cmb_db_mode.setCurrentIndex(idx)
-        self.input_host.setText(settings.get("network_db_host", "localhost"))
-        self.input_port.setValue(settings.get("network_db_port", 5432))
-        self.input_dbname.setText(settings.get("network_db_name", "cbpos"))
-        self.input_user.setText(settings.get("network_db_user", "postgres"))
-        self.input_password.setText(settings.get("network_db_password", ""))
-        self._network_schema_owner = bool(settings.get("network_schema_owner", False))
-        sslmode = settings.get("network_db_sslmode", "prefer")
-        ssl_idx = self.cmb_sslmode.findText(sslmode)
-        if ssl_idx >= 0:
-            self.cmb_sslmode.setCurrentIndex(ssl_idx)
-        self._original_mode = self.cmb_db_mode.currentData()
-        self._on_mode_changed(self.cmb_db_mode.currentData() or "Standalone")
+        self._loading = True
+        try:
+            db_mode = settings.get("db_mode", "standalone")
+            mode_data = "Standalone" if db_mode == "standalone" else "Network"
+            idx = self.cmb_db_mode.findData(mode_data)
+            if idx >= 0:
+                self.cmb_db_mode.setCurrentIndex(idx)
+            self.input_host.setText(settings.get("network_db_host", "localhost"))
+            self.input_port.setValue(settings.get("network_db_port", 5432))
+            self.input_dbname.setText(settings.get("network_db_name", "cbpos"))
+            self.input_user.setText(settings.get("network_db_user", "postgres"))
+            self.input_password.setText(settings.get("network_db_password", ""))
+            self._network_schema_owner = bool(settings.get("network_schema_owner", False))
+            sslmode = settings.get("network_db_sslmode", "prefer")
+            ssl_idx = self.cmb_sslmode.findText(sslmode)
+            if ssl_idx >= 0:
+                self.cmb_sslmode.setCurrentIndex(ssl_idx)
+            self._original_mode = self.cmb_db_mode.currentData()
+            self._on_mode_changed(self.cmb_db_mode.currentData() or "Standalone")
 
-        # LAN Sync settings
-        terminal_mode = settings.get("terminal_mode", "standalone")
-        tm_idx = self.cmb_terminal_mode.findData(terminal_mode)
-        if tm_idx >= 0:
-            self.cmb_terminal_mode.setCurrentIndex(tm_idx)
-        self.input_terminal_id.setText(settings.get("terminal_id", ""))
-        self.spin_sync_port.setValue(int(settings.get("sync_server_port", 5555)))
-        self.input_main_pc_addr.setText(settings.get("main_pc_address", ""))
-        self.spin_sync_interval.setValue(int(settings.get("sync_interval_seconds", 3)))
-        self.input_sync_secret.setText(settings.get("sync_shared_secret", ""))
+            # LAN Sync settings
+            terminal_mode = settings.get("terminal_mode", "standalone")
+            tm_idx = self.cmb_terminal_mode.findData(terminal_mode)
+            if tm_idx >= 0:
+                self.cmb_terminal_mode.setCurrentIndex(tm_idx)
+            self._on_terminal_mode_changed(self.cmb_terminal_mode.currentIndex())
+            self.input_terminal_id.setText(settings.get("terminal_id", ""))
+            self.spin_sync_port.setValue(int(settings.get("sync_server_port", 5555)))
+            self.input_main_pc_addr.setText(settings.get("main_pc_address", ""))
+            self.spin_sync_interval.setValue(int(settings.get("sync_interval_seconds", 3)))
+            self.input_sync_secret.setText(settings.get("sync_shared_secret", ""))
+        finally:
+            self._loading = False
 
     def validate(self) -> None:
         """Validate network settings before saving."""
@@ -882,6 +940,46 @@ class NetworkPage(SettingsPage):
             "sync_shared_secret": self.input_sync_secret.text(),
         }
 
+    def _update_stepper_state(self) -> None:
+        """Refresh the 1->2->3 progressive stepper badge states."""
+        if not hasattr(self, "lbl_step1_badge"):
+            return
+        if not self.connection_tested:
+            states = ("active", "pending", "pending")
+        elif self.confirm_card.isEnabled():
+            states = ("done", "done", "active")
+        else:
+            states = ("done", "active", "pending")
+        for badge, state in zip(
+            (self.lbl_step1_badge, self.lbl_step2_badge, self.lbl_step3_badge),
+            states,
+            strict=True,
+        ):
+            if badge.property("stepState") != state:
+                badge.setProperty("stepState", state)
+                badge.style().unpolish(badge)
+                badge.style().polish(badge)
+
+    def _invalidate_connection_test(self, *_args) -> None:
+        """Reset Step 1 verification and re-hide Steps 2 & 3 when server inputs change."""
+        if getattr(self, "_loading", False):
+            return
+        self.connection_tested = False
+        self._current_pg_url = None
+        if hasattr(self, "lbl_test_status"):
+            self.lbl_test_status.setText("")
+        if hasattr(self, "btn_migrate"):
+            self.btn_migrate.setEnabled(False)
+        if hasattr(self, "lbl_migration_hint"):
+            self.lbl_migration_hint.setVisible(True)
+        if hasattr(self, "database_card"):
+            self.database_card.setEnabled(False)
+            self.database_card.setVisible(False)
+        if hasattr(self, "confirm_card"):
+            self.confirm_card.setEnabled(False)
+            self.confirm_card.setVisible(False)
+        self._update_stepper_state()
+
     def _on_mode_changed(self, mode: str):
         is_network = mode == "Network"
         icon_color = ThemeService.get_accent_color()
@@ -893,9 +991,7 @@ class NetworkPage(SettingsPage):
             self.lbl_mode_icon.setPixmap(Icons.get("fa5s.desktop", icon_color).pixmap(32, 32))
             self.lbl_status_title.setText(_t("settings.network.single_mode_title"))
             self.lbl_status_subtitle.setText(_t("settings.network.single_mode_subtitle"))
-        self.connection_tested = False
-        self.btn_migrate.setEnabled(False)
-        self.lbl_test_status.setText("")
+        self._invalidate_connection_test()
         if hasattr(self, "_original_mode"):
             self.lbl_warning.setVisible(mode != self._original_mode)
 
@@ -985,6 +1081,8 @@ class NetworkPage(SettingsPage):
             self._current_pg_url = pg_url
             self.lbl_test_status.setText(_t("settings.network.connected"))
             self.btn_migrate.setEnabled(True)
+            if hasattr(self, "lbl_migration_hint"):
+                self.lbl_migration_hint.setVisible(False)
             if isinstance(inspection, NetworkSchemaInspectionResult):
                 self._apply_schema_state(inspection)
             QMessageBox.information(
@@ -993,12 +1091,8 @@ class NetworkPage(SettingsPage):
                 _t("settings.network.connection_success_message").format(message=message),
             )
         else:
-            self.connection_tested = False
-            self._current_pg_url = None
+            self._invalidate_connection_test()
             self.lbl_test_status.setText(_t("settings.network.failed"))
-            self.btn_migrate.setEnabled(False)
-            self.database_card.setEnabled(False)
-            self.confirm_card.setEnabled(False)
             QMessageBox.critical(
                 self,
                 _t("settings.network.connection_test_title"),
@@ -1008,11 +1102,15 @@ class NetworkPage(SettingsPage):
     def _apply_schema_state(self, inspection: NetworkSchemaInspectionResult) -> None:
         """Update Step 2 and Step 3 cards from detached schema inspection result."""
         if inspection.status == "error":
+            self.database_card.setVisible(True)
             self.database_card.setEnabled(False)
             self.confirm_card.setEnabled(False)
-            self.lbl_db_state_desc.setText(f"Error checking database schema: {inspection.error_message}")
+            self.confirm_card.setVisible(False)
+            self.lbl_db_state_desc.setText(_t("settings.network.schema_check_error", error=inspection.error_message))
+            self._update_stepper_state()
             return
 
+        self.database_card.setVisible(True)
         self.database_card.setEnabled(True)
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
 
@@ -1025,6 +1123,8 @@ class NetworkPage(SettingsPage):
             self.btn_start_empty.setEnabled(not self._network_busy)
             self.btn_make_main_update.setVisible(False)
             self.confirm_card.setEnabled(False)
+            self.confirm_card.setVisible(False)
+            self._update_stepper_state()
             return
 
         if inspection.status == "ok":
@@ -1033,8 +1133,10 @@ class NetworkPage(SettingsPage):
             self.btn_copy_data.setVisible(False)
             self.btn_start_empty.setVisible(False)
             self.btn_make_main_update.setVisible(False)
+            self.confirm_card.setVisible(True)
             self.confirm_card.setEnabled(True)
             self._update_confirm_summary()
+            self._update_stepper_state()
             return
 
         if inspection.status == "behind":
@@ -1045,6 +1147,8 @@ class NetworkPage(SettingsPage):
             self.btn_make_main_update.setVisible(True)
             self.btn_make_main_update.setEnabled(not self._network_busy)
             self.confirm_card.setEnabled(False)
+            self.confirm_card.setVisible(False)
+            self._update_stepper_state()
             return
 
         self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", tokens["DANGER"]).pixmap(24, 24))
@@ -1053,6 +1157,8 @@ class NetworkPage(SettingsPage):
         self.btn_start_empty.setVisible(False)
         self.btn_make_main_update.setVisible(False)
         self.confirm_card.setEnabled(False)
+        self.confirm_card.setVisible(False)
+        self._update_stepper_state()
 
     def _on_copy_data_clicked(self, _checked: bool = False) -> None:
         """Execute migration of SQLite data to PostgreSQL and refresh Step 2."""
@@ -1281,6 +1387,7 @@ class NetworkPage(SettingsPage):
         # Sync port only for Main PC
         self.lbl_sync_port.setVisible(is_main)
         self.spin_sync_port.setVisible(is_main)
+        self.lbl_sync_port_hint.setVisible(is_main)
 
         # Main PC address only for Terminal
         self.lbl_main_pc_addr.setVisible(is_terminal)

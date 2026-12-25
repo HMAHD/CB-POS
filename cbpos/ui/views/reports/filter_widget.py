@@ -304,3 +304,18 @@ class FilterWidget(QWidget):
             elif input_data["type"] == "combo":
                 values[name] = input_data["widget"].currentData()
         return values
+
+    def get_filter_summary(self) -> str:
+        """Build a concise localized summary of active filter values for exports and email."""
+        parts: list[str] = []
+        for input_data in self.inputs.values():
+            if input_data["type"] == "date_range":
+                start_s = input_data["start"].date().toString("yyyy-MM-dd")
+                end_s = input_data["end"].date().toString("yyyy-MM-dd")
+                parts.append(start_s if start_s == end_s else f"{start_s} - {end_s}")
+            elif input_data["type"] == "combo":
+                combo = input_data["widget"]
+                txt = combo.currentText().strip()
+                if txt and combo.currentData() is not None:
+                    parts.append(txt)
+        return " · ".join(parts)

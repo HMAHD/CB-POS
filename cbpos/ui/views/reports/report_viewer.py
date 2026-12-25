@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import weakref
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -31,14 +30,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from cbpos.core.reports.base_report import CATEGORY_FAVORITES, DATE, INT, MONEY, QTY, TEXT, category_label
+from cbpos.core.reports.base_report import CATEGORY_FAVORITES, DATE, TEXT, category_label
+from cbpos.core.reports.export_context import (
+    ReportExportContext,
+    build_report_export_context,
+    compute_pinned_totals,
+    suggested_filename,
+)
 from cbpos.core.reports.registry import ReportRegistry
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.export_service import ExportService
 from cbpos.core.services.tax_service import TaxService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.destroy_hooks import call_on_destroyed
-from cbpos.core.utils.money import round_money, round_quantity
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.context_menu import MenuAction, build_menu
 from cbpos.ui.resources.icons import Icons
@@ -51,96 +55,7 @@ from cbpos.ui.widgets.loading_overlay import LoadingOverlay
 from cbpos.ui.widgets.pagination_widget import PaginationWidget
 from cbpos.ui.workers import ExportWorker, ReportEmailWorker, ReportPrintWorker, start_background_job
 
-_NON_ADDITIVE_COLUMNS = frozenset(
-    {
-        "Cost",
-        "Price",
-        "Unit Price",
-        "Unit Cost",
-        "Retail Price",
-        "Avg Price",
-        "Avg Cost",
-        "Balance",
-        "Running Balance",
-        "Reorder Point",
-        "Preferred Qty",
-        "Days Overdue",
-        "Days Remaining",
-        "Days Open",
-        "Avg Turnaround Days",
-    }
-)
-
-
-def compute_pinned_totals(
-    df: pd.DataFrame | None,
-    render_hints: dict[str, Any] | None,
-    label: str,
-) -> tuple[pd.DataFrame, dict[str, Any]] | None:
-    """Build a 1-row summary DataFrame across all filtered rows for numeric totals.
-
-    Returns ``None`` when the DataFrame is empty, the report already renders its own
-    total row (``total_row_column``), or no summable numeric columns apply.
-    """
-    if df is None or df.empty:
-        return None
-
-    hints = render_hints or {}
-    if hints.get("total_row_column"):
-        return None
-
-    col_defs = hints.get("columns") or {}
-    currency_cols = set(hints.get("currency_columns") or [])
-    summable_types = {MONEY, INT, QTY}
-
-    def _col_type(col_name: Any) -> str | None:
-        definition = col_defs.get(col_name)
-        if definition:
-            return definition.get("type")
-        if col_name in currency_cols:
-            return MONEY
-        return None
-
-    if "total_columns" in hints:
-        summable = [c for c in hints["total_columns"] if c in df.columns and _col_type(c) in summable_types]
-    else:
-        summable = [c for c in df.columns if _col_type(c) in summable_types and c not in _NON_ADDITIVE_COLUMNS]
-
-    if not summable:
-        return None
-
-    label_col = next((c for c in df.columns if c not in summable), None)
-    total_row: dict[str, Any] = dict.fromkeys(df.columns, "")
-    for col in summable:
-        total = Decimal("0")
-        for val in df[col]:
-            if isinstance(val, bool) or val is None:
-                continue
-            try:
-                if pd.isna(val):
-                    continue
-            except (TypeError, ValueError):
-                pass
-            total += val if isinstance(val, Decimal) else Decimal(str(val))
-        col_type = _col_type(col)
-        if col_type == MONEY:
-            total_row[col] = round_money(total)
-        elif col_type == QTY:
-            total_row[col] = round_quantity(total)
-        else:
-            total_row[col] = int(total)
-
-    if label_col is not None:
-        total_row[label_col] = label
-
-    totals_df = pd.DataFrame([total_row], columns=list(df.columns))
-    totals_hints = dict(hints)
-    totals_hints["color_column"] = None
-    totals_hints["color_map"] = None
-    if label_col is not None:
-        totals_hints["total_row_column"] = label_col
-        totals_hints["total_row_values"] = [label]
-    return totals_df, totals_hints
+__all__ = ["ReportViewer", "ReportWorker", "compute_pinned_totals"]
 
 
 class ReportWorker(QThread):
@@ -429,6 +344,8 @@ class _ReportTableView(QTableView):
 
 class ReportViewer(QWidget):
     """Catalog Hub -> Full-Width Report viewer with instant auto-run and live filter reload."""
+
+    open_email_settings_requested = pyqtSignal()
 
     def __init__(self):
         """Initialize the view, register language/theme callbacks, and build the UI."""
@@ -1447,6 +1364,19 @@ class ReportViewer(QWidget):
     # Export / Print / Email
     # ------------------------------------------------------------------
 
+    def _build_export_context(self) -> ReportExportContext:
+        from cbpos.core.services.auth_service import AuthService
+
+        user = AuthService.get_current_user()
+        username = getattr(user, "username", "") if user else ""
+        filter_summary = self.filter_widget.get_filter_summary() if hasattr(self, "filter_widget") else ""
+        return build_report_export_context(
+            self.current_report,
+            self._full_df,
+            filter_summary=filter_summary,
+            generated_by=username,
+        )
+
     def export_excel(self) -> None:
         """Prompt for a save path and export the full report DataFrame to Excel."""
         from cbpos.core.constants.permissions import Permissions
@@ -1455,11 +1385,12 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        if self._full_df.empty:
+        if self._full_df.empty or self.current_report is None:
             return
 
+        default_name = suggested_filename(self.current_report.name, "xlsx")
         filename, _ = QFileDialog.getSaveFileName(
-            self, _t("report_viewer.save_excel_title"), "", _t("report_viewer.excel_filter")
+            self, _t("report_viewer.save_excel_title"), default_name, _t("report_viewer.excel_filter")
         )
         if filename:
             self._start_export(self._full_df, filename, "excel")
@@ -1472,11 +1403,12 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        if self._full_df.empty:
+        if self._full_df.empty or self.current_report is None:
             return
 
+        default_name = suggested_filename(self.current_report.name, "pdf")
         filename, _ = QFileDialog.getSaveFileName(
-            self, _t("report_viewer.save_pdf_title"), "", _t("report_viewer.pdf_filter")
+            self, _t("report_viewer.save_pdf_title"), default_name, _t("report_viewer.pdf_filter")
         )
         if filename:
             self._start_export(self._full_df, filename, "pdf")
@@ -1486,12 +1418,14 @@ class ReportViewer(QWidget):
         self._set_export_buttons_enabled(False)
         self._overlay.show_loading(_t("report_viewer.exporting"))
 
+        ctx = self._build_export_context() if self.current_report is not None else None
         self._export_worker = ExportWorker(
             self.export_service,
             df,
             filepath,
             self.current_report.name,
             fmt,
+            context_meta=ctx,
         )
         self._export_worker.result.connect(self._on_export_finished)
         self._export_worker.error.connect(self._on_export_error)
@@ -1517,7 +1451,8 @@ class ReportViewer(QWidget):
         self.btn_email.setEnabled(enabled)
 
     def print_report(self) -> None:
-        """Ask for a printer, then lay out and print the full report off the UI thread (#643)."""
+        """Ask for a printer, then lay out and print the full report off the UI thread (#643, D64)."""
+        from PyQt6.QtGui import QPageLayout, QPageSize
         from PyQt6.QtPrintSupport import QPrintDialog, QPrinter
 
         from cbpos.core.constants.permissions import Permissions
@@ -1531,6 +1466,10 @@ class ReportViewer(QWidget):
             return
 
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        orient = QPageLayout.Orientation.Landscape if len(df.columns) > 5 else QPageLayout.Orientation.Portrait
+        printer.setPageOrientation(orient)
+
         dialog = QPrintDialog(printer, self)
         if dialog.exec() != QPrintDialog.DialogCode.Accepted:
             return
@@ -1538,12 +1477,14 @@ class ReportViewer(QWidget):
         self._set_export_buttons_enabled(False)
         self._overlay.show_loading(_t("report_viewer.printing"))
 
+        ctx = self._build_export_context()
         self._print_report_name = self.current_report.name
         self._print_worker = ReportPrintWorker(
             printer,
             df,
             _t("report_viewer.print_title", name=self.current_report.name),
             _t("report_viewer.generated_on"),
+            context=ctx,
         )
         self._print_worker.result.connect(self._on_print_finished)
         self._print_worker.error.connect(self._on_print_error)
@@ -1560,46 +1501,26 @@ class ReportViewer(QWidget):
         QMessageBox.critical(self, _t("common.error"), _t("report_viewer.print_failed", error=error_msg))
 
     def email_report(self) -> None:
-        """Ask for a recipient, then export the report to PDF and email it off the UI thread (#643)."""
-        from PyQt6.QtWidgets import QInputDialog
-
+        """Open EmailReportDialog(FormDialog) to send PDF, Excel, or Both in-dialog (D64)."""
         from cbpos.core.constants.permissions import Permissions
-        from cbpos.core.services.config_service import ConfigService
         from cbpos.core.utils.permission_helper import check_permission_with_override
+        from cbpos.ui.dialogs.email_report_dialog import EmailReportDialog
 
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        df = self._full_df
-        if df.empty or self.current_report is None:
+        if self._full_df.empty or self.current_report is None:
             return
 
-        default_email = ConfigService.get_all().get("admin_email", "")
-        email, ok = QInputDialog.getText(
-            self,
-            _t("report_viewer.email_title"),
-            _t("report_viewer.email_prompt"),
-            text=default_email,
-        )
-        email = email.strip()
-        if not ok or not email:
-            return
-
-        report_name = self.current_report.name
-        self._set_export_buttons_enabled(False)
-        self._overlay.show_loading(_t("report_viewer.email_sending"))
-
-        self._email_worker = ReportEmailWorker(
-            self.export_service,
-            df,
-            report_name,
-            email,
-            f"{_t('report_viewer.email_subject_prefix')}: {report_name}",
-            _t("report_viewer.email_body", report_name=report_name),
-        )
-        self._email_worker.result.connect(self._on_email_sent)
-        self._email_worker.error.connect(self._on_email_error)
-        start_background_job(self._email_worker)
+        ctx = self._build_export_context()
+        dialog = EmailReportDialog(ctx, self.export_service, parent=self)
+        dialog.open_email_settings_requested.connect(self.open_email_settings_requested.emit)
+        if dialog.exec() == EmailReportDialog.DialogCode.Accepted and dialog.sent_recipient:
+            QMessageBox.information(
+                self,
+                _t("common.email"),
+                _t("report_viewer.email_sent", email=dialog.sent_recipient),
+            )
 
     def _on_email_sent(self, recipient: str) -> None:
         self._overlay.hide_loading()

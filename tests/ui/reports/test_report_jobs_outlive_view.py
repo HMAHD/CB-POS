@@ -86,7 +86,9 @@ print("JOB_SURVIVED")
 
 
 def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qtbot):
-    """The real Reports view: destroy it mid-email; the job finishes, nothing is shown."""
+    """Destroying EmailReportDialog & ReportViewer mid-send lets the email worker finish cleanly."""
+    from cbpos.core.services.config_service import ConfigService
+    from cbpos.ui.dialogs.email_report_dialog import EmailReportDialog
     from cbpos.ui.views.reports import report_viewer as rv
 
     gate = threading.Event()
@@ -97,23 +99,35 @@ def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qt
         sent.append(to)
 
     monkeypatch.setattr(email_service, "deliver_email", _slow_deliver)
+    monkeypatch.setattr(email_service.EmailService, "is_configured", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        ConfigService,
+        "get_all",
+        lambda: {"admin_email": "owner@shop.lk", "smtp_user": "pos@shop.lk"},
+    )
     monkeypatch.setattr(rv, "QMessageBox", MagicMock())
-    monkeypatch.setattr("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("owner@shop.lk", True))
-    monkeypatch.setattr("cbpos.core.utils.permission_helper.check_permission_with_override", lambda *a, **k: True)
 
     view = rv.ReportViewer()
     view.current_report = MagicMock()
+    view.current_report.id = "stock"
     view.current_report.name = "Stock"
+    view.current_report.category = "inventory"
+    view.current_report.get_render_hints.return_value = {}
+    view.current_report.get_summary.return_value = []
     view._full_df = pd.DataFrame({"Item": ["Rice"]})
     view.export_service = MagicMock()
-    view.export_service.export_to_pdf.side_effect = lambda _df, path, _name: open(path, "wb").write(b"%PDF")
-    view.email_report()
+    view.export_service.export_to_pdf.side_effect = lambda _df, path, _name, **_k: open(path, "wb").write(b"%PDF")
+
+    ctx = view._build_export_context()
+    dlg = EmailReportDialog(ctx, view.export_service, parent=view)
+    dlg.submit()
     assert len(running_background_jobs()) == 1
 
+    dlg.deleteLater()
     view.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert sip.isdeleted(view)
-    del view
+    del dlg, view
     gc.collect()
 
     gate.set()
@@ -160,3 +174,61 @@ def test_a_job_still_running_at_exit_is_handed_to_cpp_not_destroyed(qtbot):
     finally:
         gate.set()
         job.wait(5000)
+
+
+def test_sibling_finished_does_not_evict_worker_with_undelivered_signals(qtbot):
+    """A sibling's finished sweep must not drop a worker whose queued result hasn't run yet."""
+    from PyQt6.QtCore import QObject, Qt, pyqtSlot
+
+    delivered: list[str] = []
+
+    class _Collector(QObject):
+        @pyqtSlot(str)
+        def record(self, label: str) -> None:
+            delivered.append(label)
+
+    class _ResultJob(QThread):
+        result = pyqtSignal(str)
+
+        def __init__(self, label: str, gate: threading.Event) -> None:
+            super().__init__()
+            self.finished.connect(self.deleteLater)
+            self._label = label
+            self._gate = gate
+
+        def run(self) -> None:
+            self._gate.wait(10)
+            self.result.emit(self._label)
+
+    collector = _Collector()
+    gate_a = threading.Event()
+    gate_b = threading.Event()
+    job_a = _ResultJob("A", gate_a)
+    job_b = _ResultJob("B", gate_b)
+    job_a.result.connect(collector.record, Qt.ConnectionType.QueuedConnection)
+    job_b.result.connect(collector.record, Qt.ConnectionType.QueuedConnection)
+
+    try:
+        start_background_job(job_a)
+        start_background_job(job_b)
+
+        # Let job A finish on its OS thread without pumping the Qt event loop.
+        gate_a.set()
+        assert job_a.wait(5000)
+        assert job_a.isFinished()
+        assert delivered == []
+
+        # Let job B finish and run _on_finished as if job B's finished signal arrived first.
+        gate_b.set()
+        assert job_b.wait(5000)
+        assert workers._jobs is not None
+        workers._jobs._on_finished()
+
+        assert job_a in running_background_jobs()
+    finally:
+        gate_a.set()
+        gate_b.set()
+        qtbot.waitUntil(lambda: not running_background_jobs(), timeout=5000)
+        QCoreApplication.processEvents()
+
+    assert set(delivered) == {"A", "B"}

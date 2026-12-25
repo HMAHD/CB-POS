@@ -262,3 +262,10 @@ Keep a customer's credit limit as a hard stop by default at checkout, with an op
 2. **Fail-closed feature gating:** Add `required_feature: str | None = None` on `BaseReport`. Gate the 5 Warranty reports on `Features.WARRANTY` (via `WarrantyService.is_enabled()`) and the 2 Credit reports on `Features.CREDIT_BOOK` (via `feature_visible()`), enforced in both `ReportService.available_reports()` and `ReportService.run()` and refreshed in `ReportViewer.showEvent()`.
 3. **Sales catalog rebalance:** Add `SalesByProductReport` (`sales_by_product`) and `DiscountsOverridesReport` (`discounts_overrides`) under `CATEGORY_SALES` using pure `Decimal` math, void exclusion, and full EN/SI/TA i18n.
 
+
+## 2026-12-25 — Unified Report PDF, Excel, Print & Email Decisions
+
+**D64 — 2026-12-25 — Corporate Navy house style, two-batch PDF rollout, and zero-dep Print architecture.**
+1. **House style (Style 2 — Corporate Navy):** Standardize exported report PDFs, Excel workbooks, and printed HTML on deep navy headers (`#0F2942` fill, crisp `#FFFFFF` text), `#001F3F` top accent bar and title rules, `#F1F5F9` KPI summary band with `#CBD5E1` dividers, `#F8FAFC` zebra rows, and `#E2E8F0` totals bar with `1.5pt` top + `2pt` bottom `#0F2942` rules.
+2. **Two-batch PDF rollout:** Batch 1 introduces `cbpos/core/reports/export_context.py` (`ReportExportContext`) and `cbpos/infrastructure/pdf_chrome.py`, unifying all 23 Reports across PDF, Excel (`xlsxwriter`, atomic write, `=SUBTOTAL(9,...)` totals, formula-injection safe), Print, and `EmailReportDialog(FormDialog)`. Batch 2 (follow-up PR) adopts `pdf_chrome.py` in PO, Commercial Invoice, and Warranty PDFs while keeping IRD-regulated `TaxInvoicePDFBuilder` isolated.
+3. **Zero-new-dependency Print path:** Upgrade `report_print_html()` + `ReportPrintWorker` to consume the shared `ReportExportContext`, Corporate Navy house style, bundled Noto fonts, A4 auto-orientation, and `Page X of Y` footer while preserving the `#731` Windows `main_thread_final` fallback.

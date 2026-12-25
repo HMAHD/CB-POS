@@ -4545,6 +4545,150 @@ QLabel#ReportLiveStatus[state="error"] {
     color: {{ON_ACCENT}};
 }
 
+/* ── Email Report Dialog (D64) ── */
+QFrame#EmailSenderStatus {
+    background: transparent;
+    border: none;
+}
+
+QLabel#EmailSenderLabel {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
+QLabel#EmailReadyBadge {
+    color: {{SUCCESS}};
+    font-size: 12px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QFrame#EmailConfigBanner {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{WARNING}};
+    border-radius: 6px;
+}
+
+QLabel#EmailConfigBannerTitle {
+    color: {{WARNING_TEXT}};
+    font-size: 13px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QLabel#EmailConfigBannerHint {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
+QPushButton#BtnOpenEmailSettings {
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
+    border: none;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+QPushButton#BtnOpenEmailSettings:hover {
+    background-color: {{ACCENT_HOVER}};
+}
+
+QFrame#EmailAttachmentCard {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+}
+
+QLabel#EmailAttachmentTitle {
+    color: {{TEXT}};
+    font-size: 13px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QLabel#EmailAttachmentMeta {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
+QWidget#EmailPillsHost {
+    background: transparent;
+}
+
+QLabel#EmailAttachmentPill {
+    background-color: {{SURFACE_3}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 10px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: bold;
+    min-height: 18px;
+}
+
+QLabel#EmailAttachmentPill[kind="pdf"] {
+    border-color: {{DANGER}};
+}
+
+QLabel#EmailAttachmentPill[kind="excel"] {
+    border-color: {{SUCCESS}};
+}
+
+QFrame#EmailErrorBanner {
+    background-color: {{SURFACE_2}};
+    border: 1px solid {{DANGER}};
+    border-radius: 6px;
+}
+
+QLabel#EmailErrorTitle {
+    color: {{DANGER}};
+    font-size: 12px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QLabel#EmailErrorDetail {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+    background: transparent;
+}
+
+QLabel#EmailProgressLabel {
+    color: {{ACCENT}};
+    font-size: 12px;
+    font-weight: bold;
+    background: transparent;
+}
+
+QPushButton#BtnSendEmail {
+    background-color: {{PRIMARY_BTN}};
+    color: {{ON_PRIMARY}};
+    border: none;
+    border-radius: 4px;
+    padding: 7px 16px;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QPushButton#BtnSendEmail:hover {
+    background-color: {{PRIMARY_BTN_HOVER}};
+}
+
+QPushButton#BtnSendEmail:disabled {
+    background-color: {{SURFACE_3}};
+    color: {{TEXT_DISABLED}};
+}
+
+QDialog#EmailReportDialog QPushButton:focus {
+    outline: none;
+    border-color: {{ACCENT}};
+}
+
 /* ===================================================================
    CREDIT BOOK VIEW — Drill-down Navigation
    ================================================================ */

@@ -158,20 +158,83 @@ def escape_text(val: Any) -> str:
     return xml.sax.saxutils.escape(text)
 
 
+def _char_font_name(ch: str, prev_font: str | None = None) -> str:
+    cp = ord(ch)
+    # Keep ZWJ (U+200D) and ZWNJ (U+200C) attached to the preceding script so
+    # Sinhala conjuncts like ශ්‍රී stay unbroken in NotoSansSinhala.
+    if cp in (0x200C, 0x200D) and prev_font is not None:
+        return prev_font
+    if 0x0D80 <= cp <= 0x0DFF:
+        return "NotoSansSinhala"
+    if 0x0B80 <= cp <= 0x0BFF:
+        return "NotoSansTamil"
+    return "NotoSans"
+
+
+def split_script_runs(text: str) -> list[tuple[str, str]]:
+    """Split text into contiguous ``(segment, font_name)`` runs for mixed SI/TA/Latin strings."""
+    if not text:
+        return [("", "NotoSans")]
+    runs: list[tuple[str, str]] = []
+    cur_font = _char_font_name(text[0])
+    cur_buf: list[str] = [text[0]]
+    # Merge single spaces between identical Indic script words so plain phrases stay unbroken.
+    n = len(text)
+    for idx in range(1, n):
+        ch = text[idx]
+        if ch == " " and cur_font in ("NotoSansSinhala", "NotoSansTamil") and idx + 1 < n:
+            if _char_font_name(text[idx + 1], cur_font) == cur_font:
+                cur_buf.append(ch)
+                continue
+        nxt_font = _char_font_name(ch, cur_font)
+        if nxt_font == cur_font:
+            cur_buf.append(ch)
+        else:
+            runs.append(("".join(cur_buf), cur_font))
+            cur_font = nxt_font
+            cur_buf = [ch]
+    runs.append(("".join(cur_buf), cur_font))
+    return runs
+
+
+def _build_mixed_markup(text: str, *, base_font: str, bold: bool) -> str:
+    """Return XML-escaped markup wrapping non-base script spans with inline ``<font>`` tags."""
+    runs = split_script_runs(text)
+    parts: list[str] = []
+    for seg, f_name in runs:
+        esc = xml.sax.saxutils.escape(seg).replace("\n", "<br/>")
+        if f_name == base_font:
+            parts.append(esc)
+        else:
+            target = f"{f_name}-Bold" if bold else f_name
+            parts.append(f'<font name="{target}">{esc}</font>')
+    return "".join(parts)
+
+
 def create_cell_paragraph(
     val: Any,
     bold: bool = False,
     align: str = "left",
     font_size: int = 8,
     leading: int | None = None,
+    text_color: Any = None,
 ) -> Paragraph:
-    """Build a styled, shaped ReportLab Paragraph for a table cell."""
+    """Build a styled, shaped ReportLab Paragraph for a table cell.
+
+    Always sets ``textColor`` explicitly on ``ParagraphStyle`` because ReportLab
+    ignores ``TableStyle("TEXTCOLOR")`` inside ``Paragraph`` flowables.
+    """
     register_pdf_fonts()
     raw_str = "" if val is None else str(val)
-    escaped = escape_text(val)
+    if raw_str.strip() == "" and val is None:
+        raw_str = "—"
 
     font_base = font_for(raw_str)
     font_name = f"{font_base}-Bold" if bold else font_base
+    if val is None:
+        markup = "—"
+    else:
+        markup = _build_mixed_markup(escape_text_raw(val), base_font=font_base, bold=bold)
 
     # Alignments
     align_code = TA_LEFT
@@ -183,16 +246,33 @@ def create_cell_paragraph(
     lead = leading if leading is not None else font_size + 2
     shaping_val = 1 if is_shaping_available() else 0
 
-    style = ParagraphStyle(
-        name=f"Cell_{font_name}_{align}_{font_size}",
-        fontName=font_name,
-        fontSize=font_size,
-        leading=lead,
-        alignment=align_code,
-        shaping=shaping_val,
-    )
+    style_kwargs: dict[str, Any] = {
+        "name": f"Cell_{font_name}_{align}_{font_size}_{id(text_color)}",
+        "fontName": font_name,
+        "fontSize": font_size,
+        "leading": lead,
+        "alignment": align_code,
+        "shaping": shaping_val,
+    }
+    if text_color is not None:
+        style_kwargs["textColor"] = text_color
 
-    return Paragraph(escaped, style)
+    style = ParagraphStyle(**style_kwargs)
+    return Paragraph(markup, style)
+
+
+def escape_text_raw(val: Any) -> str:
+    """Normalize a cell value to a trimmed raw string before XML escaping."""
+    if val is None:
+        return "—"
+    try:
+        import pandas as pd
+
+        if pd.isna(val):
+            return "—"
+    except Exception:
+        pass
+    return str(val).strip()
 
 
 def make_shaped_paragraph(
@@ -241,10 +321,9 @@ def make_shaped_paragraph(
 
     register_pdf_fonts()
     val_clean = val.replace("\r\n", "\n").replace("\r", "\n")
-    escaped = xml.sax.saxutils.escape(val_clean).replace("\n", "<br/>")
-
     is_bold = bool(style.fontName and ("Bold" in style.fontName or style.fontName.endswith("Bold")))
     font_name = f"{font_base}-Bold" if is_bold else font_base
+    markup = _build_mixed_markup(val_clean, base_font=font_base, bold=is_bold)
     shaping_val = 1 if (is_complex and is_shaping_available()) else 0
 
     shaped_style = ParagraphStyle(
@@ -253,4 +332,4 @@ def make_shaped_paragraph(
         fontName=font_name,
         shaping=shaping_val,
     )
-    return Paragraph(escaped, shaped_style)
+    return Paragraph(markup, shaped_style)

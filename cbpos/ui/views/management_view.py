@@ -295,7 +295,9 @@ class ManagementView(QWidget):
         if index == 3:
             return CreditBookView(load_on_init=False)
         if index == 4:
-            return ReportViewer()
+            view = ReportViewer()
+            view.open_email_settings_requested.connect(self._open_email_settings)
+            return view
         if index == 5:
             view = DocumentBrowserView(load_on_init=False)
             view.convert_to_sale_requested.connect(self.convert_proforma_to_sale.emit)
@@ -423,6 +425,12 @@ class ManagementView(QWidget):
             from cbpos.ui.views.settings_view import SettingsView
 
             self.open_settings_requested.emit(SettingsView.SHOP_INFO_PAGE, ShopInfoPage.TAB_EMAIL)
+
+    def _open_email_settings(self) -> None:
+        from cbpos.ui.views.settings_pages.shop_info import ShopInfoPage
+        from cbpos.ui.views.settings_view import SettingsView
+
+        self.open_settings_requested.emit(SettingsView.SHOP_INFO_PAGE, ShopInfoPage.TAB_EMAIL)
 
     def resizeEvent(self, event) -> None:
         """Auto-collapse sidebar on narrow screens and recompute layout."""

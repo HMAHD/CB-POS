@@ -573,14 +573,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         # Product & Serial
         w_text = f" | {claim.warranty_code}" if claim.warranty_code else ""
         sn_text = f" | SN: {claim.item_serial}" if claim.item_serial else ""
-        self.lbl_product_info.setText(
-            f"<b>{_t('product', default='Product')}:</b> {claim.product_name}{sn_text}{w_text}"
-        )
+        self.lbl_product_info.setText(f"<b>{_t('common.product')}:</b> {claim.product_name}{sn_text}{w_text}")
 
         # Customer Info
         c_name = claim.customer_name or _t("warranty_lookup.walk_in", default="Walk-in Customer")
         c_phone = f" ({claim.customer_phone})" if claim.customer_phone else ""
-        self.lbl_customer_info.setText(f"<b>{_t('customer', default='Customer')}:</b> {c_name}{c_phone}")
+        self.lbl_customer_info.setText(f"<b>{_t('common.customer')}:</b> {c_name}{c_phone}")
 
         # Dates
         intake_str = format_datetime(claim.intake_date) if claim.intake_date else "-"
@@ -608,7 +606,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
                     f"<b>{_t('warranty_claim.rejection_reason', default='Rejection Reason')}:</b> {claim.rejection_reason}"
                 )
             if claim.resolution_notes:
-                res_lines.append(f"<b>{_t('notes', default='Notes')}:</b> {claim.resolution_notes}")
+                res_lines.append(f"<b>{_t('common.notes')}:</b> {claim.resolution_notes}")
             if claim.replacement_serial:
                 res_lines.append(
                     f"<b>{_t('warranty_claim.replacement_serial', default='Replacement Serial')}:</b> {claim.replacement_serial}"

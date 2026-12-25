@@ -49,9 +49,10 @@ class WarrantyPolicyDialog(QDialog):
 
         # Tab 1: Basic Details
         tab_basic = QWidget()
-        form_basic = QFormLayout(tab_basic)
+        self.form_basic = QFormLayout(tab_basic)
+        form_basic = self.form_basic
         form_basic.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        form_basic.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form_basic.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         form_basic.setContentsMargins(12, 12, 12, 12)
         form_basic.setSpacing(10)
 
@@ -72,6 +73,13 @@ class WarrantyPolicyDialog(QDialog):
         self.type_combo.addItem(_t("warranty.types.manufacturer"), "MANUFACTURER")
         self.type_combo.addItem(_t("warranty.types.extended"), "EXTENDED")
         form_basic.addRow(_t("warranty.policy.type"), self.type_combo)
+
+        self.extended_starts_combo = QComboBox()
+        self.extended_starts_combo.addItem(_t("warranty.policy.extended_starts_after_base"), "AFTER_BASE")
+        self.extended_starts_combo.addItem(_t("warranty.policy.extended_starts_from_sale"), "FROM_SALE")
+        form_basic.addRow(_t("warranty.policy.extended_starts"), self.extended_starts_combo)
+        self.type_combo.currentIndexChanged.connect(self._sync_extended_fields)
+        self._sync_extended_fields()
 
         duration_layout = QHBoxLayout()
         self.duration_spin = QSpinBox()
@@ -155,6 +163,11 @@ class WarrantyPolicyDialog(QDialog):
         )
         layout.addLayout(footer_layout)
 
+    def _sync_extended_fields(self) -> None:
+        """Show Extended Starts field only for EXTENDED warranty policies."""
+        is_ext = self.type_combo.currentData() == "EXTENDED"
+        self.form_basic.setRowVisible(self.extended_starts_combo, is_ext)
+
     def load_policy_data(self, policy: WarrantyPolicy) -> None:
         """Populate inputs from an existing WarrantyPolicy instance."""
         self.name_en_input.setText(policy.name)
@@ -164,6 +177,11 @@ class WarrantyPolicyDialog(QDialog):
         idx = self.type_combo.findData(policy.warranty_type)
         if idx >= 0:
             self.type_combo.setCurrentIndex(idx)
+
+        ext_idx = self.extended_starts_combo.findData(getattr(policy, "extended_starts", "AFTER_BASE"))
+        if ext_idx >= 0:
+            self.extended_starts_combo.setCurrentIndex(ext_idx)
+        self._sync_extended_fields()
 
         self.duration_spin.setValue(policy.duration)
 
@@ -228,6 +246,11 @@ class WarrantyPolicyDialog(QDialog):
             "remedy": self.remedy_combo.currentData(),
             "provider_name": self.provider_input.text().strip() or None,
             "supplier_cover_months": self.supplier_cover_spin.value(),
+            "extended_starts": (
+                self.extended_starts_combo.currentData()
+                if self.type_combo.currentData() == "EXTENDED"
+                else "AFTER_BASE"
+            ),
             "is_active": self.active_check.isChecked(),
             "terms_text": terms_en or None,
             "terms_text_si": terms_si or None,

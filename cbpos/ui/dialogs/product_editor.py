@@ -1,13 +1,13 @@
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QDoubleValidator, QIcon, QPixmap
+from PyQt6.QtCore import QLocale, Qt
+from PyQt6.QtGui import QColor, QDoubleValidator, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -53,9 +53,13 @@ from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
 
 def _color_icon(hex_color: str, size: int = 12) -> QIcon:
-    """Create a small colored square icon for category display."""
+    """Create a small colored square icon with a subtle border for light/dark theme visibility."""
     pixmap = QPixmap(size, size)
     pixmap.fill(QColor(hex_color or "#FFFFFF"))
+    painter = QPainter(pixmap)
+    painter.setPen(QColor(128, 128, 128, 140))
+    painter.drawRect(0, 0, size - 1, size - 1)
+    painter.end()
     return QIcon(pixmap)
 
 
@@ -140,11 +144,20 @@ class ProductEditor(QDialog):
         layout.addLayout(footer_layout)
         protect_vertical_sizing(self)
 
+    def _make_decimal_validator(self, bottom: float, top: float, decimals: int) -> QDoubleValidator:
+        """Create a strict standard-notation decimal validator (rejects scientific notation)."""
+        validator = QDoubleValidator(bottom, top, decimals, self)
+        validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+        validator.setLocale(QLocale.c())
+        return validator
+
     def setup_general_tab(self):
         """Build the General tab: names (EN/SI/TA), barcode, category, selling price, and cost price."""
-        layout = QFormLayout(self.tab_general)
+        layout = QGridLayout(self.tab_general)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setHorizontalSpacing(12)
         layout.setVerticalSpacing(12)
-        layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        layout.setColumnStretch(1, 1)
 
         self.name_en_input = QLineEdit()
         self.name_en_input.setPlaceholderText(_t("product_editor.name_en_placeholder"))
@@ -160,6 +173,7 @@ class ProductEditor(QDialog):
         self.barcode_input.setPlaceholderText(_t(f"product_editor.{placeholder_key}"))
 
         self.category_combo = QComboBox()
+        self.category_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.category_combo.addItem(_t("product_editor.select_category"), None)
         for cat in self.categories:
             self.category_combo.addItem(_color_icon(cat.color), cat.name, cat.id)
@@ -170,11 +184,11 @@ class ProductEditor(QDialog):
         # steppers break under QSS (see the Stock group below).
         self.price_input = QLineEdit()
         self.price_input.setPlaceholderText(f"{get_currency_symbol()} 0.00")
-        self.price_input.setValidator(QDoubleValidator(0.0, 1000000.0, 2, self))
+        self.price_input.setValidator(self._make_decimal_validator(0.0, 1000000.0, 2))
 
         self.cost_input = QLineEdit()
         self.cost_input.setPlaceholderText(f"{get_currency_symbol()} 0.00")
-        self.cost_input.setValidator(QDoubleValidator(0.0, 1000000.0, 2, self))
+        self.cost_input.setValidator(self._make_decimal_validator(0.0, 1000000.0, 2))
 
         cost_layout = QHBoxLayout()
         cost_layout.setSpacing(6)
@@ -185,16 +199,29 @@ class ProductEditor(QDialog):
             self.cost_input.setToolTip(_t("product.cost_avco_tooltip"))
             self.btn_set_cost = QPushButton(_t("product_editor.btn_set_cost"))
             self.btn_set_cost.setObjectName("BtnSetCost")
+            self.btn_set_cost.setAutoDefault(False)
             self.btn_set_cost.clicked.connect(self._open_set_cost)
             cost_layout.addWidget(self.btn_set_cost)
 
-        layout.addRow(_t("product_editor.name_en"), self.name_en_input)
-        layout.addRow(_t("product_editor.name_si"), self.name_si_input)
-        layout.addRow(_t("product_editor.name_ta"), self.name_ta_input)
-        layout.addRow(_t("product_editor.barcode"), self.barcode_input)
-        layout.addRow(_t("product_editor.category"), self.category_combo)
-        layout.addRow(_t("product_editor.selling_price"), self.price_input)
-        layout.addRow(_t("product_editor.cost_price"), cost_layout)
+        label_align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        rows: list[tuple[str, QWidget | QHBoxLayout]] = [
+            (_t("product_editor.name_en"), self.name_en_input),
+            (_t("product_editor.name_si"), self.name_si_input),
+            (_t("product_editor.name_ta"), self.name_ta_input),
+            (_t("product_editor.barcode"), self.barcode_input),
+            (_t("product_editor.category"), self.category_combo),
+            (_t("product_editor.selling_price"), self.price_input),
+            (_t("product_editor.cost_price"), cost_layout),
+        ]
+        for row_idx, (label_text, field) in enumerate(rows):
+            lbl = QLabel(label_text)
+            lbl.setAlignment(label_align)
+            layout.addWidget(lbl, row_idx, 0, label_align)
+            if isinstance(field, QHBoxLayout):
+                layout.addLayout(field, row_idx, 1)
+            else:
+                layout.addWidget(field, row_idx, 1)
+        layout.setRowStretch(len(rows), 1)
 
     def setup_inventory_tab(self):
         """Build the Inventory tab: stock levels, supplier/unit selection, and weighted/service item toggles."""
@@ -219,8 +246,8 @@ class ProductEditor(QDialog):
         stock_layout.setContentsMargins(12, 12, 12, 12)
         stock_layout.setSpacing(12)
 
-        stock_validator = QDoubleValidator(-10000.0, 1000000.0, 3)
-        reorder_validator = QDoubleValidator(0.0, 10000.0, 3)
+        stock_validator = self._make_decimal_validator(-10000.0, 1000000.0, 3)
+        reorder_validator = self._make_decimal_validator(0.0, 10000.0, 3)
 
         self.stock_input = QLineEdit()
         self.stock_input.setPlaceholderText("0.000")
@@ -252,6 +279,7 @@ class ProductEditor(QDialog):
             self.stock_input.setReadOnly(True)
             self.btn_adjust_stock = QPushButton(_t("product_editor.btn_adjust"))
             self.btn_adjust_stock.setObjectName("BtnAdjustStock")
+            self.btn_adjust_stock.setAutoDefault(False)
             self.btn_adjust_stock.clicked.connect(self._open_stock_adjustment)
             stock_box.addWidget(self.btn_adjust_stock)
 
@@ -479,25 +507,30 @@ class ProductEditor(QDialog):
     def setup_composition_tab(self):
         """Build the Composition tab: add-by-barcode row and the table of bundled component products."""
         layout = QVBoxLayout(self.tab_composition)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
 
         # Add component area
         add_layout = QHBoxLayout()
         self.comp_barcode_input = QLineEdit()
         self.comp_barcode_input.setPlaceholderText(_t("product_editor.composition_barcode_placeholder"))
         self.comp_qty_input = QLineEdit("1.00")
-        self.comp_qty_input.setValidator(QDoubleValidator(0.001, 1000.0, 2, self))
+        self.comp_qty_input.setFixedWidth(100)
+        self.comp_qty_input.setValidator(self._make_decimal_validator(0.001, 1000.0, 2))
         self.btn_add_component = QPushButton(_t("product_editor.btn_add_component"))
         self.btn_add_component.setProperty("class", "primary")
+        self.btn_add_component.setAutoDefault(False)
         self.btn_add_component.clicked.connect(self.add_component)
         self.comp_barcode_input.returnPressed.connect(self.add_component)
 
-        add_layout.addWidget(self.comp_barcode_input)
-        add_layout.addWidget(self.comp_qty_input)
-        add_layout.addWidget(self.btn_add_component)
+        add_layout.addWidget(self.comp_barcode_input, 1)
+        add_layout.addWidget(self.comp_qty_input, 0)
+        add_layout.addWidget(self.btn_add_component, 0)
         layout.addLayout(add_layout)
 
         # Table
         self.comp_table = QTableWidget()
+        self.comp_table.setObjectName("ProductCompTable")
         self.comp_table.setColumnCount(4)
         self.comp_table.setHorizontalHeaderLabels(
             [
@@ -512,15 +545,47 @@ class ProductEditor(QDialog):
             {
                 0: QHeaderView.ResizeMode.ResizeToContents,
                 1: QHeaderView.ResizeMode.Stretch,
-                2: QHeaderView.ResizeMode.ResizeToContents,
-                3: QHeaderView.ResizeMode.ResizeToContents,
+                2: QHeaderView.ResizeMode.Fixed,
+                3: QHeaderView.ResizeMode.Fixed,
             },
+            stretch_last_section=False,
         )
+        hdr = self.comp_table.horizontalHeader()
+        hdr.ensurePolished()
+        qty_hdr_w = max(96, hdr.fontMetrics().horizontalAdvance(_t("product_editor.comp_header_qty")) + 36)
+        self.comp_table.setColumnWidth(2, qty_hdr_w)
+        self.comp_table.setColumnWidth(3, 120)
         align_numeric_headers(self.comp_table, (2,))
         attach_table_empty_state(self.comp_table, Icons.INVENTORY, "common.no_items")
+        self.comp_table.verticalHeader().setVisible(False)
+        self.comp_table.verticalHeader().setDefaultSectionSize(52)
+        self.comp_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.comp_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.comp_table.setAlternatingRowColors(True)
         self.comp_table.hideColumn(0)  # Hide ID
         layout.addWidget(self.comp_table)
+
+    def _make_remove_comp_cell(self) -> tuple[QWidget, int, int]:
+        """Build a transparent cell wrapper containing a properly sized Remove button."""
+        cell = QWidget()
+        cell.setObjectName("ProductCompActionsCell")
+        cell_layout = QHBoxLayout(cell)
+        cell_layout.setContentsMargins(2, 2, 2, 2)
+        cell_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        remove_btn = QPushButton(_t("product_editor.btn_remove_component"))
+        remove_btn.setObjectName("ProductCompRemoveBtn")
+        remove_btn.setProperty("class", "danger")
+        remove_btn.setAutoDefault(False)
+        remove_btn.ensurePolished()
+        fm = remove_btn.fontMetrics()
+        btn_w = max(remove_btn.sizeHint().width(), fm.horizontalAdvance(remove_btn.text()) + 32)
+        btn_h = max(32, remove_btn.sizeHint().height(), fm.height() + 12)
+        remove_btn.setMinimumSize(btn_w, btn_h)
+        remove_btn.clicked.connect(self._on_remove_component_clicked)
+        cell_layout.addWidget(remove_btn)
+        cell.ensurePolished()
+        return cell, max(52, btn_h + 16), max(120, btn_w + 32)
 
     def add_component(self):
         """Look up the product by the entered barcode and add it as a bundle component row."""
@@ -559,10 +624,11 @@ class ProductEditor(QDialog):
             qty_item.setTextAlignment(NUMERIC_ALIGNMENT)
             self.comp_table.setItem(row, 2, qty_item)
 
-            remove_btn = QPushButton(_t("product_editor.btn_remove_component"))
-            remove_btn.setProperty("class", "danger")
-            remove_btn.clicked.connect(self._on_remove_component_clicked)
-            self.comp_table.setCellWidget(row, 3, remove_btn)
+            cell, row_h, col_w = self._make_remove_comp_cell()
+            self.comp_table.setCellWidget(row, 3, cell)
+            self.comp_table.setRowHeight(row, row_h)
+            if col_w > self.comp_table.columnWidth(3):
+                self.comp_table.setColumnWidth(3, col_w)
 
         self.comp_barcode_input.clear()
         self.comp_barcode_input.setFocus()
@@ -572,8 +638,10 @@ class ProductEditor(QDialog):
         """Handle component removal from sender button click without lambda closure."""
         sender = self.sender()
         if sender:
+            parent = sender.parentWidget()
             for r in range(self.comp_table.rowCount()):
-                if self.comp_table.cellWidget(r, 3) is sender:
+                cw = self.comp_table.cellWidget(r, 3)
+                if cw is sender or cw is parent:
                     self.comp_table.removeRow(r)
                     self._update_batch_tracking_enabled()
                     break
@@ -613,11 +681,13 @@ class ProductEditor(QDialog):
         btn_row.addStretch()
 
         self.btn_upload = QPushButton(_t("product_editor.btn_upload_image"))
+        self.btn_upload.setAutoDefault(False)
         self.btn_upload.clicked.connect(self.upload_image)
         btn_row.addWidget(self.btn_upload)
 
         self.btn_clear_img = QPushButton(_t("product_editor.btn_clear_image"))
         self.btn_clear_img.setProperty("class", "secondary")
+        self.btn_clear_img.setAutoDefault(False)
         self.btn_clear_img.clicked.connect(self.clear_image)
         btn_row.addWidget(self.btn_clear_img)
 
@@ -670,53 +740,83 @@ class ProductEditor(QDialog):
             self.lbl_image.setText(_t("product_editor.image_not_found"))
 
     def setup_warranty_tab(self):
-        """Build the Warranty tab: override mode (INHERIT/NONE/POLICY), policy combo, and live preview."""
-        layout = QFormLayout(self.tab_warranty)
-        layout.setVerticalSpacing(14)
-        layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        layout.setContentsMargins(16, 16, 16, 16)
+        """Build the Warranty tab with progressive disclosure and a dedicated full-width preview card."""
+        root_layout = QVBoxLayout(self.tab_warranty)
+        root_layout.setContentsMargins(16, 16, 16, 16)
+        root_layout.setSpacing(14)
 
-        self.is_warranty_plan_check = QCheckBox(
-            _t("product_editor.is_warranty_plan", default="This product is an extended warranty plan")
-        )
-        layout.addRow("", self.is_warranty_plan_check)
+        self._warranty_form = QGridLayout()
+        self._warranty_form.setContentsMargins(0, 0, 0, 0)
+        self._warranty_form.setHorizontalSpacing(12)
+        self._warranty_form.setVerticalSpacing(12)
+        self._warranty_form.setColumnStretch(1, 1)
+        w_label_align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
+        self.is_warranty_plan_check = QCheckBox(_t("product_editor.is_warranty_plan"))
+        self._warranty_form.addWidget(self.is_warranty_plan_check, 0, 1)
+
+        self._lbl_plan_policy = QLabel(_t("product_editor.plan_policy"))
+        self._lbl_plan_policy.setAlignment(w_label_align)
         self.plan_policy_combo = QComboBox()
-        self.plan_policy_combo.addItem(
-            _t("product_editor.warranty_select_plan_policy", default="Select extended warranty policy..."), None
-        )
-        layout.addRow(_t("product_editor.plan_policy", default="Extended Policy:"), self.plan_policy_combo)
+        self.plan_policy_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.plan_policy_combo.addItem(_t("product_editor.warranty_select_plan_policy"), None)
+        self._warranty_form.addWidget(self._lbl_plan_policy, 1, 0, w_label_align)
+        self._warranty_form.addWidget(self.plan_policy_combo, 1, 1)
 
+        self._lbl_warranty_override = QLabel(_t("product_editor.warranty_mode"))
+        self._lbl_warranty_override.setAlignment(w_label_align)
         self.warranty_override_combo = QComboBox()
+        self.warranty_override_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.warranty_override_combo.addItem(_t("product_editor.warranty_inherit"), "INHERIT")
         self.warranty_override_combo.addItem(_t("product_editor.warranty_none"), "NONE")
         self.warranty_override_combo.addItem(_t("product_editor.warranty_policy"), "POLICY")
-        layout.addRow(_t("product_editor.warranty_mode"), self.warranty_override_combo)
+        self._warranty_form.addWidget(self._lbl_warranty_override, 2, 0, w_label_align)
+        self._warranty_form.addWidget(self.warranty_override_combo, 2, 1)
 
+        self._lbl_warranty_policy = QLabel(_t("product_editor.warranty_policy_label"))
+        self._lbl_warranty_policy.setAlignment(w_label_align)
         self.warranty_policy_combo = QComboBox()
+        self.warranty_policy_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.warranty_policy_combo.addItem(_t("product_editor.warranty_select_policy"), None)
         self._load_warranty_policies()
-        layout.addRow(_t("warranty.policies"), self.warranty_policy_combo)
+        self._warranty_form.addWidget(self._lbl_warranty_policy, 3, 0, w_label_align)
+        self._warranty_form.addWidget(self.warranty_policy_combo, 3, 1)
 
         from cbpos.core.constants.features import Features
         from cbpos.core.services.feature_flags import feature_visible
 
         self._serial_visible = feature_visible(Features.SERIAL_TRACKING)
+        self._lbl_serial_mode = QLabel(_t("product_editor.serial_mode"))
+        self._lbl_serial_mode.setAlignment(w_label_align)
         self.serial_mode_combo = QComboBox()
-        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_off", default="Off"), "OFF")
-        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_optional", default="Optional"), "OPTIONAL")
-        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_required", default="Required"), "REQUIRED")
-        layout.addRow(
-            _t("product_editor.serial_mode", default="Ask for serial / IMEI number when selling"),
-            self.serial_mode_combo,
-        )
-        if not self._serial_visible:
-            layout.setRowVisible(self.serial_mode_combo, False)
+        self.serial_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_off"), "OFF")
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_optional"), "OPTIONAL")
+        self.serial_mode_combo.addItem(_t("product_editor.serial_mode_required"), "REQUIRED")
+        self._warranty_form.addWidget(self._lbl_serial_mode, 4, 0, w_label_align)
+        self._warranty_form.addWidget(self.serial_mode_combo, 4, 1)
+
+        root_layout.addLayout(self._warranty_form)
+
+        # Dedicated full-width preview card (never clipped inside QFormLayout)
+        self.warranty_preview_card = QFrame()
+        self.warranty_preview_card.setObjectName("WarrantyPreviewCard")
+        preview_layout = QVBoxLayout(self.warranty_preview_card)
+        preview_layout.setContentsMargins(12, 10, 12, 10)
+        preview_layout.setSpacing(4)
+
+        self.lbl_warranty_preview_title = QLabel(_t("common.preview").rstrip(":"))
+        self.lbl_warranty_preview_title.setProperty("class", "bold")
+        preview_layout.addWidget(self.lbl_warranty_preview_title)
 
         self.lbl_warranty_preview = QLabel()
         self.lbl_warranty_preview.setWordWrap(True)
         self.lbl_warranty_preview.setProperty("class", "muted")
-        layout.addRow(_t("common.preview", default="Preview:"), self.lbl_warranty_preview)
+        self.lbl_warranty_preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        preview_layout.addWidget(self.lbl_warranty_preview)
+
+        root_layout.addWidget(self.warranty_preview_card)
+        root_layout.addStretch(1)
 
         curr = AuthService.get_current_user()
         self._can_edit_warranty = bool(curr and PermissionService.user_has_permission(curr, Permissions.WARRANTY_EDIT))
@@ -728,15 +828,7 @@ class ProductEditor(QDialog):
         self.category_combo.currentIndexChanged.connect(self._update_warranty_preview)
         self.weighted_check.toggled.connect(self._on_weighted_toggled_warranty)
 
-        if not self._can_edit_warranty:
-            self.is_warranty_plan_check.setEnabled(False)
-            self.plan_policy_combo.setEnabled(False)
-            self.warranty_override_combo.setEnabled(False)
-            self.warranty_policy_combo.setEnabled(False)
-            self._update_warranty_preview()
-        else:
-            self._on_warranty_plan_toggled(self.is_warranty_plan_check.isChecked())
-            self._on_warranty_mode_changed()
+        self._sync_warranty_controls()
 
     def _load_warranty_policies(self):
         from cbpos.core.services.warranty_service import WarrantyService
@@ -768,62 +860,69 @@ class ProductEditor(QDialog):
                         inactive_pol.id,
                     )
 
-    def _on_warranty_plan_toggled(self, checked: bool):
-        if not getattr(self, "_can_edit_warranty", True):
-            self.is_warranty_plan_check.setEnabled(False)
-            self.plan_policy_combo.setEnabled(False)
+    def _sync_warranty_controls(self) -> None:
+        """Apply progressive disclosure, mutual exclusions, and permission locks consistently."""
+        if not hasattr(self, "_warranty_form"):
             return
 
-        self.plan_policy_combo.setEnabled(checked)
-        if checked:
+        can_edit = getattr(self, "_can_edit_warranty", True)
+        is_plan = bool(getattr(self, "is_warranty_plan_check", None) and self.is_warranty_plan_check.isChecked())
+        is_weighted = self.weighted_check.isChecked()
+        mode = self.warranty_override_combo.currentData()
+
+        if is_plan:
             self.service_check.setChecked(True)
             self.service_check.setEnabled(False)
             idx_none = self.warranty_override_combo.findData("NONE")
-            if idx_none >= 0:
+            if idx_none >= 0 and self.warranty_override_combo.currentIndex() != idx_none:
+                self.warranty_override_combo.blockSignals(True)
                 self.warranty_override_combo.setCurrentIndex(idx_none)
-            self.warranty_override_combo.setEnabled(False)
-            self.warranty_policy_combo.setEnabled(False)
+                self.warranty_override_combo.blockSignals(False)
+            mode = "NONE"
             idx_off = self.serial_mode_combo.findData("OFF")
-            if idx_off >= 0:
+            if idx_off >= 0 and self.serial_mode_combo.currentIndex() != idx_off:
+                self.serial_mode_combo.blockSignals(True)
                 self.serial_mode_combo.setCurrentIndex(idx_off)
-            self.serial_mode_combo.setEnabled(False)
+                self.serial_mode_combo.blockSignals(False)
         else:
             self.service_check.setEnabled(True)
-            self.warranty_override_combo.setEnabled(True)
-            self.serial_mode_combo.setEnabled(True)
-            self._on_warranty_mode_changed()
+
+        if is_weighted or mode == "NONE":
+            idx_off = self.serial_mode_combo.findData("OFF")
+            if idx_off >= 0 and self.serial_mode_combo.currentIndex() != idx_off:
+                self.serial_mode_combo.blockSignals(True)
+                self.serial_mode_combo.setCurrentIndex(idx_off)
+                self.serial_mode_combo.blockSignals(False)
+
+        # Progressive row visibility (explicit label + field pairs avoid QFormLayout zero-width collapse)
+        self._lbl_plan_policy.setVisible(is_plan)
+        self.plan_policy_combo.setVisible(is_plan)
+        self._lbl_warranty_override.setVisible(not is_plan)
+        self.warranty_override_combo.setVisible(not is_plan)
+        show_policy = (not is_plan) and mode == "POLICY"
+        self._lbl_warranty_policy.setVisible(show_policy)
+        self.warranty_policy_combo.setVisible(show_policy)
+        show_serial = bool(self._serial_visible) and not is_plan
+        self._lbl_serial_mode.setVisible(show_serial)
+        self.serial_mode_combo.setVisible(show_serial)
+
+        # Enabled states
+        self.is_warranty_plan_check.setEnabled(can_edit)
+        self.plan_policy_combo.setEnabled(can_edit and is_plan)
+        self.warranty_override_combo.setEnabled(can_edit and (not is_plan) and (not is_weighted))
+        self.warranty_policy_combo.setEnabled(can_edit and (not is_plan) and (not is_weighted) and mode == "POLICY")
+        self.serial_mode_combo.setEnabled(can_edit and (not is_plan) and (not is_weighted) and mode != "NONE")
+
         self._update_warranty_preview()
+
+    def _on_warranty_plan_toggled(self, _checked: bool):
+        self._sync_warranty_controls()
 
     def _on_warranty_mode_changed(self):
-        if not getattr(self, "_can_edit_warranty", True):
-            self.warranty_override_combo.setEnabled(False)
-            self.warranty_policy_combo.setEnabled(False)
-            if hasattr(self, "serial_mode_combo"):
-                self.serial_mode_combo.setEnabled(False)
-            self._update_warranty_preview()
-            return
-        mode = self.warranty_override_combo.currentData()
-        self.warranty_policy_combo.setEnabled(mode == "POLICY")
-        if hasattr(self, "serial_mode_combo"):
-            # Serial tracking requires warranty coverage (not NONE) and not weighted
-            self.serial_mode_combo.setEnabled(mode != "NONE" and not self.weighted_check.isChecked())
-            if mode == "NONE":
-                self.serial_mode_combo.setCurrentIndex(self.serial_mode_combo.findData("OFF"))
-        self._update_warranty_preview()
+        self._sync_warranty_controls()
 
-    def _on_weighted_toggled_warranty(self, checked: bool):
-        if hasattr(self, "warranty_override_combo"):
-            if not getattr(self, "_can_edit_warranty", True) or checked:
-                self.warranty_override_combo.setEnabled(False)
-                self.warranty_policy_combo.setEnabled(False)
-                if hasattr(self, "serial_mode_combo"):
-                    self.serial_mode_combo.setEnabled(False)
-                    if checked:
-                        self.serial_mode_combo.setCurrentIndex(self.serial_mode_combo.findData("OFF"))
-            else:
-                self.warranty_override_combo.setEnabled(True)
-                self._on_warranty_mode_changed()
-            self._update_warranty_preview()
+    def _on_weighted_toggled_warranty(self, _checked: bool):
+        self._sync_warranty_controls()
 
     def _update_warranty_preview(self):
         if not hasattr(self, "lbl_warranty_preview"):
@@ -840,13 +939,20 @@ class ProductEditor(QDialog):
             else:
                 pol = WarrantyService.get_policy(plan_pol_id)
                 if pol:
-                    unit_str = _t(f"warranty.unit_{pol.duration_unit.lower()}", default=pol.duration_unit.capitalize())
+                    unit_str = _t(f"warranty.unit_{pol.duration_unit.lower()}")
                     start_str = (
-                        _t("warranty.starts_after_base", default="after base warranty")
+                        _t("warranty.starts_after_base")
                         if pol.extended_starts == "AFTER_BASE"
-                        else _t("warranty.starts_from_sale", default="from sale date")
+                        else _t("warranty.starts_from_sale")
                     )
-                    self.lbl_warranty_preview.setText(f"Extended plan adds {pol.duration} {unit_str} ({start_str}).")
+                    self.lbl_warranty_preview.setText(
+                        _t(
+                            "product_editor.warranty_preview_extended_plan",
+                            duration=pol.duration,
+                            unit=unit_str,
+                            start=start_str,
+                        )
+                    )
             return
 
         if self.weighted_check.isChecked():
@@ -1013,9 +1119,8 @@ class ProductEditor(QDialog):
             set_item = self.comp_table.setItem
             insert_row = self.comp_table.insertRow
             set_cell_widget = self.comp_table.setCellWidget
-            btn_remove_text = _t("product_editor.btn_remove_component")
-            on_remove = self._on_remove_component_clicked
 
+            action_col_w = 120
             for comp in components:
                 row = self.comp_table.rowCount()
                 insert_row(row)
@@ -1025,10 +1130,12 @@ class ProductEditor(QDialog):
                 qty_item.setTextAlignment(num_align)
                 set_item(row, 2, qty_item)
 
-                remove_btn = QPushButton(btn_remove_text)
-                remove_btn.setProperty("class", "danger")
-                remove_btn.clicked.connect(on_remove)
-                set_cell_widget(row, 3, remove_btn)
+                cell, row_h, col_w = self._make_remove_comp_cell()
+                set_cell_widget(row, 3, cell)
+                self.comp_table.setRowHeight(row, row_h)
+                action_col_w = max(action_col_w, col_w)
+            if components:
+                self.comp_table.setColumnWidth(3, action_col_w)
 
         self._update_batch_tracking_enabled()
 

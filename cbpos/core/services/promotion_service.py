@@ -65,6 +65,8 @@ def _promotion_fields(session: Session, promotion: Promotion) -> dict:
         "start_time": promotion.start_time,
         "end_time": promotion.end_time,
         "days_of_week": promotion.days_of_week,
+        "daily_start": promotion.daily_start,
+        "daily_end": promotion.daily_end,
         "category": category.name if category else None,
         "is_active": promotion.is_active,
     }
@@ -164,6 +166,9 @@ class PromotionService:
                 (e.g. BOGO), or the value/days break a rule in ``_check_rules``.
         """
         require_catalog_writable()
+        name = name.strip()
+        if not name:
+            raise ValueError(_t("promotion.name_required"))
         self._validate_time_range(start_time, end_time)
         if type not in SUPPORTED_TYPES:
             raise ValueError(_t("promotion.type_not_supported"))
@@ -242,7 +247,7 @@ class PromotionService:
             if name is not None:
                 name = name.strip()
                 if not name:
-                    raise ValueError("Promotion name is required.")
+                    raise ValueError(_t("promotion.name_required"))
                 promotion.name = name
 
             if type is not None:

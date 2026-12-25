@@ -27,6 +27,7 @@ def test_promotion_on_off_column_toggles_active_state(db_session, monkeypatch):
     db_session.add(promo)
     db_session.commit()
 
+    monkeypatch.setattr("cbpos.ui.views.promotion_view.check_permission_with_override", lambda *_a, **_k: object())
     view = PromotionView()
     assert view.table.columnCount() == 8
 

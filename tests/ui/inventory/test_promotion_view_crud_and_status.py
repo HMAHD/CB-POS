@@ -22,6 +22,12 @@ from cbpos.ui.views.promotion_view import PromotionDialog, PromotionView
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
+
+@pytest.fixture(autouse=True)
+def _authorize_promotions_manage(monkeypatch):
+    monkeypatch.setattr(promotion_view_module, "check_permission_with_override", lambda *_a, **_k: object())
+
+
 _counter = 0
 
 

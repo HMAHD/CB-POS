@@ -2,7 +2,7 @@ import logging
 import weakref
 from decimal import Decimal
 
-from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtCore import QDate, Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDateEdit,
@@ -60,13 +60,17 @@ class CreditBookView(QWidget, Activatable):
     Page 1: Selected customer's header, actions, ledger, and summary.
     """
 
-    def __init__(self) -> None:
-        """Build the two-page stack and load the customer list."""
+    def __init__(self, load_on_init: bool = True) -> None:
+        """Build the two-page stack and optionally load the customer list."""
         super().__init__()
         self.setObjectName("CreditBookView")
         self.customer_service = CustomerService()
         self.selected_customer = None
         self._showing_all_dates: bool = False
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(250)
+        self._search_timer.timeout.connect(self._run_debounced_filter)
         self.init_ui()
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
@@ -79,7 +83,8 @@ class CreditBookView(QWidget, Activatable):
 
         ThemeService.register_theme_callback(_on_theme_changed, owner=self)
         call_on_destroyed(self, ThemeService.unregister_theme_callback, _on_theme_changed)
-        self.load_customers()
+        if load_on_init:
+            self.load_customers()
 
     def init_ui(self) -> None:
         """Build the customer list page and the customer detail/ledger page."""
@@ -133,7 +138,7 @@ class CreditBookView(QWidget, Activatable):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("CreditSearchInput")
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.textChanged.connect(self.filter_customers)
+        self.search_input.textChanged.connect(self._on_search_text_changed)
         toolbar_row.addWidget(self.search_input, 1)
 
         self.btn_add_customer = QPushButton()
@@ -659,6 +664,18 @@ class CreditBookView(QWidget, Activatable):
         customers = self.customer_service.get_all_customers()
         self.populate_customer_table(customers)
 
+    def _on_search_text_changed(self, text: str) -> None:
+        """Reload immediately when cleared; debounce non-empty typing queries."""
+        if not text:
+            self._search_timer.stop()
+            self.filter_customers("")
+            return
+        self._search_timer.start()
+
+    def _run_debounced_filter(self) -> None:
+        """Execute customer search after typing pauses."""
+        self.filter_customers(self.search_input.text())
+
     def filter_customers(self, text: str) -> None:
         """Filter customers by search text."""
         if not text:
@@ -1177,5 +1194,6 @@ class CreditBookView(QWidget, Activatable):
             self.load_customers()
 
     def on_activated(self) -> None:
-        """Reload when this view is shown again, so the user never sees stale data."""
-        self.load_customers()
+        """Reload when this view is shown again, honoring any active search filter."""
+        self._search_timer.stop()
+        self.filter_customers(self.search_input.text())

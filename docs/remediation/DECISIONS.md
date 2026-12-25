@@ -247,3 +247,11 @@ Remove the split backup configuration controls from `Settings → System → Bac
 **D60 — 2026-12-25 — #1095 — Feature-aware Excel (`.xlsx`) + UTF-8 BOM CSV (`.csv`) product import/templates with Skip vs Update-details mode.**
 Offer **Excel Template (`.xlsx`, default recommended)** alongside **CSV Template (`.csv`, UTF-8 BOM `utf-8-sig`)** for Windows Excel compatibility with Sinhala/Tamil scripts. Templates include core product fields plus optional columns matching enabled `Features` (with live DB dropdowns and `@` Text barcode formatting in `.xlsx`). Import supports both `.xlsx` and `.csv`, fails closed on `Permissions.INVENTORY_EDIT` with manager-override `acting_user_id` pass-through and `AuditLog`, provides **Skip existing** (default) vs **Update details** (preserving `stock_qty` and `cost`), and displays a dedicated Step 3 Results screen with downloadable failed-rows CSV.
 
+## 2026-12-25 — POS Sales Screen Audit Decisions
+
+**D61 — 2026-12-25 — #1100 — Instant Scan mode (`instant_barcode_scan`, default `True`).**
+Add a `Settings → System` toggle `instant_barcode_scan` defaulting to `True` so exact barcode scans immediately add `qty=1` without opening `QuantityDialog` on every item (keeping `qty*barcode` syntax and `F4` Qty to adjust).
+
+**D62 — 2026-12-25 — #1100 — Credit limit Manager PIN override.**
+Keep a customer's credit limit as a hard stop by default at checkout, with an optional Manager PIN override that is recorded in `AuditLog` when a supervisor authorizes exceeding the limit.
+

@@ -293,7 +293,7 @@ class ManagementView(QWidget):
         if index == 2:
             return PurchaseView()
         if index == 3:
-            return CreditBookView()
+            return CreditBookView(load_on_init=False)
         if index == 4:
             return ReportViewer()
         if index == 5:
@@ -305,7 +305,7 @@ class ManagementView(QWidget):
         if index == 7:
             return PriceListView()
         if index == 8:
-            return PromotionView()
+            return PromotionView(load_on_init=False)
         if index == 9:
             from cbpos.ui.views.stock_control_view import StockControlView
 

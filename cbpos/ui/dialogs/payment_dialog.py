@@ -210,7 +210,7 @@ class PaymentDialog(QDialog):
         self.lbl_customer.setObjectName("PaymentFieldLabel")
         self.cmb_customer = QComboBox()
         self.cmb_customer.setObjectName("PaymentCustomerCombo")
-        self.load_customers()
+        self._customers_loaded = False
         self.lbl_customer.setVisible(False)
         self.cmb_customer.setVisible(False)
         left_layout.addWidget(self.lbl_customer)
@@ -489,6 +489,11 @@ class PaymentDialog(QDialog):
             sc = QShortcut(seq, self)
             sc.activated.connect(lambda m=method, b=btn: self.select_method(m, b))
 
+    def ensure_customers_loaded(self) -> None:
+        """Lazy-load CREDIT customers on first credit payment selection."""
+        if not self._customers_loaded:
+            self.load_customers()
+
     def load_customers(self):
         """Populate the customer combo used for CREDIT payments.
 
@@ -496,6 +501,7 @@ class PaymentDialog(QDialog):
         when a phone number is available, allowing distinct display for same-name
         customers (#852).
         """
+        self._customers_loaded = True
         self.cmb_customer.clear()
         customers = CustomerService().get_all_customers()
         display_texts = []
@@ -553,11 +559,17 @@ class PaymentDialog(QDialog):
         if is_credit:
             if self.customer_id:
                 self.lbl_customer.setText(_t("payment.credit_to"))
+                if not self._customers_loaded and self.cmb_customer.findData(self.customer_id) < 0:
+                    cust = self.customer or CustomerService().get_customer(self.customer_id)
+                    if cust is not None:
+                        text = f"{cust.name} — {cust.phone}" if getattr(cust, "phone", None) else cust.name
+                        self.cmb_customer.addItem(text, userData=cust.id)
                 idx = self.cmb_customer.findData(self.customer_id)
                 if idx >= 0:
                     self.cmb_customer.setCurrentIndex(idx)
                 self.cmb_customer.setEnabled(False)
             else:
+                self.ensure_customers_loaded()
                 self.lbl_customer.setText(_t("payment.customer_label"))
                 self.cmb_customer.setEnabled(True)
                 self.cmb_customer.setEditable(True)

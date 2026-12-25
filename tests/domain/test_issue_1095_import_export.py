@@ -330,3 +330,96 @@ class TestIssue1095ImportFixes:
         assert restored.category_id == cat.id
         assert restored.unit_id == unit.id
         assert restored.reorder_point == Decimal("4.000")
+
+    def test_issue_1095_xlsx_float_precision_and_sample_row_skip(self, db_session, tmp_path: Path):
+        user = _make_user(db_session, "float_prec")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Products"
+        ws.append(["Barcode", "Name (English)*", "Selling Price*", "Cost", "Opening Stock"])
+        ws.append(["SAMPLE-001", "Sample Soap", 150.0, 100.0, 24])
+        ws.append(["8907777", "Laptop", 245500.50, 212345.75, 2])
+        xlsx_path = tmp_path / "high_value.xlsx"
+        wb.save(xlsx_path)
+
+        res = ImportService().import_products_from_csv(str(xlsx_path), acting_user_id=user.id)
+        assert res["success"] == 1
+        assert res["skipped"] == 1
+        assert any("SAMPLE-001" in w for w in res["warnings"])
+        assert db_session.query(Product).filter_by(barcode="SAMPLE-001").first() is None
+        prod = db_session.query(Product).filter_by(barcode="8907777").one()
+        assert prod.price == Decimal("245500.50")
+        assert prod.cost == Decimal("212345.75")
+
+    def test_issue_1095_warranty_policy_savepoint_and_update_blank_preservation(self, db_session, tmp_path: Path):
+        from cbpos.core.models.warranty import WarrantyPolicy
+
+        perm_w = db_session.query(Permission).filter_by(code=Permissions.WARRANTY_EDIT).first()
+        if perm_w is None:
+            perm_w = Permission(code=Permissions.WARRANTY_EDIT, description="Edit warranty")
+            db_session.add(perm_w)
+            db_session.flush()
+        user = _make_user(db_session, "warr_import")
+        user.role.permissions.append(perm_w)
+        wp = WarrantyPolicy(
+            name="1 Year Shop",
+            warranty_type="SHOP",
+            duration=12,
+            duration_unit="MONTHS",
+            remedy="REPAIR_OR_REPLACE",
+            is_active=True,
+        )
+        db_session.add(wp)
+        db_session.flush()
+
+        # Row 1: valid with warranty policy (must set override='POLICY')
+        # Row 2: invalid (weighted + REQUIRED serial) -> must fail alone via SAVEPOINT
+        csv_file = tmp_path / "warr.csv"
+        csv_file.write_text(
+            "Barcode,Name,Price,Cost,Stock,Weighted,Serial Mode,Warranty Policy\n"
+            "8908881,Power Drill,15000.00,12000.00,3,No,OPTIONAL,1 Year Shop\n"
+            "8908882,Rice Bulk,250.00,200.00,10,Yes,REQUIRED,\n",
+            encoding="utf-8-sig",
+        )
+        res = ImportService().import_products_from_csv(str(csv_file), acting_user_id=user.id)
+        assert res["success"] == 1
+        assert res["failed"] == 1
+        p1 = db_session.query(Product).filter_by(barcode="8908881").one()
+        assert p1.warranty_override == "POLICY"
+        assert p1.warranty_policy_id == wp.id
+        assert db_session.query(Product).filter_by(barcode="8908882").first() is None
+
+        # Update with blank Reorder Point / blank Weighted must preserve existing values
+        p1.reorder_point = Decimal("7.000")
+        p1.is_weighted = False
+        p1.price_change_allowed = False
+        db_session.flush()
+
+        upd_csv = tmp_path / "upd_blanks.csv"
+        upd_csv.write_text(
+            "Barcode,Name,Price,Reorder Point,Weighted,Allow Price Change\n8908881,Power Drill Pro,, , , \n",
+            encoding="utf-8-sig",
+        )
+        res_u = ImportService().import_products_from_csv(str(upd_csv), acting_user_id=user.id, duplicate_mode="update")
+        assert res_u["updated"] == 1
+        db_session.refresh(p1)
+        assert p1.name_en == "Power Drill Pro"
+        assert p1.price == Decimal("15000.00")
+        assert p1.reorder_point == Decimal("7.000")
+        assert p1.price_change_allowed is False
+
+    def test_issue_1095_empty_export_headers_and_nonblocking_category_dropdown(self, db_session, tmp_path: Path):
+        df = DataExportService.get_products_dataframe()
+        assert "Barcode" in df.columns
+        assert "Name (Sinhala)" in df.columns
+
+        cat = Category(name="Electronics")
+        db_session.add(cat)
+        db_session.flush()
+        tpl = tmp_path / "tpl_cat.xlsx"
+        ImportService.generate_excel_template(tpl)
+        import zipfile
+
+        with zipfile.ZipFile(tpl) as zf:
+            xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        assert 'errorStyle="information"' in xml

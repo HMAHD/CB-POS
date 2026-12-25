@@ -3495,6 +3495,8 @@
     "import_n": "භාණ්ඩ {count}ක් ආයාත කරන්න",
     "error_unreadable": "මේ ෆයිල් එක කියවන්න බැහැ. Excel වලින් .xlsx හෝ CSV විදියට සේව් කරලා ආපහු බලන්න.",
     "error_empty": "ෆයිල් එකේ පේළි මොකුත් නැහැ.",
+    "error_no_header": "ෆයිල් එකේ පළවෙනි පේළියේ තීරු නම් (headers) නැහැ.",
+    "error_encoding": "ෆයිල් එකේ අකුරු කියවන්න බැහැ. Excel (.xlsx) හෝ UTF-8 CSV විදියට සේව් කරලා ආපහු බලන්න.",
     "field_barcode": "බාර්කෝඩ්",
     "field_name_en": "නම (ඉංග්‍රීසි)",
     "field_name_si": "නම (සිංහල)",
@@ -3514,6 +3516,8 @@
     "field_expiry_date": "කල් ඉකුත් වන දිනය",
     "field_is_weighted": "බරට විකුණනවාද",
     "field_is_service": "සේවා අයිතමය",
+    "field_is_age_restricted": "වයස් සීමාව",
+    "field_price_change_allowed": "මිල වෙනස් කරන්න පුළුවන්ද",
     "field_price_changes_often": "දෛනික මිල පුවරුව",
     "field_serial_mode": "සීරියල් අංක ක්‍රමය",
     "field_warranty_policy": "වගකීම් ප්‍රතිපත්තිය"

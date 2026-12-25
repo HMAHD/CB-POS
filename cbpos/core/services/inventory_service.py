@@ -139,7 +139,7 @@ class InventoryService:
         ):
             from cbpos.core.services.warranty_service import WarrantyService
 
-            warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT)
+            warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT, session=session)
             WarrantyService.validate_warranty_assignment(
                 override=override or "INHERIT",
                 policy_id=policy_id,
@@ -274,7 +274,7 @@ class InventoryService:
 
             from cbpos.core.services.warranty_service import WarrantyService
 
-            warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT)
+            warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT, session=session)
             WarrantyService.validate_warranty_assignment(
                 override=effective_override,
                 policy_id=effective_policy_id,

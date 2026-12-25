@@ -3495,6 +3495,8 @@
     "import_n": "Import {count} products",
     "error_unreadable": "Couldn't read this file. Save it as CSV from Excel and try again.",
     "error_empty": "The file has no rows.",
+    "error_no_header": "This file has no column headers in the first row.",
+    "error_encoding": "Couldn't detect the text encoding. Save it as Excel (.xlsx) or UTF-8 CSV and try again.",
     "field_barcode": "Barcode",
     "field_name_en": "Name (English)",
     "field_name_si": "Name (Sinhala)",
@@ -3514,6 +3516,8 @@
     "field_expiry_date": "Expiry Date",
     "field_is_weighted": "Weighted",
     "field_is_service": "Service Item",
+    "field_is_age_restricted": "Age Restricted",
+    "field_price_change_allowed": "Allow Price Change",
     "field_price_changes_often": "Daily Price Board",
     "field_serial_mode": "Serial Mode",
     "field_warranty_policy": "Warranty Policy"

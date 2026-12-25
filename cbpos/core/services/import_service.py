@@ -7,6 +7,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import re
 from collections.abc import Callable
 from datetime import date, datetime
@@ -17,6 +18,7 @@ from typing import Any
 import openpyxl
 import xlsxwriter
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from cbpos.core.constants.features import Features
@@ -36,7 +38,7 @@ from cbpos.core.models import (
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.feature_flags import FeatureFlags
-from cbpos.core.services.inventory_service import InventoryService
+from cbpos.core.services.inventory_service import InventoryService, StaleProductError
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.utils.money import round_money, round_qty
 from cbpos.core.utils.paths import ensure_writable_target
@@ -51,6 +53,7 @@ _VALID_SERIAL_MODES = {"OFF", "OPTIONAL", "REQUIRED"}
 _TRUE_VALUES = {"true", "yes", "y", "1"}
 _FALSE_VALUES = {"false", "no", "n", "0"}
 _FOOTER_PREFIX = "powered by cb pos"
+_SAMPLE_BARCODES = {"SAMPLE-001", "SAMPLE-002"}
 _CURRENCY_PREFIX_RE = re.compile(r"^(?:rs\.?|lkr)\s*", re.IGNORECASE)
 
 
@@ -118,9 +121,11 @@ def _clean_cell_text(val: Any) -> str:
     if isinstance(val, date):
         return val.isoformat()
     if isinstance(val, float):
+        if not math.isfinite(val):
+            return str(val)
         if val.is_integer():
             return str(int(val))
-        return f"{val:g}"
+        return format(Decimal(str(val)), "f").rstrip("0").rstrip(".")
     if isinstance(val, Decimal):
         return format(val, "f")
     return str(val).strip()
@@ -456,6 +461,7 @@ class ImportService:
         *,
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
+        skip_sample_rows: bool = True,
     ) -> dict[str, Any]:
         """Import products from a CSV or Excel file without progress reporting."""
         return self._import_file(
@@ -465,6 +471,7 @@ class ImportService:
             acting_user_id=acting_user_id,
             duplicate_mode=duplicate_mode,
             create_missing_categories=create_missing_categories,
+            skip_sample_rows=skip_sample_rows,
         )
 
     def import_products_from_csv_with_progress(
@@ -476,6 +483,7 @@ class ImportService:
         *,
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
+        skip_sample_rows: bool = True,
     ) -> dict[str, Any]:
         """Import products with a progress callback (accepts 1-arg or 2-arg callable)."""
         return self._import_file(
@@ -485,6 +493,7 @@ class ImportService:
             acting_user_id=acting_user_id,
             duplicate_mode=duplicate_mode,
             create_missing_categories=create_missing_categories,
+            skip_sample_rows=skip_sample_rows,
         )
 
     def _import_file(
@@ -496,6 +505,7 @@ class ImportService:
         *,
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
+        skip_sample_rows: bool = True,
     ) -> dict[str, Any]:
         require_catalog_writable()
         if duplicate_mode not in ("skip", "update"):
@@ -539,6 +549,7 @@ class ImportService:
                 two_arg_progress = False
 
         total_rows = len(rows)
+        progress_step = max(1, total_rows // 50)
         auto_barcodes = bool(ConfigService.get("auto_generate_barcodes"))
 
         def _record_failure(row_num: int, raw_row: dict[str, str], msg: str) -> None:
@@ -551,7 +562,9 @@ class ImportService:
         db = Database()
         with db.get_session() as session:
             for row_num, row in enumerate(rows, start=1):
-                if progress_callback is not None:
+                if progress_callback is not None and (
+                    row_num == 1 or row_num == total_rows or row_num % progress_step == 0
+                ):
                     if two_arg_progress:
                         progress_callback(row_num, total_rows)
                     else:
@@ -568,6 +581,11 @@ class ImportService:
                 name_si = mapped.get("name_si", "").strip() or None
                 name_ta = mapped.get("name_ta", "").strip() or None
 
+                if skip_sample_rows and barcode.upper() in _SAMPLE_BARCODES:
+                    results["skipped"] += 1
+                    results["warnings"].append(f"Row {row_num}: Skipped template sample row '{barcode}'.")
+                    continue
+
                 if not name_en:
                     _record_failure(row_num, row, "Product name is required.")
                     continue
@@ -582,6 +600,8 @@ class ImportService:
                     continue
 
                 existing = session.scalar(select(Product).where(Product.barcode == barcode)) if barcode else None
+                if existing and not existing.is_active:
+                    results["warnings"].append(f"Row {row_num}: Barcode '{barcode}' matches an inactive product.")
                 if existing and duplicate_mode == "skip":
                     results["skipped"] += 1
                     continue
@@ -594,17 +614,19 @@ class ImportService:
                     preferred_str = _clean_number(mapped.get("preferred_qty", ""))
                     factor_str = _clean_number(mapped.get("purchase_factor", ""))
 
-                    price = round_money(Decimal(price_str)) if price_str else Decimal("0.00")
+                    price = round_money(Decimal(price_str)) if price_str else (None if existing else Decimal("0.00"))
                     cost = round_money(Decimal(cost_str)) if cost_str else Decimal("0.00")
                     stock = round_qty(Decimal(stock_str)) if stock_str else Decimal("0.000")
-                    reorder_point = round_qty(Decimal(reorder_str)) if reorder_str else Decimal("0.000")
+                    reorder_point = (
+                        round_qty(Decimal(reorder_str)) if reorder_str else (None if existing else Decimal("0.000"))
+                    )
                     preferred_qty = round_qty(Decimal(preferred_str)) if preferred_str else None
                     purchase_factor = round_qty(Decimal(factor_str)) if factor_str else None
                 except (InvalidOperation, ValueError):
                     _record_failure(row_num, row, "Invalid number for price, cost, stock, or quantity.")
                     continue
 
-                if reorder_point < 0:
+                if reorder_point is not None and reorder_point < 0:
                     _record_failure(row_num, row, "Reorder point cannot be negative.")
                     continue
                 if preferred_qty is not None and preferred_qty < 0:
@@ -615,29 +637,47 @@ class ImportService:
                     continue
 
                 try:
-                    is_weighted = _parse_bool(mapped["is_weighted"], "Weighted") if "is_weighted" in mapped else None
-                    is_service = _parse_bool(mapped["is_service"], "Service") if "is_service" in mapped else None
+                    is_weighted = (
+                        _parse_bool(mapped["is_weighted"], "Weighted")
+                        if mapped.get("is_weighted", "").strip()
+                        else None
+                    )
+                    is_service = (
+                        _parse_bool(mapped["is_service"], "Service") if mapped.get("is_service", "").strip() else None
+                    )
                     is_age_restricted = (
                         _parse_bool(mapped["is_age_restricted"], "Age Restricted")
-                        if "is_age_restricted" in mapped
+                        if mapped.get("is_age_restricted", "").strip()
                         else None
                     )
                     price_change_allowed = (
                         _parse_bool(mapped["price_change_allowed"], "Price Change Allowed", default=True)
-                        if "price_change_allowed" in mapped
+                        if mapped.get("price_change_allowed", "").strip()
                         else None
                     )
                     price_changes_often = (
                         _parse_bool(mapped["price_changes_often"], "Daily Price Board")
-                        if "price_changes_often" in mapped
+                        if mapped.get("price_changes_often", "").strip()
                         else None
                     )
                     tracks_batches = (
-                        _parse_bool(mapped["tracks_batches"], "Track Batches") if "tracks_batches" in mapped else None
+                        _parse_bool(mapped["tracks_batches"], "Track Batches")
+                        if mapped.get("tracks_batches", "").strip()
+                        else None
                     )
                     expiry_date = _parse_date(mapped.get("expiry_date")) if mapped.get("expiry_date") else None
                 except ValueError as e:
                     _record_failure(row_num, row, str(e))
+                    continue
+
+                category_name = mapped.get("category", "").strip()
+                if len(category_name) > 100:
+                    _record_failure(row_num, row, "Category name must be 100 characters or fewer.")
+                    continue
+
+                batch_no = mapped.get("batch_no", "").strip() or None
+                if batch_no and len(batch_no) > 50:
+                    _record_failure(row_num, row, "Batch number must be 50 characters or fewer.")
                     continue
 
                 serial_mode = None
@@ -647,11 +687,11 @@ class ImportService:
                         _record_failure(row_num, row, f"Invalid Serial Mode '{serial_mode}' (OFF/OPTIONAL/REQUIRED).")
                         continue
 
-                product_data: dict[str, Any] = {
-                    "name_en": name_en,
-                    "price": price,
-                    "reorder_point": reorder_point,
-                }
+                product_data: dict[str, Any] = {"name_en": name_en}
+                if price is not None:
+                    product_data["price"] = price
+                if reorder_point is not None:
+                    product_data["reorder_point"] = reorder_point
                 if barcode:
                     product_data["barcode"] = barcode
                 if name_si is not None:
@@ -685,7 +725,7 @@ class ImportService:
                 val_errors = ProductValidator.validate_product_data(
                     {
                         "name_en": name_en,
-                        "price": price,
+                        "price": price if price is not None else existing.price,
                         "cost": cost if not existing else existing.cost,
                         "stock_qty": stock if not existing else existing.stock_qty,
                     }
@@ -694,7 +734,6 @@ class ImportService:
                     _record_failure(row_num, row, "; ".join(val_errors))
                     continue
 
-                category_name = mapped.get("category", "").strip()
                 if category_name:
                     cat = session.scalar(select(Category).where(func.lower(Category.name) == category_name.lower()))
                     if not cat and create_missing_categories:
@@ -747,42 +786,56 @@ class ImportService:
                 wp_name = mapped.get("warranty_policy", "").strip()
                 if wp_name:
                     wp = session.scalar(
-                        select(WarrantyPolicy).where(func.lower(WarrantyPolicy.name) == wp_name.lower())
+                        select(WarrantyPolicy).where(
+                            func.lower(WarrantyPolicy.name) == wp_name.lower(),
+                            WarrantyPolicy.is_active.is_(True),
+                        )
                     )
                     if wp:
+                        product_data["warranty_override"] = "POLICY"
                         product_data["warranty_policy_id"] = wp.id
                     else:
-                        results["warnings"].append(f"Row {row_num}: Warranty Policy '{wp_name}' not found (skipped).")
-
-                if existing:
-                    # Update details only — preserve stock_qty and cost (#862 / D60).
-                    self.inventory_service.update_product(
-                        existing.id,
-                        product_data,
-                        user_id=effective_user_id,
-                        session=session,
-                    )
-                    results["updated"] += 1
-                else:
-                    created = self.inventory_service.create_product(
-                        product_data,
-                        user_id=effective_user_id,
-                        session=session,
-                    )
-                    batch_no = mapped.get("batch_no", "").strip() or None
-                    if created.tracks_batches and stock > 0 and (batch_no or expiry_date):
-                        batch = session.scalar(
-                            select(ProductBatch)
-                            .where(ProductBatch.product_id == created.id)
-                            .order_by(ProductBatch.id.desc())
+                        results["warnings"].append(
+                            f"Row {row_num}: Active Warranty Policy '{wp_name}' not found (skipped)."
                         )
-                        if batch is not None:
-                            batch.batch_no = batch_no
-                            batch.expiry_date = expiry_date
-                            batch.mrp = price
-                            batch.cost = cost
-                            session.flush()
-                    results["success"] += 1
+
+                try:
+                    with session.begin_nested():
+                        if existing:
+                            # Update details only — preserve stock_qty and cost (#862 / D60).
+                            self.inventory_service.update_product(
+                                existing.id,
+                                product_data,
+                                user_id=effective_user_id,
+                                session=session,
+                            )
+                            results["updated"] += 1
+                        else:
+                            created = self.inventory_service.create_product(
+                                product_data,
+                                user_id=effective_user_id,
+                                session=session,
+                            )
+                            if (batch_no or expiry_date) and created.is_service:
+                                results["warnings"].append(
+                                    f"Row {row_num}: Batch/expiry ignored for service item '{name_en}'."
+                                )
+                            elif created.tracks_batches and stock > 0 and (batch_no or expiry_date):
+                                batch = session.scalar(
+                                    select(ProductBatch)
+                                    .where(ProductBatch.product_id == created.id)
+                                    .order_by(ProductBatch.id.desc())
+                                )
+                                if batch is not None:
+                                    batch.batch_no = batch_no
+                                    batch.expiry_date = expiry_date
+                                    batch.mrp = price
+                                    batch.cost = cost
+                                    session.flush()
+                            results["success"] += 1
+                except (ValueError, IntegrityError, StaleProductError) as e:
+                    _record_failure(row_num, row, str(e))
+                    continue
 
             session.add(
                 AuditLog(
@@ -850,7 +903,7 @@ class ImportService:
                     ).all()
                 )
         except Exception as e:
-            logger.debug("Could not populate Excel template dropdown lists: %s", e)
+            logger.warning("Could not populate Excel template dropdown lists: %s", e)
 
         wb = xlsxwriter.Workbook(str(target), XLSX_WRITER_OPTIONS)
         try:
@@ -921,13 +974,14 @@ class ImportService:
                     src = list_ranges.get("serial_mode")
 
                 if src:
-                    ws.data_validation(
-                        1,
-                        c_idx,
-                        max_data_row,
-                        c_idx,
-                        {"validate": "list", "source": src, "ignore_blank": True},
-                    )
+                    validation_opts: dict[str, Any] = {
+                        "validate": "list",
+                        "source": src,
+                        "ignore_blank": True,
+                    }
+                    if key == "category":
+                        validation_opts["error_type"] = "information"
+                    ws.data_validation(1, c_idx, max_data_row, c_idx, validation_opts)
 
             for r_idx, sample_row in enumerate(samples, start=1):
                 for c_idx, (key, _label) in enumerate(cols):
@@ -935,7 +989,7 @@ class ImportService:
                     if key == "barcode":
                         ws.write_string(r_idx, c_idx, str(val), text_fmt)
                     elif key in ("price", "cost") and val != "":
-                        ws.write_number(r_idx, c_idx, float(val), money_fmt)
+                        ws.write_number(r_idx, c_idx, Decimal(str(val)), money_fmt)
                     else:
                         ws.write(r_idx, c_idx, val)
 
@@ -982,7 +1036,7 @@ class ImportService:
         headers: list[str] = []
         for row in failed_rows:
             for k in row:
-                if k != "_error" and k not in headers:
+                if k not in ("_error", "Error") and k not in headers:
                     headers.append(k)
         headers.append("Error")
 

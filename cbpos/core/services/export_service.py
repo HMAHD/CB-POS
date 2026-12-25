@@ -24,6 +24,10 @@ def _is_money_or_decimal_series(series: pd.Series) -> bool:
     return False
 
 
+_QTY_COLUMNS = {"stock", "opening stock", "reorder point", "preferred qty", "purchase factor", "qty", "quantity"}
+_MONEY_COLUMNS = {"price", "cost", "total", "vat", "sscl", "credit limit", "current debt", "amount", "discount"}
+
+
 class ExportService:
     """Service to handle data export to various formats."""
 
@@ -36,43 +40,47 @@ class ExportService:
         """Export DataFrame to Excel with styling, empty-safe widths, and formula safety (#898, #1095)."""
         validated = self._validate_export_path(filepath)
         writer = pd.ExcelWriter(validated, engine="xlsxwriter", engine_kwargs={"options": XLSX_WRITER_OPTIONS})
-        df.to_excel(writer, sheet_name="Sheet1", index=False)
+        try:
+            df.to_excel(writer, sheet_name="Sheet1", index=False)
 
-        workbook = writer.book
-        worksheet = writer.sheets["Sheet1"]
+            workbook = writer.book
+            worksheet = writer.sheets["Sheet1"]
 
-        header_format = workbook.add_format(
-            {
-                "bold": True,
-                "text_wrap": True,
-                "valign": "top",
-                "fg_color": "#00BCEB",
-                "font_color": "#FFFFFF",
-                "border": 1,
-            }
-        )
-        currency_format = workbook.add_format({"num_format": "#,##0.00"})
-        text_format = workbook.add_format({"num_format": "@"})
+            header_format = workbook.add_format(
+                {
+                    "bold": True,
+                    "text_wrap": True,
+                    "valign": "top",
+                    "fg_color": "#00BCEB",
+                    "font_color": "#FFFFFF",
+                    "border": 1,
+                }
+            )
+            currency_format = workbook.add_format({"num_format": "#,##0.00"})
+            qty_format = workbook.add_format({"num_format": "#,##0.000"})
+            text_format = workbook.add_format({"num_format": "@"})
 
-        for col_num, value in enumerate(df.columns.values):
-            worksheet.write(0, col_num, value, header_format)
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
 
-        for i, col in enumerate(df.columns):
-            data_max = int(df[col].astype(str).map(len).max()) if len(df) > 0 else 0
-            max_len = max(data_max, len(str(col))) + 2
-            col_lower = str(col).strip().lower()
-            if col_lower in ("barcode", "sku", "code"):
-                worksheet.set_column(i, i, max(max_len, 18), text_format)
-            elif _is_money_or_decimal_series(df[col]):
-                worksheet.set_column(i, i, max_len, currency_format)
-            else:
-                worksheet.set_column(i, i, max_len)
+            for i, col in enumerate(df.columns):
+                data_max = int(df[col].astype(str).map(len).max()) if len(df) > 0 else 0
+                max_len = max(data_max, len(str(col))) + 2
+                col_lower = str(col).strip().lower()
+                if col_lower in ("barcode", "sku", "code"):
+                    worksheet.set_column(i, i, max(max_len, 18), text_format)
+                elif col_lower in _QTY_COLUMNS:
+                    worksheet.set_column(i, i, max_len, qty_format)
+                elif col_lower in _MONEY_COLUMNS or _is_money_or_decimal_series(df[col]):
+                    worksheet.set_column(i, i, max_len, currency_format)
+                else:
+                    worksheet.set_column(i, i, max_len)
 
-        footer_row = len(df) + 2
-        branding_format = workbook.add_format({"italic": True, "font_color": "#999999", "font_size": 8})
-        worksheet.write(footer_row, 0, "Powered by CB POS — ceybyte.com", branding_format)
-
-        writer.close()
+            footer_row = len(df) + 2
+            branding_format = workbook.add_format({"italic": True, "font_color": "#999999", "font_size": 8})
+            worksheet.write(footer_row, 0, "Powered by CB POS — ceybyte.com", branding_format)
+        finally:
+            writer.close()
 
     def export_to_csv(self, df: pd.DataFrame, filepath: str):
         """Export DataFrame to UTF-8 BOM CSV with formula injection safety (#898, #1095)."""

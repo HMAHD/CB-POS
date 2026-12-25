@@ -41,6 +41,33 @@ class DataExportService:
         include_serial = _flag_on(Features.SERIAL_TRACKING)
         include_warranty = _flag_on(Features.WARRANTY)
 
+        expected_cols = [
+            "Barcode",
+            "Name",
+            "Name (Sinhala)",
+            "Name (Tamil)",
+            "Price",
+            "Cost",
+            "Stock",
+            "Category",
+            "Unit",
+            "Reorder Point",
+            "Preferred Qty",
+            "Default Supplier",
+        ]
+        if include_unit_conv:
+            expected_cols.extend(["Purchase Unit", "Purchase Factor"])
+        if include_batches:
+            expected_cols.append("Track Batches")
+        if include_weight:
+            expected_cols.append("Weighted")
+        if include_price_board:
+            expected_cols.append("Daily Price Board")
+        if include_serial:
+            expected_cols.append("Serial Mode")
+        if include_warranty:
+            expected_cols.append("Warranty Policy")
+
         def _stream_rows(session):
             query = (
                 session.query(Product)
@@ -67,12 +94,12 @@ class DataExportService:
                     "Category": p.category.name if p.category else "",
                     "Unit": p.unit.name if p.unit else "",
                     "Reorder Point": p.reorder_point if p.reorder_point is not None else Decimal("0.000"),
-                    "Preferred Qty": p.preferred_qty if p.preferred_qty is not None else "",
+                    "Preferred Qty": p.preferred_qty,
                     "Default Supplier": p.default_supplier.company_name if p.default_supplier else "",
                 }
                 if include_unit_conv:
                     row["Purchase Unit"] = p.purchase_unit.name if p.purchase_unit else ""
-                    row["Purchase Factor"] = p.purchase_factor if p.purchase_factor is not None else ""
+                    row["Purchase Factor"] = p.purchase_factor
                 if include_batches:
                     row["Track Batches"] = "Yes" if p.tracks_batches else "No"
                 if include_weight:
@@ -88,7 +115,7 @@ class DataExportService:
         db = Database()
         with db.get_session() as session:
             rows = list(_stream_rows(session))
-            return pd.DataFrame(rows)
+            return pd.DataFrame(rows, columns=expected_cols)
 
     @staticmethod
     def get_customers_dataframe() -> pd.DataFrame:

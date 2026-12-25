@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.import_service import ImportError_, ImportService
 from cbpos.core.utils.error_messages import translate_error
+from cbpos.core.utils.paths import ensure_writable_target
 from cbpos.i18n import _t
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.table_helpers import batch_table_update
@@ -60,6 +61,8 @@ AVAILABLE_TARGET_FIELDS: list[tuple[str, str]] = [
     ("expiry_date", "import.field_expiry_date"),
     ("is_weighted", "import.field_is_weighted"),
     ("is_service", "import.field_is_service"),
+    ("is_age_restricted", "import.field_is_age_restricted"),
+    ("price_change_allowed", "import.field_price_change_allowed"),
     ("price_changes_often", "import.field_price_changes_often"),
     ("serial_mode", "import.field_serial_mode"),
     ("warranty_policy", "import.field_warranty_policy"),
@@ -78,14 +81,15 @@ class CsvImportDialog(QDialog):
     ) -> None:
         """Initialize the dialog for CSV/Excel product import."""
         super().__init__(parent)
-        self.setMinimumWidth(760)
-        self.setMinimumHeight(560)
+        self.setMinimumWidth(840)
+        self.setMinimumHeight(640)
         self.setObjectName("CsvImportDialog")
         self.import_service = import_service
         self._acting_user_id = acting_user_id
         self._selected_file: str = ""
         self._csv_worker: CsvImportWorker | None = None
         self._import_running = False
+        self._committed_changes = False
         self._column_combos: dict[str, QComboBox] = {}
         self._total_rows: int = 0
         self._last_failed_rows: list[dict[str, Any]] = []
@@ -132,6 +136,8 @@ class CsvImportDialog(QDialog):
         tpl_row.setSpacing(10)
         self.btn_download_excel = QPushButton()
         self.btn_download_excel.setProperty("class", "primary")
+        self.btn_download_excel.setAutoDefault(False)
+        self.btn_download_excel.setDefault(False)
         self.btn_download_excel.clicked.connect(self._download_excel_template)
         tpl_row.addWidget(self.btn_download_excel)
 
@@ -191,31 +197,34 @@ class CsvImportDialog(QDialog):
 
         self.mapping_scroll = QScrollArea()
         self.mapping_scroll.setWidgetResizable(True)
-        self.mapping_scroll.setMaximumHeight(180)
+        self.mapping_scroll.setMinimumHeight(180)
+        self.mapping_scroll.setMaximumHeight(240)
         self.mapping_container = QWidget()
         self.mapping_layout = QVBoxLayout(self.mapping_container)
-        self.mapping_layout.setContentsMargins(6, 6, 6, 6)
+        self.mapping_layout.setContentsMargins(8, 8, 8, 8)
         self.mapping_layout.setSpacing(6)
         self.mapping_scroll.setWidget(self.mapping_container)
         layout.addWidget(self.mapping_scroll)
 
-        # Options: duplicate handling + create missing categories
-        opts_row = QHBoxLayout()
-        opts_row.setSpacing(14)
+        # Options stacked cleanly on 2 rows so SI/TA labels never clip (#1095)
+        dup_row = QHBoxLayout()
+        dup_row.setSpacing(10)
         self.lbl_dup_mode = QLabel()
-        opts_row.addWidget(self.lbl_dup_mode)
+        dup_row.addWidget(self.lbl_dup_mode)
         self.cmb_duplicate_mode = QComboBox()
-        self.cmb_duplicate_mode.setMinimumWidth(220)
+        self.cmb_duplicate_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.cmb_duplicate_mode.setMinimumWidth(260)
         self.cmb_duplicate_mode.addItem("", "skip")
         self.cmb_duplicate_mode.addItem("", "update")
-        opts_row.addWidget(self.cmb_duplicate_mode)
+        dup_row.addWidget(self.cmb_duplicate_mode)
+        dup_row.addStretch()
+        layout.addLayout(dup_row)
 
         self.chk_create_categories = QCheckBox()
-        opts_row.addWidget(self.chk_create_categories)
-        opts_row.addStretch()
-        layout.addLayout(opts_row)
+        layout.addWidget(self.chk_create_categories)
 
         self.preview_table = QTableWidget()
+        self.preview_table.setAlternatingRowColors(True)
         self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.preview_table, 1)
@@ -364,12 +373,15 @@ class CsvImportDialog(QDialog):
         )
         if not file_path:
             return
+        if not file_path.lower().endswith(".csv"):
+            file_path = f"{file_path}.csv"
 
         try:
+            target = ensure_writable_target(file_path)
             content = ImportService.generate_template()
-            with open(file_path, "w", encoding="utf-8-sig", newline="") as f:
+            with open(target, "w", encoding="utf-8-sig", newline="") as f:
                 f.write(content)
-            QMessageBox.information(self, _t("common.saved"), _t("csv_import.template_saved", path=str(file_path)))
+            QMessageBox.information(self, _t("common.saved"), _t("csv_import.template_saved", path=str(target)))
         except Exception as e:
             logger.error("Failed to save template: %s", e)
             QMessageBox.critical(
@@ -391,9 +403,6 @@ class CsvImportDialog(QDialog):
         if not file_path:
             return
 
-        self._selected_file = file_path
-        self.file_label.setText(Path(file_path).name)
-
         try:
             headers, default_mapping, preview_rows, total_rows = self.import_service.parse_preview(file_path)
         except ImportError_ as e:
@@ -401,6 +410,10 @@ class CsvImportDialog(QDialog):
                 msg = _t("import.error_unreadable")
             elif e.code == "empty":
                 msg = _t("import.error_empty")
+            elif e.code == "no_header":
+                msg = _t("import.error_no_header")
+            elif e.code == "encoding":
+                msg = _t("import.error_encoding")
             else:
                 msg = str(e)
             QMessageBox.critical(self, _t("common.error"), msg)
@@ -409,6 +422,8 @@ class CsvImportDialog(QDialog):
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
             return
 
+        self._selected_file = file_path
+        self.file_label.setText(Path(file_path).name)
         self._total_rows = total_rows
         self._populate_preview_page(headers, default_mapping, preview_rows)
         self.retranslate_ui()
@@ -434,14 +449,16 @@ class CsvImportDialog(QDialog):
             row_layout.setContentsMargins(0, 0, 0, 0)
 
             lbl_header = QLabel(header)
-            lbl_header.setMinimumWidth(180)
+            lbl_header.setMinimumWidth(140)
+            lbl_header.setMaximumWidth(240)
             row_layout.addWidget(lbl_header)
 
             lbl_arrow = QLabel("→")
             row_layout.addWidget(lbl_arrow)
 
             combo = QComboBox()
-            combo.setMinimumWidth(200)
+            combo.setMinimumWidth(220)
+            combo.setMaximumWidth(320)
             for field_key, translation_key in AVAILABLE_TARGET_FIELDS:
                 combo.addItem(_t(translation_key), field_key)
 
@@ -548,6 +565,7 @@ class CsvImportDialog(QDialog):
 
     def _on_finished(self, results: dict) -> None:
         self._import_running = False
+        self._csv_worker = None
         self.progress_bar.setVisible(False)
         self.btn_back.setEnabled(True)
         self.btn_import.setEnabled(True)
@@ -558,6 +576,7 @@ class CsvImportDialog(QDialog):
         updated = int(results.get("updated", 0))
         skipped = int(results.get("skipped", 0))
         failed = int(results.get("failed", 0))
+        self._committed_changes = (success + updated) > 0
         errors = list(results.get("errors", []))
         warnings = list(results.get("warnings", []))
         self._last_failed_rows = list(results.get("failed_rows", []))
@@ -588,6 +607,7 @@ class CsvImportDialog(QDialog):
 
     def _on_error(self, error_msg: str) -> None:
         self._import_running = False
+        self._csv_worker = None
         self.progress_bar.setVisible(False)
         self.btn_import.setEnabled(True)
         self.btn_back.setEnabled(True)
@@ -611,6 +631,8 @@ class CsvImportDialog(QDialog):
         )
         if not file_path:
             return
+        if not file_path.lower().endswith(".csv"):
+            file_path = f"{file_path}.csv"
         try:
             saved = ImportService.export_failed_rows_csv(self._last_failed_rows, file_path)
             QMessageBox.information(self, _t("common.saved"), _t("csv_import.error_report_saved", path=str(saved)))
@@ -619,14 +641,21 @@ class CsvImportDialog(QDialog):
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
 
     def reject(self) -> None:
-        """Prevent closing mid-import while the write transaction is running."""
+        """Prevent closing mid-import; refresh parent if rows already committed."""
         if self._import_running:
+            return
+        if self.stack.currentWidget() is self.page_results and self._committed_changes:
+            super().accept()
             return
         super().reject()
 
     def closeEvent(self, event) -> None:
-        """Ignore window close while an import transaction is running."""
+        """Ignore close mid-import; return Accepted if rows already committed."""
         if self._import_running:
             event.ignore()
+            return
+        if self.stack.currentWidget() is self.page_results and self._committed_changes:
+            super().accept()
+            event.accept()
             return
         super().closeEvent(event)

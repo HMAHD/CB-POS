@@ -36,8 +36,15 @@ def _setup_scenario(db_session):
     _counter += 1
     suffix = str(_counter)
 
+    from cbpos.core.constants.permissions import Permissions
+
     permission = Permission(code=f"sale_int_{suffix}")
-    role = Role(name=f"Cashier_Int_{suffix}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"Cashier_Int_{suffix}", permissions=[permission, refund_perm])
     user = User(username=f"cashier_int_{suffix}", pin_hash="hash", role=role)
 
     product_a = Product(
@@ -96,7 +103,7 @@ class TestFullSaleWorkflow:
 
         assert result is not None
         # Receipt + drawer requested exactly once, after the commit (#733)
-        assert peripherals.events == [SaleCompleted(result, ("CASH",))]
+        assert peripherals.events == [SaleCompleted(result, ("CASH",), ("CASH",))]
 
         # 3. Verify Sale Record
         sale = db_session.query(Sale).order_by(Sale.id.desc()).first()

@@ -39,6 +39,7 @@ class SaleCompleted:
 
     sale: Sale
     payment_methods: tuple[str, ...]
+    method_kinds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

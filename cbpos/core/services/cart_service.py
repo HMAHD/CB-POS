@@ -52,8 +52,8 @@ class CartService:
         batch_id: int | None = None,
         batch_mrp: Decimal | None = None,
         allow_expired: bool = False,
-    ):
-        """Add a product to the cart.
+    ) -> int:
+        """Add a product to the cart and return the target line index.
 
         If product exists (matching product_id, covered_line_id, and batch_id),
         update quantity and append serial slots.
@@ -92,7 +92,7 @@ class CartService:
                 old_serials = list(item.get("serials", []))
                 item["serials"] = old_serials + new_slots
                 self.update_quantity(idx, item["qty"] + qty)
-                return
+                return idx
 
         # Calculate price using Pricing Engine (passing optional batch_mrp)
         if batch_mrp is not None:
@@ -128,6 +128,7 @@ class CartService:
         }
         self._recalculate_line(new_item)
         self.items.append(new_item)
+        return len(self.items) - 1
 
     def update_quantity(self, index: int, qty: Decimal) -> str | None:
         """Change a line's quantity, keeping any existing discount applied.
@@ -262,13 +263,25 @@ class CartService:
 
         item["serials"] = normalized
 
-    def remove_item(self, index: int):
-        """Remove an item by its index in the list, and remove any linked plan items."""
-        if 0 <= index < len(self.items):
-            item = self.items.pop(index)
-            line_id = item.get("line_id")
-            if line_id:
-                self.items = [it for it in self.items if it.get("covered_line_id") != line_id]
+    def remove_item(self, index: int) -> list[dict[str, Any]]:
+        """Remove an item by its index in the list, along with any linked plan items.
+
+        Returns the removed item dicts (primary item followed by any linked plans).
+        """
+        if not (0 <= index < len(self.items)):
+            return []
+        item = self.items.pop(index)
+        removed = [item]
+        line_id = item.get("line_id")
+        if line_id:
+            remaining = []
+            for it in self.items:
+                if it.get("covered_line_id") == line_id:
+                    removed.append(it)
+                else:
+                    remaining.append(it)
+            self.items = remaining
+        return removed
 
     def clear(self):
         """Empty the cart."""
@@ -282,7 +295,15 @@ class CartService:
         """Set loyalty points to redeem as a rupee discount on checkout (ADR-0002)."""
         self.loyalty_points_redeemed = max(0, int(points or 0))
 
-    def apply_line_discount(self, index: int, type: str, value: Decimal, user: Any = None):
+    def apply_line_discount(
+        self,
+        index: int,
+        type: str,
+        value: Decimal,
+        user: Any = None,
+        *,
+        override_approved: bool = False,
+    ):
         """Apply discount to a specific line item.
 
         `user` is the manager/cashier who authorized this discount
@@ -292,32 +313,43 @@ class CartService:
         """
         if 0 <= index < len(self.items):
             item = self.items[index]
-            gross_line = item["qty"] * item["unit_price"]
-            self._validate_discount_cap(type, value, reference_amount=gross_line)
+            gross_line = round_money(item["qty"] * item["unit_price"])
+            if not (override_approved and user is not None):
+                self._validate_discount_cap(type, value, reference_amount=gross_line)
             item["discount_type"] = type
             item["discount_value"] = Decimal(str(value))
             self._recalculate_line(item)
 
             if user is not None:
+                suffix = " (override)" if override_approved else ""
                 LoggingService.log_action(
                     user_id=user.id,
                     action="LINE_DISCOUNT",
                     event_type="TRANSACTION",
-                    details=f"Applied {type} discount ({value}) to '{item['product'].name_en}'",
+                    details=f"Applied {type} discount ({value}) to '{item['product'].name_en}'{suffix}",
                 )
 
-    def apply_cart_discount(self, type: str, value: Decimal, user: Any = None):
+    def apply_cart_discount(
+        self,
+        type: str,
+        value: Decimal,
+        user: Any = None,
+        *,
+        override_approved: bool = False,
+    ):
         """Apply discount to the entire cart."""
-        if user is None:
-            self._validate_discount_cap(type, value)
+        subtotal = sum((item["total"] for item in self.items), Decimal("0.00"))
+        if not (override_approved and user is not None):
+            self._validate_discount_cap(type, value, reference_amount=subtotal)
         self.cart_discount_type = type
         self.cart_discount_value = Decimal(str(value))
         if user is not None:
+            suffix = " (override)" if override_approved else ""
             LoggingService.log_action(
                 user_id=user.id,
                 action="BILL_DISCOUNT",
                 event_type="TRANSACTION",
-                details=f"Applied bill discount {type} {value}",
+                details=f"Applied bill discount {type} {value}{suffix}",
             )
 
     def remove_cart_discount(self):
@@ -427,24 +459,24 @@ class CartService:
 
     def _recalculate_line(self, item: dict[str, Any]):
         """Recalculate the total for a single line item."""
-        # 1. Gross Line Total
-        gross_line = item["qty"] * item["unit_price"]
+        # 1. Gross Line Total (rounded before discount subtraction so subtotal - discount == total)
+        gross_line = round_money(item["qty"] * item["unit_price"])
 
-        # 2. Line Discount
+        # 2. Line Discount (rounded before subtracting)
         discount_amount = Decimal("0.00")
         if item["discount_type"] == "PERCENTAGE":
-            discount_amount = gross_line * (item["discount_value"] / Decimal("100"))
+            discount_amount = round_money(gross_line * (item["discount_value"] / Decimal("100")))
         elif item["discount_type"] == "FIXED":
-            discount_amount = item["discount_value"]
+            discount_amount = round_money(item["discount_value"])
 
         # Cap discount at gross line value (no negative totals)
         discount_amount = min(discount_amount, gross_line)
 
         # 3. Net Line Total
-        net_line = gross_line - discount_amount
+        net_line = round_money(gross_line - discount_amount)
 
-        item["subtotal"] = round_money(gross_line)
-        item["total"] = round_money(net_line)
+        item["subtotal"] = gross_line
+        item["total"] = net_line
 
     def _recalculate_all_prices(self):
         """Recalculate prices for all items (e.g., when customer changes)."""
@@ -458,16 +490,6 @@ class CartService:
                 item["applied_rule"] = pricing["applied_rule"]
 
             self._recalculate_line(item)
-
-    def _is_item_tax_exempt(self, item: dict[str, Any]) -> bool:
-        """Check if a cart item is tax exempt via its category.
-
-        Uses the flag captured when the line was added; a line built some
-        other way (e.g. by hand in a test) is resolved once and cached.
-        """
-        if "tax_exempt" not in item:
-            item["tax_exempt"] = self._resolve_tax_exempt(item.get("product"))
-        return item["tax_exempt"]
 
     @staticmethod
     def _resolve_effective_flags(product: Any) -> dict[str, bool]:
@@ -517,16 +539,16 @@ class CartService:
         # 1. Sum Net Lines
         subtotal = sum((item["total"] for item in self.items), Decimal("0.00"))
 
-        # 2. Apply Cart Discount
+        # 2. Apply Cart Discount (rounded before subtraction so subtotal - discount == final_total)
         cart_discount_amt = Decimal("0.00")
         if self.cart_discount_type == "PERCENTAGE":
-            cart_discount_amt = subtotal * (self.cart_discount_value / Decimal("100"))
+            cart_discount_amt = round_money(subtotal * (self.cart_discount_value / Decimal("100")))
         elif self.cart_discount_type == "FIXED":
-            cart_discount_amt = self.cart_discount_value
+            cart_discount_amt = round_money(self.cart_discount_value)
 
         # Cap discount
         cart_discount_amt = min(cart_discount_amt, subtotal)
-        after_cart_discount = subtotal - cart_discount_amt
+        after_cart_discount = round_money(subtotal - cart_discount_amt)
 
         # 2b. Apply Loyalty Redemption Discount (ADR-0002)
         # Loyalty redemption only applies when a customer is attached
@@ -536,12 +558,12 @@ class CartService:
         if customer_present and points_to_redeem > 0:
             from cbpos.core.services.loyalty_service import LoyaltyService
 
-            redeem_val = LoyaltyService.calculate_redeem_value(points_to_redeem)
+            redeem_val = round_money(LoyaltyService.calculate_redeem_value(points_to_redeem))
             loyalty_discount_amt = min(redeem_val, after_cart_discount)
         else:
             points_to_redeem = 0
 
-        final_total = after_cart_discount - loyalty_discount_amt
+        final_total = round_money(after_cart_discount - loyalty_discount_amt)
 
         # 3. Build tax lines with per-line exemptions and distributed discounts (#797, #831)
         from cbpos.core.services.tax_service import TaxLine

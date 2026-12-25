@@ -44,9 +44,16 @@ def _logs_for(db_session, action):
 
 @pytest.fixture
 def test_user(db_session):
+    from cbpos.core.constants.permissions import Permissions
+
     suffix = _next_suffix()
     permission = Permission(code=f"audit_test_{suffix}")
-    role = Role(name=f"AuditRole_{suffix}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"AuditRole_{suffix}", permissions=[permission, refund_perm])
     user = User(username=f"audit_user_{suffix}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

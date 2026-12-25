@@ -48,7 +48,9 @@ class PrintWorkerPeripherals:
 
         from cbpos.core.services.payment_service import classify_method_name
 
-        method_kinds = [classify_method_name(m) for m in event.payment_methods]
+        method_kinds = (
+            list(event.method_kinds) if event.method_kinds else [classify_method_name(m) for m in event.payment_methods]
+        )
         PrintWorker.instance().add_job("kick_drawer", {"manual": False, "method_kinds": method_kinds})
 
     def refund_completed(self, event: RefundCompleted) -> None:

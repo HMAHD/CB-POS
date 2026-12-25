@@ -5,9 +5,11 @@ from decimal import Decimal
 
 import pytest
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.models import (
     Category,
     Customer,
+    Permission,
     Product,
     Role,
     SaleItem,
@@ -117,8 +119,13 @@ def setup_warranty_data(db_session):
     # Customer
     customer = Customer(name="Akash Customer", phone="0771234567")
 
-    # Cashier user & role
-    role = Role(name="Cashier")
+    # Cashier user & role (with SALES_REFUND for refund workflow tests)
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name="Cashier", permissions=[refund_perm])
     db_session.add(role)
     db_session.flush()
     user = User(username="cashier_test", pin_hash="fake_hash", role_id=role.id, is_active=True)

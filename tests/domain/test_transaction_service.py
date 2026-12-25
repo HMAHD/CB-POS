@@ -21,11 +21,18 @@ _counter = 0
 @pytest.fixture
 def test_user(db_session):
     """Create a test user with a unique role and permission."""
+    from cbpos.core.constants.permissions import Permissions
+
     global _counter
     _counter += 1
     suffix = str(_counter)
     permission = Permission(code=f"txn_test_{suffix}")
-    role = Role(name=f"TxnRole_{suffix}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"TxnRole_{suffix}", permissions=[permission, refund_perm])
     user = User(username=f"txn_user_{suffix}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

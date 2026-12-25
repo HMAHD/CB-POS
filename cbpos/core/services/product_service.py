@@ -4,6 +4,7 @@ Provides ALL, BARCODE, CODE, and NAME search capabilities.
 """
 
 import logging
+from decimal import Decimal
 from typing import Any, overload
 
 from sqlalchemy import and_, func, or_, select
@@ -148,6 +149,39 @@ class ProductService:
 
             results = list(session.scalars(stmt).all())
             for p in results:
+                session.expunge(p)
+            return results
+
+    def search_products_filtered(
+        self,
+        query: str = "",
+        category_id: int | None = None,
+        supplier_id: int | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        limit: int = 100,
+    ) -> list[Product]:
+        """Search active products applying text, category, supplier, and price filters in SQL."""
+        from sqlalchemy.orm import joinedload
+
+        clean_query = (query or "").strip()
+        with self.db.get_session() as session:
+            stmt = select(Product).options(joinedload(Product.category)).where(Product.is_active)
+            if clean_query:
+                stmt = stmt.where(build_product_search_filter(clean_query))
+            if category_id is not None:
+                stmt = stmt.where(Product.category_id == category_id)
+            if supplier_id is not None:
+                stmt = stmt.where(Product.default_supplier_id == supplier_id)
+            if min_price is not None:
+                stmt = stmt.where(Product.price >= min_price)
+            if max_price is not None:
+                stmt = stmt.where(Product.price <= max_price)
+            stmt = stmt.order_by(Product.name_en).limit(limit)
+
+            results = list(session.scalars(stmt).unique().all())
+            for p in results:
+                _ = p.category
                 session.expunge(p)
             return results
 

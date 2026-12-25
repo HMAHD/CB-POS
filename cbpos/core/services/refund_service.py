@@ -170,6 +170,8 @@ class RefundService:
 
         # Allocation factor for bill-level discounts
         orig_items = [it for it in sale.items if it.qty > 0]
+        total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
+        is_legacy_full_refund = has_legacy_refund and total_refunded_qty == Decimal("0.000")
         total_orig_subtotals = sum((it.subtotal for it in orig_items), Decimal("0.00"))
         alloc_factor = (
             (sale.total_amount / total_orig_subtotals) if total_orig_subtotals > Decimal("0.00") else Decimal("0.00")
@@ -190,7 +192,7 @@ class RefundService:
             line_net = item.subtotal * alloc_factor
             unit_refund = (line_net / item.qty) if item.qty > Decimal("0") else Decimal("0.00")
             item_ref_qty = item.refunded_qty or Decimal("0.000")
-            if has_legacy_refund and item_ref_qty == Decimal("0.000"):
+            if is_legacy_full_refund:
                 item_ref_qty = item.qty
             rem_qty = max(Decimal("0.000"), item.qty - item_ref_qty)
 
@@ -565,6 +567,7 @@ class RefundService:
         *,
         tender_override: str | None = None,
         override_reason: str | None = None,
+        override_approver_id: int | None = None,
         peripherals: TransactionPeripherals | None = None,
         selected_serials: dict[int, list[str]] | None = None,
         claim_id: int | None = None,
@@ -573,16 +576,32 @@ class RefundService:
         """Execute a refund transaction atomically."""
         caller_session = session is not None
         with _session_scope(session) as session:
-            # 1. Permission checks
-            all_system_perms = set(Permissions.get_all())
+            # 1. Fail-closed permission checks (#1100 P0 #6 & #7)
             user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
-            if user and user.role and user.role.name != "Admin":
-                user_perm_codes = {p.code for p in (user.role.permissions or [])}
-                if any(code in all_system_perms for code in user_perm_codes):
-                    if Permissions.SALES_REFUND not in user_perm_codes:
-                        raise ValueError("permission_denied")
-                    if tender_override and Permissions.SALES_REFUND_OVERRIDE_TENDER not in user_perm_codes:
-                        raise ValueError("permission_denied")
+            if not user or not user.role:
+                raise ValueError("permission_denied")
+            user_perm_codes = {p.code for p in (user.role.permissions or [])}
+            if user.role.name != "Admin" and Permissions.SALES_REFUND not in user_perm_codes:
+                raise ValueError("permission_denied")
+
+            override_actor_id = user_id
+            if tender_override:
+                override_actor_id = override_approver_id if override_approver_id is not None else user_id
+                approver = (
+                    user
+                    if override_actor_id == user_id
+                    else session.get(
+                        User, override_actor_id, options=[joinedload(User.role).joinedload(Role.permissions)]
+                    )
+                )
+                if not approver or not approver.is_active or not approver.role:
+                    raise ValueError("permission_denied")
+                approver_perm_codes = {p.code for p in (approver.role.permissions or [])}
+                if (
+                    approver.role.name != "Admin"
+                    and Permissions.SALES_REFUND_OVERRIDE_TENDER not in approver_perm_codes
+                ):
+                    raise ValueError("permission_denied")
 
             # 2. Lock original sale (with_for_update)
             sale = session.get(
@@ -804,7 +823,7 @@ class RefundService:
             if tender_override:
                 session.add(
                     AuditLog(
-                        user_id=user_id,
+                        user_id=override_actor_id,
                         action="REFUND_TENDER_OVERRIDE",
                         event_type="TRANSACTION",
                         details=(

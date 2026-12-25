@@ -214,19 +214,26 @@ class ProformaService:
             }
 
     @staticmethod
+    def mark_converted_in_session(session, proforma_id: int, sale_id: int) -> bool:
+        """Mark a proforma as CONVERTED inside an existing transaction session."""
+        proforma = session.query(Proforma).filter_by(id=proforma_id).first()
+        if proforma:
+            proforma.status = DocumentStatus.CONVERTED
+            proforma.converted_sale_id = sale_id
+            logger.info("Proforma %s marked as CONVERTED (sale %s)", proforma_id, sale_id)
+            return True
+        return False
+
+    @staticmethod
     def mark_converted(proforma_id: int, sale_id: int) -> bool:
         """Mark a proforma as CONVERTED after successful sale."""
         db = Database()
         with db.get_session() as session:
             try:
-                proforma = session.query(Proforma).filter_by(id=proforma_id).first()
-                if proforma:
-                    proforma.status = DocumentStatus.CONVERTED
-                    proforma.converted_sale_id = sale_id
+                converted = ProformaService.mark_converted_in_session(session, proforma_id, sale_id)
+                if converted:
                     session.commit()
-                    logger.info("Proforma %s marked as CONVERTED (sale %s)", proforma_id, sale_id)
-                    return True
-                return False
+                return converted
             except Exception as e:
                 logger.error("Failed to mark proforma converted: %s", e)
                 session.rollback()

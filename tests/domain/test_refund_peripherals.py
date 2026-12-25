@@ -26,10 +26,17 @@ def settings(monkeypatch):
 
 @pytest.fixture
 def cashier(db_session):
+    from cbpos.core.constants.permissions import Permissions
+
     global _counter
     _counter += 1
     permission = Permission(code=f"rp_perm_{_counter}")
-    role = Role(name=f"RpRole_{_counter}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"RpRole_{_counter}", permissions=[permission, refund_perm])
     user = User(username=f"rp_user_{_counter}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

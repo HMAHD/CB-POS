@@ -45,12 +45,14 @@ def serialize_cart_v2(cart_service) -> tuple[str, int | None]:
                 "covered_line_id": item.get("covered_line_id"),
                 "batch_id": item.get("batch_id"),
                 "batch_mrp": str(item["batch_mrp"]) if item.get("batch_mrp") is not None else None,
+                "applied_rule": item.get("applied_rule"),
             }
         )
 
     cart_data = {
         "discount_type": cart_service.cart_discount_type,
         "discount_value": str(cart_service.cart_discount_value),
+        "loyalty_points_redeemed": int(getattr(cart_service, "loyalty_points_redeemed", 0) or 0),
     }
 
     totals = cart_service.get_totals()
@@ -155,7 +157,7 @@ class SuspendedTransactionService:
         db = Database()
         try:
             with db.get_session() as session:
-                suspended = session.get(SuspendedTransaction, suspended_id)
+                suspended = session.get(SuspendedTransaction, suspended_id, with_for_update=True)
                 if not suspended:
                     return RecallResult(ok=False)
 
@@ -206,7 +208,7 @@ class SuspendedTransactionService:
                         batch_id = line.get("batch_id")
                         raw_bmrp = line.get("batch_mrp")
                         batch_mrp = Decimal(str(raw_bmrp)) if raw_bmrp is not None else None
-                        cart_service.add_item(
+                        line_idx = cart_service.add_item(
                             product,
                             qty,
                             covered_line_id=covered_line_id,
@@ -217,7 +219,8 @@ class SuspendedTransactionService:
                         )
                         if line_id:
                             restored_line_ids.add(line_id)
-                        line_idx = len(cart_service.items) - 1
+                        if line.get("applied_rule") is not None:
+                            cart_service.items[line_idx]["applied_rule"] = line["applied_rule"]
                         if line.get("serials") is not None:
                             cart_service.items[line_idx]["serials"] = list(line.get("serials"))
 
@@ -263,6 +266,9 @@ class SuspendedTransactionService:
                     cart_disc_val = Decimal(str(cart_info.get("discount_value", "0.00")))
                     if cart_disc_type != "NONE" and cart_disc_val > Decimal("0.00"):
                         cart_service.restore_cart_discount(cart_disc_type, cart_disc_val)
+                    loyalty_pts = int(cart_info.get("loyalty_points_redeemed", 0) or 0)
+                    if loyalty_pts > 0 and hasattr(cart_service, "set_loyalty_redemption"):
+                        cart_service.set_loyalty_redemption(loyalty_pts)
 
                 else:
                     # Legacy v1 format (list of dicts)

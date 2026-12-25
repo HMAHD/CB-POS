@@ -28,13 +28,23 @@ def loyalty_customer(db_session: Session) -> Customer:
 
 @pytest.fixture
 def sample_cashier(db_session: Session) -> User:
+    from cbpos.core.constants.permissions import Permissions
+    from cbpos.core.models import Permission, Role
+
     global _counter
     _counter += 1
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"LoyaltyRedeemRole_{_counter}", permissions=[refund_perm])
     user = User(
         username=f"cashier_test_{_counter}",
         pin_hash="test_hash",
+        role=role,
     )
-    db_session.add(user)
+    db_session.add_all([role, user])
     db_session.flush()
     return user
 

@@ -51,7 +51,9 @@ def test_a_sale_emits_one_sale_completed_with_its_payment_methods(cashier, produ
 
     sale = TransactionService.process_sale(_cart(product), payments)
 
-    assert peripherals.events == [SaleCompleted(sale=sale, payment_methods=("CASH", "CARD"))]
+    assert peripherals.events == [
+        SaleCompleted(sale=sale, payment_methods=("CASH", "CARD"), method_kinds=("CASH", "CARD"))
+    ]
 
 
 def test_a_sale_whose_commit_fails_prints_nothing_and_opens_no_drawer(db_session, cashier, product, peripherals):

@@ -62,12 +62,18 @@ def opened(monkeypatch):
     return calls
 
 
-def _with_setting(monkeypatch, value: bool):
+def _with_setting(monkeypatch, value: bool, instant: bool = False):
     real_get = ConfigService.get
     monkeypatch.setattr(
         ConfigService,
         "get",
-        staticmethod(lambda key: value if key == "auto_select_barcode_match" else real_get(key)),
+        staticmethod(
+            lambda key: (
+                value
+                if key == "auto_select_barcode_match"
+                else (instant if key == "instant_barcode_scan" else real_get(key))
+            )
+        ),
     )
 
 
@@ -80,7 +86,7 @@ def view(qapp, db_session):
 
 
 def test_exact_barcode_goes_straight_to_quantity_when_on(view, products, opened, monkeypatch):
-    _with_setting(monkeypatch, True)
+    _with_setting(monkeypatch, True, instant=False)
     short, _ = products
 
     view.barcode_input.setText(short.barcode)
@@ -88,6 +94,20 @@ def test_exact_barcode_goes_straight_to_quantity_when_on(view, products, opened,
 
     assert "search" not in opened
     assert opened["quantity"].id == short.id
+
+
+def test_exact_barcode_adds_qty_1_directly_when_instant_scan_on(view, products, opened, monkeypatch):
+    _with_setting(monkeypatch, True, instant=True)
+    short, _ = products
+
+    view.barcode_input.setText(short.barcode)
+    view.process_barcode()
+
+    assert "search" not in opened
+    assert "quantity" not in opened
+    assert len(view.cart_service.items) == 1
+    assert view.cart_service.items[0]["product"].id == short.id
+    assert view.cart_service.items[0]["qty"] == Decimal("1")
 
 
 def test_exact_barcode_still_opens_the_search_list_when_off(view, products, opened, monkeypatch):

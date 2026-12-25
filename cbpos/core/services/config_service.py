@@ -83,6 +83,7 @@ class ConfigService:
         "enable_loyalty": True,
         "enable_sounds": True,
         "auto_select_barcode_match": True,
+        "instant_barcode_scan": True,
         # Appearance
         "theme": "Dark",
         "font_size": 12,

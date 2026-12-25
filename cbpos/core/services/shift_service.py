@@ -234,6 +234,7 @@ class ShiftService:
 
             return {
                 "shift_id": shift.id,
+                "terminal_id": shift.terminal_id,
                 "user_name": shift.user.username,
                 "start_time": shift.start_time,
                 "end_time": shift.end_time,
@@ -312,14 +313,25 @@ class ShiftService:
         Records SHIFT_FORCE_CLOSED in the audit log.
         """
         with self.db.get_session() as session:
-            closed_by = session.get(User, closed_by_user_id)
-            has_permission = False
-            if closed_by and closed_by.role:
-                has_permission = any(p.code == Permissions.SHIFT_FORCE_CLOSE for p in closed_by.role.permissions)
+            from sqlalchemy.orm import joinedload
+
+            from cbpos.core.models import Role
+            from cbpos.core.services.permission_service import PermissionService
+
+            closed_by = session.get(
+                User,
+                closed_by_user_id,
+                options=[joinedload(User.role).joinedload(Role.permissions)],
+            )
+            has_permission = bool(
+                closed_by
+                and getattr(closed_by, "is_active", False)
+                and PermissionService.user_has_permission(closed_by, Permissions.SHIFT_FORCE_CLOSE)
+            )
             if not has_permission:
                 raise ValueError(f"Permission denied: {Permissions.SHIFT_FORCE_CLOSE} required to force-close shifts.")
 
-            shift = session.get(Shift, shift_id)
+            shift = session.get(Shift, shift_id, with_for_update=True)
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 

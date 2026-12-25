@@ -28,8 +28,17 @@ YEAR = datetime.now().strftime("%Y")
 
 @pytest.fixture
 def user(db_session):
-    u = User(username="seqrcpt_user", pin_hash="x", role_id=None, is_active=True)
-    db_session.add(u)
+    from cbpos.core.constants.permissions import Permissions
+    from cbpos.core.models import Permission, Role
+
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name="SeqRcptRole", permissions=[refund_perm])
+    u = User(username="seqrcpt_user", pin_hash="x", role=role, is_active=True)
+    db_session.add_all([role, u])
     db_session.flush()
     return u
 

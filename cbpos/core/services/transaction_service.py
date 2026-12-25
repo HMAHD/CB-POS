@@ -42,6 +42,26 @@ from cbpos.core.utils.money import round_money
 logger = logging.getLogger(__name__)
 
 
+class CreditLimitExceededError(ValueError):
+    """Raised when a credit sale exceeds the customer's credit limit (D62)."""
+
+    def __init__(
+        self,
+        customer_id: int,
+        customer_name: str,
+        current_debt: Decimal,
+        credit_limit: Decimal,
+        credit_total: Decimal,
+    ) -> None:
+        self.customer_id = customer_id
+        self.customer_name = customer_name
+        self.current_debt = Decimal(str(current_debt))
+        self.credit_limit = Decimal(str(credit_limit))
+        self.credit_total = Decimal(str(credit_total))
+        self.new_balance = self.current_debt + self.credit_total
+        super().__init__(f"Credit limit exceeded for {customer_name}.")
+
+
 class TransactionService:
     """
     Service to handle the persistence of sales transactions.
@@ -81,6 +101,8 @@ class TransactionService:
         peripherals: TransactionPeripherals | None = None,
         loyalty_points_redeemed: int = 0,
         tax_invoice_details: dict | None = None,
+        proforma_id: int | None = None,
+        credit_limit_override_by: int | None = None,
     ) -> Sale | None:
         """
         Process the sale with multiple payments.
@@ -92,6 +114,9 @@ class TransactionService:
             peripherals: Hardware adapter for this sale only; defaults to the
                 installed one (``use_peripherals``).
             loyalty_points_redeemed: Optional loyalty points redeemed as discount.
+            tax_invoice_details: Optional buyer details for VAT tax invoice issuance.
+            proforma_id: Optional proforma ID to mark CONVERTED atomically in the same transaction.
+            credit_limit_override_by: Optional manager user ID authorizing credit limit override (D62).
 
         Returns:
             Sale object on success, None on failure.
@@ -107,6 +132,8 @@ class TransactionService:
                 peripherals or TransactionService._peripherals,
                 loyalty_points_redeemed=loyalty_points_redeemed,
                 tax_invoice_details=tax_invoice_details,
+                proforma_id=proforma_id,
+                credit_limit_override_by=credit_limit_override_by,
             )
         except ValueError:
             raise
@@ -163,6 +190,10 @@ class TransactionService:
         if ConfigService.get("allow_negative_stock"):
             return
 
+        # Aggregate total demand per product_id across duplicate cart lines and
+        # shared composite components so allow_negative_stock=False cannot be bypassed.
+        demand: dict[int, Decimal] = {}
+        demand_label: dict[int, str] = {}
         for item in cart_items:
             product_id = item["product"].id
             qty_needed = item["qty"]
@@ -173,11 +204,9 @@ class TransactionService:
 
             comps = composite_map.get(product_id, [])
             if not comps:
-                if not getattr(product, "is_service", False) and product.stock_qty < qty_needed:
-                    raise ValueError(
-                        f"Insufficient stock for '{product.name_en}'. "
-                        f"Available: {product.stock_qty}, Required: {qty_needed}"
-                    )
+                if not getattr(product, "is_service", False):
+                    demand[product_id] = demand.get(product_id, Decimal("0")) + qty_needed
+                    demand_label.setdefault(product_id, f"'{product.name_en}'")
                 continue
 
             for comp in comps:
@@ -189,12 +218,18 @@ class TransactionService:
                     continue
 
                 required_qty = comp.qty * qty_needed
-                if child_product.stock_qty < required_qty:
-                    raise ValueError(
-                        f"Insufficient stock for component '{child_product.name_en}' "
-                        f"(in {product.name_en}). Available: {child_product.stock_qty}, "
-                        f"Required: {required_qty}"
-                    )
+                demand[comp.child_product_id] = demand.get(comp.child_product_id, Decimal("0")) + required_qty
+                demand_label.setdefault(
+                    comp.child_product_id, f"component '{child_product.name_en}' (in {product.name_en})"
+                )
+
+        for pid, total_required in demand.items():
+            prod = product_map[pid]
+            if prod.stock_qty < total_required:
+                raise ValueError(
+                    f"Insufficient stock for {demand_label[pid]}. "
+                    f"Available: {prod.stock_qty}, Required: {total_required}"
+                )
 
     @staticmethod
     def _charge_credit(
@@ -202,6 +237,7 @@ class TransactionService:
         payments: list[dict[str, Any]],
         customer_id: int | None,
         kinds: dict[str, str] | None = None,
+        credit_limit_override_by: int | None = None,
     ) -> tuple[Decimal, Decimal] | None:
         """Apply CREDIT payments to the customer's balance, returning ``(total_credit, balance_after)``.
 
@@ -250,7 +286,29 @@ class TransactionService:
             raise ValueError("Invalid Customer.")
 
         if customer.current_debt + credit_total > customer.credit_limit:
-            raise ValueError(f"Credit limit exceeded for {customer.name}.")
+            if credit_limit_override_by is None:
+                raise CreditLimitExceededError(
+                    customer_id=customer.id,
+                    customer_name=customer.name,
+                    current_debt=customer.current_debt,
+                    credit_limit=customer.credit_limit,
+                    credit_total=credit_total,
+                )
+            from cbpos.core.constants.permissions import Permissions
+            from cbpos.core.models import Role
+            from cbpos.core.services.permission_service import PermissionService
+
+            approver = session.get(
+                User,
+                credit_limit_override_by,
+                options=[joinedload(User.role).joinedload(Role.permissions)],
+            )
+            if (
+                not approver
+                or not approver.is_active
+                or not PermissionService.user_has_permission(approver, Permissions.CREDIT_ADJUST_BALANCE)
+            ):
+                raise ValueError("permission_denied")
 
         customer.current_debt += credit_total
         return (credit_total, customer.current_debt)
@@ -448,7 +506,15 @@ class TransactionService:
             sscl_base=round_money(sscl_base_val),
             additional_discount_type=totals.get("cart_discount_type", "NONE"),
             additional_discount_value=totals.get("cart_discount_value", Decimal("0.00")),
-            payment_method=payments[0]["method"] if len(payments) == 1 else "SPLIT",
+            payment_method=(
+                payments[0]["method"]
+                if len(payments) == 1
+                else (
+                    "LOYALTY"
+                    if not payments and totals.get("loyalty_points_redeemed", 0) > 0
+                    else ("FREE" if not payments else "SPLIT")
+                )
+            ),
             loyalty_points_redeemed=totals.get("loyalty_points_redeemed", 0),
             loyalty_points_value=totals.get("loyalty_discount", Decimal("0.00")),
             user_id=cashier_id,
@@ -480,7 +546,7 @@ class TransactionService:
         from cbpos.core.services.batch_service import BatchService
 
         written_items: list[SaleItem] = []
-        line_map: dict[str, SaleItem] = {}
+        line_map: dict[str, list[SaleItem]] = {}
         for item in cart_items:
             product = item["product"]
             qty = item["qty"]
@@ -521,7 +587,7 @@ class TransactionService:
                 sale_item._covered_line_id = cov_line_id
                 line_id = item.get("line_id")
                 if line_id:
-                    line_map[line_id] = sale_item
+                    line_map.setdefault(line_id, []).append(sale_item)
                 session.add(sale_item)
                 written_items.append(sale_item)
                 TransactionService._move_stock(
@@ -561,7 +627,7 @@ class TransactionService:
                     sale_item._covered_line_id = cov_line_id
                     line_id = item.get("line_id")
                     if line_id:
-                        line_map[line_id] = sale_item
+                        line_map.setdefault(line_id, []).append(sale_item)
                     session.add(sale_item)
                     written_items.append(sale_item)
                     TransactionService._move_stock(
@@ -633,7 +699,7 @@ class TransactionService:
                         )
                     line_id = item.get("line_id")
                     if line_id and written_items:
-                        line_map[line_id] = written_items[-len(allocations)]
+                        line_map.setdefault(line_id, []).extend(written_items[-len(allocations) :])
             else:
                 sale_item = SaleItem(
                     sale=sale,
@@ -657,18 +723,20 @@ class TransactionService:
                 sale_item._covered_line_id = cov_line_id
                 line_id = item.get("line_id")
                 if line_id:
-                    line_map[line_id] = sale_item
+                    line_map.setdefault(line_id, []).append(sale_item)
                 session.add(sale_item)
                 written_items.append(sale_item)
                 TransactionService._move_stock(
                     session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id, batch_id=None
                 )
 
-        # Wire covered_item relationships
+        # Wire covered_item relationships (including all FEFO-split SaleItems)
         for sale_item in written_items:
             cov_id = getattr(sale_item, "_covered_line_id", None)
             if cov_id and cov_id in line_map:
-                sale_item.covered_item = line_map[cov_id]
+                covered_list = line_map[cov_id]
+                sale_item.covered_item = covered_list[0]
+                sale_item._covered_items = covered_list
 
         return written_items
 
@@ -768,6 +836,8 @@ class TransactionService:
         peripherals: TransactionPeripherals,
         loyalty_points_redeemed: int = 0,
         tax_invoice_details: dict | None = None,
+        proforma_id: int | None = None,
+        credit_limit_override_by: int | None = None,
     ) -> Sale:
         """Write the sale in one transaction; see ``process_sale`` for the interface.
 
@@ -775,6 +845,9 @@ class TransactionService:
         header (numbered), credit ledger row, payments, lines + stock out,
         then load what the receipt needs. Any ValueError rolls everything back.
         """
+        if not cart_service.items:
+            raise ValueError("empty_cart")
+
         db = Database()
         with db.get_session() as session:
             # 0. Loyalty redemption validation & application (ADR-0002)
@@ -872,7 +945,13 @@ class TransactionService:
             cashier_id = current_user.id
 
             # 2. Charge credit (ledger row follows once the sale has an id)
-            credit_charge = TransactionService._charge_credit(session, payments, customer_id, kinds=kinds)
+            credit_charge = TransactionService._charge_credit(
+                session,
+                payments,
+                customer_id,
+                kinds=kinds,
+                credit_limit_override_by=credit_limit_override_by,
+            )
 
             # Look up open shift for this cashier on this terminal (#884)
             terminal_id = ConfigService.get("terminal_id") or "TERM-01"
@@ -888,6 +967,21 @@ class TransactionService:
             sale = TransactionService._new_sale(totals, payments, cashier_id, customer_id, shift_id=open_shift)
             TransactionService._insert_numbered(session, sale, "SALE")
             TransactionService._record_credit_charge(session, sale, credit_charge)
+            if credit_charge is not None and credit_limit_override_by is not None:
+                cust_row = session.get(Customer, customer_id)
+                if cust_row and cust_row.current_debt > cust_row.credit_limit:
+                    session.add(
+                        AuditLog(
+                            user_id=credit_limit_override_by,
+                            action="CREDIT_LIMIT_OVERRIDE",
+                            event_type="TRANSACTION",
+                            details=(
+                                f"Approved credit limit override on {sale.document_number} "
+                                f"for {cust_row.name} (new balance: {cust_row.current_debt}, "
+                                f"limit: {cust_row.credit_limit})"
+                            ),
+                        )
+                    )
 
             # 4. Payments, then lines + stock out
             for p in payments:
@@ -930,15 +1024,25 @@ class TransactionService:
             LoyaltyService.record_sale_points(session, sale)
 
             # 4d. Optional atomic TaxInvoice issuance at checkout (#814)
+            tax_invoice_serial: str | None = None
             if tax_invoice_details:
                 from cbpos.core.services.tax_invoice_service import TaxInvoiceService
 
-                TaxInvoiceService._create_tax_invoice_in_session(
+                ti = TaxInvoiceService._create_tax_invoice_in_session(
                     session=session,
                     sale=sale,
                     buyer_details=tax_invoice_details,
                     user_id=cashier_id,
                 )
+                if ti is not None:
+                    tax_invoice_serial = ti.serial_number
+
+            # 4d2. Optional atomic proforma conversion (#1100 P0 #8)
+            proforma_converted = False
+            if proforma_id:
+                from cbpos.core.services.proforma_service import ProformaService
+
+                proforma_converted = ProformaService.mark_converted_in_session(session, proforma_id, sale.id)
 
             # 4e. Atomically purge autosaved cart for this terminal (#932)
             from cbpos.core.services.cart_autosave_service import CartAutosaveService
@@ -947,9 +1051,15 @@ class TransactionService:
 
             # 5. Eager-load relationships before session closes (prevents DetachedInstanceError)
             TransactionService._load_receipt_relations(sale)
+            sale._proforma_converted = proforma_converted
+            sale._tax_invoice_serial = tax_invoice_serial
 
-            # 6. The event carries the loaded, soon-detached sale (payments loaded here too)
-            completed = SaleCompleted(sale, tuple(p.payment_method for p in sale.payments))
+            # 6. The event carries the loaded, soon-detached sale (payments & kinds loaded here too)
+            completed = SaleCompleted(
+                sale,
+                tuple(p.payment_method for p in sale.payments),
+                tuple(p.method_kind for p in sale.payments),
+            )
 
         # 7. Hardware -- only once the context manager has committed. The sale
         # is saved whatever the printer does, so a hardware error is only logged.
@@ -1079,11 +1189,12 @@ class TransactionService:
         try:
             authorizer = session.get(User, refund_sale.user_id)
             return ReceiptBuilder.build_refund_receipt(
-                original_sale,
-                refund_amount=original_sale.total_amount,
+                refund_sale,
+                refund_amount=abs(refund_sale.total_amount),
                 authorized_by=authorizer.username if authorizer else "",
                 refund_timestamp=refund_sale.date,
                 credit_reversed=credit_reversed,
+                original_document_number=original_sale.document_number or str(original_sale.id),
             )
         except Exception as e:
             logger.error("Could not build refund receipt for %s: %s", refund_sale.document_number, e)

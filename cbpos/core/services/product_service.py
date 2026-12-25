@@ -4,6 +4,7 @@ Provides ALL, BARCODE, CODE, and NAME search capabilities.
 """
 
 import logging
+from decimal import Decimal
 from typing import Any, overload
 
 from sqlalchemy import and_, func, or_, select
@@ -70,25 +71,31 @@ class ProductService:
         if product is None:
             return ""
         if hasattr(product, "get_display_name"):
-            return product.get_display_name(lang)
+            res = product.get_display_name(lang)
+            if isinstance(res, str):
+                return res
+        if lang is None:
+            from cbpos.i18n import get_language
+
+            lang = get_language()
         lang = (lang or "en").lower()
+
+        def _str_attr(obj: Any, attr: str) -> str:
+            val = getattr(obj, attr, None)
+            return val.strip() if isinstance(val, str) else ""
+
         if lang == "si":
-            name = (getattr(product, "name_si", None) or "").strip()
+            name = _str_attr(product, "name_si")
             if name:
                 return name
         elif lang == "ta":
-            name = (getattr(product, "name_ta", None) or "").strip()
+            name = _str_attr(product, "name_ta")
             if name:
                 return name
-        name_en = (getattr(product, "name_en", None) or "").strip()
+        name_en = _str_attr(product, "name_en")
         if name_en:
             return name_en
-        return (
-            (getattr(product, "name_si", None) or "").strip()
-            or (getattr(product, "name_ta", None) or "").strip()
-            or getattr(product, "name", "")
-            or ""
-        )
+        return _str_attr(product, "name_si") or _str_attr(product, "name_ta") or _str_attr(product, "name") or ""
 
     def __init__(self):
         """Bind this service instance to the database singleton."""
@@ -148,6 +155,39 @@ class ProductService:
 
             results = list(session.scalars(stmt).all())
             for p in results:
+                session.expunge(p)
+            return results
+
+    def search_products_filtered(
+        self,
+        query: str = "",
+        category_id: int | None = None,
+        supplier_id: int | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        limit: int = 100,
+    ) -> list[Product]:
+        """Search active products applying text, category, supplier, and price filters in SQL."""
+        from sqlalchemy.orm import joinedload
+
+        clean_query = (query or "").strip()
+        with self.db.get_session() as session:
+            stmt = select(Product).options(joinedload(Product.category)).where(Product.is_active)
+            if clean_query:
+                stmt = stmt.where(build_product_search_filter(clean_query))
+            if category_id is not None:
+                stmt = stmt.where(Product.category_id == category_id)
+            if supplier_id is not None:
+                stmt = stmt.where(Product.default_supplier_id == supplier_id)
+            if min_price is not None:
+                stmt = stmt.where(Product.price >= min_price)
+            if max_price is not None:
+                stmt = stmt.where(Product.price <= max_price)
+            stmt = stmt.order_by(Product.name_en).limit(limit)
+
+            results = list(session.scalars(stmt).unique().all())
+            for p in results:
+                _ = p.category
                 session.expunge(p)
             return results
 

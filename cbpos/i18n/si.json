@@ -207,6 +207,7 @@
     "printer_notice_setup": "ප්‍රින්ටරය සකසන්න",
     "printer_notice_dismiss": "වසන්න",
     "validation_error": "වැරදි ඇතුළත් කිරීමක්",
+    "insufficient_batch_stock": "කාණ්ඩයේ ප්‍රමාණවත් තොග නැහැ. තිබෙන ප්‍රමාණය: {available}, අවශ්‍ය ප්‍රමාණය: {required}",
     "transaction_failed": "විකිණීම සටහන් වුණේ නැහැ. බඩු දෙන්න එපා. {reason} නැවත උත්සාහ කරන්න, නැත්නම් බිල රඳවන්න (F6).",
     "calculator_tooltip": "ගණක යන්ත්‍රය (Ctrl+Alt+C)"
   },
@@ -246,6 +247,7 @@
     "change_price_prompt": "අලුත් මිල දාන්න:",
     "discount_limit_title": "වට්ටම් සීමාව",
     "discount_limit_message": "{value}% ඉඩ දුන් වට්ටම් සීමාවට වඩා වැඩියි.",
+    "discount_limit_fixed_message": "{amount} ඉඩ දුන් වට්ටම් සීමාවට ({cap}%) වඩා වැඩියි.",
     "discount_removed_qty": "ප්‍රමාණය වෙනස් වූ නිසා {name} සඳහා තිබූ වට්ටම ඉවත් විය. අවශ්‍ය නම් නැවත යොදන්න.",
     "removed_undo": "අයින් කළා: {product} — නැවත ගන්න Ctrl+Z",
     "item_count": "අයිතම: {count}",
@@ -315,6 +317,7 @@
     "credit_to": "ණයට දීම:",
     "credit_pick_customer": "නම හෝ දුරකථන අංකය ඇතුළත් කරන්න…",
     "non_cash_capped": "කාඩ් සහ ණය ගෙවීම් බිල්පතට වඩා වැඩි විය නොහැක, එබැවින් {amount}ක් යොදන ලදී.",
+    "non_cash_overpay_warning": "කාඩ්/ණය ගෙවීම් ({paid}) බිල්පත් මුදලට ({due}) වඩා වැඩියි. ගෙවීමක් ඉවත් කරන්න හෝ වෙනස් කරන්න.",
     "loyalty_section": "ලෝයල්ටි ලකුණු අඩු කිරීම",
     "loyalty_points_available": "{points} ලකුණු (රු. {value})",
     "loyalty_no_customer": "පාරිභෝගිකයෙකු තෝරා නැත (ලකුණු නැත)",
@@ -452,6 +455,10 @@
     "tender_qr_note": "QR ටර්මිනලයෙන් {amount} ආපසු හරවන්න",
     "primary": "ආපසු ගෙවන්න {amount}",
     "fully_refunded": "මෙම බිල්පතේ ඇති සියල්ල දැනටමත් ආපසු ගෙවා ඇත.",
+    "status_voided": "මෙම බිල්පත අවලංගු කර ඇති නිසා ආපසු ගෙවන්න බැහැ.",
+    "status_refund_doc": "ආපසු ගෙවීම් බිල්පත් නැවත ආපසු ගෙවන්න බැහැ.",
+    "vat_incl_note": " (VAT ඇතුළත් {amount})",
+    "overridden_badge": "[වෙනස් කළා: {tender}]",
     "line_refunded": "(ආපසු ගෙවූ)",
     "reason_damaged": "හානි වූ",
     "reason_wrong_item": "වැරදි භාණ්ඩය",
@@ -551,7 +558,9 @@
   "customer_menu": {
     "quick_add_new": "ඉක්මන් එකතුව",
     "view_details": "විස්තර බලන්න",
-    "clear_customer": "පාරිභෝගිකයා ඉවත් කරන්න"
+    "clear_customer": "පාරිභෝගිකයා ඉවත් කරන්න",
+    "details_title": "පාරිභෝගික විස්තර",
+    "details_body": "නම: {name}\nදුරකථනය: {phone}\nඊමේල්: {email}\nණය සීමාව: {credit_limit}\nවත්මන් ණය: {current_debt}\nලෝයල්ටි ලකුණු: {loyalty_points}"
   },
   "product": {
     "cost_avco_tooltip": "පිරිවැය මිලදී ගැනීම් වලින් ස්වයංක්‍රීයව ගණනය කෙරේ (සාමාන්‍ය පිරිවැය).",
@@ -737,7 +746,10 @@
     "record_failed": "ගෙවීම වාර්තා කරන්න බැරි උනා: {error}",
     "select_customer_error": "මුලින්ම පාරිභෝගිකයෙක් තෝරන්න.",
     "success_title": "සාර්ථකයි",
-    "success_message": "{customer} ට {amount} ගෙවීමක් වාර්තා කළා."
+    "success_message": "{customer} ට {amount} ගෙවීමක් වාර්තා කළා.",
+    "no_debt_hint": "මෙම පාරිභෝගිකයාට ගෙවීමට හිඟ ණය මුදලක් නැහැ.",
+    "overpay_hint": "මුදල ({amount}) හිඟ ණය මුදල ({debt}) ඉක්මවයි.",
+    "no_methods_error": "ක්‍රියාත්මක ණය-නොවන ගෙවීම් ක්‍රම කිසිවක් සකසලා නැහැ."
   },
   "stock_adjust": {
     "title": "තොග සකස් කිරීම — {name}",
@@ -2302,6 +2314,8 @@
       "tooltip_receipt_dialog": "විකුණුමක් අවසන් උනාට පස්සේ ප්‍රින්ට්/ඊමේල් විකල්ප පෙන්නනවා",
       "auto_barcode_select": "බාර්කෝඩ් ගැලපුනොත් ස්වයංක්‍රීයව තෝරන්න:",
       "tooltip_auto_barcode": "බාර්කෝඩ් හරියටම ගැලපුනොත් අයිතමය ස්වයංක්‍රීයව තෝරගන්නවා",
+      "instant_barcode_scan": "ක්ෂණික ස්කෑන් (ප්‍රමාණය 1 එකතු කරන්න):",
+      "tooltip_instant_barcode_scan": "හරියටම ගැලපෙන බාර්කෝඩ් ස්කෑන් කළාම ප්‍රමාණය අහන්නේ නැතුව 1ක් එකතු වෙනවා (qty*barcode හෝ F4 පාවිච්චි කරන්න)",
       "enable_sounds": "සද්දය ඔන් කරන්න:",
       "tooltip_sounds": "ස්කෑන් කරනකොට, ගෙවනකොට, සහ එරර් වලදී සද්දයක් දෙනවා",
       "negative_stock": "ඍණ තොග වලට ඉඩ දෙන්න:",
@@ -2867,7 +2881,9 @@
     "invalid_pin_msg": "වැරදි PIN. කරුණාකර නැවත උත්සාහ කරන්න.",
     "no_permission": "අවසර නැත",
     "expired_batch_warning": "අවධානයට: මෙම කාණ්ඩය {date} දින කල් ඉකුත් වී ඇත. බලයලත් කළමනාකරු අනුමැතියකින් තොරව කල් ඉකුත් වූ භාණ්ඩ විකිණීම නීතියෙන් තහනම්ය.",
-    "mrp_override_warning": "අවධානයට: කළමනාකරුගේ අනුමැතියකින් තොරව විකුණුම් මිල {mrp} වන උපරිම සිල්ලර මිල ඉක්මවිය නොහැක."
+    "mrp_override_warning": "අවධානයට: කළමනාකරුගේ අනුමැතියකින් තොරව විකුණුම් මිල {mrp} වන උපරිම සිල්ලර මිල ඉක්මවිය නොහැක.",
+    "credit_limit_warning": "{customer} සඳහා ණය සීමාව ඉක්මවා ඇත.\nවත්මන් ණය: {current}\nඅලුත් ගාස්තුව: {charge}\nසීමාව: {limit}\nවිකුණුමෙන් පසු ශේෂය: {new_balance}\n\nඅනුමත කරන්න කළමනාකරු PIN දාන්න.",
+    "discount_cap_warning": "මෙම වට්ටම {cap}% සීමාවට වඩා වැඩියි. අනුමත කරන්න කළමනාකරු PIN දාන්න."
   },
   "permission": {
     "title": "අවසර කළමනාකරණය",
@@ -3169,7 +3185,12 @@
     "calculator": "ගණක යන්ත්‍රය අරින්න",
     "close_cancel": "කවුළුව වහන්න / අවලංගු කරන්න",
     "warranty_check": "වගකීම් පරීක්ෂාව",
-    "price_board": "මිල පුවරුව (දෛනික මිල)"
+    "price_board": "මිල පුවරුව (දෛනික මිල)",
+    "line_discount": "අයිතම වට්ටම",
+    "price_override": "අයිතම මිල වෙනස් කරන්න",
+    "remove_line": "තේරූ අයිතමය අයින් කරන්න",
+    "add_note": "අයිතමයට සටහනක් දාන්න",
+    "navigate_cart": "කාට් එකේ උඩ/පහළ යන්න (සෙවුම් කොටුව හිස් වෙලාවට)"
   },
   "stock_history": {
     "title": "තොග ඉතිහාසය - {name}",
@@ -3634,6 +3655,7 @@
     "btn_cancel_refund": "අවලංගු",
     "no_sales_found": "මේ කාලය තුළ විකුණුම් හම්බ වුනේ නැහැ.",
     "sales_found": "විකුණුම් {count}ක් හමු විය",
+    "sales_found_one": "විකුණුම් 1ක් හමු විය",
     "walk_in": "සාමාන්‍ය පාරිභෝගික",
     "status_completed": "සම්පූර්ණ",
     "status_void": "අවලංගු",
@@ -3717,7 +3739,7 @@
   },
   "shift_management": {
     "title": "මුරය",
-    "started": "{user} {time} ට පටන් ගත්තා",
+    "started": "{user} {time} පටන් ගත්තා",
     "figures_heading": "මේ මුරයේ මෙතෙක්",
     "cash_in": "මුදල් දාන්න",
     "cash_out": "මුදල් ගන්න",

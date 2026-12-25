@@ -27,9 +27,16 @@ def _next_suffix() -> str:
 @pytest.fixture
 def test_user(db_session):
     """Create a test user for shift tests."""
+    from cbpos.core.constants.permissions import Permissions
+
     suffix = _next_suffix()
     permission = Permission(code=f"shift_test_{suffix}")
-    role = Role(name=f"ShiftRole_{suffix}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"ShiftRole_{suffix}", permissions=[permission, refund_perm])
     user = User(username=f"shift_user_{suffix}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

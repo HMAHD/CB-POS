@@ -159,8 +159,8 @@ def test_issue_911_sale_history_void_disables_reprint_button(qapp, sample_sales)
     """SaleHistoryDialog disables Reprint button with tooltip when viewing a VOID sale (#911)."""
     sale_ok, sale_void = sample_sales
     with (
-        patch("cbpos.ui.dialogs.sale_history_dialog.SaleQueryService.get_sales_history", return_value=[]),
-        patch("cbpos.ui.dialogs.sale_history_dialog.RefundService.refund_states", return_value={}),
+        patch("cbpos.core.services.sale_query_service.SaleQueryService.get_sales_history", return_value=[]),
+        patch("cbpos.core.services.refund_service.RefundService.refund_states", return_value={}),
     ):
         dlg = SaleHistoryDialog()
 

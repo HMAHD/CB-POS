@@ -17,7 +17,15 @@ from cbpos.core.services.transaction_service import TransactionService
 @pytest.fixture
 def test_sale(db_session):
     """Fixture providing a committed test sale with one item."""
-    role = Role(name="CashierRole_914")
+    from cbpos.core.constants.permissions import Permissions
+    from cbpos.core.models import Permission
+
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name="CashierRole_914", permissions=[refund_perm])
     db_session.add(role)
     db_session.flush()
 

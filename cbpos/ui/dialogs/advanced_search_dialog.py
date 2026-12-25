@@ -49,9 +49,24 @@ class AdvancedSearchDialog(QDialog):
         """Initialize the dialog and load filter options."""
         super().__init__(parent)
         self.setWindowTitle(_t("advanced_search.title"))
-        self.setMinimumSize(950, 620)
+        self.setMinimumSize(840, 540)
+        self.resize(920, 600)
         self.setObjectName("AdvancedSearchDialog")
         self.product_service = ProductService()
+        self._search_gen: int = 0
+        self._destroyed_flag = [False]
+        from cbpos.core.utils.destroy_hooks import call_on_destroyed
+
+        def _mark_destroyed(flag):
+            flag[0] = True
+
+        call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
+        from PyQt6.QtCore import QTimer
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(200)
+        self._search_timer.timeout.connect(self.perform_search)
         self.init_ui()
         self.load_filters()
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
@@ -74,7 +89,7 @@ class AdvancedSearchDialog(QDialog):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("SearchInput")
         self.search_input.setPlaceholderText("")
-        self.search_input.textChanged.connect(self.perform_search)
+        self.search_input.textChanged.connect(self._schedule_search)
         filter_row1.addWidget(self.search_input, stretch=2)
 
         self.category_combo = QComboBox()
@@ -101,7 +116,7 @@ class AdvancedSearchDialog(QDialog):
 
         self.price_min = QDoubleSpinBox()
         self.price_min.setObjectName("SearchPriceMin")
-        self.price_min.setRange(0, 999999)
+        self.price_min.setRange(0, 999999999.99)
         self.price_min.setPrefix(f"{get_currency_symbol()} ")
         self.price_min.valueChanged.connect(self.perform_search)
         filter_row2.addWidget(self.price_min)
@@ -112,8 +127,8 @@ class AdvancedSearchDialog(QDialog):
 
         self.price_max = QDoubleSpinBox()
         self.price_max.setObjectName("SearchPriceMax")
-        self.price_max.setRange(0, 999999)
-        self.price_max.setValue(999999)
+        self.price_max.setRange(0, 999999999.99)
+        self.price_max.setValue(999999999.99)
         self.price_max.setPrefix(f"{get_currency_symbol()} ")
         self.price_max.valueChanged.connect(self.perform_search)
         filter_row2.addWidget(self.price_max)
@@ -213,27 +228,44 @@ class AdvancedSearchDialog(QDialog):
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         return QColor(tokens["TEXT"])
 
+    def _schedule_search(self) -> None:
+        self._search_timer.start()
+
+    def done(self, result: int) -> None:
+        """Stop debounce timer when dialog closes."""
+        self._search_timer.stop()
+        super().done(result)
+
     def perform_search(self):
-        """Execute search with filters."""
+        """Execute SQL-filtered search off the UI thread (#1100 P1 #20)."""
+        self._search_timer.stop()
+        from cbpos.ui.workers import AdvancedSearchWorker, start_background_job
+
         query = self.search_input.text()
         category_id = self.category_combo.currentData()
         supplier_id = self.supplier_combo.currentData()
         min_price = Decimal(str(self.price_min.value()))
         max_price = Decimal(str(self.price_max.value()))
 
-        # Get products
-        products = self.product_service.search_products(query, mode="ALL")
+        self._search_gen += 1
+        gen = self._search_gen
+        worker = AdvancedSearchWorker(
+            gen,
+            query=query,
+            category_id=category_id,
+            supplier_id=supplier_id,
+            min_price=min_price,
+            max_price=max_price,
+            limit=100,
+        )
+        worker.finished_result.connect(self._on_search_results)
+        start_background_job(worker)
 
-        # Apply filters
-        filtered = []
-        for p in products:
-            if category_id and p.category_id != category_id:
-                continue
-            if supplier_id and p.default_supplier_id != supplier_id:
-                continue
-            if not (min_price <= p.price <= max_price):
-                continue
-            filtered.append(p)
+    def _on_search_results(self, gen: int, filtered: list, error: str) -> None:
+        if self._destroyed_flag[0] or gen != self._search_gen:
+            return
+        if error:
+            filtered = []
 
         # Theme-aware text brush
         text_brush = QBrush(self._get_text_color())
@@ -249,7 +281,7 @@ class AdvancedSearchDialog(QDialog):
             set_item = self.table.setItem
 
             for row, product in enumerate(filtered):
-                name_item = TableItem(product.name_en)
+                name_item = TableItem(ProductService.display_name(product))
                 name_item.setForeground(text_brush)
                 set_item(row, 0, name_item)
 

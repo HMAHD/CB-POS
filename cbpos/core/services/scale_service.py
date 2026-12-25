@@ -59,8 +59,12 @@ class ScaleService:
         if not barcode.startswith(prefix):
             return None
 
+        id_start = len(prefix)
+        if not (1 <= id_start < ScaleService.PRODUCT_ID_END):
+            return None
+
         try:
-            product_id_str = barcode[ScaleService.PRODUCT_ID_START : ScaleService.PRODUCT_ID_END]
+            product_id_str = barcode[id_start : ScaleService.PRODUCT_ID_END]
             weight_str = barcode[ScaleService.WEIGHT_START : ScaleService.WEIGHT_END]
 
             # Validate checksum (EAN-13 algorithm)

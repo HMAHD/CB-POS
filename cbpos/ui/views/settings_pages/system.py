@@ -69,6 +69,9 @@ class SystemPage(SettingsPage):
         self.chk_auto_barcode_select = QCheckBox()
         self._form_pos.addRow("", self.chk_auto_barcode_select)
 
+        self.chk_instant_barcode_scan = QCheckBox()
+        self._form_pos.addRow("", self.chk_instant_barcode_scan)
+
         self.chk_enable_sounds = QCheckBox()
         self._form_pos.addRow("", self.chk_enable_sounds)
 
@@ -177,6 +180,8 @@ class SystemPage(SettingsPage):
         self.chk_show_receipt_dialog.setToolTip(_t("settings.system.tooltip_receipt_dialog"))
         self.chk_auto_barcode_select.setText(_t("settings.system.auto_barcode_select"))
         self.chk_auto_barcode_select.setToolTip(_t("settings.system.tooltip_auto_barcode"))
+        self.chk_instant_barcode_scan.setText(_t("settings.system.instant_barcode_scan"))
+        self.chk_instant_barcode_scan.setToolTip(_t("settings.system.tooltip_instant_barcode_scan"))
         self.chk_enable_sounds.setText(_t("settings.system.enable_sounds"))
         self.chk_enable_sounds.setToolTip(_t("settings.system.tooltip_sounds"))
 
@@ -253,6 +258,7 @@ class SystemPage(SettingsPage):
         self.chk_quick_pay.setChecked(settings.get("quick_pay_enabled", True))
         self.chk_show_receipt_dialog.setChecked(settings.get("show_receipt_dialog", True))
         self.chk_auto_barcode_select.setChecked(settings.get("auto_select_barcode_match", True))
+        self.chk_instant_barcode_scan.setChecked(settings.get("instant_barcode_scan", True))
         self.chk_enable_sounds.setChecked(settings.get("enable_sounds", True))
         self.chk_negative_stock.setChecked(settings.get("allow_negative_stock", False))
         self.chk_auto_barcodes.setChecked(settings.get("auto_generate_barcodes", True))
@@ -273,6 +279,7 @@ class SystemPage(SettingsPage):
             "quick_pay_enabled": self.chk_quick_pay.isChecked(),
             "show_receipt_dialog": self.chk_show_receipt_dialog.isChecked(),
             "auto_select_barcode_match": self.chk_auto_barcode_select.isChecked(),
+            "instant_barcode_scan": self.chk_instant_barcode_scan.isChecked(),
             "enable_sounds": self.chk_enable_sounds.isChecked(),
             "allow_negative_stock": self.chk_negative_stock.isChecked(),
             "auto_generate_barcodes": self.chk_auto_barcodes.isChecked(),
@@ -282,6 +289,10 @@ class SystemPage(SettingsPage):
             "backup_dir": self.input_backup_dir.text(),
             "auto_update_check": self.chk_auto_update.isChecked(),
         }
+
+    def get_settings(self) -> dict:
+        """Alias for save() returning the current page settings dictionary."""
+        return self.save()
 
 
 __all__ = ["SystemPage"]

@@ -31,7 +31,9 @@ class QuantityDialog(QDialog):
         layout.setContentsMargins(24, 20, 24, 20)
 
         # Product name
-        self.lbl_product = QLabel(product.name_en)
+        from cbpos.core.services.product_service import ProductService
+
+        self.lbl_product = QLabel(ProductService.display_name(product))
         self.lbl_product.setObjectName("QtyProductName")
         self.lbl_product.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_product.setWordWrap(True)
@@ -51,7 +53,7 @@ class QuantityDialog(QDialog):
             self.qty_input.setPlaceholderText(_t("quantity.placeholder_example", abbr=unit_abbr))
         from PyQt6.QtGui import QDoubleValidator
 
-        validator = QDoubleValidator(0.001, 999999.0, 3, self)
+        validator = QDoubleValidator(0.001, 999999999.0, 3, self)
         self.qty_input.setValidator(validator)
         self.qty_input.selectAll()
         layout.addWidget(self.qty_input)

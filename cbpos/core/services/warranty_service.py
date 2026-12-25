@@ -445,14 +445,32 @@ class WarrantyService:
                 terms_snapshot = plan_policy.get_terms(lang)
                 exclusions_snapshot = plan_policy.get_exclusions(lang)
 
-                cov_serials = getattr(covered_item, "_serials", None) or getattr(covered_item, "serials", None) or []
+                cov_items = list(getattr(plan_item, "_covered_items", None) or [covered_item])
+                cov_slots: list[tuple[SaleItem, int, str | None]] = []
+                for cov_si in cov_items:
+                    si_serials = (
+                        getattr(cov_si, "_cart_serials", None)
+                        or getattr(cov_si, "_serials", None)
+                        or getattr(cov_si, "serials", None)
+                        or []
+                    )
+                    si_count = max(1, int(cov_si.qty)) if cov_si.qty > Decimal("0") else 1
+                    for u in range(1, si_count + 1):
+                        raw_sn = si_serials[u - 1] if u <= len(si_serials) else None
+                        clean_sn = str(raw_sn).strip().upper() if raw_sn and str(raw_sn).strip() else None
+                        cov_slots.append((cov_si, u, clean_sn))
 
                 plan_line_warranties = []
                 for unit_idx in range(1, unit_count + 1):
                     global_seq += 1
                     code = f"{sale.document_number}-{global_seq:02d}"
 
-                    base_w = base_w_map.get((covered_item.id, unit_idx))
+                    if unit_idx <= len(cov_slots):
+                        slot_si, slot_unit_idx, slot_sn = cov_slots[unit_idx - 1]
+                    else:
+                        slot_si, slot_unit_idx, slot_sn = covered_item, unit_idx, None
+
+                    base_w = base_w_map.get((slot_si.id, slot_unit_idx))
                     if base_w:
                         covers_warranty_id = base_w.id
                         sn = base_w.serial_number
@@ -462,11 +480,7 @@ class WarrantyService:
                             plan_start = start_date
                     else:
                         covers_warranty_id = None
-                        sn = None
-                        if cov_serials and unit_idx <= len(cov_serials):
-                            raw_sn = cov_serials[unit_idx - 1]
-                            if raw_sn and str(raw_sn).strip():
-                                sn = str(raw_sn).strip().upper()
+                        sn = slot_sn
                         plan_start = start_date
 
                     plan_end = cls.compute_end_date(plan_start, plan_policy.duration, plan_policy.duration_unit)
@@ -475,7 +489,7 @@ class WarrantyService:
                         code=code,
                         unit_index=unit_idx,
                         sale_id=sale.id,
-                        sale_item_id=covered_item.id,
+                        sale_item_id=slot_si.id,
                         plan_sale_item_id=plan_item.id,
                         covers_warranty_id=covers_warranty_id,
                         product_id=covered_item.product_id,

@@ -119,7 +119,7 @@ class BillDiscountDialog(QDialog):
             self.spin_value.setRange(0, 100)
             self.spin_value.setSuffix("%")
         else:
-            self.spin_value.setRange(0, 999999)
+            self.spin_value.setRange(0, 999999999.99)
             self.spin_value.setSuffix("")
 
         self.spin_value.setValue(init_val)
@@ -197,7 +197,7 @@ class BillDiscountDialog(QDialog):
         else:
             self.discount_type = "FIXED"
             self.spin_value.setSuffix("")
-            self.spin_value.setRange(0, 999999)
+            self.spin_value.setRange(0, 999999999.99)
         self._update_preview()
 
     def _on_remove_clicked(self) -> None:

@@ -55,7 +55,8 @@ class PricingService:
 
         original_price = batch_mrp if batch_mrp is not None else product.price
         final_price = original_price
-        applied_rule = "Standard Price" if batch_mrp is None else f"Batch MRP ({batch_mrp})"
+        default_rule = "Standard Price" if batch_mrp is None else f"Batch MRP ({batch_mrp})"
+        applied_rule = default_rule
 
         stack_enabled = bool(ConfigService.get("promotion_stack_with_price_lists"))
 
@@ -151,7 +152,7 @@ class PricingService:
                     applied_rule = f"Promo: {best_promo_name}"
                 else:
                     final_price = original_price
-                    applied_rule = "Standard Price"
+                    applied_rule = default_rule
             else:
                 # Best-of (cheapest) mode:
                 candidates: list[tuple[Decimal, str]] = []
@@ -159,7 +160,7 @@ class PricingService:
                     candidates.append((price_list_price, f"Price List: {price_list_name}"))
                 if best_promo_price is not None and best_promo_price < original_price:
                     candidates.append((best_promo_price, f"Promo: {best_promo_name}"))
-                candidates.append((original_price, "Standard Price"))
+                candidates.append((original_price, default_rule))
 
                 candidates.sort(key=lambda c: c[0])
                 final_price, applied_rule = candidates[0]

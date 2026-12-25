@@ -279,3 +279,102 @@ class TestBarcodeScannerVsEnterShortcut:
             button.deleteLater()
 
         assert scans == []
+
+
+class TestBarcodeScannerLifecycleAndModifiers:
+    """Regression tests for deleted-target crashes, modifier keys, and modal scan handling (#1100)."""
+
+    def test_issue_1100_win_key_after_deleted_button_does_not_crash(self, scanner_and_field):
+        """Pressing Win/Meta after a focused QPushButton is deleted must not raise RuntimeError."""
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+        _scanner, _field, scans, _returns = scanner_and_field
+        window = QWidget()
+        layout = QVBoxLayout(window)
+        button = QPushButton("Close", window)
+        layout.addWidget(button)
+        window.show()
+        window.activateWindow()
+        QTest.qWaitForWindowActive(window)
+        button.setFocus()
+
+        # Simulate pressing Win/Meta on the button before deleting it
+        QTest.keyClick(button, Qt.Key.Key_Meta)
+        button.setParent(None)
+        button.deleteLater()
+        QApplication.processEvents()
+        QApplication.processEvents()
+
+        # Pressing Win/Meta or scanning on another widget must not crash on deleted button ref
+        window.setFocus()
+        QTest.keyClick(window, Qt.Key.Key_Meta)
+        QTest.keyClicks(window, "4791234567890")
+        QTest.keyClick(window, Qt.Key.Key_Return)
+
+        window.hide()
+        window.deleteLater()
+        assert scans == ["4791234567890"]
+
+    def test_issue_1100_modifier_chords_and_control_chars_not_buffered(self, scanner_and_field):
+        """Ctrl/Alt/Meta chords, Escape, Backspace, and auto-repeat must never pollute the buffer."""
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtGui import QKeyEvent
+
+        scanner, _field, scans, _returns = scanner_and_field
+        button = QPushButton("Action")
+        button.show()
+        button.activateWindow()
+        QTest.qWaitForWindowActive(button)
+        button.setFocus()
+        try:
+            QTest.keyClick(button, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(button, Qt.Key.Key_A, Qt.KeyboardModifier.AltModifier)
+            QTest.keyClick(button, Qt.Key.Key_L, Qt.KeyboardModifier.MetaModifier)
+            QTest.keyClick(button, Qt.Key.Key_Escape)
+            QTest.keyClick(button, Qt.Key.Key_Backspace)
+            # Auto-repeat event should be ignored
+            rep = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_9, Qt.KeyboardModifier.NoModifier, "9", True)
+            QApplication.sendEvent(button, rep)
+            assert scanner.buffer == ""
+            QTest.keyClick(button, Qt.Key.Key_Return)
+            assert scans == []
+        finally:
+            button.hide()
+            button.deleteLater()
+
+    def test_issue_1100_modal_with_accepts_scans_routes_scan_and_non_scan_modal_does_not_leak(self, scanner_and_field):
+        """Scan-capable modals route barcode_scanned; non-scan modals never leak buffer after close."""
+        scanner, _field, scans, _returns = scanner_and_field
+
+        # 1. Modal declaring accepts_scans = True
+        scan_modal = QDialog()
+        scan_modal.accepts_scans = True
+        scan_modal.setModal(True)
+        btn_s = QPushButton("Focus", scan_modal)
+        scan_modal.show()
+        scan_modal.activateWindow()
+        QTest.qWaitForWindowActive(scan_modal)
+        btn_s.setFocus()
+        try:
+            QTest.keyClicks(btn_s, "4790001112223")
+            QTest.keyClick(btn_s, Qt.Key.Key_Return)
+        finally:
+            scan_modal.hide()
+            scan_modal.deleteLater()
+        assert scans == ["4790001112223"]
+
+        # 2. Non-scan modal does not leak buffered chars when closed before Enter
+        scans.clear()
+        plain_modal = QDialog()
+        plain_modal.setModal(True)
+        btn_p = QPushButton("OK", plain_modal)
+        plain_modal.show()
+        plain_modal.activateWindow()
+        QTest.qWaitForWindowActive(plain_modal)
+        btn_p.setFocus()
+        QTest.keyClicks(btn_p, "999888")
+        plain_modal.close()
+        plain_modal.deleteLater()
+        QApplication.processEvents()
+        assert scanner.buffer == ""
+        assert scans == []

@@ -182,15 +182,17 @@ class DiscountDialog(QDialog):
             self.lbl_preview.setText("")
             return
 
+        from cbpos.core.utils.money import round_money
+
         value = Decimal(str(self.spin_value.value()))
-        original = self.original_amount
+        original = round_money(self.original_amount)
 
         if self.rb_percent.isChecked():
-            discount_amt = original * value / Decimal("100")
+            discount_amt = round_money(original * value / Decimal("100"))
         else:
-            discount_amt = value
+            discount_amt = round_money(value)
 
-        after = max(original - discount_amt, Decimal("0.00"))
+        after = max(round_money(original - discount_amt), Decimal("0.00"))
         orig_str = f"{original:,.2f}"
         disc_str = f"{after:,.2f}"
         self.lbl_preview.setText(_t("discount.preview", original=orig_str, discounted=disc_str))
@@ -209,7 +211,7 @@ class DiscountDialog(QDialog):
         else:
             self.discount_type = "FIXED"
             self.spin_value.setSuffix("")
-            self.spin_value.setRange(0, 999999)
+            self.spin_value.setRange(0, 999999999.99)
             # Disable preset buttons for fixed amount
             for i in range(self.presets_layout.count()):
                 widget = self.presets_layout.itemAt(i).widget()
@@ -228,8 +230,8 @@ class DiscountDialog(QDialog):
         self.spin_value.selectAll()
 
     def get_data(self):
-        """Return the chosen discount type ("PERCENTAGE" or "FIXED") and its value."""
-        return self.discount_type, self.spin_value.value()
+        """Return the chosen discount type ("PERCENTAGE" or "FIXED") and its Decimal value."""
+        return self.discount_type, Decimal(str(self.spin_value.value()))
 
     def accept(self):
         """Reject a zero/negative discount value, otherwise accept the dialog."""

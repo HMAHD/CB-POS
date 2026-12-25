@@ -331,7 +331,8 @@ class TestCartLevelDiscounts:
         assert totals["cart_discount"] == Decimal("50.00")
         assert totals["final_total"] == Decimal("450.00")
 
-    def test_cart_fixed_discount(self, mock_pricing):
+    @patch("cbpos.core.services.config_service.ConfigService.get", return_value=0)
+    def test_cart_fixed_discount(self, mock_config, mock_pricing):
         """Fixed Rs.100 cart discount on Rs.500 total → Rs.400 final."""
         cart = CartService()
         cart.add_item(_make_product(price="250.00"), Decimal("2"))
@@ -341,7 +342,8 @@ class TestCartLevelDiscounts:
         assert totals["cart_discount"] == Decimal("100.00")
         assert totals["final_total"] == Decimal("400.00")
 
-    def test_cart_discount_capped(self, mock_pricing):
+    @patch("cbpos.core.services.config_service.ConfigService.get", return_value=0)
+    def test_cart_discount_capped(self, mock_config, mock_pricing):
         """Cart discount exceeding subtotal is capped."""
         cart = CartService()
         cart.add_item(_make_product(price="100.00"), Decimal("1"))

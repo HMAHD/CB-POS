@@ -185,9 +185,12 @@ def _autocomplete_preload_runs_inline():
     from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
     from cbpos.ui.workers import (
         AdjustmentProductsLoadWorker,
+        AdvancedSearchWorker,
         AutocompleteLoadWorker,
+        CartAutosaveDeleteWorker,
         CartAutosaveWorker,
         LabelProductLoaderWorker,
+        OrderBarLoadWorker,
         PayableAdjustmentWorker,
         PayableDetailLoadWorker,
         PurchaseGrnCommitWorker,
@@ -201,10 +204,13 @@ def _autocomplete_preload_runs_inline():
         PurchaseOrderStatusWorker,
         PurchaseProductsLoadWorker,
         PurchaseSuppliersLoadWorker,
+        ReceiptPdfSaveWorker,
+        RefundExecuteWorker,
         ReorderBatchPoWorker,
         ReorderLoadWorker,
         ReorderPoFormDataWorker,
         SaleCheckoutWorker,
+        SaleHistoryLoadWorker,
         StockAdjustmentsLoadWorker,
         SyncTestWorker,
     )
@@ -218,7 +224,13 @@ def _autocomplete_preload_runs_inline():
         AutoReportWorker,
         LabelProductLoaderWorker,
         CartAutosaveWorker,
+        CartAutosaveDeleteWorker,
         SaleCheckoutWorker,
+        SaleHistoryLoadWorker,
+        RefundExecuteWorker,
+        ReceiptPdfSaveWorker,
+        OrderBarLoadWorker,
+        AdvancedSearchWorker,
         PurchaseSuppliersLoadWorker,
         PurchaseProductsLoadWorker,
         PurchaseOpenOrdersLoadWorker,
@@ -241,7 +253,27 @@ def _autocomplete_preload_runs_inline():
         AdjustmentProductsLoadWorker,
     )
     for worker_cls in inline_workers:
-        worker_cls.start = worker_cls.run
+        if worker_cls in (
+            OrderBarLoadWorker,
+            SaleHistoryLoadWorker,
+            RefundExecuteWorker,
+            ReceiptPdfSaveWorker,
+            CartAutosaveDeleteWorker,
+            AdvancedSearchWorker,
+        ):
+
+            def _make_inline_start(cls_run):
+                def _inline_start(self, *args, **kwargs):
+                    try:
+                        return cls_run(self)
+                    finally:
+                        self.finished.emit()
+
+                return _inline_start
+
+            worker_cls.start = _make_inline_start(worker_cls.run)
+        else:
+            worker_cls.start = worker_cls.run
     try:
         yield
     finally:

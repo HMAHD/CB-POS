@@ -435,6 +435,7 @@ class CartAutosaveService:
             "customer": cart_service.get_customer(),
             "cart_discount_type": getattr(cart_service, "cart_discount_type", "NONE"),
             "cart_discount_value": getattr(cart_service, "cart_discount_value", Decimal("0.00")),
+            "loyalty_points_redeemed": int(getattr(cart_service, "loyalty_points_redeemed", 0) or 0),
         }
 
         db = Database()
@@ -507,7 +508,7 @@ class CartAutosaveService:
                         batch_id = line.get("batch_id")
                         raw_bmrp = line.get("batch_mrp")
                         batch_mrp = Decimal(str(raw_bmrp)) if raw_bmrp is not None else None
-                        cart_service.add_item(
+                        line_idx = cart_service.add_item(
                             product,
                             qty,
                             covered_line_id=covered_line_id,
@@ -518,7 +519,8 @@ class CartAutosaveService:
                         )
                         if line_id:
                             restored_line_ids.add(line_id)
-                        line_idx = len(cart_service.items) - 1
+                        if line.get("applied_rule") is not None:
+                            cart_service.items[line_idx]["applied_rule"] = line["applied_rule"]
                         if line.get("serials") is not None:
                             cart_service.items[line_idx]["serials"] = list(line.get("serials"))
 
@@ -559,6 +561,9 @@ class CartAutosaveService:
                     cart_disc_val = Decimal(str(cart_info.get("discount_value", "0.00")))
                     if cart_disc_type != "NONE" and cart_disc_val > Decimal("0.00"):
                         cart_service.restore_cart_discount(cart_disc_type, cart_disc_val)
+                    loyalty_pts = int(cart_info.get("loyalty_points_redeemed", 0) or 0)
+                    if loyalty_pts > 0 and hasattr(cart_service, "set_loyalty_redemption"):
+                        cart_service.set_loyalty_redemption(loyalty_pts)
                 else:
                     items_data = payload if isinstance(payload, list) else []
                     for item in items_data:
@@ -580,15 +585,17 @@ class CartAutosaveService:
 
         except Exception as e:
             logger.error("Failed to restore autosave for terminal %s: %s", terminal_id, e)
-            # Rollback cart to clean pre-restore state
+            # Rollback cart to clean pre-restore state without repricing saved unit prices
             cart_service.clear()
             for it in cart_backup["items"]:
                 cart_service.items.append(dict(it))
-            cart_service.set_customer(cart_backup["customer"])
+            cart_service._customer = cart_backup["customer"]
             if hasattr(cart_service, "restore_cart_discount"):
                 cart_service.restore_cart_discount(
                     cart_backup["cart_discount_type"], cart_backup["cart_discount_value"]
                 )
+            if hasattr(cart_service, "set_loyalty_redemption"):
+                cart_service.set_loyalty_redemption(cart_backup["loyalty_points_redeemed"])
             return RecallResult(ok=False)
 
     @classmethod

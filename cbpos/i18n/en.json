@@ -207,6 +207,7 @@
     "printer_notice_setup": "Set Up Printer",
     "printer_notice_dismiss": "Dismiss",
     "validation_error": "Validation Error",
+    "insufficient_batch_stock": "Insufficient batch stock. Available: {available}, Required: {required}",
     "transaction_failed": "The sale was NOT saved. Don't hand over the goods. {reason} Try again, or hold the bill (F6).",
     "calculator_tooltip": "Calculator (Ctrl+Alt+C)"
   },
@@ -246,6 +247,7 @@
     "change_price_prompt": "Enter new price:",
     "discount_limit_title": "Discount Limit",
     "discount_limit_message": "{value}% exceeds the allowed discount limit.",
+    "discount_limit_fixed_message": "{amount} exceeds the allowed discount limit ({cap}%).",
     "discount_removed_qty": "Discount on {name} was removed because the quantity changed. Apply it again if needed.",
     "removed_undo": "Removed: {product} — Ctrl+Z to undo",
     "item_count": "Items: {count}",
@@ -315,6 +317,7 @@
     "credit_to": "Put on credit for:",
     "credit_pick_customer": "Type a name or phone…",
     "non_cash_capped": "Card and credit payments can't be more than the bill, so {amount} was used.",
+    "non_cash_overpay_warning": "Non-cash payments ({paid}) exceed the amount due ({due}). Remove or adjust a payment.",
     "loyalty_section": "LOYALTY REDEMPTION",
     "loyalty_points_available": "{points} points (Rs. {value})",
     "loyalty_no_customer": "No customer attached (Points unavailable)",
@@ -416,7 +419,7 @@
     "header_qty": "Qty",
     "header_unit_price": "Unit Price",
     "header_subtotal": "Subtotal",
-    "reason_label": "Refund Reason (required):",
+    "reason_label": "Refund Reason:",
     "reason_placeholder": "Enter reason for refund...",
     "btn_process": "Process Refund",
     "btn_cancel": "Cancel",
@@ -452,6 +455,10 @@
     "tender_qr_note": "Reverse {amount} on the QR terminal",
     "primary": "Refund {amount}",
     "fully_refunded": "Everything on this receipt has already been refunded.",
+    "status_voided": "This sale was voided and can't be refunded.",
+    "status_refund_doc": "Refund documents cannot be refunded.",
+    "vat_incl_note": " (VAT incl. {amount})",
+    "overridden_badge": "[Overridden: {tender}]",
     "line_refunded": "(refunded)",
     "reason_damaged": "Damaged",
     "reason_wrong_item": "Wrong item",
@@ -551,7 +558,9 @@
   "customer_menu": {
     "quick_add_new": "Quick Add New",
     "view_details": "View Details",
-    "clear_customer": "Clear Customer"
+    "clear_customer": "Clear Customer",
+    "details_title": "Customer Details",
+    "details_body": "Name: {name}\nPhone: {phone}\nEmail: {email}\nCredit Limit: {credit_limit}\nCurrent Debt: {current_debt}\nLoyalty Points: {loyalty_points}"
   },
   "product": {
     "cost_avco_tooltip": "Cost is worked out automatically from your purchases (average cost).",
@@ -737,7 +746,10 @@
     "record_failed": "Failed to record payment: {error}",
     "select_customer_error": "Please select a customer first.",
     "success_title": "Payment Recorded",
-    "success_message": "Payment of {amount} recorded for {customer}."
+    "success_message": "Payment of {amount} recorded for {customer}.",
+    "no_debt_hint": "This customer has no outstanding credit balance.",
+    "overpay_hint": "Amount ({amount}) exceeds outstanding debt ({debt}).",
+    "no_methods_error": "No active non-credit payment methods are configured."
   },
   "stock_adjust": {
     "title": "Adjust stock — {name}",
@@ -2339,6 +2351,8 @@
       "tooltip_receipt_dialog": "Show print/email options after completing a sale",
       "auto_barcode_select": "Auto-Select on Barcode Match:",
       "tooltip_auto_barcode": "Automatically select product when barcode matches exactly",
+      "instant_barcode_scan": "Instant Scan (Add Qty 1):",
+      "tooltip_instant_barcode_scan": "Exact barcode scans immediately add quantity 1 without prompting (use qty*barcode or F4 to change qty)",
       "enable_sounds": "Enable Sound Effects:",
       "tooltip_sounds": "Play audio feedback on scan, payment, and errors",
       "negative_stock": "Allow Negative Stock:",
@@ -2904,7 +2918,9 @@
     "invalid_pin_msg": "The PIN entered is incorrect.",
     "no_permission": "This user does not have the required permission.",
     "expired_batch_warning": "Warning: This batch expired on {date}. Selling expired goods is prohibited by law without authorized clearance override.",
-    "mrp_override_warning": "Warning: Selling price cannot exceed the maximum retail price (MRP) of {mrp} without manager override."
+    "mrp_override_warning": "Warning: Selling price cannot exceed the maximum retail price (MRP) of {mrp} without manager override.",
+    "credit_limit_warning": "Credit limit exceeded for {customer}.\nCurrent debt: {current}\nNew charge: {charge}\nLimit: {limit}\nBalance after sale: {new_balance}\n\nEnter manager PIN to approve this override.",
+    "discount_cap_warning": "This discount exceeds the {cap}% limit. Enter manager PIN to approve."
   },
   "permission": {
     "title": "Manage Permissions",
@@ -3206,7 +3222,12 @@
     "calculator": "Open calculator",
     "close_cancel": "Close dialog / Cancel",
     "warranty_check": "Warranty check",
-    "price_board": "Price board (daily prices)"
+    "price_board": "Price board (daily prices)",
+    "line_discount": "Line discount",
+    "price_override": "Override line price",
+    "remove_line": "Remove selected line",
+    "add_note": "Add note to line",
+    "navigate_cart": "Move up/down in cart (when search is empty)"
   },
   "stock_history": {
     "title": "Stock History",
@@ -3634,6 +3655,7 @@
     "btn_cancel_refund": "Cancel",
     "no_sales_found": "No sales found for this period.",
     "sales_found": "{count} sales found",
+    "sales_found_one": "1 sale found",
     "walk_in": "Walk-in",
     "status_completed": "Completed",
     "status_void": "Void",

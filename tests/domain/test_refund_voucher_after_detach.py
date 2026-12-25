@@ -62,9 +62,16 @@ def print_queue():
 
 @pytest.fixture
 def cashier(db_session):
+    from cbpos.core.constants.permissions import Permissions
+
     n = _next()
     permission = Permission(code=f"detach734_{n}")
-    role = Role(name=f"Detach734Role_{n}", permissions=[permission])
+    refund_perm = db_session.query(Permission).filter_by(code=Permissions.SALES_REFUND).first()
+    if not refund_perm:
+        refund_perm = Permission(code=Permissions.SALES_REFUND, description="Refund", group="Sales")
+        db_session.add(refund_perm)
+        db_session.flush()
+    role = Role(name=f"Detach734Role_{n}", permissions=[permission, refund_perm])
     user = User(username=f"cashier734_{n}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

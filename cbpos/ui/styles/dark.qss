@@ -4115,19 +4115,6 @@ QPushButton#ReportFavoriteBtn:hover {
    CREDIT BOOK VIEW — Drill-down Navigation
    ================================================================ */
 
-QLineEdit#CreditSearchInput, QLineEdit#PayableSearchInput {
-    padding: 8px 12px;
-    font-size: 13px;
-    border: 1px solid {{SELECTION}};
-    border-radius: 6px;
-    background-color: {{SURFACE_2}};
-    color: {{TEXT_SOFT}};
-}
-
-QLineEdit#CreditSearchInput:focus, QLineEdit#PayableSearchInput:focus {
-    border-color: {{ACCENT}};
-}
-
 QPushButton#CreditAddBtn {
     font-weight: bold;
     padding: 8px 16px;

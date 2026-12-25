@@ -229,9 +229,13 @@ def test_issue_1086_warranty_views_support_load_on_init_false(db_session):
 def test_issue_1086_credit_book_dark_only_qss_removed():
     root = Path(__file__).resolve().parents[3]
     dark_qss = (root / "cbpos" / "ui" / "styles" / "dark.qss").read_text(encoding="utf-8")
+    light_qss = (root / "cbpos" / "ui" / "styles" / "light.qss").read_text(encoding="utf-8")
     parity_test = (root / "tests" / "guardrails" / "test_qss_theme_parity.py").read_text(encoding="utf-8")
     assert "QWidget#CreditBookView QLabel" not in dark_qss
     assert '"QWidget#CreditBookView QLabel"' not in parity_test
+    for selector in ("QLineEdit#CreditSearchInput", "QLineEdit#PayableSearchInput"):
+        assert selector not in dark_qss, f"{selector} should inherit global QLineEdit in dark.qss"
+        assert selector not in light_qss, f"{selector} should inherit global QLineEdit in light.qss"
 
 
 def test_issue_1086_excluded_views_remain_without_page_header(db_session):

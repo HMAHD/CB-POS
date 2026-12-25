@@ -201,6 +201,7 @@ class SalesTaxPage(SettingsPage):
 
         self.set_currency_symbol(get_currency_symbol())
         self._toggle_tax_fields()
+        self.chk_enable_loyalty.setChecked(True)
         self._toggle_loyalty_fields(self.chk_enable_loyalty.isChecked())
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)

@@ -37,6 +37,7 @@ from cbpos.ui.dialogs.guide_dialog import GuideDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, NEUTRAL, SUCCESS, WARNING, status_color, status_hex
 from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.views.settings_pages.base import SettingsPage
 from cbpos.ui.widgets.help_icon_button import HelpIconButton
 from cbpos.ui.workers import (
@@ -967,8 +968,7 @@ class NetworkPage(SettingsPage):
         ):
             if badge.property("stepState") != state:
                 badge.setProperty("stepState", state)
-                badge.style().unpolish(badge)
-                badge.style().polish(badge)
+                refresh_style(badge)
 
     def _invalidate_connection_test(self, *_args, force: bool = False) -> None:
         """Reset Step 1 verification and re-hide Steps 2 & 3 when server inputs change."""

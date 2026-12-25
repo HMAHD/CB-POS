@@ -58,6 +58,13 @@ def _enable_feature(db_session, name: str, enabled: bool = True) -> None:
     FeatureFlags.invalidate_cache()
 
 
+@pytest.fixture(autouse=True)
+def _reset_feature_flags_cache():
+    FeatureFlags.invalidate_cache()
+    yield
+    FeatureFlags.invalidate_cache()
+
+
 class TestIssue1095ImportFixes:
     def test_issue_1095_category_and_unit_abbreviation_do_not_crash(self, db_session, tmp_path: Path):
         user = _make_user(db_session, "cat_unit")

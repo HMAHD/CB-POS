@@ -87,39 +87,45 @@ class ReceiptPage(SettingsPage):
         self.tabs = QTabWidget()
         self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         left_layout.addWidget(self.tabs)
-        split.addWidget(left_panel, 55)
+        split.addWidget(left_panel, 58)
 
         # --- Right: Live preview ---
         right_panel = QWidget()
-        right_panel.setMinimumWidth(376)
+        right_panel.setMinimumWidth(366)
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
 
-        # Single compact preview header row: title, width selector, and Print Test Receipt
-        preview_header_row = QHBoxLayout()
-        preview_header_row.setContentsMargins(0, 0, 0, 0)
-        preview_header_row.setSpacing(8)
+        # Two compact preview header rows so trilingual (SI/TA) labels and
+        # Print Test Receipt never collide or clip at 1366x768 (#1093).
+        preview_title_row = QHBoxLayout()
+        preview_title_row.setContentsMargins(0, 0, 0, 0)
+        preview_title_row.setSpacing(8)
         self._lbl_preview_title = QLabel()
         self._lbl_preview_title.setObjectName("SettingsSectionTitle")
-        preview_header_row.addWidget(self._lbl_preview_title)
-        preview_header_row.addStretch()
+        preview_title_row.addWidget(self._lbl_preview_title)
+        preview_title_row.addStretch(1)
 
+        self.btn_print_test = QPushButton()
+        self.btn_print_test.setProperty("class", "secondary")
+        self.btn_print_test.setMinimumHeight(32)
+        self.btn_print_test.clicked.connect(self._on_print_test_clicked)
+        preview_title_row.addWidget(self.btn_print_test)
+        right_layout.addLayout(preview_title_row)
+
+        preview_width_row = QHBoxLayout()
+        preview_width_row.setContentsMargins(0, 0, 0, 0)
+        preview_width_row.setSpacing(8)
         self._lbl_preview_width = QLabel()
         self._lbl_preview_width.setProperty("class", "muted")
-        preview_header_row.addWidget(self._lbl_preview_width)
+        preview_width_row.addWidget(self._lbl_preview_width)
         self.combo_preview_width = QComboBox()
         self.combo_preview_width.addItem("80mm", "80mm")
         self.combo_preview_width.addItem("58mm", "58mm")
         self.combo_preview_width.currentIndexChanged.connect(self._schedule_refresh)
-        preview_header_row.addWidget(self.combo_preview_width)
-
-        self.btn_print_test = QPushButton()
-        self.btn_print_test.setProperty("class", "secondary")
-        self.btn_print_test.setFixedHeight(32)
-        self.btn_print_test.clicked.connect(self._on_print_test_clicked)
-        preview_header_row.addWidget(self.btn_print_test)
-        right_layout.addLayout(preview_header_row)
+        preview_width_row.addWidget(self.combo_preview_width)
+        preview_width_row.addStretch(1)
+        right_layout.addLayout(preview_width_row)
 
         self.lbl_print_test_status = QLabel()
         self.lbl_print_test_status.setProperty("class", "muted")
@@ -148,7 +154,7 @@ class ReceiptPage(SettingsPage):
         PrintWorker.instance().job_result.connect(self._on_test_print_job_result)
         call_on_destroyed(self, _disconnect_worker_job_result, self._on_test_print_job_result)
 
-        split.addWidget(right_panel, 45)
+        split.addWidget(right_panel, 42)
 
         root.addLayout(split, 1)
 
@@ -172,6 +178,7 @@ class ReceiptPage(SettingsPage):
         logo_row = QHBoxLayout()
         self.input_logo_path = QLineEdit()
         self.input_logo_path.setReadOnly(True)
+        self.input_logo_path.setMinimumWidth(110)
         self.input_logo_path.textChanged.connect(lambda txt: self.btn_clear_logo.setEnabled(bool(txt.strip())))
         self.btn_browse_logo = QPushButton()
         self.btn_browse_logo.setProperty("class", "secondary")

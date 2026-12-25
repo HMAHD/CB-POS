@@ -181,7 +181,6 @@ class _MethodCard(QFrame):
         self.btn_delete = QPushButton(_t("payment_methods.btn_delete"))
         self.btn_delete.setObjectName("PMCardBtn")
         self.btn_delete.setProperty("class", "danger")
-        self.btn_delete.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_delete.clicked.connect(lambda: self._parent_view._delete_method(self.method))
         if self.method.is_cash or self.has_history:
             self.btn_delete.setVisible(False)

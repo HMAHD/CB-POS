@@ -3310,30 +3310,41 @@ QFrame#NetworkStepper {
     border-radius: 8px;
 }
 
+QWidget#SettingsContent QLabel#NetworkStepBadge,
 QLabel#NetworkStepBadge {
     font-size: 12px;
     font-weight: bold;
     padding: 4px 12px;
     border-radius: 12px;
     background: transparent;
-    color: {{TEXT_DISABLED}};
+    color: {{TEXT_SECONDARY}};
     border: 1px solid {{BORDER}};
 }
 
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="active"],
 QLabel#NetworkStepBadge[stepState="active"] {
     background-color: {{ACCENT_BG}};
     color: {{ACCENT}};
     border-color: {{ACCENT}};
 }
 
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="done"],
 QLabel#NetworkStepBadge[stepState="done"] {
     background-color: {{SUCCESS_BG}};
     color: {{SUCCESS}};
     border-color: {{SUCCESS}};
 }
 
+QWidget#SettingsContent QLabel#NetworkStepBadge[stepState="error"],
+QLabel#NetworkStepBadge[stepState="error"] {
+    background-color: {{DANGER_BG}};
+    color: {{DANGER}};
+    border-color: {{DANGER}};
+}
+
+QWidget#SettingsContent QLabel#NetworkStepArrow,
 QLabel#NetworkStepArrow {
-    color: {{TEXT_DISABLED}};
+    color: {{TEXT_SECONDARY}};
     font-size: 12px;
     background: transparent;
 }
@@ -3346,6 +3357,7 @@ QLabel#CardTitle {
     background: transparent;
 }
 
+QWidget#SettingsContent QFrame#NetworkCard QLabel#IPHelper,
 QLabel#IPHelper {
     color: {{ACCENT}};
     font-size: 13px;
@@ -3409,7 +3421,7 @@ QLabel#MigrationInfo {
 
 /* The Magic Button (Purple Accent) */
 QPushButton#BtnMigrate {
-    background-color: {{ACCENT_HOVER}};
+    background-color: {{ACCENT}};
     color: {{ON_ACCENT}};
     border: none;
     border-radius: 6px;
@@ -3420,7 +3432,7 @@ QPushButton#BtnMigrate {
 }
 
 QPushButton#BtnMigrate:hover {
-    background-color: {{ACCENT}};
+    background-color: {{ACCENT_HOVER}};
 }
 
 QPushButton#BtnMigrate:pressed {
@@ -3748,8 +3760,8 @@ QLabel#ReceiptPreviewTitle {
 }
 QWidget#SettingsContent QTextBrowser#ReceiptPreviewBrowser,
 QTextBrowser#ReceiptPreviewBrowser {
-    background-color: #C8C8C8;
-    color: #000000;
+    background-color: {{RECEIPT_STAGE_BG}};
+    color: {{RECEIPT_INK}};
     border: 1px solid {{BORDER}};
     border-radius: 6px;
     padding: 0px;
@@ -5695,6 +5707,7 @@ QLabel#SerialWarningLabel {
 
 QLabel#LabelReceiptNote,
 QLabel#WarrantyResultCount,
+QWidget#SettingsContent QLabel#MaintenanceStatSub,
 QLabel#MaintenanceStatSub {
     color: {{TEXT_SECONDARY}};
     font-size: 11px;
@@ -5850,6 +5863,7 @@ QLabel#AdminHardwareHeading {
     background: transparent;
 }
 
+QWidget#SettingsContent QLabel#MaintenanceStatLabel,
 QLabel#MaintenanceStatLabel {
     font-size: 12px;
     font-weight: bold;
@@ -5857,6 +5871,7 @@ QLabel#MaintenanceStatLabel {
     background: transparent;
 }
 
+QWidget#SettingsContent QLabel#MaintenanceStatValue,
 QLabel#MaintenanceStatValue {
     font-size: 22px;
     font-weight: bold;

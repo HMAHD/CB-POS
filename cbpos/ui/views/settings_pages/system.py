@@ -101,7 +101,6 @@ class SystemPage(SettingsPage):
         self.spin_retention = QSpinBox()
         self.spin_retention.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.spin_retention.setRange(1, 50)
-        self.spin_retention.setSuffix(" backups")
         self.spin_retention.setFixedWidth(200)
         self._lbl_retention = QLabel()
         self._form_backup.addRow(self._lbl_retention, self.spin_retention)

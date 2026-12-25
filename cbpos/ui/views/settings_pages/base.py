@@ -259,8 +259,9 @@ class SettingsPage(QWidget):
         for lbl in labels:
             lbl.setMinimumWidth(0)
             lbl.setMaximumWidth(16777215)
+            lbl.ensurePolished()
 
-        max_w = max(lbl.sizeHint().width() for lbl in labels)
+        max_w = max(lbl.sizeHint().width() for lbl in labels) + 8
         for lbl in labels:
             lbl.setFixedWidth(max_w)
 

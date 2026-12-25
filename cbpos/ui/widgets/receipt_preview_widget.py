@@ -70,6 +70,8 @@ class ReceiptPreviewWidget(QWidget):
             w = self_ref()
             if w is not None:
                 w._update_title_text()
+                if w._commands:
+                    w._render()
 
         register_language_callback(_on_lang, owner=self)
         call_on_destroyed(self, unregister_language_callback, _on_lang)
@@ -175,18 +177,33 @@ class ReceiptPreviewWidget(QWidget):
         doc.setTextWidth(text_w)
         margins = self._browser.contentsMargins()
         target_h = int(doc.size().height()) + frame + margins.top() + margins.bottom() + 16
-        self._browser.setFixedHeight(target_h)
+        if target_h != self._browser.height():
+            self._browser.setFixedHeight(target_h)
+
+    def _schedule_resize(self) -> None:
+        """Schedule a deferred resize without holding a strong reference to *self*."""
+        self_ref = weakref.ref(self)
+
+        def _run() -> None:
+            w = self_ref()
+            if w is not None:
+                try:
+                    w._resize_to_content()
+                except RuntimeError:
+                    pass
+
+        QTimer.singleShot(0, _run)
 
     def showEvent(self, event) -> None:
         """Re-measure after show so QSS polish cannot leave the preview clipped."""
         super().showEvent(event)
-        QTimer.singleShot(0, self._resize_to_content)
+        self._schedule_resize()
 
     def changeEvent(self, event) -> None:
         """Re-measure on theme/style changes so QSS padding never clips the receipt."""
         super().changeEvent(event)
         if event is not None and event.type() in (QEvent.Type.StyleChange, QEvent.Type.Polish):
-            QTimer.singleShot(0, self._resize_to_content)
+            self._schedule_resize()
 
     def _render(self) -> None:
         """Convert the command list into styled HTML and display it."""

@@ -29,6 +29,7 @@ class MaintenanceTabWidget(QWidget):
         """
         super().__init__(parent)
         self._overlay = overlay
+        self._kpi_icons: list[tuple[QLabel, str]] = []
         self._build_ui()
         self._refresh_icons()
         self_ref = weakref.ref(self)
@@ -66,7 +67,7 @@ class MaintenanceTabWidget(QWidget):
             hdr = QHBoxLayout()
             hdr.setSpacing(8)
             icon_lbl = QLabel()
-            icon_lbl.setPixmap(Icons.get(icon_name, ThemeService.get_accent_color()).pixmap(20, 20))
+            self._kpi_icons.append((icon_lbl, icon_name))
             hdr.addWidget(icon_lbl)
             title_lbl.setObjectName("MaintenanceStatLabel")
             hdr.addWidget(title_lbl, 1)
@@ -278,6 +279,9 @@ class MaintenanceTabWidget(QWidget):
 
     def _refresh_icons(self) -> None:
         icon_color = ThemeService.get_icon_color()
+        accent_color = ThemeService.get_accent_color()
+        for icon_lbl, icon_name in self._kpi_icons:
+            icon_lbl.setPixmap(Icons.get(icon_name, accent_color).pixmap(20, 20))
         Icons.apply_button_icon(self.btn_vacuum, "fa5s.sync", icon_color, size=14, gap=6)
         Icons.apply_button_icon(self.btn_integrity, "fa5s.shield-alt", icon_color, size=14, gap=6)
 

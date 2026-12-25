@@ -42,6 +42,8 @@ THEME_TOKENS: dict[str, dict[str, str]] = {
         "WARNING_BG": "#3D3510",
         "DANGER": "#FF4136",
         "DANGER_BG": "#3D1A18",
+        "RECEIPT_STAGE_BG": "#C8C8C8",
+        "RECEIPT_INK": "#000000",
     },
     "Light": {
         "SURFACE_0": "#F8F9FA",
@@ -69,6 +71,8 @@ THEME_TOKENS: dict[str, dict[str, str]] = {
         "WARNING_BG": "#FFF3CD",
         "DANGER": "#DC3545",
         "DANGER_BG": "#F8D7DA",
+        "RECEIPT_STAGE_BG": "#C8C8C8",
+        "RECEIPT_INK": "#000000",
     },
 }
 

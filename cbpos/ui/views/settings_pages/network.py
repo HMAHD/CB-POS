@@ -8,6 +8,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QComboBox,
     QFrame,
@@ -63,6 +64,8 @@ class NetworkPage(SettingsPage):
     def __init__(self):
         """Reset the connection-tested flag, then build the page UI."""
         self.connection_tested = False
+        self._schema_error = False
+        self._connection_test_seq = 0
         self._network_schema_owner = False
         self._current_pg_url = None
         self._network_secret = ""
@@ -227,6 +230,8 @@ class NetworkPage(SettingsPage):
         self.lbl_port.setObjectName("FormLabel")
         self.input_port = QSpinBox()
         self.input_port.setObjectName("InputNetwork")
+        self.input_port.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.input_port.setMaximumWidth(200)
         self.input_port.setFixedHeight(38)
         self.input_port.setRange(1, 65535)
         self.input_port.setValue(5432)
@@ -898,13 +903,14 @@ class NetworkPage(SettingsPage):
             if tm_idx >= 0:
                 self.cmb_terminal_mode.setCurrentIndex(tm_idx)
             self._on_terminal_mode_changed(self.cmb_terminal_mode.currentIndex())
-            self.input_terminal_id.setText(settings.get("terminal_id", ""))
+            self.input_terminal_id.setText(settings.get("terminal_id", "TERM-01"))
             self.spin_sync_port.setValue(int(settings.get("sync_server_port", 5555)))
             self.input_main_pc_addr.setText(settings.get("main_pc_address", ""))
             self.spin_sync_interval.setValue(int(settings.get("sync_interval_seconds", 3)))
             self.input_sync_secret.setText(settings.get("sync_shared_secret", ""))
         finally:
             self._loading = False
+        self._invalidate_connection_test(force=True)
 
     def validate(self) -> None:
         """Validate network settings before saving."""
@@ -912,9 +918,11 @@ class NetworkPage(SettingsPage):
         if terminal_mode in ("main", "terminal"):
             tid = self.input_terminal_id.text().strip()
             if not tid:
+                self.tabs.setCurrentIndex(3)
                 self.input_terminal_id.setFocus()
                 raise ValueError(_t("settings.network.terminal_id_required"))
             if not re.match(r"^[A-Z0-9][A-Z0-9-]{1,15}$", tid.upper()):
+                self.tabs.setCurrentIndex(3)
                 self.input_terminal_id.setFocus()
                 raise ValueError(_t("settings.network.terminal_id_invalid"))
 
@@ -933,7 +941,7 @@ class NetworkPage(SettingsPage):
             "network_schema_owner": self._network_schema_owner,
             # LAN Sync
             "terminal_mode": self.cmb_terminal_mode.currentData() or "standalone",
-            "terminal_id": self.input_terminal_id.text().strip().upper(),
+            "terminal_id": (self.input_terminal_id.text().strip() or "TERM-01").upper(),
             "sync_server_port": self.spin_sync_port.value(),
             "main_pc_address": self.input_main_pc_addr.text().strip(),
             "sync_interval_seconds": self.spin_sync_interval.value(),
@@ -946,6 +954,8 @@ class NetworkPage(SettingsPage):
             return
         if not self.connection_tested:
             states = ("active", "pending", "pending")
+        elif self._schema_error:
+            states = ("done", "error", "pending")
         elif self.confirm_card.isEnabled():
             states = ("done", "done", "active")
         else:
@@ -960,10 +970,12 @@ class NetworkPage(SettingsPage):
                 badge.style().unpolish(badge)
                 badge.style().polish(badge)
 
-    def _invalidate_connection_test(self, *_args) -> None:
+    def _invalidate_connection_test(self, *_args, force: bool = False) -> None:
         """Reset Step 1 verification and re-hide Steps 2 & 3 when server inputs change."""
-        if getattr(self, "_loading", False):
+        if not force and getattr(self, "_loading", False):
             return
+        self._connection_test_seq += 1
+        self._schema_error = False
         self.connection_tested = False
         self._current_pg_url = None
         if hasattr(self, "lbl_test_status"):
@@ -972,6 +984,10 @@ class NetworkPage(SettingsPage):
             self.btn_migrate.setEnabled(False)
         if hasattr(self, "lbl_migration_hint"):
             self.lbl_migration_hint.setVisible(True)
+        for btn_name in ("btn_copy_data", "btn_start_empty", "btn_make_main_update"):
+            btn = getattr(self, btn_name, None)
+            if btn is not None:
+                btn.setVisible(False)
         if hasattr(self, "database_card"):
             self.database_card.setEnabled(False)
             self.database_card.setVisible(False)
@@ -1060,8 +1076,13 @@ class NetworkPage(SettingsPage):
         self.lbl_test_status.setText(_t("settings.network.testing"))
         self._set_network_busy(True)
 
+        req_seq = self._connection_test_seq
         worker = NetworkConnectionTestWorker(cfg, sslmode=self.cmb_sslmode.currentText())
-        worker.finished_result.connect(self._on_connection_test_finished)
+        worker.finished_result.connect(
+            lambda success, message, pg_url, inspection, seq=req_seq: self._on_connection_test_finished(
+                success, message, pg_url, inspection, _seq=seq
+            )
+        )
         start_background_job(worker)
 
     def _on_connection_test_finished(
@@ -1070,13 +1091,19 @@ class NetworkPage(SettingsPage):
         message: str,
         pg_url: str,
         inspection: object,
+        *,
+        _seq: int | None = None,
     ) -> None:
         """Apply PostgreSQL connection test and schema inspection outcome on UI thread."""
         if self._is_destroyed:
             return
+        if _seq is not None and _seq != self._connection_test_seq:
+            self._set_network_busy(False)
+            return
         self._set_network_busy(False)
 
         if success:
+            self._schema_error = False
             self.connection_tested = True
             self._current_pg_url = pg_url
             self.lbl_test_status.setText(_t("settings.network.connected"))
@@ -1091,7 +1118,7 @@ class NetworkPage(SettingsPage):
                 _t("settings.network.connection_success_message").format(message=message),
             )
         else:
-            self._invalidate_connection_test()
+            self._invalidate_connection_test(force=True)
             self.lbl_test_status.setText(_t("settings.network.failed"))
             QMessageBox.critical(
                 self,
@@ -1101,18 +1128,27 @@ class NetworkPage(SettingsPage):
 
     def _apply_schema_state(self, inspection: NetworkSchemaInspectionResult) -> None:
         """Update Step 2 and Step 3 cards from detached schema inspection result."""
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         if inspection.status == "error":
+            self._schema_error = True
             self.database_card.setVisible(True)
             self.database_card.setEnabled(False)
+            self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", tokens["DANGER"]).pixmap(24, 24))
+            self.btn_copy_data.setVisible(False)
+            self.btn_start_empty.setVisible(False)
+            self.btn_make_main_update.setVisible(False)
+            self.btn_migrate.setEnabled(False)
+            if hasattr(self, "lbl_migration_hint"):
+                self.lbl_migration_hint.setVisible(True)
             self.confirm_card.setEnabled(False)
             self.confirm_card.setVisible(False)
             self.lbl_db_state_desc.setText(_t("settings.network.schema_check_error", error=inspection.error_message))
             self._update_stepper_state()
             return
 
+        self._schema_error = False
         self.database_card.setVisible(True)
         self.database_card.setEnabled(True)
-        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
 
         if inspection.status == "empty":
             self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.exclamation-triangle", tokens["WARNING"]).pixmap(24, 24))
@@ -1151,6 +1187,7 @@ class NetworkPage(SettingsPage):
             self._update_stepper_state()
             return
 
+        self._schema_error = True
         self.lbl_db_state_icon.setPixmap(Icons.get("fa5s.times-circle", tokens["DANGER"]).pixmap(24, 24))
         self.lbl_db_state_desc.setText(_t("network_setup.state_newer"))
         self.btn_copy_data.setVisible(False)
@@ -1282,16 +1319,9 @@ class NetworkPage(SettingsPage):
         from cbpos.core.services.config_service import ConfigService
         from cbpos.ui.app_restart import restart_application
 
-        cfg = self._get_network_config()
-        ConfigService.set("db_mode", "network")
-        ConfigService.set("network_db_host", cfg["host"])
-        ConfigService.set("network_db_port", cfg["port"])
-        ConfigService.set("network_db_name", cfg["dbname"])
-        ConfigService.set("network_db_user", cfg["user"])
-        ConfigService.set("network_db_password", cfg["password"])
-        ConfigService.set("network_db_sslmode", self.cmb_sslmode.currentText())
-        ConfigService.set("network_schema_owner", self._network_schema_owner)
-        ConfigService.save_settings(self.save())
+        payload = self.save()
+        payload["db_mode"] = "network"
+        ConfigService.save_settings(payload)
 
         win = self.window()
         restart_application(win)

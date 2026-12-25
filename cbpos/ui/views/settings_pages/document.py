@@ -183,7 +183,7 @@ class DocumentPage(SettingsPage):
     def save(self) -> dict:
         """Return terminal ID, reset period and document number formats as a settings dict."""
         return {
-            "terminal_id": self.input_terminal_id.text().strip() or "TERM-01",
+            "terminal_id": (self.input_terminal_id.text().strip() or "TERM-01").upper(),
             "doc_reset_period": self.combo_reset_period.currentData() or "YEARLY",
             "doc_format_sale": self.input_fmt_sale.text().strip(),
             "doc_format_purchase": self.input_fmt_purchase.text().strip(),

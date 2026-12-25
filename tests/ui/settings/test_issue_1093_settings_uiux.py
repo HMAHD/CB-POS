@@ -103,6 +103,31 @@ def test_issue_1093_network_progressive_stepper_and_invalidation(db_session, mon
         assert not page.database_card.isHidden()
         assert not page.confirm_card.isHidden()
         assert page.confirm_card.isEnabled()
+
+        # Schema inspection error hides prior buttons, disables migrate, sets error badge
+        err_res = NetworkSchemaInspectionResult(status="error", error_message="boom")
+        page._on_connection_test_finished(True, "ok", "postgresql+psycopg2://u:p@h/d", err_res)
+        assert page.lbl_step2_badge.property("stepState") == "error"
+        assert not page.btn_migrate.isEnabled()
+        assert page.btn_copy_data.isHidden()
+        assert page.btn_start_empty.isHidden()
+        assert page.btn_make_main_update.isHidden()
+        assert page.confirm_card.isHidden()
+
+        # Stale in-flight worker completion is ignored after Step 1 edit
+        stale_seq = page._connection_test_seq
+        page.input_dbname.setText("other_db")
+        page._on_connection_test_finished(True, "ok", "postgresql+psycopg2://u:p@h/old", ok_res, _seq=stale_seq)
+        assert not page.connection_tested
+        assert page.database_card.isHidden()
+
+        # load() resets prior connection_tested state and hides Steps 2 & 3
+        page._on_connection_test_finished(True, "ok", "postgresql+psycopg2://u:p@h/d", ok_res)
+        assert page.connection_tested is True
+        page.load({"db_mode": "standalone", "terminal_mode": "standalone"})
+        assert page.connection_tested is False
+        assert page.database_card.isHidden()
+        assert page.confirm_card.isHidden()
     finally:
         page.deleteLater()
 
@@ -128,12 +153,16 @@ def test_issue_1093_network_mode_switch_works_in_si_and_ta(db_session, lang):
 def test_issue_1093_terminal_id_syncs_between_documents_and_network(db_session):
     sv = SettingsView()
     try:
-        doc_page = sv.pages[2]
-        net_page = sv.pages[6]
-        doc_page.input_terminal_id.setText("TILL-09")
-        assert net_page.input_terminal_id.text() == "TILL-09"
+        doc_page = sv.pages[sv.DOCUMENTS_PAGE]
+        net_page = sv.pages[sv.NETWORK_PAGE]
+        doc_page.input_terminal_id.setText("till-09")
+        assert net_page.input_terminal_id.text() == "till-09"
+        assert doc_page.save()["terminal_id"] == "TILL-09"
+        assert net_page.save()["terminal_id"] == "TILL-09"
+        doc_page.input_fmt_sale.setText("INV-{terminal}-{seq:05d}")
         net_page.input_terminal_id.setText("MAIN-01")
         assert doc_page.input_terminal_id.text() == "MAIN-01"
+        assert "MAIN01" in doc_page._fmt_fields[0][2].text()
     finally:
         sv.deleteLater()
 

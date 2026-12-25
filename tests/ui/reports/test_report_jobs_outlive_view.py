@@ -174,3 +174,61 @@ def test_a_job_still_running_at_exit_is_handed_to_cpp_not_destroyed(qtbot):
     finally:
         gate.set()
         job.wait(5000)
+
+
+def test_sibling_finished_does_not_evict_worker_with_undelivered_signals(qtbot):
+    """A sibling's finished sweep must not drop a worker whose queued result hasn't run yet."""
+    from PyQt6.QtCore import QObject, Qt, pyqtSlot
+
+    delivered: list[str] = []
+
+    class _Collector(QObject):
+        @pyqtSlot(str)
+        def record(self, label: str) -> None:
+            delivered.append(label)
+
+    class _ResultJob(QThread):
+        result = pyqtSignal(str)
+
+        def __init__(self, label: str, gate: threading.Event) -> None:
+            super().__init__()
+            self.finished.connect(self.deleteLater)
+            self._label = label
+            self._gate = gate
+
+        def run(self) -> None:
+            self._gate.wait(10)
+            self.result.emit(self._label)
+
+    collector = _Collector()
+    gate_a = threading.Event()
+    gate_b = threading.Event()
+    job_a = _ResultJob("A", gate_a)
+    job_b = _ResultJob("B", gate_b)
+    job_a.result.connect(collector.record, Qt.ConnectionType.QueuedConnection)
+    job_b.result.connect(collector.record, Qt.ConnectionType.QueuedConnection)
+
+    try:
+        start_background_job(job_a)
+        start_background_job(job_b)
+
+        # Let job A finish on its OS thread without pumping the Qt event loop.
+        gate_a.set()
+        assert job_a.wait(5000)
+        assert job_a.isFinished()
+        assert delivered == []
+
+        # Let job B finish and run _on_finished as if job B's finished signal arrived first.
+        gate_b.set()
+        assert job_b.wait(5000)
+        assert workers._jobs is not None
+        workers._jobs._on_finished()
+
+        assert job_a in running_background_jobs()
+    finally:
+        gate_a.set()
+        gate_b.set()
+        qtbot.waitUntil(lambda: not running_background_jobs(), timeout=5000)
+        QCoreApplication.processEvents()
+
+    assert set(delivered) == {"A", "B"}

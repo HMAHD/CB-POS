@@ -63,9 +63,14 @@ class _BackgroundJobs(QObject):
         worker.start()
 
     def _on_finished(self) -> None:
-        """Drop the worker that just finished, and any other already done."""
+        """Drop the worker whose ``finished`` signal just arrived on the UI thread.
+
+        Do not evict sibling workers via ``w.isFinished()``: a worker thread sets
+        ``isFinished()`` before its queued result/finished signals have been
+        dispatched on the UI thread.
+        """
         self._running.discard(self.sender())
-        self._running = {w for w in self._running if not sip.isdeleted(w) and not w.isFinished()}
+        self._running = {w for w in self._running if not sip.isdeleted(w)}
 
     def running(self) -> list[QThread]:
         """Workers still held (started and not yet seen to finish)."""

@@ -496,7 +496,7 @@ class InventoryView(QWidget, Activatable):
         if not user:
             return
 
-        dialog = CsvImportDialog(self.import_service, parent=self)
+        dialog = CsvImportDialog(self.import_service, parent=self, acting_user_id=user.id)
         if dialog.exec():
             self.load_data()
 

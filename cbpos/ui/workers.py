@@ -117,9 +117,9 @@ def wait_for_background_jobs(timeout_ms: int = 3000) -> None:
 
 
 class CsvImportWorker(QThread):
-    """Imports products from a CSV file in a background thread."""
+    """Imports products from a CSV or Excel (.xlsx) file in a background thread (#1095)."""
 
-    result = pyqtSignal(dict)  # {"success": int, "failed": int, "skipped": int}
+    result = pyqtSignal(dict)
     error = pyqtSignal(str)
     progress = pyqtSignal(int, int)  # (current_row, total_rows)
 
@@ -128,6 +128,10 @@ class CsvImportWorker(QThread):
         import_service: object,
         file_path: str,
         mapping: dict[str, str] | None = None,
+        *,
+        acting_user_id: int | None = None,
+        duplicate_mode: str = "skip",
+        create_missing_categories: bool = False,
     ) -> None:
         """Set up the import job; QThread.finished deletes it once run() returns."""
         super().__init__()
@@ -135,19 +139,25 @@ class CsvImportWorker(QThread):
         self.import_service = import_service
         self.file_path = file_path
         self.mapping = mapping
+        self.acting_user_id = acting_user_id
+        self.duplicate_mode = duplicate_mode
+        self.create_missing_categories = create_missing_categories
 
     def run(self) -> None:
-        """Import products, emitting progress/result/error."""
+        """Import products, emitting determinate progress/result/error."""
         try:
-            results: dict[str, int] = self.import_service.import_products_from_csv_with_progress(
+            results: dict = self.import_service.import_products_from_csv_with_progress(
                 self.file_path,
-                progress_callback=lambda current: self.progress.emit(current, 0),
+                progress_callback=lambda current, total: self.progress.emit(current, total),
                 mapping=self.mapping,
+                acting_user_id=self.acting_user_id,
+                duplicate_mode=self.duplicate_mode,
+                create_missing_categories=self.create_missing_categories,
             )
 
             self.result.emit(results)
         except Exception as e:
-            logger.error("CSV import failed: %s", e)
+            logger.error("Product import failed: %s", e)
             self.error.emit(str(e))
 
 

@@ -3750,6 +3750,32 @@ QDialog#CsvImportDialog QLabel {
     color: {{TEXT}};
 }
 
+QFrame#CsvImportSeparator {
+    color: {{BORDER}};
+    background-color: {{BORDER}};
+    max-height: 1px;
+}
+
+QLabel#CsvImportStatValue {
+    font-size: 22px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background: transparent;
+}
+
+QPlainTextEdit#CsvImportErrorsView {
+    background-color: {{SURFACE_1}};
+    color: {{TEXT}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    padding: 8px;
+}
+
+QComboBox#CsvImportMapCombo {
+    padding: 3px 10px;
+    min-height: 22px;
+}
+
 /* ── Add/Edit Supplier Dialog ── */
 QDialog#SupplierDialog {
     background-color: {{SURFACE_0}};

@@ -82,7 +82,7 @@ def test_issue_898_csv_formula_text_prefixed(tmp_path):
 
     svc.export_to_csv(df, export_file)
 
-    with open(export_file, encoding="utf-8", newline="") as f:
+    with open(export_file, encoding="utf-8-sig", newline="") as f:
         reader = list(csv.reader(f))
 
     header = reader[0]

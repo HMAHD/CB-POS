@@ -497,6 +497,9 @@ def db_session(test_engine):
             session.expire_all()
             nested = connection.begin_nested()
 
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
     yield session
 
     # Cleanup
@@ -508,6 +511,7 @@ def db_session(test_engine):
 
     # Restore original factory
     db.SessionLocal = original_factory
+    FeatureFlags.invalidate_cache()
 
     if cross_thread_uses:
         pytest.fail(

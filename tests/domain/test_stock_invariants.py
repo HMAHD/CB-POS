@@ -47,6 +47,7 @@ def _uid() -> str:
 def inv_admin(db_session):
     uid = _uid()
     perm_codes = [
+        "inventory.edit",
         "inventory.stock_adjust",
         "inventory.manage",
         "purchase.create_grn",
@@ -78,7 +79,7 @@ def test_stock_invariants_lifecycle(db_session, inv_admin, tmp_path: Path):
         encoding="utf-8",
     )
     import_service = ImportService()
-    res = import_service.import_products_from_csv(str(csv_file))
+    res = import_service.import_products_from_csv(str(csv_file), acting_user_id=inv_admin.id)
     assert res["success"] == 2
 
     p_a = db_session.query(Product).filter_by(barcode=f"INV{uid}01").one()

@@ -169,6 +169,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.table.horizontalHeader().setMinimumSectionSize(80)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         attach_table_empty_state(
@@ -453,6 +454,7 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
             _t("warranty_claim.days_out", default="Days Out"),
         ]
         self.table.setHorizontalHeaderLabels(headers)
+        self.table.resizeColumnsToContents()
 
     def load_data(self) -> None:
         """Fetch and populate claims."""

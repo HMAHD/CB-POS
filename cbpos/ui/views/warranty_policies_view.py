@@ -270,14 +270,16 @@ class WarrantyPoliciesView(QWidget, Activatable):
                 # 6: Actions widget
                 actions_widget = self._create_actions_widget(policy)
                 self.table.setCellWidget(row_idx, 6, actions_widget)
+                actions_widget.ensurePolished()
                 hint = actions_widget.sizeHint()
-                needed_w = max(self.table.columnWidth(6), hint.width() + 12)
+                needed_w = max(self.table.columnWidth(6), hint.width() + 14)
                 self.table.setColumnWidth(6, needed_w)
-                self.table.setRowHeight(row_idx, max(52, hint.height() + 8))
+                self.table.setRowHeight(row_idx, max(48, hint.height() + 10))
 
     def _create_actions_widget(self, policy: WarrantyPolicy) -> QWidget:
         """Create inline Edit and Activate/Deactivate action buttons."""
         widget = QWidget()
+        widget.setObjectName("WarrantyPolicyActionsCell")
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(6, 4, 6, 4)
         layout.setSpacing(6)
@@ -290,22 +292,22 @@ class WarrantyPoliciesView(QWidget, Activatable):
         )
 
         btn_edit = QPushButton(_t("common.edit"))
+        btn_edit.setObjectName("WarrantyPolicyRowBtn")
         btn_edit.setProperty("class", "secondary")
-        btn_edit.setMinimumHeight(30)
         btn_edit.setEnabled(bool(can_manage))
         btn_edit.clicked.connect(lambda _, p=policy: self._on_edit_policy(p))
         layout.addWidget(btn_edit)
 
         if policy.is_active:
             btn_toggle = QPushButton(_t("warranty.deactivate"))
+            btn_toggle.setObjectName("WarrantyPolicyRowBtn")
             btn_toggle.setProperty("class", "danger")
-            btn_toggle.setMinimumHeight(30)
             btn_toggle.setEnabled(bool(can_manage))
             btn_toggle.clicked.connect(lambda _, pid=policy.id: self._on_deactivate_policy(pid))
         else:
             btn_toggle = QPushButton(_t("warranty.activate"))
+            btn_toggle.setObjectName("WarrantyPolicyRowBtn")
             btn_toggle.setProperty("class", "primary")
-            btn_toggle.setMinimumHeight(30)
             btn_toggle.setEnabled(bool(can_manage))
             btn_toggle.clicked.connect(lambda _, pid=policy.id: self._on_activate_policy(pid))
         layout.addWidget(btn_toggle)

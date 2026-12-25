@@ -619,6 +619,15 @@ QPushButton#BtnCancel:pressed, QPushButton#ReceiptBtnClose:pressed, QPushButton[
     background-color: {{BORDER_STRONG}};
 }
 
+/* Inline table-row action buttons in Warranty Policies (compact padding prevents SI/TA top clipping) */
+QWidget#WarrantyPolicyActionsCell {
+    background-color: transparent;
+}
+
+QPushButton#WarrantyPolicyRowBtn {
+    padding: 5px 12px;
+}
+
 QPushButton:disabled,
 QPushButton#BtnSave:disabled,
 QPushButton#PayBtn:disabled,

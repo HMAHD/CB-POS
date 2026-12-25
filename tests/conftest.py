@@ -31,7 +31,7 @@ def pytest_collection_modifyitems(config, items):
     """Mark each test with its layer, taken from its folder (tests/<layer>/...).
 
     A test outside a layer folder fails collection, so every new test has to
-    pick a layer (see docs/remediation/TEST_ARCHITECTURE.md).
+    pick a layer (domain, guardrails, ui, or integration).
     """
     for item in items:
         parts = item.path.relative_to(config.rootpath).parts

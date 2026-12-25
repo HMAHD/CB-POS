@@ -4,16 +4,13 @@ You are fixing CB POS, a free trilingual (Sinhala/English/Tamil) PyQt6 + SQLAlch
 
 ## Before anything else
 
-The work is driven by **`docs/remediation/RELEASE_PLAN.md`**. When the human says "start phase N", "continue" or "next":
+> Note: Pre-v1.5.0 remediation specs, decision records, and progress logs under `docs/remediation/` were removed from the working tree for the v1.5.0 release and remain archived in git history (at the `v1.5.0` parent commit). All core engineering rules below remain in full force.
+
+When starting a task or release cycle:
 
 1. Read `CLAUDE.md`. It holds the project rules for every agent, not just Claude.
-2. Read `docs/remediation/RELEASE_PLAN.md` **Part 0** fully: the operating manual.
-3. Read `docs/remediation/PROGRESS.md` to see where work stopped, including the Handoff note.
-4. Read the phase spec `docs/remediation/phases/phase-NN-*.md` **fully**.
-5. Read `docs/remediation/DECISIONS.md`. Those decisions are locked.
-6. Follow the session start protocol in RELEASE_PLAN.md §0.1.
-
-Re-read the phase spec at the start of each batch. Do not work from memory of it.
+2. Follow the repository's current ADRs under `docs/adr/` and architecture overview in `docs/PROJECT_OVERVIEW.md`.
+3. For historical remediation decisions or phase specs, inspect git history prior to `v1.5.0` (e.g. `git show <pre-v1.5.0-commit>:docs/remediation/DECISIONS.md`).
 
 ## The ten rules you must never break
 
@@ -59,7 +56,7 @@ Read RELEASE_PLAN.md §0.12 (P1–P13). They cover:
 - ledger-only balances (ADR 0001)
 - redemption-as-discount (ADR 0002)
 - SSCL code is correct (the docs are wrong)
-- 1.3.0 is pre-release only
+- 1.3.0 was pre-release only; 1.5.0 is the current release
 
 ## Tools
 

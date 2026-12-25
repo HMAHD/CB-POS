@@ -58,16 +58,24 @@ Whether you run a *sathosa*, a pharmacy in Kandy, a hardware store in Galle, or 
 ### Fast Checkout
 - **Instant barcode scanning** — scan and sell in under a second
 - **Keyboard shortcuts** for everything — your cashier never needs to touch the mouse
-- **Hold & recall bills** — switch between customers without losing their cart
+- **Hold, recall & autosave bills** — switch between customers without losing their cart, with automatic power-cut bill recovery
 - **Multi-payment** — cash, card, credit, or split payments
 
 ### Inventory Management
 - Track stock levels in real time
+- **Batch & expiry tracking (FEFO)** — track batch numbers, expiry alerts, and sell earliest-expiring stock first
 - **Weighted items** — sell by kg with 3-decimal precision (rice, vegetables, spices)
 - **Composite items** — bundle products together (gift packs, combo deals)
-- Purchase orders with automatic stock updates
-- Low stock alerts on your dashboard
+- **Purchase orders & GRNs** — purchase-unit conversion (case/pack → unit) with automatic AVCO cost and stock updates
+- **Price lists & daily price board** — tiered pricing, bulk updates, and instant barcode label printing
+- Low stock & expiring batch alerts on your dashboard
 - Full stock adjustment history with reasons
+
+### Warranty & Repairs
+- Warranty policies and automatic per-unit serial registration on sale
+- Lookup by serial, phone, or receipt number
+- Warranty claims board, repair/replacement resolution, and supplier RMA waybills
+- Extended warranty plans and warranty reports
 
 ### Customer & Credit Book
 - Customer database with purchase history
@@ -85,10 +93,10 @@ Whether you run a *sathosa*, a pharmacy in Kandy, a hardware store in Galle, or 
 - Your staff can work in the language they're comfortable with
 
 ### Reports & Dashboard
-- Daily sales summary, inventory reports, cash flow
-- Top-selling products, category breakdown
-- Export to **Excel, CSV, or PDF**
-- Real-time dashboard with today's KPIs
+- **Reports Catalog Hub with 23 reports** — sales, inventory, financial, tax, audit, credit aging, and warranty reports
+- Top-selling products, sales by product, category breakdown, and discounts/overrides
+- Unified Corporate Navy exports to **Excel, CSV, or PDF**, plus redesigned email report sending
+- Real-time dashboard with date filters and today's KPIs
 
 ### Security & Staff Management
 - **Role-based access** — Admin, Manager, Cashier with different permissions
@@ -181,11 +189,12 @@ Start scanning items, processing sales, and printing receipts. CB POS is designe
 
 | Component | Description |
 |---|---|
-| **CB POS Application** | The full POS software with all features |
+| **CB POS Application** | The full 64-bit Windows POS software with all features and shop presets |
+| **User Guide (PDF)** | Complete A–Z manual (`UserGuide.pdf`) bundled with the installer |
 | **Sample Data** | Demo products, customers, and sales to explore before adding your own |
-| **Sinhala & Tamil Fonts** | Noto Sans fonts for proper trilingual display and printing |
+| **Sinhala & Tamil Fonts** | Slimmed Noto Sans fonts for crisp trilingual display and vector PDF invoices |
 | **Dark & Light Themes** | Choose the look that suits your shop |
-| **Receipt Templates** | Pre-configured thermal receipt layouts |
+| **Receipt Templates** | Pre-configured thermal receipt and Corporate Navy A4 templates |
 
 ---
 
@@ -229,13 +238,18 @@ Yes. CB POS is free and open source software licensed under the GNU General Publ
 
 See the [Releases page](https://github.com/ceybyte/cbpos-releases/releases) for the full changelog.
 
-**Current Version: 1.3.0 (Pre-release)**
-- Multi-terminal LAN sync (Main PC and secondary tills)
-- Statutory 2026 VAT Tax Invoice compliance (YYMMM_QQQQ_XXXXX serial, mandatory particulars, ORIGINAL / COPY ONLY markings)
-- Accurate multilingual label printing with real barcode preview and size presets
-- Automated background maintenance and notifications
-- GPLv3 open source licensing and About / Help dialogs
-- Trilingual interface (English, Sinhala, Tamil) with 3,200+ keys
+**Current Version: 1.5.0**
+- **Warranty & Repairs** — policies, per-unit serial capture, claims board, supplier RMA waybills, extended plans, and 5 warranty reports
+- **Batch & Expiry Tracking (FEFO)** — batch management, expiry alerts, and per-batch stock takes
+- **Power-Cut Bill Autosave** — automatic cart recovery after unexpected shutdowns
+- **Price Board & Purchase-Unit Conversion** — fast daily price updates, bulk adjustments, and pack-to-unit GRN receiving with AVCO
+- **Feature Flags & Shop Presets** — tailor CB POS to your shop type
+- **Reports Catalog Hub (23 Reports)** — unified Corporate Navy PDF/Excel/Print templates, Sales by Product, Discounts/Overrides, and redesigned Email Report dialog
+- **HarfBuzz Vector Sinhala/Tamil PDFs** — crisp vector invoices, tax invoices, warranty certificates, and RMA waybills
+- **64-bit Windows Installer & User Guide** — native x64 installer with automatic upgrade support and bundled A–Z `UserGuide.pdf`
+- **Multi-Terminal LAN Sync & Statutory 2026 VAT Tax Invoice compliance**
+- **Trilingual Interface (English, Sinhala, Tamil)** — 4,129 keys, 98% translated in Sinhala and Tamil
+- **GPLv3 Open-Source Licensing** — About / Help dialogs and complete third-party notices
 
 ---
 

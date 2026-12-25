@@ -172,6 +172,14 @@ def test_issue_1086_credit_book_detail_uses_detail_header_with_wrapped_secondary
                 )
         assert cb.lbl_cust_address.wordWrap() is True
         assert cb.lbl_cust_tier.wordWrap() is True
+        assert "0771234567" in cb.btn_customer_info.toolTip()
+        assert "45 Galle Road" in cb.btn_customer_info.toolTip()
+        assert "Perera Stores" in cb.btn_customer_info.toolTip()
+        cb.populate_ledger([])
+        assert cb.ledger_footer.isHidden()
+        cb._toggle_customer_info_popover()
+        assert cb._info_popover.isVisible()
+        cb._info_popover.hide()
     finally:
         set_language("en")
         cb.close()

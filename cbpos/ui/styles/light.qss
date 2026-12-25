@@ -625,7 +625,7 @@ QWidget#WarrantyPolicyActionsCell {
 }
 
 QPushButton#WarrantyPolicyRowBtn {
-    padding: 5px 12px;
+    padding: 4px 12px;
 }
 
 QPushButton:disabled,
@@ -4141,16 +4141,48 @@ QPushButton#CreditPayBtn:pressed {
 QPushButton#CreditPrintBtn, QPushButton#CreditAdjustBtn, QPushButton#CreditAdjustPointsBtn, QPushButton#CreditEditBtn {
     background-color: {{ON_ACCENT}};
     color: {{TEXT}};
-    padding: 8px 16px;
+    padding: 6px 12px;
     border-radius: 6px;
     border: 1px solid {{BORDER_STRONG}};
-    font-size: 13px;
+    font-size: 12px;
 }
 
 QPushButton#CreditPrintBtn:hover, QPushButton#CreditAdjustBtn:hover, QPushButton#CreditAdjustPointsBtn:hover, QPushButton#CreditEditBtn:hover {
     background-color: {{SURFACE_0}};
     border-color: {{ACCENT_HOVER}};
     color: {{ACCENT_HOVER}};
+}
+
+QWidget#CreditToolbarGroup {
+    background-color: transparent;
+}
+
+QToolButton#CreditInfoBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 13px;
+}
+
+QToolButton#CreditInfoBtn:hover {
+    background-color: {{SURFACE_2}};
+    border-color: {{BORDER}};
+}
+
+QFrame#CustomerInfoPopover {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 8px;
+}
+
+QFrame#CustomerInfoPopover QWidget#MetaContainer,
+QFrame#CustomerInfoPopover QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QDateEdit#CreditDateEdit {
+    padding: 4px 8px;
+    min-height: 26px;
 }
 
 /* Filter bar & Presets */
@@ -4185,9 +4217,9 @@ QPushButton#CreditPresetBtn30d:hover, QPushButton#CreditPresetBtnMonth:hover, QP
 QPushButton#CreditPresetBtn30d[presetActive="true"],
 QPushButton#CreditPresetBtnMonth[presetActive="true"],
 QPushButton#CreditAllDatesBtn[presetActive="true"] {
-    background-color: {{ACCENT_HOVER}};
-    color: {{ON_ACCENT}};
-    border-color: {{ACCENT_HOVER}};
+    background-color: {{ACCENT_BG}};
+    color: {{ACCENT}};
+    border-color: {{ACCENT}};
     font-weight: bold;
 }
 
@@ -4288,14 +4320,19 @@ QPushButton#DetailHeaderBackBtn {
     padding: 6px 12px;
 }
 
+QPushButton#DetailHeaderBackBtn:focus {
+    outline: none;
+    border-color: {{ACCENT}};
+}
+
 QLabel#DetailHeaderBadge {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: bold;
-    color: {{ACCENT}};
-    background-color: {{ACCENT_BG}};
+    color: {{TEXT_SECONDARY}};
+    background-color: transparent;
     border: 1px solid {{BORDER}};
-    border-radius: 10px;
-    padding: 3px 10px;
+    border-radius: 9px;
+    padding: 2px 8px;
 }
 
 QLabel#DetailHeaderTitle {
@@ -4319,6 +4356,14 @@ QFrame#DetailHeaderMetric {
     background-color: {{SURFACE_2}};
     border: 1px solid {{BORDER}};
     border-radius: 6px;
+}
+
+QFrame#DetailHeaderMetric[meaning="danger"] {
+    border-left: 3px solid {{DANGER}};
+}
+
+QFrame#DetailHeaderMetric[meaning="success"] {
+    border-left: 3px solid {{SUCCESS}};
 }
 
 QLabel#DetailHeaderMetricLabel {

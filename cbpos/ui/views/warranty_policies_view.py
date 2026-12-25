@@ -131,7 +131,7 @@ class WarrantyPoliciesView(QWidget, Activatable):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(52)
+        self.table.verticalHeader().setDefaultSectionSize(58)
         self.table.setAlternatingRowColors(True)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -272,16 +272,16 @@ class WarrantyPoliciesView(QWidget, Activatable):
                 self.table.setCellWidget(row_idx, 6, actions_widget)
                 actions_widget.ensurePolished()
                 hint = actions_widget.sizeHint()
-                needed_w = max(self.table.columnWidth(6), hint.width() + 14)
+                needed_w = max(self.table.columnWidth(6), hint.width() + 30)
                 self.table.setColumnWidth(6, needed_w)
-                self.table.setRowHeight(row_idx, max(48, hint.height() + 10))
+                self.table.setRowHeight(row_idx, max(58, hint.height() + 26))
 
     def _create_actions_widget(self, policy: WarrantyPolicy) -> QWidget:
         """Create inline Edit and Activate/Deactivate action buttons."""
         widget = QWidget()
         widget.setObjectName("WarrantyPolicyActionsCell")
         layout = QHBoxLayout(widget)
-        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
         curr = AuthService.get_current_user()

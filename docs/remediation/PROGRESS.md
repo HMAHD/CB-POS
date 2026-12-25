@@ -26,7 +26,7 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 
 ## Current position
 
-- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.5 (`#1086`) PR `#1092` open · `main`: `c906ecf5` · Last session: 2026-12-25
+- Phase: U2 (Post-Phase-U Stabilization & UI/UX Polish) · Batch: U2.6 (`#1093`) in progress · `main`: `6c60973c` · Last session: 2026-12-25
 
 ## Issues
 
@@ -294,7 +294,8 @@ Statuses: `todo` · `in-progress` · `blocked (Q#)` · `pr-open` · `done` (merg
 | #1082 | #3, #5 | Remove duplicate `SideMenu` Help tile, unify primary green button white text/icon contrast, fix `AboutDialog` blue icons, and add button icon-to-text spacing | medium | U2.3 | **done** | #1090 | merged `f6a3dadf`, verified `CLOSED`; D57: `PRIMARY_BTN`/`PRIMARY_BTN_HOVER`/`ON_PRIMARY` tokens + QSS `:focus`/`:pressed` + `Icons.apply_button_icon` + `SideMenu.btn_help` removed + `AboutDialog` auto-fit + weakref theme callbacks; 16/16 Visual QA PASS |
 | #1084 | #2 | Replace `DatabaseSetupDialog` i18n emojis (`📊`, `🎪`) with vector `qtawesome` icons and fix `#BtnSave` button hierarchy | medium | U2.3 | **done** | #1090 | merged `f6a3dadf`, verified `CLOSED`; Removed `db_setup.empty_icon`/`demo_icon` emojis from EN/SI/TA; HiDPI 40×40 circular vector badges; equal-column `QGridLayout`; `BtnStartFresh` primary vs `BtnLoadDemo` secondary; 16/16 Visual QA PASS |
 | #1085 | #4 | Overhaul `CategoryManagerDialog` and `UnitManagerDialog` UX, QSS alternating rows, quiet saves, status pills, and till read-only guards | medium | U2.4 | **done** | #1091 | merged `c906ecf5`, verified `CLOSED`; `UnitService` fail-closed + `set_active` + `AuditLog`; 2-pane `QSplitter` CRUD + `CrudDetailCard` + `StatusPillDelegate` + `ReadOnlyBanner` + zero raw hexes + `impeccable critique` + 16/16 Visual QA PASS |
-| #1086 | #12 | Roll out shared `PageHeader` (icon + title + description) across standard `ManagementView` screens and subtabs | medium | U2.5 | pr-open | #1092 | D58 rollout + `CreditDetail` redesign (inline `ⓘ` popover, equal KPI grid, unified toolbar, hidden empty footer) + `WarrantyPolicies` padding fix + `warranty.serial_number` + `-252` dead QSS lines; 5-round Visual QA `4.0/10 → 9.2/10`; `4246 passed, 12 skipped` |
+| #1086 | #12 | Roll out shared `PageHeader` (icon + title + description) across standard `ManagementView` screens and subtabs | medium | U2.5 | **done** | #1092 | merged `6c60973c`, verified `CLOSED`; D58 rollout + `CreditDetail` redesign + `WarrantyPolicies` padding fix + `warranty.serial_number` + search bar blue border removal; 5-round Visual QA `4.0/10 → 9.2/10` |
+| #1093 | follow-up | Settings pages UI/UX overhaul: Receipt preview clipping, Network progressive stepper & dark-strip QSS fixes, and sibling Settings polish | high | U2.6 | in-progress | | `fix/pu2-b6-settings-uiux-polish`; EGM Goldfish audit completed across all 11 Settings pages |
 
 ### Tracking epics
 

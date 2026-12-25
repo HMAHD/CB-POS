@@ -221,6 +221,7 @@ class InventoryService:
         data: dict[str, Any],
         expected_version: int | None = None,
         user_id: int | None = None,
+        session: Session | None = None,
     ) -> Product | None:
         """Update an existing product; rejects stale updates and ignores stock/cost (#862)."""
         require_catalog_writable()
@@ -229,101 +230,120 @@ class InventoryService:
         data.pop("stock_qty", None)
         data.pop("cost", None)
 
-        with self.db.get_session() as session:
-            product = session.get(Product, product_id)
-            if not product:
-                return None
+        if session is not None:
+            return self._update_product_in_session(
+                session, product_id, data, expected_version, user_id, auto_commit=False
+            )
+        with self.db.get_session() as s:
+            return self._update_product_in_session(s, product_id, data, expected_version, user_id, auto_commit=True)
 
-            if expected_version is not None and product.version_id != expected_version:
-                raise StaleProductError("This product was modified by another user. Please reload and try again.")
+    def _update_product_in_session(
+        self,
+        session: Session,
+        product_id: int,
+        data: dict[str, Any],
+        expected_version: int | None,
+        user_id: int | None,
+        auto_commit: bool,
+    ) -> Product | None:
+        """Apply product update inside *session* (atomic with caller when ``auto_commit=False``)."""
+        product = session.get(Product, product_id)
+        if not product:
+            return None
 
-            warr_actor_id = None
-            override_in_data = "warranty_override" in data
-            policy_in_data = "warranty_policy_id" in data
-            serial_in_data = "serial_mode" in data
-            new_override = data.get("warranty_override") if override_in_data else product.warranty_override
-            new_policy_id = data.get("warranty_policy_id") if policy_in_data else product.warranty_policy_id
-            new_serial_mode = data.get("serial_mode") if serial_in_data else product.serial_mode
+        if expected_version is not None and product.version_id != expected_version:
+            raise StaleProductError("This product was modified by another user. Please reload and try again.")
 
-            override_changed = override_in_data and new_override != product.warranty_override
-            policy_changed = policy_in_data and new_policy_id != product.warranty_policy_id
-            serial_changed = serial_in_data and new_serial_mode != product.serial_mode
+        warr_actor_id = None
+        override_in_data = "warranty_override" in data
+        policy_in_data = "warranty_policy_id" in data
+        serial_in_data = "serial_mode" in data
+        new_override = data.get("warranty_override") if override_in_data else product.warranty_override
+        new_policy_id = data.get("warranty_policy_id") if policy_in_data else product.warranty_policy_id
+        new_serial_mode = data.get("serial_mode") if serial_in_data else product.serial_mode
 
-            if override_changed or policy_changed or serial_changed:
-                effective_override = new_override or "INHERIT"
-                effective_policy_id = new_policy_id
-                effective_weighted = data.get("is_weighted", product.is_weighted)
-                effective_category_id = data.get("category_id", product.category_id)
+        override_changed = override_in_data and new_override != product.warranty_override
+        policy_changed = policy_in_data and new_policy_id != product.warranty_policy_id
+        serial_changed = serial_in_data and new_serial_mode != product.serial_mode
 
-                from cbpos.core.services.warranty_service import WarrantyService
+        if override_changed or policy_changed or serial_changed:
+            effective_override = new_override or "INHERIT"
+            effective_policy_id = new_policy_id
+            effective_weighted = data.get("is_weighted", product.is_weighted)
+            effective_category_id = data.get("category_id", product.category_id)
 
-                warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT)
-                WarrantyService.validate_warranty_assignment(
-                    override=effective_override,
-                    policy_id=effective_policy_id,
-                    is_weighted=bool(effective_weighted),
-                    existing_policy_id=product.warranty_policy_id,
-                    session=session,
-                    serial_mode=new_serial_mode,
-                    category_id=effective_category_id,
-                )
+            from cbpos.core.services.warranty_service import WarrantyService
 
-            if data.get("price") is not None:
-                price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
-                LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
+            warr_actor_id = WarrantyService._resolve_actor(user_id, Permissions.WARRANTY_EDIT)
+            WarrantyService.validate_warranty_assignment(
+                override=effective_override,
+                policy_id=effective_policy_id,
+                is_weighted=bool(effective_weighted),
+                existing_policy_id=product.warranty_policy_id,
+                session=session,
+                serial_mode=new_serial_mode,
+                category_id=effective_category_id,
+            )
 
-            # Extract composite items data if present
-            components_data = data.pop("components", None)
+        if data.get("price") is not None:
+            price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
+            LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
 
-            tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
+        # Extract composite items data if present
+        components_data = data.pop("components", None)
 
-            for key, value in data.items():
-                if hasattr(product, key):
-                    setattr(product, key, value)
+        tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
 
-            if tracks_batches_enabled:
-                from cbpos.core.services.batch_service import BatchService
+        for key, value in data.items():
+            if hasattr(product, key):
+                setattr(product, key, value)
 
-                BatchService.create_synthetic_opening_batch(product, session=session)
+        if tracks_batches_enabled:
+            from cbpos.core.services.batch_service import BatchService
 
-            if components_data is not None:
-                # Clear existing components
-                session.query(CompositeItem).filter(CompositeItem.parent_product_id == product.id).delete()
-                # Add new components
-                for comp_data in components_data:
-                    child_id = comp_data.get("child_product_id")
-                    qty = comp_data.get("qty")
-                    if child_id and qty:
-                        composite = CompositeItem(
-                            parent_product_id=product.id,
-                            child_product_id=child_id,
-                            qty=qty,
-                        )
-                        session.add(composite)
+            BatchService.create_synthetic_opening_batch(product, session=session)
 
-            if warr_actor_id is not None:
-                audit = AuditLog(
-                    user_id=warr_actor_id,
-                    action="PRODUCT_WARRANTY_ASSIGNMENT",
-                    event_type=WARRANTY_EVENT,
-                    details=json.dumps(
-                        {
-                            "product_id": product.id,
-                            "override": product.warranty_override,
-                            "policy_id": product.warranty_policy_id,
-                            "serial_mode": product.serial_mode,
-                        }
-                    ),
-                )
-                session.add(audit)
+        if components_data is not None:
+            # Clear existing components
+            session.query(CompositeItem).filter(CompositeItem.parent_product_id == product.id).delete()
+            # Add new components
+            for comp_data in components_data:
+                child_id = comp_data.get("child_product_id")
+                qty = comp_data.get("qty")
+                if child_id and qty:
+                    composite = CompositeItem(
+                        parent_product_id=product.id,
+                        child_product_id=child_id,
+                        qty=qty,
+                    )
+                    session.add(composite)
 
+        if warr_actor_id is not None:
+            audit = AuditLog(
+                user_id=warr_actor_id,
+                action="PRODUCT_WARRANTY_ASSIGNMENT",
+                event_type=WARRANTY_EVENT,
+                details=json.dumps(
+                    {
+                        "product_id": product.id,
+                        "override": product.warranty_override,
+                        "policy_id": product.warranty_policy_id,
+                        "serial_mode": product.serial_mode,
+                    }
+                ),
+            )
+            session.add(audit)
+
+        if auto_commit:
             try:
                 session.commit()
             except StaleDataError:
                 session.rollback()
                 raise StaleProductError("This product was modified by another user. Please reload and try again.")
             session.refresh(product)
-            return product
+        else:
+            session.flush()
+        return product
 
     def set_cost(self, product_id: int, new_cost: Decimal, user_id: int) -> Product:
         """Manually override a product's cost (requires inventory.set_cost permission) (#862)."""

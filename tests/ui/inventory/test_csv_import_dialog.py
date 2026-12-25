@@ -83,3 +83,37 @@ class TestCsvImportDialog:
         assert "Two columns are set to" in warned[0] or "Selling Price" in warned[0]
         # Worker was not started
         assert dialog._csv_worker is None
+
+    def test_issue_1095_results_page_shows_errors_and_does_not_auto_close(self, monkeypatch, tmp_path: Path):
+        accepted = []
+        monkeypatch.setattr(CsvImportDialog, "accept", lambda self: accepted.append(True))
+        service = ImportService()
+        dialog = CsvImportDialog(service, acting_user_id=7)
+
+        results = {
+            "success": 3,
+            "updated": 1,
+            "failed": 2,
+            "skipped": 0,
+            "errors": ["Row 2: Bad price", "Row 5: Missing name"],
+            "warnings": [],
+            "failed_rows": [{"Barcode": "X1", "Name": "Bad", "_error": "Bad price"}],
+        }
+        dialog._on_finished(results)
+
+        assert dialog.stack.currentIndex() == 2
+        assert not accepted, "Dialog must not auto-close and hide row errors"
+        assert "Row 2: Bad price" in dialog.errors_view.toPlainText()
+        assert not dialog.btn_export_errors.isHidden()
+        assert dialog.btn_export_errors.isEnabled()
+
+    def test_issue_1095_csv_template_writes_utf8_bom(self, monkeypatch, tmp_path: Path):
+        out = tmp_path / "tpl.csv"
+        monkeypatch.setattr(
+            "cbpos.ui.dialogs.csv_import_dialog.QFileDialog.getSaveFileName",
+            lambda *a, **k: (str(out), "CSV Files (*.csv)"),
+        )
+        monkeypatch.setattr("cbpos.ui.dialogs.csv_import_dialog.QMessageBox.information", lambda *a, **k: None)
+        dialog = CsvImportDialog(ImportService())
+        dialog._download_csv_template()
+        assert out.read_bytes().startswith(b"\xef\xbb\xbf")

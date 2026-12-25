@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from cbpos.core.models import Product, Role, User
+from cbpos.core.constants.permissions import Permissions
+from cbpos.core.models import Permission, Product, Role, User
 from cbpos.core.services.import_service import ImportError_, ImportMappingError, ImportService
 
 _counter = 0
@@ -15,7 +16,13 @@ _counter = 0
 def test_user(db_session):
     global _counter
     _counter += 1
+    perm = db_session.query(Permission).filter_by(code=Permissions.INVENTORY_EDIT).first()
+    if perm is None:
+        perm = Permission(code=Permissions.INVENTORY_EDIT, description="Edit inventory")
+        db_session.add(perm)
+        db_session.flush()
     role = Role(name=f"ImportRole_{_counter}", access_level=9)
+    role.permissions.append(perm)
     user = User(username=f"import_user_{_counter}", pin_hash="hash", role=role)
     db_session.add_all([role, user])
     db_session.flush()
@@ -31,7 +38,7 @@ class TestImportServiceColumnMapping:
         )
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
         assert result["success"] == 1
 
         product = db_session.query(Product).filter_by(barcode="8901001").first()
@@ -40,7 +47,7 @@ class TestImportServiceColumnMapping:
         assert product.price == Decimal("120.00")
         assert product.cost == Decimal("85.00")
 
-    def test_issue_865_name_sinhala_does_not_replace_english(self, db_session, tmp_path: Path):
+    def test_issue_865_name_sinhala_does_not_replace_english(self, db_session, test_user, tmp_path: Path):
         csv_file = tmp_path / "products.csv"
         csv_file.write_text(
             "Barcode,Name,Name (Sinhala),Selling Price,Cost Price\n8901002,Milk,කිරි,250.00,200.00\n",
@@ -48,7 +55,7 @@ class TestImportServiceColumnMapping:
         )
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
         assert result["success"] == 1
 
         product = db_session.query(Product).filter_by(barcode="8901002").first()
@@ -56,7 +63,7 @@ class TestImportServiceColumnMapping:
         assert product.name_en == "Milk"
         assert product.name_si == "කිරි"
 
-    def test_issue_865_duplicate_mapping_rejected(self, tmp_path: Path):
+    def test_issue_865_duplicate_mapping_rejected(self, db_session, test_user, tmp_path: Path):
         csv_file = tmp_path / "products.csv"
         csv_file.write_text(
             "Barcode,Name,Price,Selling Price\n8901003,Tea,100.00,100.00\n",
@@ -65,12 +72,12 @@ class TestImportServiceColumnMapping:
 
         service = ImportService()
         with pytest.raises(ImportMappingError) as exc_info:
-            service.import_products_from_csv(str(csv_file))
+            service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
 
         assert exc_info.value.code == "duplicate_column"
         assert exc_info.value.field == "price"
 
-    def test_issue_865_explicit_mapping_honoured(self, db_session, tmp_path: Path):
+    def test_issue_865_explicit_mapping_honoured(self, db_session, test_user, tmp_path: Path):
         csv_file = tmp_path / "products.csv"
         csv_file.write_text(
             "ItemCode,ItemDesc,Retail,BuyRate\n8901004,Sugar,180.00,150.00\n",
@@ -84,7 +91,7 @@ class TestImportServiceColumnMapping:
             "Retail": "price",
             "BuyRate": "cost",
         }
-        result = service.import_products_from_csv(str(csv_file), mapping=mapping)
+        result = service.import_products_from_csv(str(csv_file), mapping=mapping, acting_user_id=test_user.id)
         assert result["success"] == 1
 
         product = db_session.query(Product).filter_by(barcode="8901004").first()
@@ -107,7 +114,7 @@ class TestImportServiceEncodingAndPaths:
         csv_file.write_bytes(content_bytes)
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
 
         assert result["success"] == 2
         p1 = db_session.query(Product).filter_by(barcode="9001001").first()
@@ -126,19 +133,19 @@ class TestImportServiceEncodingAndPaths:
         )
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
         assert result["success"] == 1
 
         p = db_session.query(Product).filter_by(barcode="9002001").first()
         assert p is not None
         assert p.name_en == "Outside Home Product"
 
-    def test_issue_900_unreadable_file_raises_not_zero_success(self, tmp_path: Path):
+    def test_issue_900_unreadable_file_raises_not_zero_success(self, db_session, test_user, tmp_path: Path):
         non_existent = tmp_path / "does_not_exist.csv"
 
         service = ImportService()
         with pytest.raises((ImportError_, FileNotFoundError)):
-            service.import_products_from_csv(str(non_existent))
+            service.import_products_from_csv(str(non_existent), acting_user_id=test_user.id)
 
     def test_issue_900_failure_rolls_back_entire_batch(self, db_session, test_user, monkeypatch, tmp_path: Path):
         csv_file = tmp_path / "atomic.csv"
@@ -161,7 +168,7 @@ class TestImportServiceEncodingAndPaths:
         monkeypatch.setattr(service.inventory_service, "create_product", failing_create)
 
         with pytest.raises(RuntimeError):
-            service.import_products_from_csv(str(csv_file))
+            service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
 
         # Because of atomic transaction, product 1 should NOT be in DB
         db_session.expire_all()
@@ -183,7 +190,7 @@ class TestImportServiceValidation:
         )
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
 
         assert result["success"] == 1
         assert result["failed"] == 4
@@ -204,7 +211,7 @@ class TestImportServiceValidation:
         )
 
         service = ImportService()
-        result = service.import_products_from_csv(str(csv_file))
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
 
         assert result["success"] == 1
         product = db_session.query(Product).filter_by(barcode="9010010").first()

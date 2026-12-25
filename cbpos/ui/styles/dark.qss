@@ -3924,6 +3924,27 @@ QDialog#CsvImportDialog QLabel {
     color: {{TEXT_SOFT}};
 }
 
+QFrame#CsvImportSeparator {
+    color: {{BORDER}};
+    background-color: {{BORDER}};
+    max-height: 1px;
+}
+
+QLabel#CsvImportStatValue {
+    font-size: 22px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background: transparent;
+}
+
+QPlainTextEdit#CsvImportErrorsView {
+    background-color: {{SURFACE_1}};
+    color: {{TEXT_SOFT}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+    padding: 8px;
+}
+
 /* ── Add/Edit Supplier Dialog ── */
 QDialog#SupplierDialog {
     background-color: {{SURFACE_0}};

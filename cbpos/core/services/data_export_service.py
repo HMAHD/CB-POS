@@ -12,11 +12,20 @@ from decimal import Decimal
 import pandas as pd
 from sqlalchemy.orm import joinedload
 
+from cbpos.core.constants.features import Features
 from cbpos.core.database import Database
 from cbpos.core.models import Customer, Product, Sale
+from cbpos.core.services.feature_flags import FeatureFlags
 from cbpos.core.utils.date_ranges import range_for
 
 logger = logging.getLogger(__name__)
+
+
+def _flag_on(flag: str) -> bool:
+    try:
+        return FeatureFlags.is_on(flag)
+    except Exception:
+        return False
 
 
 class DataExportService:
@@ -24,12 +33,13 @@ class DataExportService:
 
     @staticmethod
     def get_products_dataframe() -> pd.DataFrame:
-        """
-        Get all active products with category and unit names.
-
-        Returns:
-            DataFrame with columns: Barcode, Name, Price, Cost, Stock, Category, Unit.
-        """
+        """Get all active products with round-trip-ready core and feature-enabled columns (#1095)."""
+        include_unit_conv = _flag_on(Features.UNIT_CONVERSION)
+        include_batches = _flag_on(Features.BATCHES) or _flag_on(Features.EXPIRY_DATES)
+        include_weight = _flag_on(Features.WEIGHT_SCALE)
+        include_price_board = _flag_on(Features.PRICE_BOARD)
+        include_serial = _flag_on(Features.SERIAL_TRACKING)
+        include_warranty = _flag_on(Features.WARRANTY)
 
         def _stream_rows(session):
             query = (
@@ -37,21 +47,43 @@ class DataExportService:
                 .options(
                     joinedload(Product.category),
                     joinedload(Product.unit),
+                    joinedload(Product.purchase_unit),
+                    joinedload(Product.default_supplier),
+                    joinedload(Product.warranty_policy),
                 )
                 .filter(Product.is_active.is_(True))
                 .order_by(Product.name_en)
                 .yield_per(500)
             )
             for p in query:
-                yield {
+                row = {
                     "Barcode": p.barcode,
                     "Name": p.name_en,
+                    "Name (Sinhala)": p.name_si or "",
+                    "Name (Tamil)": p.name_ta or "",
                     "Price": p.price if p.price is not None else Decimal("0.00"),
                     "Cost": p.cost if p.cost is not None else Decimal("0.00"),
                     "Stock": p.stock_qty if p.stock_qty is not None else Decimal("0.000"),
                     "Category": p.category.name if p.category else "",
-                    "Unit": p.unit.name if p.unit else "pcs",
+                    "Unit": p.unit.name if p.unit else "",
+                    "Reorder Point": p.reorder_point if p.reorder_point is not None else Decimal("0.000"),
+                    "Preferred Qty": p.preferred_qty if p.preferred_qty is not None else "",
+                    "Default Supplier": p.default_supplier.company_name if p.default_supplier else "",
                 }
+                if include_unit_conv:
+                    row["Purchase Unit"] = p.purchase_unit.name if p.purchase_unit else ""
+                    row["Purchase Factor"] = p.purchase_factor if p.purchase_factor is not None else ""
+                if include_batches:
+                    row["Track Batches"] = "Yes" if p.tracks_batches else "No"
+                if include_weight:
+                    row["Weighted"] = "Yes" if p.is_weighted else "No"
+                if include_price_board:
+                    row["Daily Price Board"] = "Yes" if p.price_changes_often else "No"
+                if include_serial:
+                    row["Serial Mode"] = p.serial_mode or "OFF"
+                if include_warranty:
+                    row["Warranty Policy"] = p.warranty_policy.name if p.warranty_policy else ""
+                yield row
 
         db = Database()
         with db.get_session() as session:

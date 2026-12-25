@@ -243,6 +243,99 @@ class TestProductEditorWarrantyTab:
         assert "(inactive)" in editor.warranty_policy_combo.itemText(idx).lower()
         assert editor.warranty_policy_combo.currentIndex() == idx
 
+    def test_product_editor_warranty_preview_unclipped_and_translated(self, qapp, db_session, sample_policy):
+        """Warranty preview uses translated label inside dedicated card, progressive disclosure, and disables serial_mode."""
+        from PyQt6.QtWidgets import QFormLayout
+
+        from cbpos.i18n import _t
+
+        ConfigService.set("warranty_enabled", True)
+        assert _t("common.preview") != "common.preview"
+
+        ext_pol = WarrantyPolicy(
+            name="Extended 2Y Care",
+            warranty_type="EXTENDED",
+            duration=2,
+            duration_unit="YEARS",
+            remedy="REPAIR_OR_REPLACE",
+            extended_starts="AFTER_BASE",
+            is_active=True,
+        )
+        db_session.add(ext_pol)
+        db_session.flush()
+
+        editor = ProductEditor()
+        editor.show()
+        qapp.processEvents()
+        try:
+            # Preview sits inside dedicated card (not QFormLayout) and never clips
+            assert hasattr(editor, "warranty_preview_card")
+            assert not isinstance(editor.lbl_warranty_preview.parentWidget().layout(), QFormLayout)
+            editor.tabs.setCurrentWidget(editor.tab_warranty)
+            qapp.processEvents()
+            assert editor.lbl_warranty_preview.height() >= editor.lbl_warranty_preview.fontMetrics().height()
+
+            # Progressive disclosure: unchecked plan hides plan_policy_combo row
+            assert editor.plan_policy_combo.isHidden() is True
+            assert editor.warranty_override_combo.isHidden() is False
+            assert editor.warranty_policy_combo.isHidden() is True
+
+            # Selecting POLICY reveals warranty_policy_combo
+            editor.warranty_override_combo.setCurrentIndex(editor.warranty_override_combo.findData("POLICY"))
+            assert editor.warranty_policy_combo.isHidden() is False
+
+            # Checking extended warranty plan hides standard controls and translates preview
+            editor.is_warranty_plan_check.setChecked(True)
+            assert editor.plan_policy_combo.isHidden() is False
+            assert editor.warranty_override_combo.isHidden() is True
+            assert editor.warranty_policy_combo.isHidden() is True
+            editor.plan_policy_combo.setCurrentIndex(editor.plan_policy_combo.findData(ext_pol.id))
+            preview_txt = editor.lbl_warranty_preview.text()
+            assert "warranty.unit_" not in preview_txt
+            assert "2" in preview_txt
+
+            # Toggling weighted off while plan is checked must NOT re-enable warranty_override_combo
+            editor.weighted_check.setChecked(True)
+            editor.weighted_check.setChecked(False)
+            assert editor.warranty_override_combo.isEnabled() is False
+        finally:
+            editor.close()
+            editor.deleteLater()
+
+    def test_product_editor_composition_table_and_validators(self, qapp, db_session):
+        """Composition table is read-only with wrapped Remove button; non-primary buttons have autoDefault=False."""
+        from decimal import Decimal
+
+        from PyQt6.QtGui import QValidator
+        from PyQt6.QtWidgets import QAbstractItemView
+
+        comp = Product(barcode="CMP-TEST-1", name_en="Adapter", price=Decimal("100.00"), stock_qty=Decimal("5.000"))
+        db_session.add(comp)
+        db_session.flush()
+
+        editor = ProductEditor()
+        editor.show()
+        try:
+            assert editor.comp_table.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+            assert editor.comp_table.verticalHeader().isHidden() is True
+            assert editor.btn_add_component.autoDefault() is False
+            assert editor.btn_upload.autoDefault() is False
+            assert editor.btn_clear_img.autoDefault() is False
+
+            # Validator rejects scientific notation
+            state, _, _ = editor.price_input.validator().validate("1e5", 3)
+            assert state != QValidator.State.Acceptable
+
+            editor.comp_barcode_input.setText("CMP-TEST-1")
+            editor.add_component()
+            qapp.processEvents()
+            assert editor.comp_table.rowCount() == 1
+            assert editor.comp_table.rowHeight(0) >= 48
+            assert editor.comp_table.columnWidth(3) >= 110
+        finally:
+            editor.close()
+            editor.deleteLater()
+
 
 class TestCategoryDialogWarranty:
     """Test category dialog default warranty assignment."""

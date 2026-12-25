@@ -119,7 +119,7 @@ class WarrantyClaimResolveDialog(QDialog):
             )
         )
         self.txt_notes.setFixedHeight(80)
-        form.addRow(_t("notes", default="Resolution Notes") + ":", self.txt_notes)
+        form.addRow(_t("common.notes") + ":", self.txt_notes)
 
         layout.addLayout(form)
 

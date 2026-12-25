@@ -64,14 +64,14 @@ class WarrantyClaimIntakeDialog(QDialog):
         self.txt_customer_name.setPlaceholderText(
             _t("warranty_claim.customer_name_placeholder", default="Customer Name")
         )
-        form.addRow(_t("customer", default="Customer") + ":", self.txt_customer_name)
+        form.addRow(_t("common.customer") + ":", self.txt_customer_name)
 
         default_phone = self.warranty.customer_phone if self.warranty else ""
         self.txt_customer_phone = QLineEdit(default_phone or "")
         self.txt_customer_phone.setPlaceholderText(
             _t("warranty_claim.customer_phone_placeholder", default="07X XXXXXXX")
         )
-        form.addRow(_t("phone", default="Phone") + ":", self.txt_customer_phone)
+        form.addRow(_t("common.phone") + ":", self.txt_customer_phone)
 
         # Serial Number
         default_sn = self.warranty.serial_number if self.warranty else ""

@@ -72,7 +72,17 @@
     "important": "වැදගත්",
     "got_it": "තේරුනා",
     "copy": "සබැඳිය කොපි කරන්න",
-    "support_hint": "උදවු අවශ්‍යද? {url} වෙත පිවිසෙන්න"
+    "support_hint": "උදවු අවශ්‍යද? {url} වෙත පිවිසෙන්න",
+    "preview": "පෙරදසුන:",
+    "customer": "පාරිභෝගිකයා",
+    "product": "භාණ්ඩය",
+    "retry": "නැවත උත්සාහ කරන්න",
+    "none": "නැත",
+    "item": "අයිතමය",
+    "notice": "දැනුම්දීම",
+    "not_found": "හමු වුනේ නැහැ",
+    "unknown_product": "නොදන්නා භාණ්ඩය",
+    "no_records_found": "වාර්තා කිසිවක් හමු වුනේ නැහැ."
   },
   "login": {
     "welcome": "Welcome / ආයුබෝවන් / வணக்கம்",
@@ -262,7 +272,8 @@
     "col_qty": "ප්‍රමාණය",
     "covers": "ආවරණය වන්නේ",
     "plan_qty_exceeds_covered": "ආවරණය වන භාණ්ඩ ප්‍රමාණයට ({covered_qty}) වඩා දීර්ඝ කළ සැලසුම් එක් කළ නොහැක.",
-    "plan_qty_adjusted_for_covered": "දීර්ඝ කළ වගකීම් ප්‍රමාණය ආවරණය කළ භාණ්ඩයට සරිලන පරිදි වෙනස් කරන ලදී"
+    "plan_qty_adjusted_for_covered": "දීර්ඝ කළ වගකීම් ප්‍රමාණය ආවරණය කළ භාණ්ඩයට සරිලන පරිදි වෙනස් කරන ලදී",
+    "empty_cart": "කරත්තය හිස්."
   },
   "bill_discount": {
     "title": "බිල්පත් වට්ටම",
@@ -470,7 +481,8 @@
     "override_reason_label": "ක්‍රමය වෙනස් කිරීමට හේතුව:",
     "override_reason_placeholder": "මුල් ගෙවීම් ක්‍රමයට ආපසු නොදෙන්නේ ඇයි?",
     "override_btn_apply": "වෙනස්කම යොදන්න",
-    "suggest_plan_refund": "සටහන: සම්බන්ධිත දීර්ඝ කළ වගකීම් සැලැස්ම ඇත: {plans}. මුදල් ආපසු ගෙවීමට අවශ්‍ය නම් එහි ප්‍රමාණය සකසන්න."
+    "suggest_plan_refund": "සටහන: සම්බන්ධිත දීර්ඝ කළ වගකීම් සැලැස්ම ඇත: {plans}. මුදල් ආපසු ගෙවීමට අවශ්‍ය නම් එහි ප්‍රමාණය සකසන්න.",
+    "credit_override_needs_customer": "ණය මුදලට ආපසු දෙන්න බිල්පතේ පාරිභෝගිකයෙක් ඉන්න ඕන."
   },
   "refund_split": {
     "confirm_question": "{doc_number} බිල ආපසු ගෙවන්නද? මුළු මුදල {amount}.",
@@ -573,10 +585,10 @@
     "tab_inventory": "තොග",
     "tab_composition": "සංයුතිය",
     "tab_image": "රූපය",
-    "name_en": "නම (ඉංග්‍රීසි):",
+    "name_en": "නම (ඉංග්‍රීසි)*:",
     "name_si": "නම (සිංහල):",
     "name_ta": "නම (දෙමළ):",
-    "barcode": "බාර්කෝඩ්:",
+    "barcode": "බාර්කෝඩ්*:",
     "category": "කාණ්ඩය:",
     "selling_price": "විකුණුම් මිල*:",
     "cost_price": "මිලදී ගත් මිල:",
@@ -656,7 +668,9 @@
     "is_warranty_plan": "මෙම භාණ්ඩය දීර්ඝ කළ වගකීම් සැලැස්මකි",
     "warranty_select_plan_policy": "දීර්ඝ කළ වගකීම් ප්‍රතිපත්තියක් තෝරන්න...",
     "plan_policy": "දීර්ඝ කළ ප්‍රතිපත්තිය:",
-    "select_plan_policy_prompt": "සක්‍රිය දීර්ඝ කළ වගකීම් ප්‍රතිපත්තියක් තෝරන්න."
+    "select_plan_policy_prompt": "සක්‍රිය දීර්ඝ කළ වගකීම් ප්‍රතිපත්තියක් තෝරන්න.",
+    "warranty_policy_label": "වගකීම් ප්‍රතිපත්තිය:",
+    "warranty_preview_extended_plan": "දීර්ඝ වගකීම් සැලැස්මෙන් {duration} {unit} එකතු වේ ({start})."
   },
   "csv_import": {
     "title": "භාණ්ඩ ආයාතය (Excel / CSV)",
@@ -1976,7 +1990,8 @@
     "quarter_1": "කාර්තුව 1 (ජන - මාර්)",
     "quarter_2": "කාර්තුව 2 (අප්‍රේ - ජූනි)",
     "quarter_3": "කාර්තුව 3 (ජූලි - සැප්)",
-    "quarter_4": "කාර්තුව 4 (ඔක් - දෙසැ)"
+    "quarter_4": "කාර්තුව 4 (ඔක් - දෙසැ)",
+    "generated_on": "සෑදූ දිනය: {date}"
   },
   "settings": {
     "unsaved_title": "සුරකින්නෙ නැති වෙනස්කම්",
@@ -2663,7 +2678,8 @@
     "count_badge": "කාණ්ඩ {count}",
     "saved_added": "'{name}' කාණ්ඩය එකතු කළා.",
     "saved_updated": "'{name}' කාණ්ඩය අප්ඩේට් කළා.",
-    "deleted_feedback": "'{name}' කාණ්ඩය මැකුවා."
+    "deleted_feedback": "'{name}' කාණ්ඩය මැකුවා.",
+    "cannot_delete_msg": "මේ කාණ්ඩය භාවිතයේ තියෙන නිසා මකන්න බැහැ."
   },
   "role_manager": {
     "title": "භූමිකා කළමනාකරණය",
@@ -2965,7 +2981,8 @@
       "warranty.manage_policies": "වගකීම් ප්‍රතිපත්ති සෑදීම, සංස්කරණය සහ අක්‍රිය කිරීම",
       "warranty.claim_create": "වගකීම් හිමිකම් භාරගැනීම සහ සෑදීම",
       "warranty.claim_resolve": "වගකීම් හිමිකම් විසඳීම, ප්‍රතික්ෂේප කිරීම හෝ අවලංගු කිරීම"
-    }
+    },
+    "admin_override_failed": "පරිපාලක අවසරය අසාර්ථකයි."
   },
   "roles": {
     "admin": "පරිපාලක",
@@ -3723,7 +3740,10 @@
     "discard_failed": "ස්වයංක්‍රීයව සුරකින ලද බිල ඉවත් කිරීමට නොහැකි විය. කරුණාකර නැවත උත්සාහ කරන්න.",
     "batch_or_expiry_required": "කාණ්ඩ සටහන් කරන '{name}' භාණ්ඩය සඳහා කාණ්ඩ අංකය හෝ කල් ඉකුත්වන දිනය අනිවාර්යයි",
     "invalid_expiry_format": "කල් ඉකුත්වන දිනය MM/YY ආකෘතියෙන් තිබිය යුතුයි (උදා: 05/27)",
-    "batch_expired": "'{batch}' කාණ්ඩය {date} දින කල් ඉකුත් වී ඇත"
+    "batch_expired": "'{batch}' කාණ්ඩය {date} දින කල් ඉකුත් වී ඇත",
+    "unknown_error": "නොදන්නා දෝෂයක් ඇති වුණා.",
+    "permission_denied": "අවසරය නැහැ.",
+    "unauthorized": "මේ ක්‍රියාව කරන්න ඔයාට අවසර නැහැ."
   },
   "backup_password": {
     "title_set": "බැකප් මුරපදය සෙට් කරන්න",
@@ -4027,7 +4047,10 @@
       "name_required": "ඉංග්‍රීසි නම ඇතුළත් කළ යුතුය.",
       "duration_required": "කාලය බිංදුවට වඩා වැඩි විය යුතුය.",
       "terms_translation_requires_en": "පරිවර්තන ඇති විට ඉංග්‍රීසි කොන්දේසි ලබා දිය යුතුය.",
-      "exclusions_translation_requires_en": "පරිවර්තන ඇති විට ඉංග්‍රීසි බැහැර කිරීම් ලබා දිය යුතුය."
+      "exclusions_translation_requires_en": "පරිවර්තන ඇති විට ඉංග්‍රීසි බැහැර කිරීම් ලබා දිය යුතුය.",
+      "extended_starts": "ආරම්භය:",
+      "extended_starts_after_base": "මූලික වගකීම අවසන් වූ පසු",
+      "extended_starts_from_sale": "විකිණූ දිනයේ සිට"
     },
     "btn_lookup": "වගකීම් සෙවීම",
     "status_active": "සක්‍රීයයි",
@@ -4230,7 +4253,13 @@
     "board_subtitle": "වගකීම් හිමිකම් භාරගැනීම්, සැපයුම්කරු වෙත යැවීම්, අලුත්වැඩියා සහ ආපසු භාරදීම් බලන්න.",
     "col_customer": "පාරිභෝගිකයා",
     "col_product": "භාණ්ඩය",
-    "col_supplier": "සැපයුම්කරු"
+    "col_supplier": "සැපයුම්කරු",
+    "resolution": "විසඳුම",
+    "resolution_repaired": "අලුත්වැඩියා කළා",
+    "resolution_replaced_same": "මාරු කළා (එම භාණ්ඩය)",
+    "resolution_replaced_different": "මාරු කළා (වෙනත් භාණ්ඩයක්)",
+    "resolution_refunded": "මුදල් ආපසු දුන්නා",
+    "resolution_rejected_uncovered": "ප්‍රතික්ෂේප කළා (ආවරණය නැත)"
   },
   "presets": {
     "shop_type": {
@@ -4315,5 +4344,10 @@
     "items_count": "අයිතම {count}",
     "changed_count": "වෙනස් කළ {count}",
     "close": "වසන්න"
+  },
+  "warranty_policy": {
+    "type_shop": "සාප්පු වගකීම",
+    "type_manufacturer": "නිෂ්පාදක වගකීම",
+    "type_extended": "දීර්ඝ කළ වගකීම"
   }
 }

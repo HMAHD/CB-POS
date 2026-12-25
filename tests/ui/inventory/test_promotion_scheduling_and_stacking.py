@@ -349,7 +349,11 @@ class TestPromotionDialogUI:
         dialog.check_overlap()
 
         assert not dialog.banner_overlap.isHidden()
-        assert "⚠️" in dialog.banner_overlap.text()
+        assert not dialog.banner_overlap_frame.isHidden()
+        assert dialog.lbl_overlap_icon.pixmap() is not None
+        assert not dialog.lbl_overlap_icon.pixmap().isNull()
+        assert "overlaps" in dialog.banner_overlap.text().lower()
+        assert "⚠️" not in dialog.banner_overlap.text()
 
     def test_dialog_shows_correct_stacking_disclosure(self, db_session):
         with patch.object(ConfigService, "get", return_value=True):

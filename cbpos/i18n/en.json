@@ -1327,7 +1327,7 @@
     "balance_adjusted_msg": "Balance adjusted successfully.",
     "empty_suppliers_title": "No suppliers registered",
     "empty_suppliers_subtitle": "Click '+ Add Supplier' above to create your first supplier",
-    "empty_grn_items_title": "No items in this purchase order",
+    "empty_grn_items_title": "No items in this GRN",
     "empty_grn_items_subtitle": "Search or scan products above to add items to this GRN",
     "empty_history_subtitle": "Click '+ New GRN' above to record incoming inventory",
     "suppliers_subtitle": "Manage supplier contacts, payment terms, and active status.",
@@ -3056,6 +3056,8 @@
       "type": "Type",
       "value": "Discount",
       "days_of_week": "Days",
+      "daily_start": "Daily start",
+      "daily_end": "Daily end",
       "category": "Applies to"
     }
   },

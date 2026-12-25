@@ -305,7 +305,8 @@ class ProductEditor(QDialog):
         self.unit_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.unit_combo.addItem(_t("product_editor.no_unit"), None)
 
-        for unit in UnitService.get_all():
+        all_units = UnitService.get_all()
+        for unit in all_units:
             self.unit_combo.addItem(f"{unit.name} ({unit.abbreviation})", unit.id)
         col_unit.addWidget(lbl_unit)
         col_unit.addWidget(self.unit_combo)
@@ -335,7 +336,7 @@ class ProductEditor(QDialog):
             self.purchase_unit_combo = QComboBox()
             self.purchase_unit_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self.purchase_unit_combo.addItem(_t("product_editor.no_purchase_unit"), None)
-            for unit in UnitService.get_all():
+            for unit in all_units:
                 self.purchase_unit_combo.addItem(f"{unit.name} ({unit.abbreviation})", unit.id)
             col_p_unit.addWidget(self.lbl_purchase_unit)
             col_p_unit.addWidget(self.purchase_unit_combo)

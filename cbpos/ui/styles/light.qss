@@ -117,6 +117,26 @@ QDateEdit::down-arrow {
     height: 14px;
 }
 
+QDateTimeEdit::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border-left: 1px solid {{BORDER_STRONG}};
+    background-color: {{SURFACE_0}};
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+
+QDateTimeEdit::drop-down:hover {
+    background-color: {{SURFACE_2}};
+}
+
+QDateTimeEdit::down-arrow {
+    image: url(cbpos/assets/icons/chevron-down-dark.svg);
+    width: 14px;
+    height: 14px;
+}
+
 /* Context/dropdown menus - Global Baseline. Previously the only QMenu
    rule in this file was scoped to QCalendarWidget QMenu, so every other
    right-click menu in the app (e.g. the Sales screen's cart line-item
@@ -798,6 +818,13 @@ QFrame#FormCard QLabel#FormCardTitle {
     color: {{TEXT_SECONDARY}};
     background: transparent;
     margin-bottom: 2px;
+}
+
+QFrame#FormCard QLabel,
+QFrame#FormCard QStackedWidget,
+QFrame#FormCard QWidget#GrnPoFieldContainer,
+QFrame#FormCard QStackedWidget > QWidget {
+    background-color: transparent;
 }
 
 QScrollArea#DialogScrollArea {
@@ -2373,6 +2400,10 @@ QFrame#PaymentLoyaltyFrame {
     border: 1px solid {{SURFACE_3}};
     border-radius: 8px;
     padding: 4px;
+}
+
+QFrame#PaymentLoyaltyFrame QLabel {
+    background-color: transparent;
 }
 
 QLabel#PaymentLoyaltyInfo {
@@ -5425,13 +5456,30 @@ QDialog#BulkPriceAdjustDialog QLabel#BulkBelowCostBanner {
     font-weight: bold;
 }
 
-QLabel#PromotionOverlapBanner {
+QFrame#PromotionOverlapBanner {
     background-color: {{WARNING_BG}};
-    color: {{WARNING}};
     border: 1px solid {{WARNING_BG}};
     border-radius: 6px;
-    padding: 8px 12px;
+}
+
+QFrame#PromotionOverlapBanner QLabel {
+    background-color: transparent;
+    color: {{WARNING}};
     font-weight: 500;
+}
+
+QPushButton#PromoQuickDayBtn {
+    padding: 4px 12px;
+    min-height: 28px;
+}
+
+QLabel#PromoValueUnit {
+    background-color: {{SURFACE_0}};
+    border: 1px solid {{BORDER_STRONG}};
+    border-radius: 6px;
+    color: {{TEXT_SECONDARY}};
+    font-weight: bold;
+    padding: 4px 8px;
 }
 
 
@@ -5464,6 +5512,10 @@ QFrame#StatementHeaderCard {
     background-color: {{ON_ACCENT}};
     border: 1px solid {{SURFACE_2}};
     border-radius: 8px;
+}
+
+QFrame#StatementHeaderCard QLabel {
+    background-color: transparent;
 }
 
 QLabel#StatementCustName {
@@ -5519,6 +5571,11 @@ QFrame#LoyaltyOverviewCard {
     background-color: {{ON_ACCENT}};
     border: 1px solid {{SURFACE_2}};
     border-radius: 8px;
+}
+
+QFrame#AdjustHeaderCard QLabel,
+QFrame#LoyaltyOverviewCard QLabel {
+    background-color: transparent;
 }
 
 QLabel#AdjustCustName {
@@ -5649,6 +5706,10 @@ QFrame#AutosaveRecoveryCard {
     border: 1px solid {{BORDER}};
     border-radius: 8px;
     padding: 14px;
+}
+
+QFrame#AutosaveRecoveryCard QLabel {
+    background-color: transparent;
 }
 
 /* Manager Override Warning (#926) */
@@ -5806,6 +5867,10 @@ QFrame#FingerprintCard {
     border: 1px solid {{BORDER}};
     border-radius: 8px;
     padding: 16px;
+}
+
+QFrame#FingerprintCard QLabel {
+    background-color: transparent;
 }
 
 QLabel#SyncPairingPrevTitle {

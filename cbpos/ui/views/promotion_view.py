@@ -14,10 +14,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.services.category_service import CategoryService
 from cbpos.core.services.promotion_service import SUPPORTED_TYPES, PromotionService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_datetime, format_discount, format_promotion_type
+from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.core.utils.terminal_guard import catalog_is_read_only
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.components.activation import Activatable
@@ -54,13 +56,14 @@ _DAY_KEYS = [
 class PromotionView(QWidget, Activatable):
     """Promotion list view with add, edit, activate/deactivate, and delete actions."""
 
-    def __init__(self):
+    def __init__(self, load_on_init: bool = True):
         """Initialize the promotion service, build the UI, and load existing promotions."""
         super().__init__()
         self.promotion_service = PromotionService()
         self._loading_promotions = False
         self.init_ui()
-        self.load_promotions()
+        if load_on_init:
+            self.load_promotions()
 
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
@@ -213,6 +216,8 @@ class PromotionView(QWidget, Activatable):
         """Open the create dialog and persist a new promotion on accept."""
         if catalog_is_read_only():
             return
+        if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
+            return
 
         dialog = PromotionDialog(self)
         if dialog.exec():
@@ -274,6 +279,9 @@ class PromotionView(QWidget, Activatable):
                 p = self.promotions[row]
                 new_state = item.checkState() == Qt.CheckState.Checked
                 if new_state != p.is_active:
+                    if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
+                        self.load_promotions()
+                        return
                     try:
                         self.promotion_service.update_promotion(p.id, is_active=new_state)
                         self.load_promotions()
@@ -284,6 +292,8 @@ class PromotionView(QWidget, Activatable):
 
     def _edit_promotion_row(self, row: int) -> None:
         if catalog_is_read_only() or row < 0 or row >= len(self.promotions):
+            return
+        if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
             return
         promotion = self.promotions[row]
 
@@ -300,6 +310,8 @@ class PromotionView(QWidget, Activatable):
     def _toggle_promotion_active(self, row: int) -> None:
         if catalog_is_read_only() or row < 0 or row >= len(self.promotions):
             return
+        if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
+            return
         promotion = self.promotions[row]
 
         try:
@@ -311,6 +323,8 @@ class PromotionView(QWidget, Activatable):
 
     def _delete_promotion_row(self, row: int) -> None:
         if catalog_is_read_only() or row < 0 or row >= len(self.promotions):
+            return
+        if not check_permission_with_override(Permissions.PROMOTIONS_MANAGE, self):
             return
         promotion = self.promotions[row]
 

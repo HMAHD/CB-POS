@@ -58,6 +58,8 @@ _FIELD_KEYS = {
     "type": "audit.field.type",
     "value": "audit.field.value",
     "days_of_week": "audit.field.days_of_week",
+    "daily_start": "audit.field.daily_start",
+    "daily_end": "audit.field.daily_end",
     "category": "audit.field.category",
 }
 
@@ -100,6 +102,8 @@ def _field_value(field: str, value: Any, data: dict) -> str:
         return format_promotion_type(value)
     if field in ("start_date", "end_date", "start_time", "end_time"):
         return _datetime_text(value)
+    if field in ("daily_start", "daily_end"):
+        return str(value)[:5]
     return str(value)
 
 
@@ -115,8 +119,11 @@ def _field_change_text(action: str, field: str, old: Any, new: Any, data: dict) 
         return _t("audit.detail.item_prices_removed", count=old) if old else None
     label = t_or(_FIELD_KEYS[field], field) if field in _FIELD_KEYS else field
     if created or deleted:
+        raw = old if deleted else new
+        if field in ("daily_start", "daily_end") and raw is None:
+            return None
         # A new or deleted record: list what it held, "Type: Percentage"
-        return _t("audit.detail.field_value", field=label, value=_field_value(field, old if deleted else new, data))
+        return _t("audit.detail.field_value", field=label, value=_field_value(field, raw, data))
     # None means "every day" / "all products" for these two, not "nothing"
     if old is None and field not in ("days_of_week", "category"):
         return _t("audit.detail.field_set", field=label, new=_field_value(field, new, data))

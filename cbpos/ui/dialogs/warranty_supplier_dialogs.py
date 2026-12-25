@@ -94,7 +94,7 @@ class WarrantySupplierDispatchDialog(QDialog):
             )
         )
         self.txt_notes.setFixedHeight(70)
-        form.addRow(_t("notes", default="Notes") + ":", self.txt_notes)
+        form.addRow(_t("common.notes") + ":", self.txt_notes)
 
         # Print checkbox
         self.chk_print = QCheckBox(
@@ -274,7 +274,7 @@ class WarrantySupplierReceiveDialog(QDialog):
         self.cmb_status.addItem(
             _t("warranty_claim.status_in_inspection", default="Return to Inspection"), "IN_INSPECTION"
         )
-        form.addRow(_t("status", default="Status") + ":", self.cmb_status)
+        form.addRow(_t("common.status") + ":", self.cmb_status)
 
         # Notes
         self.txt_notes = QTextEdit()
@@ -285,7 +285,7 @@ class WarrantySupplierReceiveDialog(QDialog):
             )
         )
         self.txt_notes.setFixedHeight(80)
-        form.addRow(_t("notes", default="Notes") + ":", self.txt_notes)
+        form.addRow(_t("common.notes") + ":", self.txt_notes)
 
         layout.addLayout(form)
 
@@ -412,7 +412,7 @@ class WarrantySupplierOutcomeDialog(QDialog):
             )
         )
         self.txt_notes.setFixedHeight(80)
-        form.addRow(_t("notes", default="Notes") + ":", self.txt_notes)
+        form.addRow(_t("common.notes") + ":", self.txt_notes)
 
         layout.addLayout(form)
 

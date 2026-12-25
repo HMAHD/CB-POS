@@ -3253,6 +3253,30 @@ QTableWidget#StaleShiftsTable::item {
     padding: 4px 8px;
 }
 
+/* ProductEditor Warranty Preview Card & Composition Table */
+QFrame#WarrantyPreviewCard {
+    background-color: {{SURFACE_1}};
+    border: 1px solid {{BORDER}};
+    border-radius: 6px;
+}
+
+QFrame#WarrantyPreviewCard QLabel {
+    background-color: transparent;
+}
+
+QWidget#ProductCompActionsCell {
+    background-color: transparent;
+}
+
+QPushButton#ProductCompRemoveBtn {
+    padding: 5px 14px;
+    min-height: 28px;
+}
+
+QTableWidget#ProductCompTable::item {
+    padding: 4px 8px;
+}
+
 QPushButton#RefundLookupBtn {
     min-height: 36px;
     padding: 8px 18px;

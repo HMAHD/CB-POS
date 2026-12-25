@@ -72,7 +72,17 @@
     "important": "Important",
     "got_it": "Got it",
     "copy": "Copy Link",
-    "support_hint": "Need help? Visit {url}"
+    "support_hint": "Need help? Visit {url}",
+    "preview": "Preview:",
+    "customer": "Customer",
+    "product": "Product",
+    "retry": "Retry",
+    "none": "None",
+    "item": "Item",
+    "notice": "Notice",
+    "not_found": "Not Found",
+    "unknown_product": "Unknown Product",
+    "no_records_found": "No records found."
   },
   "login": {
     "welcome": "Welcome / ආයුබෝවන් / வணக்கம்",
@@ -262,7 +272,8 @@
     "col_qty": "Qty",
     "covers": "Covers",
     "plan_qty_exceeds_covered": "Cannot add more extended warranty plans than covered product quantity ({covered_qty}).",
-    "plan_qty_adjusted_for_covered": "Extended warranty plan quantities adjusted to match covered item"
+    "plan_qty_adjusted_for_covered": "Extended warranty plan quantities adjusted to match covered item",
+    "empty_cart": "Cart is empty."
   },
   "bill_discount": {
     "title": "Bill discount",
@@ -470,7 +481,8 @@
     "override_reason_label": "Reason for tender override:",
     "override_reason_placeholder": "Why is this not returning to original tenders?",
     "override_btn_apply": "Apply Override",
-    "suggest_plan_refund": "Note: Linked extended warranty plan available: {plans}. Adjust its return quantity if you wish to include it."
+    "suggest_plan_refund": "Note: Linked extended warranty plan available: {plans}. Adjust its return quantity if you wish to include it.",
+    "credit_override_needs_customer": "Credit override requires a customer on the sale."
   },
   "refund_split": {
     "confirm_question": "Refund {doc_number}? Total {amount}.",
@@ -656,7 +668,9 @@
     "is_warranty_plan": "This product is an extended warranty plan",
     "warranty_select_plan_policy": "Select extended warranty policy...",
     "plan_policy": "Extended Policy:",
-    "select_plan_policy_prompt": "Select an active extended warranty policy."
+    "select_plan_policy_prompt": "Select an active extended warranty policy.",
+    "warranty_policy_label": "Warranty Policy:",
+    "warranty_preview_extended_plan": "Extended plan adds {duration} {unit} ({start})."
   },
   "csv_import": {
     "title": "Import Products (Excel / CSV)",
@@ -749,7 +763,9 @@
     "success_message": "Payment of {amount} recorded for {customer}.",
     "no_debt_hint": "This customer has no outstanding credit balance.",
     "overpay_hint": "Amount ({amount}) exceeds outstanding debt ({debt}).",
-    "no_methods_error": "No active non-credit payment methods are configured."
+    "no_methods_error": "No active non-credit payment methods are configured.",
+    "search_customer_placeholder": "Search or select a customer...",
+    "select_customer_prompt": "Select a customer to view balance and credit limit"
   },
   "stock_adjust": {
     "title": "Adjust stock — {name}",
@@ -2061,7 +2077,8 @@
     "summary_non_cash_share": "Non-Cash Share",
     "summary_discounted_bills": "Discounted Bills",
     "summary_total_discounts": "Total Discounts",
-    "summary_manual_overrides": "Manual Overrides"
+    "summary_manual_overrides": "Manual Overrides",
+    "generated_on": "Generated on {date}"
   },
   "settings": {
     "unsaved_title": "Unsaved Changes",
@@ -2748,7 +2765,8 @@
     "count_badge": "{count} categories",
     "saved_added": "Category '{name}' added.",
     "saved_updated": "Category '{name}' updated.",
-    "deleted_feedback": "Category '{name}' deleted."
+    "deleted_feedback": "Category '{name}' deleted.",
+    "cannot_delete_msg": "This category cannot be deleted because it is in use."
   },
   "role_manager": {
     "title": "Manage Roles",
@@ -3062,7 +3080,8 @@
       "warranty.manage_policies": "Create, edit and deactivate warranty policies",
       "warranty.claim_create": "Create and intake warranty claims",
       "warranty.claim_resolve": "Resolve, reject, or void warranty claims"
-    }
+    },
+    "admin_override_failed": "Admin authorization failed."
   },
   "roles": {
     "admin": "Admin",
@@ -3783,7 +3802,10 @@
     "discard_failed": "Failed to discard autosaved bill. Please try again.",
     "batch_or_expiry_required": "Batch number or expiry date is required for tracked product '{name}'",
     "invalid_expiry_format": "Expiry date must be in MM/YY format (e.g. 05/27)",
-    "batch_expired": "Batch '{batch}' has expired on {date}"
+    "batch_expired": "Batch '{batch}' has expired on {date}",
+    "unknown_error": "An unexpected error occurred.",
+    "permission_denied": "Permission denied.",
+    "unauthorized": "You are not authorized to perform this action."
   },
   "backup_password": {
     "title_set": "Set Backup Password",
@@ -4087,7 +4109,10 @@
       "name_required": "English name is required.",
       "duration_required": "Duration must be greater than zero.",
       "terms_translation_requires_en": "English terms must be provided when translations are present.",
-      "exclusions_translation_requires_en": "English exclusions must be provided when translations are present."
+      "exclusions_translation_requires_en": "English exclusions must be provided when translations are present.",
+      "extended_starts": "Starts:",
+      "extended_starts_after_base": "After base warranty ends",
+      "extended_starts_from_sale": "From sale date"
     },
     "btn_lookup": "Warranty Lookup",
     "status_active": "Active",
@@ -4290,7 +4315,13 @@
     "board_subtitle": "Track warranty intakes, supplier dispatches, repairs, and collections.",
     "col_customer": "Customer",
     "col_product": "Product",
-    "col_supplier": "Supplier"
+    "col_supplier": "Supplier",
+    "resolution": "Resolution",
+    "resolution_repaired": "Repaired",
+    "resolution_replaced_same": "Replaced (Same Item)",
+    "resolution_replaced_different": "Replaced (Different Item)",
+    "resolution_refunded": "Refunded",
+    "resolution_rejected_uncovered": "Rejected (Not Covered)"
   },
   "presets": {
     "shop_type": {
@@ -4375,5 +4406,10 @@
     "items_count": "{count} items",
     "changed_count": "{count} changed",
     "close": "Close"
+  },
+  "warranty_policy": {
+    "type_shop": "Shop Warranty",
+    "type_manufacturer": "Manufacturer Warranty",
+    "type_extended": "Extended Warranty"
   }
 }

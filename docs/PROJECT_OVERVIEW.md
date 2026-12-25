@@ -44,20 +44,20 @@
                          │
 ┌────────────────────────┴────────────────────────────┐
 │              UI Layer (cbpos/ui/)                    │
-│  24 Views │ 36 Dialogs │ 12 Widgets │ 2 QSS Themes │
+│  39 Views │ 78 Dialogs │ 26 Widgets │ 2 QSS Themes │
 │  LoginView → SalesView → ManagementView → Settings  │
 └────────────────────────┬────────────────────────────┘
                          │ Signals/Slots (NO DB calls)
 ┌────────────────────────┴────────────────────────────┐
 │           Service Layer (cbpos/core/services/)      │
-│  52 Services: Transaction, Cart, Tax, Stock,        │
-│  Auth, Pricing, Receipt, Shift, Report, etc.        │
+│  91 Services: Transaction, Cart, Tax, Stock,        │
+│  Auth, Pricing, Receipt, Shift, Report, Warranty... │
 └────────────────────────┬────────────────────────────┘
                          │ SQLAlchemy Sessions
 ┌────────────────────────┴────────────────────────────┐
 │          Data Layer (cbpos/core/models/)             │
-│  26 Models in 1 file │ Document Polymorphism        │
-│  Singleton Database │ Alembic Migrations (21)       │
+│  56 Tables (5 files) │ Document Polymorphism        │
+│  Singleton Database │ Alembic Migrations (70)       │
 └────────────────────────┬────────────────────────────┘
                          │
 ┌────────────────────────┴────────────────────────────┐
@@ -103,21 +103,21 @@
 │   │   │   ├── Noto_Sans/
 │   │   │   ├── Noto_Sans_Sinhala/
 │   │   │   └── Noto_Sans_Tamil/
-│   │   ├── logo/              # Ceylon Byte branding
-│   │   └── badge/             # UI icons
+│   │   ├── ico/               # App icons (.ico / .png)
+│   │   ├── icons/             # SVG UI icons
+│   │   └── logo/              # Ceylon Byte branding
 │   │
 │   ├── i18n/                  # Internationalization
 │   │   ├── __init__.py        # _t(), register/unregister callbacks
 │   │   ├── translation_service.py  # Thread-safe TranslationService
-│   │   ├── en.json            # English (2,090 keys — complete)
-│   │   ├── si.json            # Sinhala translations
-│   │   └── ta.json            # Tamil translations
+│   │   ├── en.json            # English (4,129 keys — complete)
+│   │   ├── si.json            # Sinhala translations (4,060 / 98%)
+│   │   └── ta.json            # Tamil translations (4,054 / 98%)
 │   │
 │   ├── core/                  # Business logic layer
 │   │   ├── database.py        # Singleton Database Manager
-│   │   ├── models/
-│   │   │   └── __init__.py    # All 26 models (single file)
-│   │   ├── services/          # 52 business services
+│   │   ├── models/            # 56 SQLAlchemy tables (5 files)
+│   │   ├── services/          # 91 business services
 │   │   ├── constants/
 │   │   │   └── permissions.py # Permission codes
 │   │   ├── interfaces/
@@ -142,9 +142,9 @@
 │   │
 │   └── ui/                    # Presentation layer
 │       ├── main_window.py     # QStackedWidget navigation
-│       ├── views/             # 24 main screens
-│       ├── dialogs/           # 36 popup dialogs
-│       ├── widgets/           # 12 reusable components
+│       ├── views/             # 39 main screens & subviews
+│       ├── dialogs/           # 78 popup dialogs
+│       ├── widgets/           # 26 reusable components
 │       ├── styles/            # QSS themes (dark.qss, light.qss)
 │       ├── resources/
 │       │   ├── icons.py       # QtAwesome icon loader
@@ -153,34 +153,33 @@
 │
 ├── alembic/                   # Database migrations
 │   ├── env.py                 # Alembic environment config
-│   └── versions/              # 21 migration files
+│   └── versions/              # 70 migration files
 │
 ├── scripts/                   # Utility scripts
 │   ├── seed.py                # Database seeding
 │   ├── validate_translations.py # i18n param/brace/key validation
-│   ├── update_translations.py # i18n string extraction
+│   ├── gen_third_party_notices.py # Deterministic license notices generator
+│   ├── changelog_section.py   # Release notes extractor
 │   └── debug_db.py            # Database inspection tool
 │
-├── tests/                     # Test suite (17 files)
-│   ├── conftest.py            # pytest config (in-memory DB)
-│   ├── unit/                  # Unit tests
-│   │   ├── test_transaction_service.py
-│   │   ├── test_translation_service.py
-│   │   └── ... (15 more)
-│   ├── test_logic_layer.py
-│   └── test_purchasing.py
+├── tests/                     # Test suite (563 files, 4,375 tests)
+│   ├── conftest.py            # pytest config (in-memory DB, layer auto-marking)
+│   ├── domain/                # 172 files — service & business logic tests
+│   ├── guardrails/            # 25 files — static AST & config rules
+│   ├── ui/                    # 352 files — pytest-qt flows & wiring
+│   └── integration/           # 14 files — sync, PostgreSQL, threads, migrations
 │
 └── docs/                      # Documentation
+    ├── UserGuide.pdf          # Complete A–Z end-user manual
     ├── index.rst              # Sphinx docs root
     ├── conf.py                # Sphinx configuration
-    ├── api_reference.rst      # Sphinx-generated API reference
+    ├── api/                   # Sphinx-generated API reference
+    ├── adr/                   # Architecture Decision Records
     ├── onboarding.md          # Developer onboarding guide
     ├── PROJECT_OVERVIEW.md    # This file
     ├── Roadmap.md             # Feature roadmap
     ├── TAX.md                 # Sri Lankan tax calculation guide
     └── archive/               # Superseded project-inception docs (historical only)
-        ├── PRD.md
-        └── Docs.md
 ```
 
 ---
@@ -250,7 +249,7 @@ with db.get_session() as session:
 
 ## 5. Models
 
-**File:** `cbpos/core/models/__init__.py` — 26 models, single file, SQLAlchemy 2.0 `mapped_column` syntax.
+**Files:** `cbpos/core/models/` — 56 SQLAlchemy tables across 5 files (`__init__.py`: 47, `feature_flag.py`: 1, `tax_invoice.py`: 4, `warranty.py`: 2, `warranty_claim.py`: 2), SQLAlchemy 2.0 `mapped_column` syntax.
 
 ### Authentication & Authorization
 
@@ -320,7 +319,7 @@ with db.get_session() as session:
 
 ## 6. Service Layer
 
-**Location:** `cbpos/core/services/` — 52 services total.
+**Location:** `cbpos/core/services/` — 91 services total.
 
 ### Core Transaction Services
 
@@ -375,7 +374,7 @@ with db.get_session() as session:
 
 | Service | Responsibility |
 |---------|----------------|
-| **config_service.py** | JSON-based settings persistence (76 defaults) |
+| **config_service.py** | JSON-based settings persistence (111 defaults) |
 | **theme_service.py** | QSS theme loading, change callbacks |
 | **language_service.py** | i18n support (EN, SI, TA) |
 | **migration_service.py** | Alembic migration orchestration |
@@ -482,7 +481,7 @@ Login → SalesView → Management/Settings (via side menu) → Back returns to 
 | **PandasModel** | `pandas_model.py` | QAbstractTableModel for DataFrame display |
 | **FilterWidget** | `reports/filter_widget.py` | Report filter input components |
 
-### 7.3 Dialogs (36 Files)
+### 7.3 Dialogs (78 Files)
 
 **Payment & Checkout:**
 
@@ -549,7 +548,7 @@ Login → SalesView → Management/Settings (via side menu) → Back returns to 
 | `shortcuts_help_dialog.py` | Keyboard shortcuts reference |
 | `update_dialog.py` | Application update notification |
 
-### 7.4 Widgets (12 Reusable Components)
+### 7.4 Widgets (26 Reusable Components)
 
 | Widget | Purpose |
 |--------|---------|
@@ -566,7 +565,7 @@ Login → SalesView → Management/Settings (via side menu) → Back returns to 
 
 ### 7.5 Themes
 
-**Files:** `cbpos/ui/styles/dark.qss` (1,529 lines) | `cbpos/ui/styles/light.qss` (1,574 lines)
+**Files:** `cbpos/ui/styles/dark.qss` (6,455 lines) | `cbpos/ui/styles/light.qss` (6,463 lines)
 
 **Ceylon Byte Color Palette (Dark Theme):**
 
@@ -669,7 +668,7 @@ Registration: register_all_reports() called in main.py
 - `render_as_batch=True` for SQLite ALTER TABLE support
 - Imports `cbpos.core.models.Base` for autogenerate
 
-### Migration History (21 files)
+### Migration History (70 files)
 
 | Migration | Description |
 |-----------|-------------|
@@ -723,15 +722,16 @@ alembic revision --autogenerate -m "msg"       # Generate new
 - **Patches**: `Database.SessionLocal` redirected to test session
 - **Pytest-Qt**: `qapp` fixture for PyQt6 tests
 
-### Test Files (17 files)
+### Test Suite (563 files, 4,375 tests)
 
-| File | Coverage |
-|------|----------|
-| `test_transaction_service.py` | Sale processing, void, refund |
-| `test_translation_service.py` | Fallback chain, interpolation, callbacks, thread safety |
-| `test_logic_layer.py` | Business logic validation |
-| `test_purchasing.py` | Purchase flow tests |
-| + 13 more | Cart, tax, stock, pricing, customer, permissions, etc. |
+Tests are organized into 4 layers auto-marked by `tests/conftest.py`:
+
+| Layer | Files | Purpose |
+|-------|-------|---------|
+| `tests/domain/` | 172 | Service behavior through public interfaces on in-memory SQLite |
+| `tests/guardrails/` | 25 | Codebase-wide static AST, config, and installer rules |
+| `tests/ui/` | 352 | `pytest-qt` flows, wiring, keyboard, enabled states, permissions |
+| `tests/integration/` | 14 | LAN sync, PostgreSQL, real threads, migrations |
 
 ### Running Tests
 
@@ -767,7 +767,7 @@ Runtime dependencies live in `pyproject.toml`'s `[project.dependencies]`; dev-on
 - `[tool.uv]`: `package = false` (CB-POS is a shipped app, not an installable library)
 - `[tool.ruff]`: 120 char line length, Python 3.12 target, Black-compatible formatting
 
-### settings.json (76 configurable settings)
+### settings.json (111 configurable settings)
 
 - Shop details, tax rates, printer config
 - Database mode (standalone/network)
@@ -930,9 +930,9 @@ new_cost = (old_cost * old_qty + purchase_cost * purchase_qty) / (old_qty + purc
 
 | Language | Code | Font | Translation Status |
 |----------|------|------|--------------------|
-| English | `en` | Noto Sans | Complete (3,212 keys) |
-| Sinhala | `si` | Noto Sans Sinhala | 97%+ translated (3,146/3,212 keys) |
-| Tamil | `ta` | Noto Sans Tamil | 97%+ translated (3,142/3,212 keys) |
+| English | `en` | Noto Sans | Complete (4,129 keys) |
+| Sinhala | `si` | Noto Sans Sinhala | 98% translated (4,060/4,129 keys) |
+| Tamil | `ta` | Noto Sans Tamil | 98% translated (4,054/4,129 keys) |
 
 ### Architecture
 
@@ -948,7 +948,7 @@ new_cost = (old_cost * old_qty + purchase_cost * purchase_qty) / (old_qty + purc
 
 **JSON Files** (`cbpos/i18n/en.json`, `si.json`, `ta.json`):
 
-- 3,212 keys (English complete; Sinhala/Tamil 97%+ translated)
+- 4,129 keys across 128 sections (English complete; Sinhala/Tamil 98% translated)
 - Flat or nested JSON, flattened to dot notation at load time
 - Keys starting with `_` are metadata (skipped)
 
@@ -1051,17 +1051,17 @@ main.py
 
 | Component | Count |
 |-----------|-------|
-| Python files | 230 |
-| Total lines of code | ~43,000 |
-| Core services | 52 |
-| UI views | 24 |
-| UI dialogs | 36 |
-| UI widgets | 12 |
-| Database models | 26 (in 1 file) |
-| Report definitions | 9 |
-| Alembic migrations | 21 |
-| Test files | 17 |
-| Translation keys | 1,827 (67 sections) |
-| QSS theme lines | 3,103 (Dark: 1,529, Light: 1,574) |
-| Configurable settings | 76 |
-| Dependencies | 24 packages |
+| Python files (`cbpos/`) | 347 |
+| Total lines of code (`cbpos/`) | ~114,000 |
+| Core services | 91 |
+| UI views | 39 |
+| UI dialogs | 78 |
+| UI widgets | 26 |
+| Database tables / models | 56 (across 5 files) |
+| Report definitions | 23 (across 5 categories) |
+| Alembic migrations | 70 |
+| Test files | 563 (4,375 collected tests) |
+| Translation keys | 4,129 (128 sections; SI/TA 98%) |
+| QSS theme lines | 12,918 (Dark: 6,455, Light: 6,463) |
+| Configurable settings | 111 |
+| Runtime dependencies | 22 packages (78 components in `THIRD_PARTY_NOTICES.txt`) |

@@ -10,7 +10,7 @@ CB-POS is a high-performance, industrial-grade Point of Sale system for Sri Lank
 
 **License:** GNU General Public License v3.0 (GPLv3) — free and open source with corresponding source for every release.
 
-**Codebase:** ~54 services, 38 dialogs, 21 views, 13 widgets, 21 migrations, 13 test files
+**Codebase:** 91 services, 78 dialogs, 39 views, 26 widgets, 56 models, 23 reports, 70 migrations, 563 test files (4,375 tests)
 
 ## Development Commands
 
@@ -92,7 +92,7 @@ uv run python -m pytest tests/domain/test_transaction_service.py::TestTransactio
 - `ui`: pytest-qt flows (wiring, keyboard, enabled state, permissions). Never colours or pixel sizes
 - `integration`: two-machine sync, PostgreSQL, real threads
 
-New regression tests go into the existing file for that service or screen, not a new file per issue. See `docs/remediation/TEST_ARCHITECTURE.md`.
+New regression tests go into the existing file for that service or screen, not a new file per issue. (Pre-v1.5.0 `docs/remediation/` specs and logs, including `TEST_ARCHITECTURE.md`, are archived in git history at the `v1.5.0` parent commit.)
 
 **Note:** Tests require Qt libraries (`libEGL`, `libxkbcommon`, etc. on Linux). Tests use in-memory SQLite database configured via conftest.py.
 
@@ -105,8 +105,8 @@ uv run pyinstaller cbpos.spec
 # Output: dist/cbpos.exe
 
 # Build Windows installer (requires Inno Setup 6 on Windows)
-iscc /DMyAppVersion=1.3.0 installer/cbpos.iss
-# Output: dist/installer/CBPOSSetup-1.3.0.exe
+iscc /DMyAppVersion=1.5.0 installer/cbpos.iss
+# Output: dist/installer/CBPOSSetup-1.5.0.exe
 ```
 
 ## Architecture

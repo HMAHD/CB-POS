@@ -4,6 +4,51 @@ All notable changes to this project will be documented in this file. Never delet
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
+### Added — Warranty & Repairs (Phase 9)
+
+- **Warranty policies & product assignment (#821)**: Configurable `WarrantyPolicy` models and CRUD management screen with default policy assignment per product.
+- **Per-unit warranty registration & serial capture (#822, #823, #824)**: Automatic per-unit warranty registration on checkout with serial number capture and warranty certificate printing.
+- **Warranty lookup & claims workflow (#825, #826)**: Lookup by serial, phone, or receipt, plus a full Warranty Claims Board tracking intake through resolution.
+- **Claim resolution & supplier RMA (#827, #828)**: Repair, replacement, credit, and refund claim resolution flows with supplier RMA dispatch and waybill PDFs.
+- **Extended plans & warranty reporting (#829, #830)**: Extended warranty plans and 5 dedicated warranty reports (Active Warranties, Expiring Warranties, Claims Register, Claims by Product/Supplier, and Claim Cost).
+
+### Added — Batch/Expiry Tracking, Autosave, Price Board & Feature Flags (Phase 10B)
+
+- **Batch & expiry FEFO tracking (#926)**: `ProductBatch` model with Alembic migration, `BatchService` FEFO allocation engine, `BatchPicker` dialog, per-batch stock takes, dashboard expiring tile, ProductEditor/GRN/StockAdjustment batch UI, and LAN sync 1.7 concurrency support (ADR 0003).
+- **Power-cut bill autosave & recovery (#932)**: Continuous autosave of in-progress POS carts with crash/power-cut detection and one-click recovery on next launch.
+- **Daily Price Board & bulk adjustments (#931)**: Fast daily price board with inline price updates, bulk adjustment tools, and instant barcode label printing.
+- **Purchase-unit conversion for GRNs (#937)**: Receive supplier deliveries in pack/case units with automatic conversion into base selling units and weighted average cost (AVCO) calculation across the PO → GRN lifecycle.
+- **Feature flags & shop presets (#942)**: Configurable `FeatureFlag` toggles with live UI gating and shop-type presets (general retail, pharmacy, electronics, hardware, etc.).
+
+### Added — Reports Catalog Hub & Unified Templates (Phase U / U2)
+
+- **Reports Catalog Hub (PR #1105)**: Full-width Reports landing experience with categorized hub cards, transparent `DateRangePicker`, auto-run support, KPI summary cards, and feature-gated visibility.
+- **23 registered reports (PR #1105)**: Expanded to 23 reports across 5 categories, adding `SalesByProductReport` and `DiscountsOverridesReport` alongside the 5 warranty reports.
+- **Unified Corporate Navy templates & `EmailReportDialog` (PR #1106)**: Consistent Corporate Navy PDF, Excel, and print templates across all reports, plus a redesigned `EmailReportDialog` with live preview and SMTP handling.
+
+### Added — Packaging, Fonts & Installer (Phase 10A)
+
+- **64-bit Windows installer (#815)**: Switched Inno Setup configuration to native 64-bit mode (`x64compatible`, Windows 10 minimum), automatic 32-to-64-bit upgrade path bridging (`HKLM32` lookup + legacy key cleanup), `CBPOSAppMutex` running-instance guard, strict `%LOCALAPPDATA%` user-data preservation, high-DPI Corporate Navy wizard artwork, and bundled A–Z `docs/UserGuide.pdf`.
+- **Receipt font choice (#925)**: Configurable receipt font selection supporting crisp multilingual thermal output.
+
+### Changed — Design System, UI/UX & Async Architecture (Phase U / U2)
+
+- **Dark & Light design system overhaul**: Unified `PageHeader`, `DetailHeader`, `FormCard`, and `FilterBar` components rolled out across Management, Settings, and Credit views; removed `ModalDimmer`; improved emerald primary button contrast, radio indicators, icon spacing, and Sinhala/Tamil layout headroom (6,455 dark / 6,463 light QSS lines).
+- **2-pane CRUD overhauls & Settings polish (PR #1094)**: Redesigned `CategoryManagerDialog` and `UnitManagerDialog` with hardened `UnitService`, polished `AboutDialog`/`SideMenu`/`DatabaseSetupDialog`, added live receipt preview and Network stepper in Settings, and compacted dialog headers.
+- **Dashboard & stock control screens (PR #1070–#1076)**: Added dashboard date filter, redesigned Purchase Orders screen, focused New GRN workflow, Supplier Payment dialog, Payables shared headers, and hardened Stock Control screens.
+- **CSV/Excel import template overhaul (PR #1098)**: Feature-aware import templates, compact mapping rows, and clean export round-tripping.
+- **Off-UI-thread QThread workers (PR #1065–#1069, `a4106266`)**: Moved startup, navigation, document browsing, network setup, checkout, purchasing, and report work onto background workers, and fixed `_BackgroundJobs` signal ordering so workers stay tracked until their own `finished` signal arrives on the UI thread.
+
+### Fixed — Security, Integrity, Migrations & Stability (Phases 1–8, U / U2)
+
+- **Schema self-healing & startup migration safety**: Fail-closed database initialization, schema drift repair on startup, PostgreSQL schema ownership checks, backup/restore verification, and 70 Alembic migrations supporting SQLite and PostgreSQL.
+- **Auth, permissions & secret safety**: Database-backed PIN brute-force lockout, session ownership, TLS pinning for LAN sync, DPAPI/encrypted secret safety, repaired permission catalogue and tab gating, and complete audit logging for critical actions.
+- **POS checkout, scanner & dialog fixes (PR #1101–#1104)**: Fixed `BarcodeScanner` deleted-widget crash, `ReceivePaymentDialog` completer selection/empty state/hint clipping, `ProductEditor` warranty preview and 69 missing i18n keys, GRN/PromotionDialog stalls (`IMKClient`), Stale Shifts and Refund dialogs, instant scan (D61), and credit override (D62).
+- **Core accounting & tax integrity**: Fixed stored tax facts, tax liability/filing reports, P&L/cash/sales report semantics, customer/supplier aging and statements, refund/void state machines, GRN/reorder/stock-take concurrency, and reprint truth (`ORIGINAL` / `COPY ONLY`).
+- **Thermal barcode & multilingual receipt/PDF fixes**: Fixed barcode sizing, raster wrapping, printer transport selection, scheduler callback lifecycle, USB/writable-drive exports, and translation coverage (4,129 keys; 98% Sinhala and Tamil, 0 critical validation issues).
+
 ### Added — Packaging and Printing Improvements (Phase 10A.1)
 
 - **Slimmed bundled Noto fonts (#923)**: Removed unused italic files and subsetted Noto Sans Latin fonts to essential characters and symbols, reducing font bundle size from 6.39 MB to 1.83 MB (~71% reduction) while preserving all UI weights (400, 500, 600, 700) and typographic naming records.

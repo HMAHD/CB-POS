@@ -1,29 +1,34 @@
 # CB POS: Roadmap — Free POS for Sri Lankan Retailers
 
-**Status:** In Progress
-**Architecture:** Python 3.12 | PyQt6 | MVC Pattern | SQLite
-**Platform:** Windows (primary target)
-**Target:** Sri Lankan small-to-medium shop owners — any type (grocery, pharmacy, hardware, clothing, etc.)
-**Deployment:** Free software, self-install by clients (installer + setup wizard)
-**Languages:** Sinhala, English, Tamil (full trilingual support)
-**Business Model:** 100% free software (not open source). Grow reputation by solving real problems. All printed outputs (receipts, reports, invoices, PDFs) carry CB POS branding + website — free users become promoters.
+**Status:** v1.5.0 Released
+**Architecture:** Python 3.12+ | PyQt6 | MVC Pattern | SQLite & PostgreSQL
+**Platform:** Windows 10/11 (64-bit primary target)
+**Target:** Sri Lankan small-to-medium shop owners — any type (grocery, pharmacy, hardware, clothing, electronics, etc.)
+**Deployment:** Free software, self-install by clients (64-bit Inno Setup installer + setup wizard + bundled [User Guide (PDF)](UserGuide.pdf))
+**Languages:** Sinhala, English, Tamil (full trilingual support — 4,129 keys, 98% SI/TA)
+**Business Model:** 100% free and open-source software (GNU GPLv3). Grow reputation by solving real problems.
 
-> **Design Philosophy:** Most users are non-technical shop owners who learn through practice. The UI must be clean, intuitive, and forgiving. Every screen should be self-explanatory. No manuals needed for daily operations.
+> **Design Philosophy:** Most users are non-technical shop owners who learn through practice. The UI must be clean, intuitive, and forgiving. Every screen should be self-explanatory, backed by the complete A–Z [User Guide (PDF)](UserGuide.pdf).
 
 ---
 
-## Remaining Build Order (Ship to First Client)
+## v1.5.0 Release Highlights (Completed ✅)
 
-1. **Phase 17 – Data Safety** — backup/restore (retailers WILL lose data without this)
-2. **Phase 19 – Testing** — core unit + integration tests for confidence before shipping
-3. **Phase 20 – Deployment** — installer + auto-update for self-install clients
-4. **Phase 22 – Purchase & Stock** — GRN, stock take, complete inventory lifecycle
-5. **Phase 26 – UI Polish** — keyboard shortcuts, sounds, loading spinners
-6. **Phase 27 – Admin Tools** — logs, DB info for support/troubleshooting
-7. **Phase 23 – Promotions** — remaining promo types (nice to have)
-8. **Phase 9 – Tax Extras** — tax breakdown display, exempt sales (nice to have)
-9. **Phase 18 – Multi-Terminal** — built, needs real-world testing (when a client needs it)
-10. **Phase 30 – Simple Reports** — trends, margins (last priority)
+All core retail, compliance, packaging, and UI remediation milestones have shipped in **v1.5.0**:
+
+- **Warranty & Repairs (Phase 9) ✅** — policies, per-unit serial capture, lookup & claims board, repair/replacement resolution, supplier RMA waybills, extended plans, and 5 warranty reports.
+- **Packaging, Vector PDFs & 64-bit Installer (Phase 10A) ✅** — slimmed Noto Sans fonts, HarfBuzz vector Sinhala/Tamil A4 invoices, receipt font choice, 64-bit Inno Setup installer with 32→64-bit upgrade bridge, and bundled `docs/UserGuide.pdf`.
+- **Batch/Expiry FEFO, Autosave, Price Board & Presets (Phase 10B) ✅** — batch/expiry tracking with FEFO allocation, power-cut bill autosave & recovery, daily price board with label printing, GRN purchase-unit conversion with AVCO, and feature flags/shop presets.
+- **Reports Catalog Hub & Unified Templates (Phase U / U2) ✅** — 23 registered reports across 5 categories, full-width Catalog Hub, Corporate Navy PDF/Excel/Print templates, and redesigned `EmailReportDialog`.
+- **Design System, Performance & Hardening (Phases 1–8, U / U2) ✅** — Dark/Light QSS overhaul, off-UI-thread QThread workers, schema self-healing across 70 Alembic migrations, statutory 2026 VAT Tax Invoice compliance, and 4,375 automated tests across 4 layers.
+
+---
+
+## Remaining / Optional Enhancements
+
+1. **Phase 23.5 – Promotions** — additional promo types (buy X get Y, happy hour day-of-week, quantity tiers)
+2. **Phase 18 – Multi-Terminal** — LAN sync & PostgreSQL mode built; expand real-world multi-store field testing
+3. **Phase 30 – Additional Analytics** — period-over-period sales trends & category margin rollups
 
 ---
 
@@ -712,16 +717,16 @@
 
 ---
 
-## Bonus Phase: Training & Documentation
+## Bonus Phase: Training & Documentation ✅
 *Goal: Smooth rollout.*
 
-- [ ] **B.1 User Documentation**
-    - [ ] Cashier manual
-    - [ ] Manager/admin guide
-    - [ ] Hardware setup guide
-- [ ] **B.2 Developer Documentation**
-    - [ ] Architecture overview
-    - [ ] API reference
+- [x] **B.1 User Documentation**
+    - [x] Complete A–Z [User Guide (PDF)](UserGuide.pdf) (bundled with the installer)
+    - [x] Setup, cashier checkout, manager/admin, warranty, tax invoice, and troubleshooting guides
+- [x] **B.2 Developer Documentation**
+    - [x] Architecture overview ([PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md))
+    - [x] Sphinx API reference (`docs/api/`)
+    - [x] Architecture Decision Records (`docs/adr/`)
 
 ---
 

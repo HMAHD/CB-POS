@@ -28,7 +28,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from PyQt6.QtCore import PYQT_VERSION_STR, QEvent, QEventLoop, QObject, QTimer, qVersion  # noqa: E402
 from PyQt6.QtGui import QFont  # noqa: E402
-from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402
@@ -153,14 +152,31 @@ def measure_event_loop(
     timer = QTimer()
     timer.setInterval(heartbeat_ms)
     timer.timeout.connect(lambda: timestamps.append(clock()))
-    max_wait_ms = max(heartbeat_ms * 50, 1000)
+    max_wait_ms = max(heartbeat_ms * 100, 5000)
 
     def _wait_for_timestamps(target_count: int) -> None:
-        wait_started = clock()
-        step_ms = min(heartbeat_ms, 5)
-        while len(timestamps) < target_count and ((clock() - wait_started) * 1000) < max_wait_ms:
-            app.processEvents()
-            QTest.qWait(step_ms)
+        if len(timestamps) >= target_count:
+            return
+        loop = QEventLoop()
+        deadline = QTimer()
+        deadline.setSingleShot(True)
+
+        def _check() -> None:
+            if len(timestamps) >= target_count and loop.isRunning():
+                loop.quit()
+
+        timer.timeout.connect(_check)
+        deadline.timeout.connect(loop.quit)
+        deadline.start(max_wait_ms)
+        try:
+            if len(timestamps) < target_count:
+                loop.exec()
+        finally:
+            deadline.stop()
+            try:
+                timer.timeout.disconnect(_check)
+            except TypeError:
+                pass
 
     timer.start()
     try:

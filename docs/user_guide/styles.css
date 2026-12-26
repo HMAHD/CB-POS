@@ -133,12 +133,12 @@ html[lang="ta"] {
   background: #FAF9F6;
 
   @top-left {
-    content: "CB POS Playbook · Edition 1.5.0";
-    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    content: "{{HEADER_LEFT}}";
+    font-family: {{CHROME_FONT}};
     font-size: 7pt;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: {{HEADER_TRACKING}};
+    text-transform: {{HEADER_TRANSFORM}};
     color: #6B7280;
     white-space: nowrap;
     vertical-align: bottom;
@@ -157,11 +157,11 @@ html[lang="ta"] {
 
   @top-right {
     content: "\00a0";
-    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    font-family: {{CHROME_FONT}};
     font-size: 7pt;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: {{HEADER_TRACKING}};
+    text-transform: {{HEADER_TRANSFORM}};
     color: #6B7280;
     white-space: nowrap;
     vertical-align: bottom;
@@ -171,11 +171,11 @@ html[lang="ta"] {
   }
 
   @bottom-left {
-    content: "Ceylon Byte (Pvt) Ltd · Offline-First · Zero Telemetry";
-    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    content: "{{FOOTER_LEFT}}";
+    font-family: {{CHROME_FONT}};
     font-size: 7pt;
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
     color: #6B7280;
     white-space: nowrap;
     vertical-align: top;
@@ -193,8 +193,8 @@ html[lang="ta"] {
   }
 
   @bottom-right {
-    content: "Page " counter(page) " of " counter(pages);
-    font-family: "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif;
+    content: "{{PAGE_PREFIX}}" counter(page) "{{PAGE_SEP}}" counter(pages);
+    font-family: {{CHROME_FONT}};
     font-size: 7pt;
     font-weight: 600;
     color: #0A1628;
@@ -1202,4 +1202,32 @@ th.num {
 
 #ch-17 .dialog-shot img {
   max-height: 78mm;
+}
+
+/* ── Indic script safety overrides (never break HarfBuzz ligatures) ──────── */
+html[lang="si"] .cover-masthead,
+html[lang="ta"] .cover-masthead,
+html[lang="si"] .cover-foot,
+html[lang="ta"] .cover-foot,
+html[lang="si"] .ch-eyebrow,
+html[lang="ta"] .ch-eyebrow,
+html[lang="si"] .toc-part-title,
+html[lang="ta"] .toc-part-title,
+html[lang="si"] .section-head,
+html[lang="ta"] .section-head,
+html[lang="si"] .sub-head,
+html[lang="ta"] .sub-head,
+html[lang="si"] .decision-table thead th,
+html[lang="ta"] .decision-table thead th,
+html[lang="si"] .data-table thead th,
+html[lang="ta"] .data-table thead th,
+html[lang="si"] tr.table-group td,
+html[lang="ta"] tr.table-group td {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html[lang="si"] .flow-svg text,
+html[lang="ta"] .flow-svg text {
+  letter-spacing: 0;
 }

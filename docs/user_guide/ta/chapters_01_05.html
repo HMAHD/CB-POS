@@ -1,0 +1,708 @@
+<!-- ==================== COVER PAGE ==================== -->
+<section class="cover" id="cover">
+  <div class="cover-masthead">
+    <img src="{{LOGO_DARK}}" alt="CB POS">
+    <span class="cover-edition">பதிப்பு 1.5.0 · 2026</span>
+  </div>
+
+  <div class="cover-hero">
+    <h1 class="cover-title">கடையை <em>நிம்மதியா</em>,<br>சுறுசுறுப்பா நடத்துங்க.</h1>
+    <p class="cover-desc">இலங்கை மளிகைக் கடைகள், வன்பொருள் கடைகள், மருந்தகங்கள் மற்றும் சில்லறை வியாபாரிகளுக்கான எளிய தமிழ் A–Z வழிகாட்டி. கவுண்டர் வேகமா இயங்கவும், ஸ்டாக் கணக்கு சுத்தமா இருக்கவும், உங்க தரவு முழுசா ஆஃப்லைன்ல பாதுகாப்பா இருக்கவும் இது உதவும்.</p>
+  </div>
+
+  <figure class="cover-preview">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" alt="CB POS விற்பனை கவுண்டர் திரை">
+  </figure>
+
+  <footer class="cover-foot">
+    <span>Ceylon Byte (Pvt) Ltd</span>
+    <span>ceybyte.com · தமிழ் பதிப்பு</span>
+  </footer>
+</section>
+
+<!-- ==================== HOW EVERYTHING CONNECTS ==================== -->
+<section class="architecture" id="architecture">
+  <div class="ch-eyebrow">ஆரம்பிக்கிற முன்னாடி · முழுப் பார்வை</div>
+  <h2 class="ch-title">எல்லாம் எப்படி ஒண்ணோட ஒண்ணு சேர்ந்து இயங்குது</h2>
+  <p class="ch-quote">“நடக்குற விஷயத்தை அந்த நேரத்துல ஒருமுறை பதிஞ்சா போதும்; அன்னைக்கு முழுதும் எல்லா கணக்கும் சரியா பொருந்தும்.”</p>
+  <p class="lead">
+    நிறைய சின்ன கடைகள் நாலு தனித்தனி பழக்கத்துல ஓடுது: காகித கடன் புத்தகம், WhatsApp விலை சாட், அப்டேட் ஆகாம போன எக்ஸெல் ஷீட், அப்புறம் கடை மூடுற நேரம் கால்குலேட்டர். CB POS இந்த குழப்பத்தையெல்லாம் ஒரே ஆஃப்லைன் பதிவா மாத்திடும். சரக்கு வந்ததும், விற்பனை போட்டதும், கடன் வசூலிச்சதும், உத்தரவாத பழுதுபார்ப்பு பதிஞ்சதும் — சம்பந்தப்பட்ட எல்லா திரையும் தானாவே ஒண்ணா அப்டேட் ஆகும்.
+  </p>
+
+  <svg class="flow-svg" viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CB POS ஆறு படி தினசரி கடை ஓட்ட வரைபடம்">
+    <defs>
+      <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#475569"/>
+      </marker>
+      <marker id="flowArrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#00779B"/>
+      </marker>
+    </defs>
+
+    <!-- Editorial paper frame -->
+    <rect x="6" y="6" width="948" height="288" rx="6" fill="#F2EFE8" stroke="#D5D1C8" stroke-width="1.5"/>
+    <text x="28" y="34" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="11" font-weight="600" fill="#475569">தினசரி கடை சுழற்சி · ஒரே ஆஃப்லைன் பதிவு</text>
+    <line x1="28" y1="45" x2="932" y2="45" stroke="#D5D1C8" stroke-width="1"/>
+
+    <!-- Stage 1 -->
+    <g transform="translate(26, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="12" y="27" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">01</text>
+      <text x="12" y="48" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10.5" font-weight="700" fill="#0A1628">சப்ளையர் &amp; PO</text>
+      <text x="12" y="69" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">குறைந்த ஸ்டாக்</text>
+      <text x="12" y="85" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">சப்ளையர் ஆர்டர்</text>
+      <text x="12" y="103" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#00779B">அத். 6 · அத். 7</text>
+    </g>
+
+    <line x1="162" y1="125" x2="178" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 2 -->
+    <g transform="translate(180, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="12" y="27" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">02</text>
+      <text x="12" y="48" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10.5" font-weight="700" fill="#0A1628">GRN &amp; அடக்கம்</text>
+      <text x="12" y="69" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">தொகுதி, காலாவதி</text>
+      <text x="12" y="85" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">VAT &amp; பில்கள்</text>
+      <text x="12" y="103" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#00779B">அத். 7</text>
+    </g>
+
+    <line x1="316" y1="125" x2="332" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 3 -->
+    <g transform="translate(334, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="12" y="27" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">03</text>
+      <text x="12" y="48" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10.5" font-weight="700" fill="#0A1628">பொருள் &amp; விலை</text>
+      <text x="12" y="69" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">லேபிள் &amp; விலை பலகை</text>
+      <text x="12" y="85" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">பட்டியல் &amp; சலுகை</text>
+      <text x="12" y="103" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#00779B">அத். 5 · 6 · 9</text>
+    </g>
+
+    <line x1="470" y1="125" x2="486" y2="125" stroke="#00779B" stroke-width="2" marker-end="url(#flowArrowTeal)"/>
+
+    <!-- Stage 4 (Focal: POS Counter) -->
+    <g transform="translate(488, 60)">
+      <rect width="144" height="130" rx="4" fill="#0A1628" stroke="#0A1628" stroke-width="1.2"/>
+      <rect width="144" height="4" rx="2" fill="#00779B"/>
+      <text x="12" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#F2EFE8">04</text>
+      <text x="12" y="51" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="11" font-weight="700" fill="#FAF9F6">POS கவுண்டர்</text>
+      <text x="12" y="72" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#D5D1C8">ஷிப்ட் &amp; பணப்பெட்டி</text>
+      <text x="12" y="88" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#D5D1C8">கடன் &amp; புள்ளிகள்</text>
+      <text x="12" y="104" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#D5D1C8">IMEI &amp; ஆட்டோசேவ்</text>
+      <text x="12" y="121" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#FAF9F6">அத். 3 · 4 · 8 · 10</text>
+    </g>
+
+    <line x1="632" y1="125" x2="648" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 5 -->
+    <g transform="translate(650, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#00779B"/>
+      <text x="12" y="27" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">05</text>
+      <text x="12" y="48" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10.5" font-weight="700" fill="#0A1628">ஆவணம் &amp; வரி</text>
+      <text x="12" y="69" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">வணிக பில்கள்</text>
+      <text x="12" y="85" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">VAT வரி பில்</text>
+      <text x="12" y="103" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#00779B">அத். 11</text>
+    </g>
+
+    <line x1="782" y1="125" x2="798" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 6 -->
+    <g transform="translate(800, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#475569"/>
+      <text x="12" y="27" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">06</text>
+      <text x="12" y="48" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10.5" font-weight="700" fill="#0A1628">அறிக்கை &amp; சேப்டி</text>
+      <text x="12" y="69" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">23 அறிக்கை &amp; PDF</text>
+      <text x="12" y="85" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9.5" fill="#475569">பாதுகாப்பு பேக்அப்</text>
+      <text x="12" y="103" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="9" fill="#00779B">அத். 12 · அத். 15</text>
+    </g>
+
+    <!-- Feedback loop -->
+    <path d="M 866 182 L 866 226 L 94 226 L 94 185" fill="none" stroke="#00779B" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#flowArrowTeal)"/>
+    <rect x="256" y="213" width="448" height="25" rx="3" fill="#FAF9F6" stroke="#00779B" stroke-width="1"/>
+    <text x="480" y="230" text-anchor="middle" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10" font-weight="600" fill="#0A1628">இன்றைய விற்பனையும் ஸ்டாக் கணக்கும் நாளை மறு ஆர்டருக்கு வழிகாட்டும்</text>
+
+    <!-- Foundation line -->
+    <line x1="28" y1="256" x2="932" y2="256" stroke="#D5D1C8" stroke-width="1"/>
+    <text x="480" y="276" text-anchor="middle" font-family="Noto Sans Tamil, Noto Sans, sans-serif" font-size="10" fill="#475569">ஒவ்வொரு அடிக்குப் பின்னாலும்:  பதவிகள் &amp; தணிக்கை பதிவு (அத். 13)  ·  அமைப்புகள் (அத். 14)  ·  LAN ஒத்திசைவு &amp; பேக்அப் (அத். 15)</text>
+  </svg>
+
+  <h3>எங்கிருந்து ஆரம்பிக்கலாம்?</h3>
+  <div class="start-grid">
+    <div class="start-col">
+      <h4>புது கடை உரிமையாளர்</h4>
+      <p>அமைப்பு வழிகாட்டியை முடிக்கவும் நிர்வாகி PIN-ஐ செட் பண்ணவும் <strong>அத்தியாயம் 1</strong>-ஐ படிங்க. முதல் பொருட்களைச் சேர்க்க <strong>அத்தியாயம் 5</strong>-க்குப் போங்க. கடையைத் திறக்கிற முன்னாடி <strong>அத்தியாயம் 15</strong>-ல பேக்அப் பாஸ்வேர்ட் வச்சிடுங்க.</p>
+    </div>
+    <div class="start-col">
+      <h4>முதல் நாள் காஷியர்</h4>
+      <p>ஷிப்டை சுமூகமா ஓட்ட மூணு அத்தியாயமே போதும்: உள்நுழைவு (<strong>அத்தியாயம் 1</strong>), கவுண்டர் பில்லிங் (<strong>அத்தியாயம் 3</strong>), கடை மூடுற நேரம் பணப்பெட்டி எண்ணிக்கை (<strong>அத்தியாயம் 4</strong>). ஷார்ட்கட்களுக்கு <strong>அத்தியாயம் 17</strong>-ஐ பக்கத்துல வைச்சுக்கங்க.</p>
+    </div>
+    <div class="start-col">
+      <h4>Excel அல்லது வேற POS-ல இருந்து மாறுபவர்கள்</h4>
+      <p>தயாரான Excel டெம்ப்ளேட்டை டவுன்லோட் பண்ணி முழு பொருள் பட்டியலையும் சில நிமிஷத்துல இம்போர்ட் பண்ண <strong>அத்தியாயம் 5</strong>-ல ஆரம்பிங்க. ஆரம்ப ஸ்டாக் மதிப்புகளுக்கு <strong>அத்தியாயம் 7</strong>-ஐயும், வாடிக்கையாளர் கடன் பாக்கிக்கு <strong>அத்தியாயம் 8</strong>-ஐயும் பாருங்க.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== TABLE OF CONTENTS ==================== -->
+<section class="toc" id="toc">
+  <div class="ch-eyebrow">உள்ளடக்கம்</div>
+  <h2 class="ch-title">பொருளடக்கம்</h2>
+  <p class="lead" style="margin-bottom:6pt;">புது கடை செட் பண்ணும்போது முன்னால இருந்து கடைசி வரை படிங்க; இல்லேன்னா இன்னைக்கு வேண்டிய வேலைக்கு நேரா அந்த அத்தியாயத்துக்குப் போங்க.</p>
+
+  <div class="toc-part" style="margin-bottom:4pt;">
+    <h3 class="toc-part-title" style="margin:0 0 1.5pt; padding-bottom:1.5pt;">பகுதி I — ஆரம்பம் &amp; தினசரி விற்பனை</h3>
+    <ol class="toc-list" style="margin:0; padding-left:0; list-style:none;">
+      <li><a href="#ch-1" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">01</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">முதல் திறப்பு, அமைப்பு வழிகாட்டி &amp; உள்நுழைவு</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">4-படி வழிகாட்டி, SmartScreen, PIN பாதுகாப்பு &amp; தினசரி லாக்-இன்</span></a></li>
+      <li><a href="#ch-2" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">02</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">பயன்படுத்தும் வழி &amp; தினசரி முகப்பு பலகை</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">பக்கப் பட்டை, மேல்பட்டை, Shift+F1 உதவி, வரி &amp; எச்சரிக்கை அட்டைகள்</span></a></li>
+      <li><a href="#ch-3" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">03</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">கவுண்டர் விற்பனை — POS பில்லிங்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">தேடல் முறைகள், F2–F9 ஷார்ட்கட், நிறுத்து/கடன், திருப்பிச்செலுத்தல் &amp; ஆட்டோசேவ்</span></a></li>
+      <li><a href="#ch-4" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">04</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">ஷிப்ட், பணப்பெட்டி &amp; நாள் இறுதி மூடல்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">ஆரம்ப காசு, காசு போடு/எடு, X-Read vs Z-Report, கண்மூடி எண்ணிக்கை</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom:4pt;">
+    <h3 class="toc-part-title" style="margin:0 0 1.5pt; padding-bottom:1.5pt;">பகுதி II — ஸ்டாக், சப்ளையர் &amp; விலை</h3>
+    <ol class="toc-list" style="margin:0; padding-left:0; list-style:none;">
+      <li><a href="#ch-5" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">05</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">சரக்கு மேலாண்மை, பொருட்கள், வகைகள், அலகுகள், CSV &amp; லேபிள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">பொருள் வகைகள், மும்மொழிப் பெயர்கள், Excel டெம்ப்ளேட் &amp; பார்கோட் ஸ்டிக்கர்</span></a></li>
+      <li><a href="#ch-6" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">06</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">சரக்கு கட்டுப்பாடு, சரிசெய்தல், எண்ணிக்கை, மறு ஆர்டர் &amp; காலாவதி</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">இருப்பு நகர்வுகள், சேதக் கட்டுப்பாடு, நேரடி எண்ணிக்கை &amp; காலாவதி தொகுதிகள்</span></a></li>
+      <li><a href="#ch-7" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">07</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">கொள்முதல் — சப்ளையர்கள், PO, GRN &amp; செலுத்த வேண்டியவை</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">PO செயல்முறை, AVCO அடக்கவிலை, VAT &amp; சப்ளையர் லெட்ஜர்</span></a></li>
+      <li><a href="#ch-8" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">08</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">வாடிக்கையாளர்கள், கடன் புத்தகம், அறிக்கைகள் &amp; விசுவாச புள்ளிகள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">கடன் வரம்பு, வசூல், அச்சிடும் ஸ்டேட்மெண்ட் &amp; பாயிண்ட்ஸ் வெகுமதி</span></a></li>
+      <li><a href="#ch-9" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">09</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">விலை மேலாண்மை — பட்டியல்கள், மொத்த மாற்றம், பலகை &amp; சலுகைகள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">மொத்த விலை நிலைகள், F11 தினசரி அப்டேட் &amp; தள்ளுபடி விதிகள்</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom:4pt;">
+    <h3 class="toc-part-title" style="margin:0 0 1.5pt; padding-bottom:1.5pt;">பகுதி III — பாதுகாப்பு, ஆவணங்கள் &amp; அறிக்கைகள்</h3>
+    <ol class="toc-list" style="margin:0; padding-left:0; list-style:none;">
+      <li><a href="#ch-10" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">10</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">உத்தரவாதம், தொடர் எண்கள், கோரிக்கைகள் &amp; நீட்டிக்கப்பட்ட திட்டம்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">IMEI பதிவு, F9 தேடல், பழுதுபார்ப்பு &amp; சப்ளையர் RMA</span></a></li>
+      <li><a href="#ch-11" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">11</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">ஆவணங்கள், வணிக பில்கள் &amp; 2026 VAT வரி விலைப்பட்டியல்கள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">வாங்குவோர் TIN, தொடர் எண்கள், ORIGINAL/COPY முத்திரை &amp; PDF</span></a></li>
+      <li><a href="#ch-12" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">12</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">அறிக்கை மையம் (எல்லா 23 அறிக்கைகளும்) &amp; ஏற்றுமதிகள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">விற்பனை, ஸ்டாக், வரி, தணிக்கை, உத்தரவாதம், Excel, PDF &amp; மின்னஞ்சல்</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom:0;">
+    <h3 class="toc-part-title" style="margin:0 0 1.5pt; padding-bottom:1.5pt;">பகுதி IV — குழு, அமைப்பு &amp; அன்றாட வழிகள்</h3>
+    <ol class="toc-list" style="margin:0; padding-left:0; list-style:none;">
+      <li><a href="#ch-13" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">13</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">பயனர்கள், பதவிகள், அனுமதிகள் &amp; தணிக்கை பதிவுகள்</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">தனி PIN-கள், பதவி வரம்புகள், மேலாளர் அனுமதி &amp; செயல் வரலாறு</span></a></li>
+      <li><a href="#ch-14" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">14</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">அமைப்புகள் A–Z (எல்லா 11 பக்கங்களும்)</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">கடை விவரம், வரி, எண்வரிசை, வன்பொருள், ரசீது, நெட்வொர்க் &amp; அம்சங்கள்</span></a></li>
+      <li><a href="#ch-15" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">15</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">பல முனைய ஒத்திசைவு &amp; தரவு பாதுகாப்பு பேக்அப் வழிகாட்டி</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">மெயின் PC + டில்கள், LAN ஒத்திசைவு, பாதுகாப்பு பேக்அப் &amp; ரீஸ்டோர்</span></a></li>
+      <li><a href="#ch-16" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">16</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">உண்மையான கடை செயல்முறைகள் — காலை முதல் இரவு வரை</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">இலங்கை கடைகளுக்கான திறப்பு முதல் மூடல் வரையிலான நடைமுறை</span></a></li>
+      <li><a href="#ch-17" style="padding:1.4pt 2pt; row-gap:0;"><span class="toc-num">17</span><span class="toc-name" style="font-size:8.2pt; line-height:1.25;">விரைவு குறிப்பு — ஷார்ட்கட், பிழைத் தீர்வு, உரிமம் &amp; தனியுரிமை</span><span class="toc-desc" style="font-size:7.1pt; line-height:1.22;">கீபோர்ட் ஷார்ட்கட், பொதுவான தீர்வுகள், உதவி &amp; ஆஃப்லைன் உறுதி</span></a></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 1 ==================== -->
+<section class="chapter" id="ch-1">
+  <div class="ch-eyebrow">அத்தியாயம் 01 · ஆரம்பம்</div>
+  <h2 class="ch-title">முதல் திறப்பு, அமைப்பு வழிகாட்டி &amp; உள்நுழைவு</h2>
+  <p class="ch-quote">“முதல் நாள் அஞ்சு நிமிஷம் நிதானமா செட் பண்ணினா, மாசக்கணக்குல கவுண்டர்ல குழப்பம் இல்லாம ஓடும்.”</p>
+  <p class="lead">
+    CB POS செட் பண்ண இன்டர்நெட் கனெக்‌ஷனோ, கிளவுட் சந்தாவோ, டெக்னீஷியனோ தேவையில்லை. முதல் முறை திறக்கும்போதே ஒரு சின்ன நாலு-படி <strong>அமைப்பு வழிகாட்டி</strong> உங்க கடை விவரங்களை வாங்கிக்கிட்டு, கடை வகைக்கு ஏத்த அம்சங்களைத் தானா செட் பண்ணி, பிரிண்டரை இணைச்சு, உங்க நிர்வாகி கணக்கிற்குத் தனிப்பட்ட PIN வச்சி பாதுகாக்கும்.
+  </p>
+
+  <aside class="warn-note">
+    <strong>முதல் இன்ஸ்டால்ல Windows SmartScreen செய்தி:</strong> CB POS என்பது Ceylon Byte இலவசமா கொடுக்குற சமூகப் பதிப்பு. அதனால முதல் முறை இன்ஸ்டாலரை ரன் பண்ணும்போது Windows Defender SmartScreen <em>“Windows protected your PC”</em>ன்னு காட்டலாம். இன்ஸ்டாலரை அதிகாரப்பூர்வ CeyByte பக்கத்துல இருந்துதான் டவுன்லோட் பண்ணினீங்கன்னு உறுதிப்படுத்திட்டு, <strong>More info</strong> கிளிக் பண்ணி <strong>Run anyway</strong> அழுத்துங்க.
+  </aside>
+
+  <h3>4-படி அமைப்பு வழிகாட்டி</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/02_setup_wizard.png" style="max-height:68mm; width:auto; margin:0 auto;" alt="CB POS அமைப்பு வழிகாட்டி">
+    <figcaption><strong>CB POS அமைப்பு வழிகாட்டி:</strong> முதல் வாடிக்கையாளர் வர்றதுக்கு முன்னாடி உங்க ரசீது, கடை அம்சங்கள், பிரிண்டர் அகலம், தனிப்பட்ட நிர்வாகி PIN ஆகியவற்றை நாலு எளிய திரையில தயாராக்கிடும்.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>படிப்படியான வழிகாட்டல்</h4>
+      <ol class="step-list">
+        <li><strong>படி 1/4 — கடை விவரங்கள்:</strong> உங்க <strong>கடை பெயர் *</strong> (கட்டாயம்), <strong>முகவரி</strong>, <strong>தொலைபேசி</strong>, மற்றும் விருப்பமிருந்தால் <strong>VAT எண்</strong> ஆகியவற்றை போடுங்க. இந்த வரிகள்தான் எல்லா ரசீது மற்றும் விலைப்பட்டியலின் மேல பிரிண்ட் ஆகும். <strong>அடுத்து</strong> கிளிக் பண்ணுங்க.</li>
+        <li><strong>படி 2/4 — கடை வகை:</strong> உங்க கடைக்கு பொருத்தமானதைத் தேர்ந்தெடுங்க: <strong>மளிகைக் கடை</strong>, <strong>மருந்தகம்</strong>, <strong>வன்பொருள்</strong>, <strong>ஆடைகள்</strong>, <strong>தொலைபேசி மற்றும் மின்னணுவியல்</strong>, <strong>புத்தகக் கடை</strong>, <strong>பேக்கரி</strong>, அல்லது <strong>பிற</strong>. மருந்தகத்துக்கு தொகுதி காலாவதி, மின்னணுவியல் கடைக்கு உத்தரவாதம் மாதிரி தேவையான அம்சங்களை CB POS தானாவே ஆன் பண்ணிடும். இதை அமைப்புகளில் எப்ப வேணாலும் மாத்திக்கலாம்.</li>
+        <li><strong>படி 3/4 — வன்பொருள் அமைப்பு:</strong> <strong>ரசீது அச்சுப்பொறி</strong> (Windows பிரிண்டர், IP வழியா நெட்வொர்க் பிரிண்டர், அல்லது VID:PID மூலமா USB நேரடி), தேவைன்னா <strong>A4 அச்சுப்பொறி</strong>, அப்புறம் <strong>காகித அகலம்</strong> (<strong>80mm</strong> அல்லது <strong>58mm</strong>) தேர்ந்தெடுங்க. பிரிண்டர் இன்னும் பெட்டியில இருந்தா <strong>இல்லை — பின்னர் அமை</strong>ன்னு விட்டுட்டு அமைப்பை முடிங்க.</li>
+        <li><strong>படி 4/4 — பாதுகாப்பு:</strong> உங்க <strong>நிர்வாகி PIN</strong>-ஐ (4 முதல் 6 எண்கள் மட்டுமே) உருவாக்கி, <strong>PIN உறுதிப்படுத்து</strong> கட்டத்துல மறுபடி போடுங்க. <strong>முடி</strong> கிளிக் பண்ணுங்க.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>முதல் நாள் விரைவு சரிபார்ப்பு</h4>
+      <ul class="check-list">
+        <li>பில் புத்தகம் அல்லது பதிவில இருக்கிற சரியான கடைப் பெயரைச் சரிபார்த்துப் போட்டிருக்கீங்களா.</li>
+        <li>வாடிக்கையாளர்கள் ரசீதைப் பார்த்து கால் பண்ண ஏரியா கோடோடு தொலைபேசி எண் போட்டிருக்கீங்களா.</li>
+        <li>கடை VAT பதிவு செஞ்சிருந்தா மட்டும் VAT எண் சேர்த்திருக்கீங்களா.</li>
+        <li>ரசீது ரோல் அகலம் உறுதியா: <strong>80mm</strong> (வழக்கமான அகலம்) அல்லது <strong>58mm</strong> (சின்னது).</li>
+        <li>நிர்வாகி PIN மனசுல பதிச்சு பாதுகாப்பான இடத்துல எழுதி வைங்க — மானிட்டர்ல ஒட்டி வைக்காதீங்க.</li>
+      </ul>
+      <aside class="warn-note">
+        <strong>இயல்புநிலை PIN பாதுகாப்பு எச்சரிக்கை:</strong> வழிகாட்டிக்கு வெளியில புது டேட்டாபேஸ் உருவாக்கப்பட்டா, CB POS ஒரு தற்காலிக நிர்வாகி கணக்கை (பயனர் பெயர் <code>admin</code>, PIN <code>1234</code>) உருவாக்கும். உண்மையான கடையில எப்பவும் <code>1234</code> வச்சி ஓட்டாதீங்க. உடனே நிர்வாகி PIN-ஐ மாத்திட்டு, அத்தியாயம் 13-ல ஒவ்வொரு காஷியருக்கும் தனி PIN கொடுங்க.
+      </aside>
+    </div>
+  </div>
+
+  <h3>தினமும் காலை உள்நுழைவது</h3>
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/01_login.png" style="max-height:58mm; width:auto; margin:0 auto;" alt="PIN எண் விசைப்பலகையுடன் CB POS மும்மொழி உள்நுழைவு திரை">
+    <figcaption><strong>PIN உள்நுழைவு திரை:</strong> கீபோர்டு அல்லது டச்ஸ்கிரீன்ல வேகமா உள்நுழைய வடிவமைக்கப்பட்டிருக்கு — <em>Welcome / ආයුබෝවන් / வணக்கம்</em> என்ற மும்மொழி வரவேற்பு, தவறான PIN தடுப்பு, ஷிப்ட் மாறும்போது பில்லை பாதுகாப்பா நிறுத்தி வைக்கும் வசதியோட.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>மும்மொழி வரவேற்பு:</strong> <em>Welcome / ආයුබෝවන් / வணக்கம்</em>ன்னு காட்டும்; அதனால எல்லா ஊழியர்களுக்கும் முதல் வினாடியிலிருந்தே பழக்கமா இருக்கும்.</li>
+    <li><strong>PIN உள்ளீட்டுக் கட்டம்:</strong> கீபோர்டுல உங்க 4–6 இலக்க PIN-ஐ டைப் பண்ணி <strong>Enter</strong> அழுத்துங்க. ஒவ்வொரு PIN-உம் ஒரே ஒரு ஆளுக்கு மட்டும் — பட்டியல்ல இருந்து பயனர் பேரைத் தேட வேண்டியதில்லை.</li>
+    <li><strong>திரை நம்பர் பேட்:</strong> டச்ஸ்கிரீனுக்கு ரொம்ப வசதி. <strong>0–9</strong> எண்களைத் தட்டி, <strong>C</strong> கொண்டு அழிச்சு, <strong>Enter</strong> அழுத்தி உள்ளே போங்க.</li>
+    <li><strong>லாக்அவுட் &amp; நிறுத்திய பில் பாதுகாப்பு:</strong> பலமுறை தப்பான PIN போட்டா எத்தனை வாய்ப்பு பாக்கி இருக்குன்னு காட்டி, கொஞ்ச நேரம் டில்லை லாக் பண்ணிடும். வண்டியில பொருட்கள் இருக்கும்போது லாக் அவுட் பண்ணினா, அந்த பில்லை CB POS தானாவே நிறுத்தி வச்சிடும்; <strong>F7</strong> மூலம் திரும்ப எடுக்க அதோட பில் எண்ணையும் காட்டும்.</li>
+  </ol>
+
+  <aside class="scenario-note">
+    <strong>மஹரகம கடைல ஒரு சாதாரண திங்கட்கிழமை காலை:</strong> நீங்க காலை 7:45-க்கு கடைக்கு வந்து PC-ஐ ஆன் பண்ணி, உங்க 4-இலக்க நிர்வாகி PIN-ஐ போட்டு நேத்தைய க்ளோசிங் கணக்கைப் பாக்குறீங்க. 8:00 மணிக்கு காஷியர் அவங்க சொந்த PIN-ல உள்நுழையுறாங்க. மதியம் 1:00 மணிக்கு சாப்பாட்டு நேர மாற்றத்துல ஒரு வாடிக்கையாளர் இன்னும் சாமான் எடுத்துக்கிட்டு இருக்கும்போது லாக் அவுட் பண்ணினா கூட, அந்த வண்டி தானாவே நிலுவை பில்லா சேவ் ஆகிடும் — ஒண்ணும் காணாம போகாது.
+  </aside>
+
+  <aside class="pro-note">
+    <strong>தனித்தனி PIN ஏன் முக்கியம்:</strong> முதல் வாரம் ஒரே நிர்வாகி PIN-ஐ எல்லாரும் பகிர்ந்துக்குறது ஈசியா தோணும்; ஆனா பணப்பெட்டியில காசு குறைஞ்சாலோ, வித்தியாசமான தள்ளுபடி நடந்தாலோ அப்பதான் பிரச்சினை தெரியும். அத்தியாயம் 13-ல தனி PIN உருவாக்க ரெண்டே நிமிஷம் தான்; அது இருந்தா ஒவ்வொரு பில், ரத்து, காசு எடுப்பு எல்லாத்துலயும் உண்மையான ஆள் பேர் பதிவாகும்.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>இணைப்பு:</strong> கடை விவரங்கள் <em>ரசீது &amp; VAT விலைப்பட்டியல் (அத். 11)</em>-ல பிரிண்ட் ஆகும் · பிரிண்டர்கள் <em>POS பில்லிங் (அத். 3)</em> மற்றும் <em>லேபிள் பிரிண்ட் (அத். 5)</em>-க்கு உதவும் · தனி PIN-கள் <em>பயனர்கள் &amp; பதவிகள் (அத். 13)</em>-ல நிர்வகிக்கப்படும்.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 2 ==================== -->
+<section class="chapter" id="ch-2" style="font-size:8.1pt; line-height:1.36;">
+  <div class="ch-eyebrow" style="margin-bottom:2pt;">அத்தியாயம் 02 · கட்டுப்பாட்டு மையம்</div>
+  <h2 class="ch-title" style="font-size:18pt; line-height:1.18; margin:0 0 3pt;">பயன்படுத்தும் வழி &amp; தினசரி முகப்பு பலகை</h2>
+  <p class="ch-quote" style="font-size:8.8pt; line-height:1.3; margin:2pt 0 3pt; padding:2pt 8pt;">“காலையில அஞ்சு நிமிஷம் முகப்பு பலகையைப் பார்த்தா, ராத்திரி முழுதும் கால்குலேட்டர் தட்டுறதைவிட தெளிவா கடை நிலவரம் புரியும்.”</p>
+  <p class="lead" style="font-size:8.1pt; line-height:1.35; margin-bottom:3pt;">
+    CB POS-ல இருக்கிற எல்லா கருவிகளும் ஒரே அமைதியான இடது பக்கப் பட்டையில இருக்கு — மறைஞ்சிருக்கிற மெனுக்களோ, நெரிசலான டூல்பார்களோ இல்ல. மேல எப்பவும் தெரியுற மெல்லிய பட்டையில நேரடி கடிகாரம், <strong>POS / விற்பனை</strong> பட்டன், <strong>உதவி &amp; விபரம்</strong> (<code>Shift+F1</code>), அப்புறம் <strong>லாக் அவுட்</strong> இருக்கும். உங்க முகப்புத் திரையான <strong>முகப்பு பலகை</strong> முடிஞ்ச ரசீதுகளை தெளிவான விற்பனைப் போக்கா, வரி கணக்கா, முன்கூட்டிய எச்சரிக்கை அட்டைகளா தானாவே மாத்திக் காட்டும்.
+  </p>
+
+  <figure class="full-shot" style="margin:2pt 0 2pt;">
+    <img src="{{SCREENSHOTS}}/03_dashboard.png" style="max-height:54mm; width:auto; margin:0 auto;" alt="CB POS தினசரி முகப்பு பலகை">
+    <figcaption style="font-size:7pt; line-height:1.2; margin-top:1.5pt;"><strong>தினசரி முகப்பு பலகை:</strong> மாதாந்திர விற்பனை ஒப்பீடு, காலமுறை அறிக்கைகள், அதிக விற்பனை நடக்கும் நேரம், நேரடி VAT மற்றும் SSCL கணக்குகள், கூடவே காலாவதியாகும் தொகுதிகள் மற்றும் உத்தரவாத கோரிக்கைகளுக்கான எச்சரிக்கை அட்டைகள்.</figcaption>
+  </figure>
+
+  <ol class="screen-key" style="margin:2pt 0; gap:2pt 8pt; font-size:7.35pt; line-height:1.24;">
+    <li><strong>இடது பக்கப் பட்டை:</strong> முகப்பு பலகை, சரக்கு மேலாண்மை, கொள்முதல், வாடிக்கையாளர்கள், அறிக்கைகள், ஆவணங்கள், பயனர்கள், விலைப் பட்டியல்கள், சலுகைகள், சரக்கு கட்டுப்பாடு, உத்தரவாதம் &amp; பழுதுபார்ப்பு ஆகியவற்றிற்கு இடையே சுலபமா மாறலாம். லேப்டாப் திரையில பெரிய டேபிள் பார்க்கணும்னா <strong>பக்கப் பட்டையைச் சுருக்கு</strong> கிளிக் பண்ணுங்க.</li>
+    <li><strong>மேல்பட்டை &amp; உடனடி உதவி:</strong> தேதி, நேரடி கடிகாரத்தோட நேரா கவுண்டருக்குப் போக <strong>POS / விற்பனை</strong> பட்டன் இருக்கும். எந்த திரையில இருந்தும் <code>Shift+F1</code> அழுத்தி வெர்ஷன் எண், உரிம விபரம், வழிகாட்டி இணைப்புகளோட <strong>உதவி &amp; விபரம்</strong> திறக்கலாம் (POS-க்குள்ள வெறும் <code>F1</code> அழுத்தினா கீபோர்ட் ஷார்ட்கட் திறக்கும்).</li>
+    <li><strong>மாதாந்திர விற்பனை வரைபடம்:</strong> ஆண்டு தலைப்புக்கு பக்கத்துல உள்ள இடது/வலது அம்புகளை வச்சி இந்த வருஷத்தையும் போன வருஷத்தையும் ஒப்பிடலாம். பக்கத்துல <strong>மொத்த விற்பனை</strong>யும் <strong>அதிக விற்பனை ஆன மாதம்</strong> விவரமும் தெரியும்.</li>
+    <li><strong>காலமுறை அறிக்கைகள் தேதி வரம்பு:</strong> உங்களுக்கு வேண்டிய ஆரம்ப/முடிவு தேதியைப் போட்டு, மத்த டில்கள்ல முடிஞ்ச புது பில்களைப் பார்க்க <strong>புதுப்பி</strong> அழுத்துங்க.</li>
+    <li><strong>முக்கிய எண்கள் &amp; மணிக்கு மணி விற்பனை:</strong> <strong>சராசரி ஆர்டர் மதிப்பு</strong>, <strong>விற்ற பொருட்கள்</strong>, <strong>தனித்த வாடிக்கையாளர்கள்</strong>, <strong>பரிவர்த்தனைகள்</strong>, <strong>நிகர வருமானம்</strong>, <strong>வசூலான VAT</strong>, <strong>SSCL கடப்பாடு</strong> எல்லாம் ஒரே வரிசையில தெரியும். <strong>மணிக்கு மணி விற்பனை</strong> வரைபடம் கடையில உண்மையா எப்ப கூட்டம் அதிகம்னு காட்டும்.</li>
+    <li><strong>முக்கிய பட்டியல்கள் &amp; எச்சரிக்கை அட்டைகள்:</strong> தேர்ந்தெடுத்த காலத்துல <strong>முக்கிய பொருட்கள்</strong>, <strong>அதிக விற்பனை பிரிவுகள்</strong>, <strong>அதிகம் வாங்கின வாடிக்கையாளர்கள்</strong> காட்டும். அதோட ரெண்டு முக்கிய அட்டைகள்: <strong>விரைவில் காலாவதியாகிறது</strong> (அத். 6-க்கு நேரா போக <strong>தொகுதிகளைப் பார்க்கவும்</strong> கிளிக் பண்ணுங்க) மற்றும் <strong>உத்தரவாத கோரிக்கைகள்</strong> (<em>திறந்த கோரிக்கைகள்</em>, <em>பெற தயாராக உள்ளது</em>, <em>சப்ளையரிடம் (14 நாட்களுக்கு மேல்)</em>).</li>
+  </ol>
+
+  <div class="two-col" style="margin-top:3pt; font-size:7.85pt; line-height:1.3;">
+    <div>
+      <h4>காலை 60-விநாடி பார்வை பழக்கம்</h4>
+      <ol class="step-list">
+        <li><strong>விரைவில் காலாவதியாகிறது</strong> அட்டையைப் பாருங்க; மருந்து, தின்பண்டம், பால் பாக்கெட் ஏதாவது காலாவதி நெருங்கினா <strong>தொகுதிகளைப் பார்க்கவும்</strong> கிளிக் பண்ணுங்க.</li>
+        <li><strong>உத்தரவாத கோரிக்கைகள்</strong> பாருங்க; <em>பெற தயாராக உள்ளது</em> அல்லது 14 நாட்களுக்கு மேல சப்ளையர் கிட்ட இருக்கிற பொருட்களுக்கு ஒரு போன் போட்டுடுங்க.</li>
+        <li><strong>காலமுறை அறிக்கைகள்</strong> தேதியை நேத்தைய நாளுக்கு மாத்தி, <strong>பரிவர்த்தனைகள்</strong> மற்றும் <strong>நிகர வருமானம்</strong> நேத்தைய Z-அறிக்கையோட பொருந்துதான்னு உறுதிப்படுத்துங்க.</li>
+        <li>கவுண்டரைத் திறக்க மேல்பட்டையில <strong>POS / விற்பனை</strong> தட்டுங்க.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>யாருக்கு எந்த பக்கப் பட்டை தெரியும்?</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>பக்கப் பட்டை பிரிவு</th>
+            <th>காஷியர்</th>
+            <th>உரிமையாளர் / மேலாளர்</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>POS / விற்பனை</strong></td>
+            <td>எப்பவும் தெரியும்</td>
+            <td>எப்பவும் தெரியும்</td>
+          </tr>
+          <tr>
+            <td><strong>சரக்கு மேலாண்மை</strong></td>
+            <td>அனுமதி தந்தா மட்டும்</td>
+            <td>முழு அணுகல்</td>
+          </tr>
+          <tr>
+            <td><strong>அறிக்கைகள் &amp; ஆவணங்கள்</strong></td>
+            <td>குறைவான / மறைந்தது</td>
+            <td>முழு அணுகல் + லாப வரம்பு</td>
+          </tr>
+          <tr>
+            <td><strong>பயனர்கள் &amp; அமைப்புகள்</strong></td>
+            <td>மறைந்திருக்கும்</td>
+            <td>நிர்வாகி (அல்லது மேலாளர் அனுமதி)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="pro-note" style="margin:3pt 0; padding:4pt 8pt; font-size:7.85pt; line-height:1.32;">
+    <strong>திரை ஏன் ஸ்லோ ஆகாம இருக்கு:</strong> முகப்பு பலகை கணக்குகள் பின்னணியில லோட் ஆகும், அதனால ஜன்னல் உறைஞ்சு நிக்காது. வருஷக்கணக்கான ரசீதுகள் இருந்தாலும், வரைபடம் அப்டேட் ஆகும்போதே நீங்க உடனே வேற பக்கத்துக்கோ POS கவுண்டருக்கோ மாறிக்கலாம்.
+  </aside>
+
+  <footer class="connect-foot" style="margin:3pt 0 0; padding:4pt 8pt; font-size:7.85pt; line-height:1.3;">
+    <strong>இணைப்பு:</strong> நேரடி எண்கள் <em>POS பில்லிங் (அத். 3)</em>, <em>காலாவதி தொகுதிகள் (அத். 6)</em>, மற்றும் <em>உத்தரவாத கோரிக்கைகள் (அத். 10)</em>-ல இருந்து வருது · அச்சிடும் முழு அறிக்கைகள் <em>அறிக்கை மையம் (அத். 12)</em>-ல இருக்கு.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 3 ==================== -->
+<section class="chapter" id="ch-3">
+  <div class="ch-eyebrow">அத்தியாயம் 03 · முன் கவுண்டர்</div>
+  <h2 class="ch-title">கவுண்டர் விற்பனை — POS பில்லிங்</h2>
+  <p class="ch-quote">“கூட்டம் வாசல் வரை நிக்கும்போது, அடுத்த பட்டன் எதுன்னு நிமிர்ந்து பார்க்காமலே விரல் தானா அழுத்தணும்.”</p>
+  <p class="lead">
+    விற்பனைத் திரை கீபோர்டு மற்றும் பார்கோட் வேகத்துக்கு ஏத்த மாதிரி செஞ்சிருக்கோம் — மவுஸை தொடாமலே ஒரு முழு கூடையையும் பில் போடலாம். எடை போடுற பொருட்கள், தொகுதி காலாவதி தேர்வு, தொடர் எண்கள், பிரித்துக் கட்டணம் செலுத்தல், விசுவாச புள்ளிகள், அதிகாரப்பூர்வ VAT வரி விலைப்பட்டியல்கள் எல்லாத்தையும் இது கையாளும். திடீர்னு கரண்ட் போனா கூட திறந்த வண்டியைப் பின்னணியில அமைதியா சேவ் பண்ணி வச்சிக்கும்.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" style="max-height:76mm; width:auto; margin:0 auto;" alt="CB POS முதன்மை விற்பனை திரை">
+    <figcaption><strong>POS விற்பனை திரை:</strong> மேல தேடல் மற்றும் ஸ்கேன் பட்டை, நடுவுல வரி விவரத்தோட தெளிவான நேரடி வண்டி, வலது பக்கம் வாடிக்கையாளர் விவரம், அதோட நிறுத்து, மீட்டெடு, அளவு, பணப்பெட்டி, ரத்து, திருப்பி, பணம் செலுத்து பட்டன்கள்.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>ஒருங்கிணைந்த தேடல் &amp; ஸ்கேன் பட்டை:</strong> எந்த USB பார்கோட் ஸ்கேனரோடயும் கீபோர்டோடயும் வேலை செய்யும். தேடல் முறையை <strong>எல்லாம்</strong>, <strong>பார்கோட்</strong>, <strong>கோட்</strong>, அல்லது <strong>பேர்</strong>ன்னு மாத்தலாம். மேம்பட்ட தேடலைத் திறக்க எப்ப வேணாலும் <strong>F3</strong> அழுத்துங்க.</li>
+    <li><strong>நேரடி வண்டி &amp; வரிசை கட்டுப்பாடுகள்:</strong> அம்பு விசைகள் (அல்லது <strong>PgUp</strong> / <strong>PgDn</strong>) வச்சி வரிசைகளுக்கு இடையே நகரலாம். அளவு, அலகு விலை, தள்ளுபடி, வரி, மொத்தம் எல்லாம் தெளிவா தெரியும். விரைவு செயல்களுக்கு எந்த வரிசையிலயும் வலது கிளிக் பண்ணுங்க.</li>
+    <li><strong>வாடிக்கையாளர் &amp; புள்ளிகள் பிரிவு:</strong> முதல்ல <em>சாதாரண வாடிக்கையாளர்</em>ன்னு இருக்கும். வழக்கமான வாடிக்கையாளரை இணைக்க, அவங்க மொத்த விலைப் பட்டியலைத் தானா போட, புள்ளிகளைப் பார்க்க, அல்லது கடன் விற்பனை பண்ண <strong>+ தேர்வு</strong> கிளிக் பண்ணுங்க (அல்லது <strong>F2</strong> அழுத்துங்க).</li>
+    <li><strong>ஆர்டர்கள் &amp; பரிவர்த்தனை பிரிவு:</strong> <strong>வாடிக்கையாளர்</strong>, <strong>தேடு</strong>, <strong>அளவு</strong>, <strong>நிறுத்து</strong> (<code>F6</code>), <strong>மீட்டெடு</strong> (<code>F7</code>), <strong>பணப்பெட்டி</strong> (<code>F8</code>), <strong>ரத்து</strong>, <strong>திருப்பி</strong>, மற்றும் <strong>பணம் செலுத்து</strong> (<code>F5</code> / <code>F10</code>) எல்லாமே ஒரே கிளிக்ல.</li>
+  </ol>
+
+  <div class="two-col keep-together">
+    <div>
+      <h4>ஸ்கேன் முதல் ரசீது வரை பில் போடுறது</h4>
+      <ol class="step-list">
+        <li><strong>ஸ்கேன் அல்லது தேடுங்க:</strong> பொருளை ஸ்கேன் பண்ணுங்க இல்லேன்னா பேர்ல சில எழுத்துக்களை டைப் பண்ணி <strong>Enter</strong> அழுத்துங்க. பருப்பு, சீனி, காய்கறி மாதிரி எடை பொருட்களுக்கு கேட்கும்போது சரியான எடையைப் போடுங்க.</li>
+        <li><strong>சிறப்புப் பொருள் கேள்விகள்:</strong> மருந்தக தொகுதிப் பொருளுக்கு காலாவதி &amp; MRP காட்டி சரியான தொகுதியைக் கேட்கும். தொடர் எண் கொண்ட பொருளுக்கு IMEI / தொடர் எண் கேட்கும். வயது கட்டுப்பாட்டு பொருளுக்கு விரைவு உறுதிப்படுத்தல் கேட்கும்.</li>
+        <li><strong>வரிசைகளை வேகமா மாத்துங்க:</strong> அளவு மாற்ற <code>F4</code>, வரிசை தள்ளுபடிக்கு <code>Ctrl+L</code>, பில் தள்ளுபடிக்கு <code>Ctrl+B</code>, விலை மாற்ற <code>Ctrl+P</code> (நிலையான MRP பொருட்களுக்குத் தானா தடுக்கப்படும்), குறிப்பு சேர்க்க <code>Ctrl+N</code>, வரிசையை நீக்க <code>Ctrl+Backspace</code>, தப்பித்தவறி நீக்கினதைத் திரும்ப எடுக்க <code>Ctrl+Z</code>.</li>
+        <li><strong>கட்டணம் வாங்குங்க:</strong> கட்டணத் திரையைத் திறக்க <code>F5</code> அல்லது <code>F10</code> அழுத்துங்க — அமைப்புகள்ல ஆன் பண்ணியிருந்தா விரைவு பண முடிப்புக்கு <code>F12</code> அழுத்துங்க.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>முக்கிய கவுண்டர் ஷார்ட்கட்கள் (எல்லாம் பார்க்க <code>F1</code>)</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>விசை</th>
+            <th>செயல்</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>F1</code></td><td>கவுண்டர் கீபோர்ட் ஷார்ட்கட் பட்டியல்</td></tr>
+          <tr><td><code>F2</code></td><td>வாடிக்கையாளர் தேர்வு / மாற்றம்</td></tr>
+          <tr><td><code>F3</code></td><td>மேம்பட்ட பொருள் தேடல்</td></tr>
+          <tr><td><code>F4</code></td><td>தேர்ந்தெடுத்த வரிசை அளவு மாற்றம்</td></tr>
+          <tr><td><code>F5</code> / <code>F10</code></td><td>கட்டணத் திரையைத் திற</td></tr>
+          <tr><td><code>F6</code></td><td>இப்ப இருக்கிற பில்லை நிறுத்தி வை (Hold)</td></tr>
+          <tr><td><code>F7</code></td><td>நிறுத்திய பில்லை மீட்டெடு (Recall)</td></tr>
+          <tr><td><code>F8</code></td><td>பணப்பெட்டியைத் திற</td></tr>
+          <tr><td><code>F9</code></td><td>உத்தரவாத சரிபார்ப்பு தேடல்</td></tr>
+          <tr><td><code>F11</code></td><td>தினசரி விலைப் பலகை (ஆன் இருந்தா)</td></tr>
+          <tr><td><code>F12</code></td><td>விரைவு பண முடிப்பு (கட்டணத் திரையில்: விற்பனை முடி)</td></tr>
+          <tr><td><code>Ctrl+Alt+C</code></td><td>உள்ளமைந்த கணிப்பான் (Calculator)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>நிறுத்திய பில் vs. புரோஃபார்மா vs. கடன் விற்பனை — எதை எப்ப போடணும்?</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>கவுண்டர் சூழ்நிலை</th>
+        <th>இதைப் பயன்படுத்துங்க</th>
+        <th>ஸ்டாக் குறையுமா?</th>
+        <th>பணம் வாங்குறோமா?</th>
+        <th>அப்புறம் எங்க பார்க்கலாம்</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>மத்தவங்க காத்திருக்கும்போது வாடிக்கையாளர் சீனி எடுக்கப் போயிருக்காரு</td>
+        <td><strong>நிறுத்து</strong> (<code>F6</code>)</td>
+        <td>இல்லை — வண்டி நிறுத்தி மட்டும் வச்சிருக்கு</td>
+        <td>இல்லை</td>
+        <td>கவுண்டர்லயே <strong>மீட்டெடு</strong> (<code>F7</code>) அழுத்துங்க</td>
+      </tr>
+      <tr>
+        <td>பள்ளிக்கூடம், ஆஃபீஸ், கான்ட்ராக்டர் எழுத்துப்பூர்வ விலை மதிப்பீடு கேட்குறாங்க</td>
+        <td><strong>புரோஃபார்மா இன்வாய்ஸ்</strong></td>
+        <td>இல்லை — விலை மதிப்பீடு மட்டும்</td>
+        <td>இல்லை</td>
+        <td><strong>ஆவணங்கள்</strong> → நேரா விற்பனையா மாத்தலாம் (அத். 11)</td>
+      </tr>
+      <tr>
+        <td>நம்பிக்கையான வழக்கமான வாடிக்கையாளர் மாசக் கடைசியில கொடுக்கிறதா சாமான் எடுத்துட்டு போறாரு</td>
+        <td><strong>கடன் விற்பனை</strong></td>
+        <td>ஆம் — விற்பனை முடிஞ்சது</td>
+        <td>வாடிக்கையாளர் பாக்கியில பதியும்</td>
+        <td><strong>வாடிக்கையாளர்கள்</strong> கடன் லெட்ஜர் &amp; ஸ்டேட்மெண்ட் (அத். 8)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>பிரித்துக் கட்டணம், புள்ளிகள் &amp; VAT வரி விலைப்பட்டியல்</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/05_pos_payment.png" alt="CB POS கட்டணத் திரை">
+    <figcaption><strong>கட்டணத் திரை:</strong> ஒரே பில்லுல பணம், கார்டு, QR, வங்கி பரிமாற்றம், கடன் எல்லாத்தையும் சேர்த்துப் போடலாம்; விசுவாச புள்ளிகளை உடனடி தள்ளுபடியா கழிக்கலாம்; தேவைப்பட்டா Section 20 VAT வரி விலைப்பட்டியலும் வெளியிடலாம்.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>கட்டண முறை &amp; பிரித்துப் போடுதல்:</strong> முறையைத் தேர்ந்தெடுத்து, தொகையைப் போட்டு <strong>கட்டணம் சேர் (↵)</strong> கிளிக் பண்ணுங்க. உதாரணமா Rs. 4,500 பில்லுக்கு கார்டும் பணமுமா பிரிச்சுக் கட்டுறாங்களா? முதல்ல Rs. 2,000 கார்டு சேருங்க — CB POS உடனே <strong>மீதம்: Rs. 2,500.00</strong>ன்னு காட்டும். பணம் இல்லாத முறைகள் பில் தொகைக்கு மேல போகாம தானா தடுக்கப்படுறதால, கார்டுக்கோ கடன் கணக்குக்கோ தப்பா அதிகமா வசூலிக்க முடியாது.</li>
+    <li><strong>விசுவாச புள்ளிகள் கழிவு:</strong> வாடிக்கையாளர் தேர்ந்தெடுக்கப்பட்டு, விசுவாச புள்ளிகள் ஆன்ல இருந்தா, <strong>புள்ளிகளைப் பயன்படுத்து</strong> கிளிக் பண்ணி அவங்க புள்ளி மதிப்பை பில்லுல இருந்து நேரா கழிக்கலாம்.</li>
+    <li><strong>VAT வரி விலைப்பட்டியல் விருப்பம்:</strong> VAT பதிவு செஞ்ச வணிக வாங்குபவர்களுக்கு, அதிகாரப்பூர்வ VAT வரி விலைப்பட்டியல் வெளியிட டிக் பண்ணி அவங்க பெயர், முகவரி, 9-இலக்க TIN போடுங்க (அத்தியாயம் 11-ல முழு விவரம் இருக்கு).</li>
+    <li><strong>முடி &amp; பிரிண்ட்:</strong> மீதம் <code>0.00</code> ஆனதும் <strong>விற்பனை முடி (F12)</strong> கிளிக் பண்ணுங்க. மீதித் தொகை தெளிவா தெரியும், ரசீது பிரிண்ட் ஆகும், பணப்பெட்டி திறக்கும். பிரிண்டர்ல சின்ன கோளாறு வந்தாலும் சேவ் ஆன விற்பனை எப்பவும் போகாது.</li>
+  </ol>
+
+  <h3>ரத்து (Void) vs. திருப்பிச்செலுத்தல் (Refund) — தப்புகளை சுத்தமா சரிசெய்றது</h3>
+  <p>
+    கட்டணம் வாங்குறதுக்கு முன்னாடி திறந்த வண்டியை நீக்க மட்டும்தான் <strong>ரத்து</strong> பயன்படுத்துங்க (அல்லது மேலாளர் அனுமதியோட, காரணம் பதிஞ்சு, வரி விலைப்பட்டியல் போடாத தப்பான பில்லுக்கு). வாடிக்கையாளர் பணம் கட்டி ரசீதோட வெளிய போன அப்புறம், ஸ்டாக் கணக்கு, பணக் கணக்கு, வரிப் பதிவு எல்லாம் சுத்தமா இருக்க <strong>திருப்பிச்செலுத்தல்</strong> பயன்படுத்துங்க. அதிகாரப்பூர்வ VAT வரி விலைப்பட்டியல் வெளியிட்டிருந்தா, சட்டப்பூர்வ வரித் தடயத்தைப் பாதுகாக்க நேரடி ரத்தை CB POS தடுக்கும்.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/08_pos_refund.png" style="max-height:62mm; width:auto; margin:0 auto;" alt="CB POS திருப்பிச்செலுத்தல் திரை">
+    <figcaption><strong>திருப்பிச்செலுத்தல்:</strong> எந்த ரசீது எண்ணையும் தேடி, திரும்ப வர்ற அளவைப் போடுங்க (அல்லது <strong>மீதி எல்லாவற்றையும் திருப்பி</strong> கிளிக் பண்ணுங்க), காரணம் தேர்ந்தெடுத்து, எந்த முறையில பணம் திருப்பிக் கொடுக்குறீங்கன்னு உறுதிப்படுத்துங்க.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>POS பட்டியல்ல <strong>திருப்பி</strong> கிளிக் பண்ணி, ரசீது நம்பரைப் போட்டு அசல் விற்பனையைத் தேடுங்க (அல்லது கீழ இருக்கிற <strong>விற்பனை வரலாறு</strong>-ல சமீபத்திய பில்களைப் பாருங்க).</li>
+    <li>திருப்பி வர்ற அளவைப் போட்டு, தெளிவான காரணத்தைத் தேர்ந்தெடுங்க: <em>சேதமடைந்தது</em>, <em>தவறான பொருள்</em>, <em>வாடிக்கையாளர் முடிவை மாற்றிக்கொண்டார்</em>, <em>காலாவதியானது</em>, அல்லது <em>மற்றவை</em>. தொடர் எண் கொண்ட பொருள்னா, திரும்ப வர்ற சரியான IMEI / தொடர் எண்ணைத் தேர்ந்தெடுக்கக் கேட்கும்.</li>
+    <li>பணத்தை எப்படி திருப்பிக் கொடுக்குறீங்கன்னு உறுதிப்படுத்துங்க — பணம், கடன் புத்தகம், அல்லது கார்டு/QR திருப்பம். அனுமதி உள்ள மேலாளர்கள் காரணம் பதிஞ்சு வேற முறையிலயும் திருப்பிக் கொடுக்கலாம்.</li>
+    <li>திருப்பிச்செலுத்தலை முடிங்க. ஸ்டாக் தானா சரக்குல திரும்பிச் சேரும், அசல் ரசீது நிலை <em>பகுதி திருப்பி</em> அல்லது <em>திருப்பிச்செலுத்தப்பட்டது</em>ன்னு மாறும்.</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/09_pos_sale_history.png" style="max-height:62mm; width:auto; margin:0 auto;" alt="CB POS விற்பனை வரலாறு திரை">
+    <figcaption><strong>விற்பனை வரலாறு:</strong> ரசீது எண் அல்லது வாடிக்கையாளர் பேரால் தேடி, பொருட்கள் &amp; கட்டண முறையைப் பார்க்கலாம், ரசீது மறுஅச்சு எடுக்கலாம், வரி விலைப்பட்டியல் போடலாம் அல்லது பார்க்கலாம், நேரா திருப்பிச்செலுத்தலுக்கும் போகலாம்.</figcaption>
+  </figure>
+
+  <aside class="scenario-note">
+    <strong>மின்தடை ஆட்டோசேவ் செயல்பாட்டுல:</strong> மழையில 30 பொருள் கொண்ட மளிகை கூடை பில் போட்டுக்கிட்டு இருக்கும்போது டில்லில UPS இல்லாமயே கரண்ட் போச்சுன்னு வச்சுக்கங்க. CB POS பின்னணியில உங்க வண்டியை அமைதியா <strong>மின்தடை ஆட்டோசேவ்</strong>ல சேமிச்சிருக்கும். PC திரும்ப ஆன் ஆகி உள்நுழையும்போது, ஒவ்வொரு பாக்கெட்டையும் மறுபடி ஸ்கேன் பண்ணாமலே உங்க வண்டியைத் திரும்ப எடுத்துக்கலாம்.
+  </aside>
+
+  <aside class="warn-note">
+    <strong>பாதுகாப்பான தடுப்பு விதி:</strong> அரிய பிழை ஏதாவதுல விற்பனை டேட்டாபேஸ்ல சேவ் ஆகலன்னா, விற்பனை <strong>சேமிக்கப்படவில்லை</strong>ன்னு CB POS தெளிவா எச்சரிக்கும்; பொருட்களைக் கொடுக்க வேண்டாம்னும் சொல்லும். <code>F6</code> அழுத்தி வண்டியைப் பாதுகாப்பா நிறுத்தி வச்சுட்டு, பிரச்சினை சரியானதும் மறுபடி முயற்சி பண்ணுங்க.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>இணைப்பு:</strong> கட்டணங்கள் <em>ஷிப்ட் (அத். 4)</em>-ல சேரும் · ஸ்டாக் <em>சரக்கு மேலாண்மை (அத். 5)</em>-ல அப்டேட் ஆகும் · கடன் விற்பனை <em>வாடிக்கையாளர்கள் (அத். 8)</em>-ல பதியும் · வரி விலைப்பட்டியல் <em>ஆவணங்கள் (அத். 11)</em>-ல சேமிக்கப்படும்.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 4 ==================== -->
+<section class="chapter" id="ch-4">
+  <div class="ch-eyebrow">அத்தியாயம் 04 · பணக் கட்டுப்பாடு</div>
+  <h2 class="ch-title">ஷிப்ட், பணப்பெட்டி &amp; நாள் இறுதி மூடல்</h2>
+  <p class="ch-quote">“நேர்மையான பணப்பெட்டி ரெண்டு முறை எண்ணப்படும்: முதல் பில்லுக்கு முன்னாடி ஒருமுறை, கடைசி பில்லுக்கு அப்புறம் ஒருமுறை.”</p>
+  <p class="lead">
+    தினமும் காலை சில்லறையோடதான் பணப்பெட்டி திறக்கும்; பெரும்பாலான நாட்கள்ல பாண் வண்டிக்கோ பால் சப்ளையருக்கோ குறைஞ்சது ஒரு சின்ன ரொக்கப் பணம் கொடுக்க வேண்டி வரும். CB POS ஒவ்வொரு காஷியரையும் தனித்தனி <strong>ஷிப்ட்</strong>ல கண்மூடி எண்ணிக்கை (blind count), தெளிவான காசு போடு / காசு எடு பதிவு, மதிய X-அறிக்கை, ராத்திரி தணிக்கை செஞ்ச Z-அறிக்கையோட கண்காணிக்குது.
+  </p>
+
+  <div class="two-col">
+    <div>
+      <h4>ஷிப்ட் ஆரம்பிப்பது (ஆரம்ப காசு)</h4>
+      <ol class="step-list">
+        <li>அன்னைக்கு முதல் முறை உள்நுழைஞ்ச உடனே <strong>ஷிப்ட் ஆரம்பி</strong> திரை தானா திறக்கும் — ஒவ்வொரு விற்பனையும் ஒரு உண்மையான ஆரம்ப காசுக்குச் சொந்தமா இருக்க இதைத் தவிர்க்க முடியாது.</li>
+        <li>பணப்பெட்டியில இருக்கிற நோட்டு, சில்லறை காசுகளை எண்ணி (நோட்டு எண்ணிக்கை பெட்டியில அல்லது மொத்தக் கட்டத்துல) ஆரம்பத் தொகையை உறுதிப்படுத்துங்க.</li>
+        <li>கவுண்டரைத் திறக்க <strong>ஷிப்ட் ஆரம்பி</strong> கிளிக் பண்ணுங்க.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>X-அறிக்கை vs. Z-அறிக்கை சுருக்கமா</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>சீட்டு</th>
+            <th>எப்ப பிரிண்ட் பண்ணணும்</th>
+            <th>ஷிப்ட் மூடுமா?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>X-அறிக்கை</strong></td>
+            <td>மதிய சரிபார்ப்பு அல்லது மதிய நேர மாற்றத்தின்போது</td>
+            <td><strong>இல்லை</strong> — விற்பனை வழக்கம்போல தொடரும்</td>
+          </tr>
+          <tr>
+            <td><strong>Z-அறிக்கை</strong></td>
+            <td>காஷியர் ஷிப்ட் முடிவு அல்லது கடை மூடும்போது</td>
+            <td><strong>ஆம்</strong> — கணக்கு பூட்டப்பட்டு வித்தியாசம் பதிவாகும்</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>பகல்ல பணத்தை நிர்வகிப்பது</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/06_pos_shift_mgmt.png" style="max-height:62mm; width:auto; margin:0 auto;" alt="CB POS ஷிப்ட் மேலாண்மை திரை">
+    <figcaption><strong>ஷிப்ட் திரை:</strong> இந்த ஷிப்ட்ல இதுவரை நடந்த நேரடி கணக்கு (கட்டண முறை வாரியா விற்பனை, காசு போடு, காசு எடு, எதிர்பார்க்கும் பணம்), X-அறிக்கை பிரிண்ட், பழைய ஷிப்ட் மேலாண்மை, அப்புறம் <strong>ஷிப்ட்டை முடிங்க</strong>.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>இந்த ஷிப்ட்டில் இதுவரை:</strong> பணம், கார்டு, கடன், QR/மொபைல், காசோலை, வங்கி பரிமாற்றம் வாரியான நேரடி விற்பனை, கூடவே பரிவர்த்தனை மற்றும் ரத்து எண்ணிக்கை.</li>
+    <li><strong>காசு போடுங்க:</strong> விற்பனை இல்லாத பணம் பெட்டிக்குள்ள வச்சா பதிஞ்சுக்கங்க — உதாரணமா சில்லறைக்கு Rs. 100 நோட்டுகள்ல Rs. 5,000 உள்ள வச்சா.</li>
+    <li><strong>காசு எடுங்க:</strong> சின்னச் சின்ன செலவுக்குப் பணம் எடுத்த உடனே பதிஞ்சுக்கங்க — உதாரணமா பேக்கரி வண்டிக்கு Rs. 1,200 கொடுத்தா. எப்பவும் சின்ன, தெளிவான காரணத்தைச் சேர்த்துடுங்க.</li>
+    <li><strong>X-அறிக்கையை பிரிண்ட் பண்ணுங்க:</strong> ஷிப்டை நிறுத்தாமலே நிதானமா மதிய சுருக்கச் சீட்டைப் பிரிண்ட் பண்ணும்.</li>
+    <li><strong>பழைய ஷிப்ட் எச்சரிக்கை:</strong> நேத்தைய ஷிப்ட் 24 மணி நேரத்துக்கு மேல திறந்திருந்தா (அல்லது வேற டில்லில திறந்திருந்தா), CB POS அதை <strong>பழைய ஷிப்ட்</strong>ன்னு காட்டும். மேலாளர்கள் <strong>பழைய ஷிப்ட்களைப் பார்க்க</strong> வழியா சரிபார்க்கலாம் அல்லது கட்டாய காரணத்தோட <strong>கட்டாயமாக முடிக்க…</strong> மூலமா சுத்தமா மூடலாம்.</li>
+  </ol>
+
+  <h3>ரெண்டு அமைதியான படிகள்ல நாளை முடிப்பது</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/07_pos_shift_close.png" style="max-height:58mm; width:auto; margin:0 auto;" alt="CB POS ஷிப்ட் மூடல் வழிகாட்டி">
+    <figcaption><strong>ஷிப்ட் மூடல் (2 படிகள்):</strong> படி 1-ல எதிர்பார்க்கிற கணக்கை காட்டுறதுக்கு முன்னாடியே கையில இருக்கிற பணத்தைக் கண்மூடி எண்ணும். படி 2-ல வித்தியாசத்தைப் பார்த்து, பூஜ்ஜியம் இல்லன்னா காரணம் கேட்டு, Z-அறிக்கையை பிரிண்ட் பண்ணி, பேக்அப் வாய்ப்பு தரும்.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>ஷிப்ட்</strong> திரையைத் திறந்து <strong>ஷிப்ட்டை முடிங்க</strong> கிளிக் பண்ணுங்க.</li>
+    <li><strong>படி 1: பணத்தை எண்ணுங்க (கண்மூடி எண்ணிக்கை):</strong> சிஸ்டம் எதிர்பார்க்கிற தொகையை முதல்ல பார்க்காமலே — ஆரம்ப காசோட சேர்த்து — பெட்டியில இருக்கிற ஒவ்வொரு உண்மையான நோட்டையும் சில்லறை காசையும் எண்ணுங்க. இந்த கண்மூடி எண்ணிக்கை குருட்டாம்போக்கான அனுமானத்தைத் தடுத்து, நேர்மையான பொறுப்புணர்வை வளர்க்கும். <strong>அடுத்து</strong> கிளிக் பண்ணுங்க.</li>
+    <li><strong>படி 2: பரிசீலனை &amp; மூடு:</strong> CB POS பக்கத்துல பக்கத்துல <strong>எதிர்பார்த்தது</strong>, <strong>உண்மையானது</strong>, <strong>வித்தியாசம்</strong> ஆகியவற்றைக் காட்டும். வித்தியாசம் <code>0.00</code> இல்லாம வேற எதுவா இருந்தாலும், காரண வகையைத் தேர்ந்தெடுத்து (<em>காசு பெட்டி பிழை</em>, <em>தவறாக எண்ணப்பட்டது</em>, <em>விளக்க முடியாத பற்றாக்குறை</em>, அல்லது <em>மற்றவை</em>), <strong>வித்தியாசத்துக்கான காரணம்</strong> கட்டத்துல தெளிவான குறிப்பை டைப் பண்ணுங்க.</li>
+    <li><strong>Z-அறிக்கை பிரிண்ட் &amp; பேக்அப்:</strong> <strong>ஷிப்ட்டை மூடு &amp; பிரிண்ட் செய்</strong> கிளிக் பண்ணுங்க. பிரிண்டர் ஆஃப்ல இருந்தாலோ பேப்பர் தீர்ந்திருந்தாலோ, ஷிப்ட் பாதுகாப்பா மூடியாச்சுன்னு CB POS சொல்லிட்டு <strong>மறுபடி முயற்சி</strong> அல்லது <strong>பிரிண்ட் பண்ணாம தொடருங்க</strong>ன்னு வாய்ப்பு தரும். உடனே USB டிரைவ் அல்லது வேற ஃபோல்டர்ல பாதுகாப்பான பேக்அப் எடுக்கச் சொல்லும் அறிவிப்பை ஏற்றுக்கங்க.</li>
+  </ol>
+
+  <aside class="scenario-note">
+    <strong>Rs. 200 பற்றாக்குறையை அமைதியா கையாளுறது:</strong> திருட்டுன்னு உடனே கவலைப்படுறதுக்கு முன்னாடி மூணு சாதாரண காரணங்களைப் பாருங்க: டெலிவரி பையனுக்கு கொடுத்து பதிய மறந்த <strong>காசு எடுங்க</strong>, சில்லறை தட்டுக்கு அடியில நழுவின நோட்டு, இல்லேன்னா வாடிக்கையாளருக்குத் தப்பா கொடுத்த மீதி. உண்மையான எண்ணிக்கையை நேர்மையா பதிஞ்சு குறிப்பு எழுதுங்க — ஒரு வாரத்துல, <em>ஷிப்ட் வித்தியாச அறிக்கை</em> (அத். 12) அது ஒருமுறை நடந்த தப்பா இல்ல தொடர் பழக்கமான்னு காட்டிடும்.
+  </aside>
+
+  <aside class="pro-note">
+    <strong>கண்டி மளிகைக் கடையோட அருமையான பழக்கம்:</strong> ஒரு சின்ன Rs. 5,000 சில்லறை பெட்டியைத் தனியா வச்சுக்கங்க. கடை மூடும்போது நாளைக்கான ஆரம்ப Rs. 5,000-ஐ முதல்ல அந்த பெட்டியில எடுத்து வச்சிட்டு, மீதி பணத்தை Z-அறிக்கை நிகர தொகையோட ஒப்பிட்டு கவர்ல வைங்க. அடுத்த நாள் காலை திறக்குறது ஒரு நிமிஷத்துக்குக் கூட ஆகாது.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>இணைப்பு:</strong> கட்டண மொத்தங்களை <em>POS பில்லிங் (அத். 3)</em>-ல இருந்து எடுக்கும் · <em>பாதுகாப்பான பேக்அப் (அத். 15)</em>-ஐ தூண்டும் · வித்தியாசம் &amp; பண நகர்வு வரலாறு <em>அறிக்கைகள் (அத். 12)</em> மற்றும் <em>தணிக்கை பதிவுகள் (அத். 13)</em>-க்குப் போகும்.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 5 ==================== -->
+<section class="chapter" id="ch-5">
+  <div class="ch-eyebrow">அத்தியாயம் 05 · பொருள் பட்டியல்</div>
+  <h2 class="ch-title">சரக்கு மேலாண்மை, பொருட்கள், வகைகள், அலகுகள், CSV &amp; லேபிள்</h2>
+  <p class="ch-quote">“சுத்தமான பொருள் பெயர்களும் சரியான அலகுகளும் மெதுவான டைப்பிங்கை சாதாரண ஸ்கேனிங்கா மாத்திடும்.”</p>
+  <p class="lead">
+    உங்க <strong>சரக்கு மேலாண்மை</strong> மையம் கடை வாங்குற, விக்கிற எல்லா பொருட்களையும் ஒரே ஒழுங்கான பட்டியல்ல வைக்கும். பொருட்களை ஒண்ணு ஒண்ணா சேர்க்கலாம், Excel அல்லது CSV-ல இருந்து ஆயிரக்கணக்கான பொருட்களை இம்போர்ட் பண்ணலாம், 50 kg மூட்டையா வாங்குன அரிசியை 500 g பாக்கெட்டா விக்கலாம், காம்போ மற்றும் சேவைகளை கண்காணிக்கலாம், ஆங்கிலத்தோட சிங்களம் &amp; தமிழ் பெயர்களை சேர்க்கலாம், கவுண்டர்லயே தெளிவான பார்கோட் ஸ்டிக்கர்களை பிரிண்ட் பண்ணலாம்.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/10_inventory.png" alt="CB POS சரக்கு மேலாண்மை திரை">
+    <figcaption><strong>சரக்கு மேலாண்மை மையம்:</strong> பார்கோட் அல்லது பெயரால வேகமா பக்கவாரியா தேடலாம்; புதிய பொருள் சேர்க்க, இருப்பு சரிசெய்தல் (<code>Ctrl+J</code>), Excel/CSV இம்போர்ட், வகைகள், அலகுகள், லேபிள் பிரிண்ட் எல்லாத்துக்கும் நேரடி பட்டன்கள்.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>பட்டியல் தேடல் &amp; அட்டவணை:</strong> உடனே வடிகட்ட பார்கோட் அல்லது பொருள் பேர்ல சில எழுத்தை டைப் பண்ணுங்க. விவரத்தைத் திருத்த அல்லது சரக்கு வரலாற்றைப் பார்க்க எந்த வரிசையிலயும் கிளிக் பண்ணுங்க.</li>
+    <li><strong>சேர் &amp; சரிசெய் கட்டுப்பாடுகள்:</strong> புதிய பொருட்களை உருவாக்கலாம், விரைவு இருப்பு சரிசெய்தலுக்குப் (<code>Ctrl+J</code>, அத். 6-ல விளக்கிருக்கு) போகலாம், அல்லது சரியான அனுமதியோட அடக்கவிலையை கைமுறையா மாத்தலாம்.</li>
+    <li><strong>அமைப்பு &amp; மொத்த கருவிகள்:</strong> இந்தத் திரையை விட்டு வெளிய போகாமலே <strong>வகை மேலாண்மை</strong>, <strong>அலகு மேலாண்மை</strong>, <strong>பொருள் இம்போர்ட் (Excel / CSV)</strong>, <strong>லேபிள் பிரிண்ட்</strong> ஆகியவற்றைத் திறக்கலாம்.</li>
+  </ol>
+
+  <h3>நீங்க விக்கக்கூடிய பொருள் வகைகள்</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>பொருள் வகை</th>
+        <th>அன்றாட உதாரணம்</th>
+        <th>CB POS எப்படி கையாளும்</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>சாதாரண பொருள்</strong></td>
+        <td>பிஸ்கட் பாக்கெட், சோப்பு, பூட்டு</td>
+        <td>சாதாரண பார்கோட் ஸ்கேன்; விற்கும்போது எண்ணிக்கை குறையும்.</td>
+      </tr>
+      <tr>
+        <td><strong>எடையில் விக்கிற பொருள்</strong></td>
+        <td>மைசூர் பருப்பு, வெங்காயம், கிலோவுக்கு விக்கிற ஆணி</td>
+        <td>எடை கேட்கும் (3 தசமம் வரை) அல்லது எடை-மெஷின் பார்கோடைப் படிக்கும்.</td>
+      </tr>
+      <tr>
+        <td><strong>சேவை பொருள்</strong></td>
+        <td>ஃபோட்டோகாப்பி, போன் பழுதுபார்ப்பு கூலி, டெலிவரி கட்டணம்</td>
+        <td>எந்த ஸ்டாக் கணக்கும் இல்லாம கவுண்டர்ல விக்கலாம்.</td>
+      </tr>
+      <tr>
+        <td><strong>கலவை (பண்டில்)</strong></td>
+        <td>புத்தாண்டு பரிசுத் தொகுப்பு, கிஃப்ட் பேக், காம்போ</td>
+        <td>விற்கும்போது பட்டியல்ல இருக்கிற ஒவ்வொரு உள் பொருளும் ஸ்டாக்ல இருந்து தானா குறையும்.</td>
+      </tr>
+      <tr>
+        <td><strong>தொகுதி கண்காணிப்பு பொருள்</strong></td>
+        <td>மருந்து அட்டை, பால் மா, தயிர்</td>
+        <td>தொகுதி எண், காலாவதி தேதி, MRP-ஐ கண்காணிக்கும்; காஷியர் கிட்ட தொகுதி கேட்கும்.</td>
+      </tr>
+      <tr>
+        <td><strong>தொடர் எண் / IMEI பொருள்</strong></td>
+        <td>ஸ்மார்ட்போன், மிக்ஸி, பவர் ட்ரில்</td>
+        <td>உத்தரவாத தேடலுக்கும் திருப்பலுக்கும் விற்பனை நேரத்துல தனி IMEI / தொடர் எண்ணைப் பதியும்.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>5-தாவல் பொருள் திருத்திக்குள்ள</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/11_product_editor_general.png" alt="பொருள் திருத்தம் பொது தாவல்">
+    <figcaption><strong>பொருள் திருத்தம் — பொது தாவல்:</strong> மும்மொழிப் பெயர்களை (EN, SI, TA) போடுங்க, பார்கோட் ஸ்கேன் அல்லது தானா உருவாக்குங்க, வகை இணைங்க, விற்பனை &amp; கொள்முதல் விலையை வச்சு, செக்அவுட் விதிகளை அமைங்க.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>பொது தாவல்:</strong> <strong>பெயர் (ஆங்கிலம்)*</strong> (கட்டாயம்), அதோட வாடிக்கையாளர்கள் படிக்குற மொழியில ரசீதும் ஷெல்ஃப் லேபிளும் தெளிவா வர <strong>பெயர் (சிங்களம்)</strong> மற்றும் <strong>பெயர் (தமிழ்)</strong> போடுங்க. <strong>பார்கோடு*</strong> காலியா விட்டா தானாவே உருவாகும். <strong>வகை</strong>, <strong>விற்பனை விலை*</strong> செட் பண்ணிட்டு, புத்திசாலி செக்அவுட் விதிகளை மாத்துங்க: <strong>செக்அவுட்டில் விலை மாற்ற அனுமதி</strong> (நிலையான MRP பொருட்களுக்கு ஆஃப் பண்ணிடுங்க), <strong>அடிக்கடி விலை மாறும் (விலைப் பலகை)</strong> (முட்டை, காய்கறி மாதிரி பொருட்களை <code>F11</code> விலைப் பலகையில சேர்க்கும்), <strong>தொகுதி மற்றும் காலாவதியை கண்காணிக்கவும்</strong>, மற்றும் <strong>வயது கட்டுப்பாட்டு பொருள்</strong>.</li>
+    <li><strong>சரக்கு தாவல்:</strong> <strong>இருப்பு அளவு</strong>, <strong>மறு ஆர்டர் நிலை</strong>, <strong>விரும்பும் அளவு</strong>, <strong>இயல்பு சப்ளையர்</strong>, மற்றும் அலகு ஆகியவற்றை அமைங்க. பெட்டியா வாங்கி ஒண்ணு ஒண்ணா விக்குறீங்களா? <strong>கொள்முதல் அலகு</strong> தேர்ந்தெடுத்து மாற்ற எண்ணைப் போடுங்க (உதாரணமா, <em>1 பெட்டி = 24 pcs</em>). இங்கதான் பொருளை <strong>எடையில் விக்கிற பொருள்</strong> அல்லது <strong>சேவை பொருள்</strong>ன்னும் குறிக்கலாம்.</li>
+    <li><strong>கலவை தாவல்:</strong> உள் பொருட்களின் பார்கோடு மற்றும் அளவுகளைச் சேர்த்து பரிசுப் பொதி அல்லது காம்போ உருவாக்கலாம்.</li>
+    <li><strong>படம் தாவல்:</strong> விரைவா அடையாளம் காண பொருளின் போட்டோவை அப்லோட் பண்ணலாம் (எப்ப வேணாலும் நீக்கலாம்).</li>
+    <li><strong>உத்தரவாதம் தாவல்:</strong> உங்க கடை வகைக்கு உத்தரவாதம் ஆன்ல இருந்தா காட்டும் (கீழ படம் இருக்கு).</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/12_product_editor_warranty.png" alt="பொருள் திருத்தம் உத்தரவாத தாவல்">
+    <figcaption><strong>பொருள் திருத்தம் — உத்தரவாத தாவல்:</strong> வகை முன்னிருப்பை எடுக்கலாம், குறிப்பிட்ட உத்தரவாதக் கொள்கையைத் தேர்ந்தெடுக்கலாம், செக்அவுட்ல IMEI/தொடர் எண் ஆஃப்/விருப்பம்/கட்டாயம்ன்னு வைக்கலாம், அல்லது பொருளை நீட்டிக்கப்பட்ட உத்தரவாத திட்டமா குறிக்கலாம்.</figcaption>
+  </figure>
+
+  <h3>வகைகள் &amp; அலகுகளை ஒழுங்குபடுத்துறது</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/13_category_manager.png" alt="வகை மேலாண்மை திரை">
+    <figcaption><strong>வகை மேலாண்மை:</strong> உயர் மட்ட வகைகளையும் ஒரு நிலை உப வகைகளையும் உருவாக்கலாம், நிறம் கொடுக்கலாம், முன்னிருப்பு உத்தரவாதக் கொள்கையை இணைக்கலாம், அனுமதிக்கப்பட்ட VAT/SSCL விலக்குகளை அமைக்கலாம். <code>Ctrl+N</code> (புதுசு), <code>Ctrl+S</code> (சேமி).</figcaption>
+  </figure>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/14_unit_manager.png" alt="அலகு மேலாண்மை திரை">
+    <figcaption><strong>அலகு மேலாண்மை:</strong> <em>pcs</em>, <em>kg</em>, <em>g</em>, <em>bottle</em>, அல்லது <em>meter</em> மாதிரி அலகுகளையும் தசம இடங்களையும் அமைக்கலாம் — முழுப் பொருட்களுக்கு <code>0</code>, கிராம் மற்றும் கிலோவுக்கு <code>3</code> வச்சுக்கங்க.</figcaption>
+  </figure>
+
+  <h3>மொத்த Excel / CSV இம்போர்ட்</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/15_csv_import.png" alt="Excel மற்றும் CSV இம்போர்ட் திரை">
+    <figcaption><strong>பொருள் இம்போர்ட் (Excel / CSV):</strong> உள்ளமைந்த வகை &amp; அலகு டிராப்டவுன், பாதுகாப்பான 13-இலக்க பார்கோடு, முழு சிங்களம்/தமிழ் எழுத்து ஆதரவோட வழிகாட்டப்பட்ட <code>.xlsx</code> டெம்ப்ளேட்டை (பரிந்துரைக்கப்படுகிறது) டவுன்லோட் பண்ணுங்க.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>சுத்தமான 4-படி இம்போர்ட் முறை</h4>
+      <ol class="step-list">
+        <li><strong>Excel டெம்ப்ளேட் (.xlsx)</strong> (அல்லது விருப்பம்னா CSV) டவுன்லோட் பண்ணி, Excel-ல பொருட்களை ஒழுங்கா நிரப்புங்க.</li>
+        <li><strong>ஃபைலைத் தேர்ந்தெடு</strong> கிளிக் பண்ணி சேவ் பண்ணின ஃபைலை எடுங்க.</li>
+        <li>ஏற்கனவே இருக்கிற பார்கோடுகளை எப்படி கையாளணும்னு தேர்ந்தெடுங்க: <strong>தவிர் (பாதுகாப்பானது)</strong> அல்லது <strong>விவரங்களை அப்டேட் பண்ணு (ஸ்டாக் &amp; விலை மாறாது)</strong>. புது பிரிவுகள் தானா உருவாக <strong>இல்லாத வகைகளை தானா உருவாக்கு</strong> டிக் பண்ணுங்க.</li>
+        <li><strong>இம்போர்ட்</strong> கிளிக் பண்ணுங்க. புதியது, அப்டேட், தவிர்த்தது, தோல்வி எண்ணிக்கைகளைப் பாருங்க — ஏதாவது வரிசையில டைப்பிங் தப்பு இருந்தா <strong>பிழை வரிசைகளை டவுன்லோட் (.csv)</strong> கிளிக் பண்ணி, அந்த வரிசைகளை மட்டும் சரிபண்ணி மறுபடி இம்போர்ட் பண்ணுங்க.</li>
+      </ol>
+    </div>
+    <div>
+      <aside class="pro-note">
+        <strong>பாதுகாப்பான மறு-இம்போர்ட் தந்திரம்:</strong> கடை ஏற்கனவே ஓடிக்கிட்டு இருக்கும்போது 500 பொருட்களுக்கு விடுபட்ட சிங்களம் அல்லது தமிழ் பெயர்களை மட்டும் சேர்க்கணுமா? பொருட்களை எக்ஸ்போர்ட் பண்ணி, Excel-ல பெயர் நெடுவரிசைகளை நிரப்பி, <strong>விவரங்களை அப்டேட் பண்ணு (ஸ்டாக் &amp; விலை மாறாது)</strong> தேர்வு செஞ்சு இம்போர்ட் பண்ணுங்க. உங்க நேரடி ஷெல்ஃப் எண்ணிக்கையும் AVCO அடக்கவிலையும் கொஞ்சம் கூட மாறாது.
+      </aside>
+      <aside class="warn-note">
+        <strong>பல முனைய குறிப்பு:</strong> மெயின் PC-ல இணைஞ்சிருக்கிற இரண்டாம் டில்லில, ரெண்டு டில்கள் ஒண்ணை ஒண்ணு மாத்தி எழுதாம இருக்க பொருள் பட்டியல் படிக்குறதுக்கு மட்டும் (read-only) இருக்கும். பொருட்களை மெயின் PC-ல சேருங்க/திருத்துங்க; எல்லா டில்லிலயும் தானா ஒத்திசைஞ்சுடும்.
+      </aside>
+    </div>
+  </div>
+
+  <h3>பார்கோட் &amp; ஷெல்ஃப் லேபிள் பிரிண்ட்</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/16_label_print.png" style="max-height:74mm; width:auto; margin:0 auto;" alt="லேபிள் பிரிண்ட் திரை">
+    <figcaption><strong>லேபிள் பிரிண்ட்:</strong> பொருட்களைத் தேடி வரிசையில சேருங்க, எத்தனை ஸ்டிக்கர் வேணும்னு போடுங்க, பிரிண்ட் பண்றதுக்கு முன்னாடியே வடிவத்தை நேரடியா பாருங்க, EN, SI, TA, அல்லது இருமொழி ஸ்டிக்கர்களை உங்க லேபிள் அல்லது ரசீது பிரிண்டருக்கு அனுப்புங்க.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>லேபிள் பிரிண்ட்</strong>ல ஒவ்வொரு பொருளையும் ஸ்கேன் பண்ணியோ தேடியோ சேர்த்து, <strong>அளவு</strong> கீழ எத்தனை ஸ்டிக்கர் வேணும்னு போடுங்க.</li>
+    <li>லேபிள் அளவைத் தேர்ந்தெடுங்க (உதாரணமா <code>50 × 30 mm</code>, <code>40 × 25 mm</code>, <code>58 mm (Receipt)</code>, அல்லது <code>25 × 15 mm</code> வரை தனிப்பயன் அளவு) அப்புறம் பிடிச்ச மொழி அமைப்பை எடுங்க.</li>
+    <li>ஸ்டிக்கர் ரோலை வீணடிக்கிறதுக்கு முன்னாடி, அமைப்பும் சிங்களம்/தமிழ் எழுத்து தெளிவும் சரியா இருக்கான்னு பார்க்க <strong>லேபிள் முன்னோட்டம்</strong> கிளிக் பண்ணுங்க.</li>
+    <li><strong>லேபிள் பிரிண்ட்</strong> (<code>Ctrl+P</code>) கிளிக் பண்ணுங்க. பிரிண்ட் ஆகலன்னா, <em>அமைப்புகள் → வன்பொருள்</em> கீழ பிரிண்டர் தேர்வைச் சரிபாருங்க.</li>
+  </ol>
+
+  <footer class="connect-foot">
+    <strong>இணைப்பு:</strong> அடக்கவிலைகள் <em>GRN (அத். 7)</em> வழியா தானா அப்டேட் ஆகும் · இருப்பு சரிசெய்தல் &amp; எண்ணிக்கை <em>சரக்கு கட்டுப்பாடு (அத். 6)</em>-ல இருக்கும் · செக்அவுட் கேள்விகள் இந்த விதிகளைப் பின்பற்றி <em>POS பில்லிங் (அத். 3)</em>-ல இயங்கும்.
+  </footer>
+</section>

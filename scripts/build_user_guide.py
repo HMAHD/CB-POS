@@ -221,12 +221,54 @@ def _inspect_pdf(pdf_path: Path) -> None:
         print("\n[OK] Zero sparse pages detected.")
 
 
+_CHROME_TEXT = {
+    "en": {
+        "title": "CB POS v1.5.0 User Guide (EN)",
+        "header_left": "CB POS Playbook · Edition 1.5.0",
+        "header_tracking": "0.08em",
+        "header_transform": "uppercase",
+        "footer_left": "Ceylon Byte (Pvt) Ltd · Offline-First · Zero Telemetry",
+        "page_prefix": "Page ",
+        "page_sep": " of ",
+        "chrome_font": '"Noto Sans", sans-serif',
+    },
+    "si": {
+        "title": "CB POS පරිශීලක අත්පොත · 1.5.0 (SI)",
+        "header_left": "CB POS පරිශීලක අත්පොත · 1.5.0",
+        "header_tracking": "0",
+        "header_transform": "none",
+        "footer_left": "Ceylon Byte (Pvt) Ltd · 100% නොබැඳි · දත්ත රැස් නොකරයි",
+        "page_prefix": "පිටුව ",
+        "page_sep": " / ",
+        "chrome_font": '"Noto Sans Sinhala", "Noto Sans", sans-serif',
+    },
+    "ta": {
+        "title": "CB POS பயனர் வழிகாட்டி · 1.5.0 (TA)",
+        "header_left": "CB POS பயனர் வழிகாட்டி · 1.5.0",
+        "header_tracking": "0",
+        "header_transform": "none",
+        "footer_left": "Ceylon Byte (Pvt) Ltd · 100% ஆஃப்லைன் · தரவு சேகரிப்பில்லை",
+        "page_prefix": "பக்கம் ",
+        "page_sep": " / ",
+        "chrome_font": '"Noto Sans Tamil", "Noto Sans", sans-serif',
+    },
+}
+
+
 def _build_html(lang: str, screenshots_dir: Path, styles_text: str, chapters: list[Path]) -> tuple[str, str]:
+    chrome = _CHROME_TEXT.get(lang, _CHROME_TEXT["en"])
     tokens = {
         "{{SCREENSHOTS}}": screenshots_dir.resolve().as_uri().rstrip("/"),
         "{{LOGO_DARK}}": LOGO_DARK_PATH.resolve().as_uri(),
         "{{LOGO_LIGHT}}": LOGO_LIGHT_PATH.resolve().as_uri(),
         "{{FONTS_DIR}}": FONTS_DIR.resolve().as_uri().rstrip("/"),
+        "{{HEADER_LEFT}}": chrome["header_left"],
+        "{{HEADER_TRACKING}}": chrome["header_tracking"],
+        "{{HEADER_TRANSFORM}}": chrome["header_transform"],
+        "{{FOOTER_LEFT}}": chrome["footer_left"],
+        "{{PAGE_PREFIX}}": chrome["page_prefix"],
+        "{{PAGE_SEP}}": chrome["page_sep"],
+        "{{CHROME_FONT}}": chrome["chrome_font"],
     }
 
     css_resolved = _resolve_tokens(styles_text, tokens)
@@ -249,7 +291,7 @@ def _build_html(lang: str, screenshots_dir: Path, styles_text: str, chapters: li
         f"<head>\n"
         f'<meta charset="utf-8">\n'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>CB POS v1.5.0 User Guide ({lang.upper()})</title>\n"
+        f"<title>{chrome['title']}</title>\n"
         f"{remote_font_link}"
         f"<style>\n{css_resolved}\n</style>\n"
         f"</head>\n"

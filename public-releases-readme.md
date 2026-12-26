@@ -188,7 +188,7 @@ Start scanning items, processing sales, and printing receipts. CB POS is designe
 | Component | Description |
 |---|---|
 | **CB POS Application** | The full 64-bit Windows POS software with all features and shop presets |
-| **User Guide (PDF)** | Complete A–Z manual (`UserGuide.pdf`), bundled with the installer and downloadable from each GitHub Release |
+| **User Guide (PDF)** | Complete A–Z manual in English (`UserGuide.pdf`), Sinhala (`UserGuide_si.pdf`), and Tamil (`UserGuide_ta.pdf`) — English bundled in the installer, all 3 downloadable from each GitHub Release |
 | **Sample Data** | Demo products, customers, and sales to explore before adding your own |
 | **Sinhala & Tamil Fonts** | Slimmed Noto Sans fonts for crisp trilingual display and vector PDF invoices |
 | **Dark & Light Themes** | Choose the look that suits your shop |
@@ -244,7 +244,7 @@ See the [Releases page](https://github.com/ceybyte/cbpos-releases/releases) for 
 - **Feature Flags & Shop Presets** — tailor CB POS to your shop type
 - **Reports Catalog Hub (23 Reports)** — unified Corporate Navy PDF/Excel/Print templates, Sales by Product, Discounts/Overrides, and redesigned Email Report dialog
 - **HarfBuzz Vector Sinhala/Tamil PDFs** — crisp vector invoices, tax invoices, warranty certificates, and RMA waybills
-- **64-bit Windows Installer & User Guide** — native x64 installer with automatic upgrade support and bundled A–Z `UserGuide.pdf`
+- **64-bit Windows Installer & Trilingual User Guides** — native x64 installer with automatic upgrade support and A–Z `UserGuide.pdf` editions in English, Sinhala (`UserGuide_si.pdf`), and Tamil (`UserGuide_ta.pdf`)
 - **Multi-Terminal LAN Sync & Statutory 2026 VAT Tax Invoice compliance**
 - **Trilingual Interface (English, Sinhala, Tamil)** — 4,129 keys, 98% translated in Sinhala and Tamil
 - **GPLv3 Open-Source Licensing** — About / Help dialogs and complete third-party notices

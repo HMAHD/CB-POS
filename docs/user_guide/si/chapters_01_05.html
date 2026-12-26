@@ -1,0 +1,708 @@
+<!-- ==================== COVER PAGE ==================== -->
+<section class="cover" id="cover">
+  <div class="cover-masthead">
+    <img src="{{LOGO_DARK}}" alt="CB POS">
+    <span class="cover-edition">සංස්කරණය 1.5.0 · 2026</span>
+  </div>
+
+  <div class="cover-hero">
+    <h1 class="cover-title">වඩාත් <em>සැහැල්ලු</em>,<br>පිළිවෙළ කඩයක් කරගෙන යන්න.</h1>
+    <p class="cover-desc">ශ්‍රී ලංකාවේ සිල්ලර කඩ, හාඩ්වෙයාර්, ෆාමසි සහ අනෙකුත් වෙළඳසැල් කණ්ඩායම් සඳහා සරල සිංහලෙන් ලියූ A–Z අත්පොත. ඔයාගේ කවුන්ටරය වේගවත්ව, තොග ගණන් නිවැරදිව, සහ දත්ත සම්පූර්ණයෙන්ම offline තියාගන්න හදපු පද්ධතියක්.</p>
+  </div>
+
+  <figure class="cover-preview">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" alt="CB POS බිල් දාන තිරය">
+  </figure>
+
+  <footer class="cover-foot">
+    <span>Ceylon Byte (Pvt) Ltd</span>
+    <span>ceybyte.com · සිංහල සංස්කරණය</span>
+  </footer>
+</section>
+
+<!-- ==================== HOW EVERYTHING CONNECTS ==================== -->
+<section class="architecture" id="architecture">
+  <div class="ch-eyebrow">පටන් ගන්න කලින් · සම්පූර්ණ චිත්‍රය</div>
+  <h2 class="ch-title">හැමදේම එකිනෙකට සම්බන්ධ වෙන්නේ කොහොමද?</h2>
+  <p class="ch-quote">“වැඩක් වෙන වෙලාවෙම එක පාරක් ඇතුළත් කරන්න — ඉතුරු දවස පුරාම හැම පොතක්ම ඉබේම ගැළපෙයි.”</p>
+  <p class="lead">
+    බොහෝ පොඩි කඩ දුවන්නේ එකිනෙකට වෙන්වුණු පුරුදු හතරකින්: ණය පොතක්, WhatsApp එකේ මිල චැට් එකක්, පස්සට වැටෙන Excel ශීට් එකක්, සහ කඩේ වහන වෙලාවට කැල්කියුලේටර් එකක්. CB POS මේ ඔක්කොම වෙනුවට එකම, නිස්කලංක offline වාර්තාවක් දෙනවා. බඩු භාරගත්තාම, විකුණුමක් දැම්මාම, ණය ගෙවීමක් ලැබුණාම, නැත්නම් වගකීම් අලුත්වැඩියාවක් සටහන් කළාම, ඊට අදාළ හැම තිරයක්ම ඉබේම යාවත්කාලීන වෙනවා.
+  </p>
+
+  <svg class="flow-svg" viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CB POS දෛනික කඩේ වැඩ ප්‍රවාහය — පියවර හය">
+    <defs>
+      <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#475569"/>
+      </marker>
+      <marker id="flowArrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#00779B"/>
+      </marker>
+    </defs>
+
+    <!-- Editorial paper frame -->
+    <rect x="6" y="6" width="948" height="288" rx="6" fill="#F2EFE8" stroke="#D5D1C8" stroke-width="1.5"/>
+    <text x="28" y="34" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11.5" font-weight="600" fill="#475569">දෛනික කඩේ වැඩ චක්‍රය · එකම OFFLINE වාර්තාවක්</text>
+    <line x1="28" y1="45" x2="932" y2="45" stroke="#D5D1C8" stroke-width="1"/>
+
+    <!-- Stage 1 -->
+    <g transform="translate(26, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">01</text>
+      <text x="14" y="50" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11.5" font-weight="700" fill="#0A1628">සැපයුම් සහ PO</text>
+      <text x="14" y="70" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">අඩු තොග අනතුරු</text>
+      <text x="14" y="86" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">සැපයුම්කරු ඇණවුම්</text>
+      <text x="14" y="103" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#00779B">පරි. 6 · පරි. 7</text>
+    </g>
+
+    <line x1="162" y1="125" x2="178" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 2 -->
+    <g transform="translate(180, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">02</text>
+      <text x="14" y="50" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11.5" font-weight="700" fill="#0A1628">GRN සහ පිරිවැය</text>
+      <text x="14" y="70" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">කාණ්ඩ · ඉකුත් · MRP</text>
+      <text x="14" y="86" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">Input VAT සහ බිල්</text>
+      <text x="14" y="103" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#00779B">පරි. 7</text>
+    </g>
+
+    <line x1="316" y1="125" x2="332" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 3 -->
+    <g transform="translate(334, 68)">
+      <rect width="136" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="136" height="4" rx="2" fill="#0A1628"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">03</text>
+      <text x="14" y="50" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11.5" font-weight="700" fill="#0A1628">භාණ්ඩ සහ මිල</text>
+      <text x="14" y="70" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">ලේබල් · මිල පුවරුව</text>
+      <text x="14" y="86" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">මිල ලැයිස්තු · වට්ටම්</text>
+      <text x="14" y="103" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#00779B">පරි. 5 · 6 · 9</text>
+    </g>
+
+    <line x1="470" y1="125" x2="486" y2="125" stroke="#00779B" stroke-width="2" marker-end="url(#flowArrowTeal)"/>
+
+    <!-- Stage 4 (Focal: POS Counter) -->
+    <g transform="translate(488, 60)">
+      <rect width="144" height="130" rx="4" fill="#0A1628" stroke="#0A1628" stroke-width="1.2"/>
+      <rect width="144" height="4" rx="2" fill="#00779B"/>
+      <text x="14" y="29" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#F2EFE8">04</text>
+      <text x="14" y="52" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="12" font-weight="700" fill="#FAF9F6">POS කවුන්ටරය</text>
+      <text x="14" y="73" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#D5D1C8">මුර සහ මුදල් ලාච්චුව</text>
+      <text x="14" y="89" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#D5D1C8">ණය සහ ලෝයල්ටි ලකුණු</text>
+      <text x="14" y="105" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#D5D1C8">Serial සහ autosave</text>
+      <text x="14" y="121" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#FAF9F6">පරි. 3 · 4 · 8 · 10</text>
+    </g>
+
+    <line x1="632" y1="125" x2="648" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 5 -->
+    <g transform="translate(650, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#00779B"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">05</text>
+      <text x="14" y="50" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11.5" font-weight="700" fill="#0A1628">ලේඛන සහ බදු</text>
+      <text x="14" y="70" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#475569">වාණිජ ඉන්වොයිස්</text>
+      <text x="14" y="86" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#475569">VAT බදු ඉන්වොයිස්</text>
+      <text x="14" y="103" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#00779B">පරි. 11</text>
+    </g>
+
+    <line x1="782" y1="125" x2="798" y2="125" stroke="#475569" stroke-width="1.5" marker-end="url(#flowArrow)"/>
+
+    <!-- Stage 6 -->
+    <g transform="translate(800, 68)">
+      <rect width="132" height="114" rx="4" fill="#FAF9F6" stroke="#D5D1C8" stroke-width="1.2"/>
+      <rect width="132" height="4" rx="2" fill="#475569"/>
+      <text x="14" y="28" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#00779B">06</text>
+      <text x="14" y="50" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="11" font-weight="700" fill="#0A1628">වාර්තා · ආරක්ෂාව</text>
+      <text x="14" y="70" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">වාර්තා 23 සහ PDF</text>
+      <text x="14" y="86" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#475569">ලොක් කළ බැකප්</text>
+      <text x="14" y="103" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="9.5" fill="#00779B">පරි. 12 · පරි. 15</text>
+    </g>
+
+    <!-- Feedback loop -->
+    <path d="M 866 182 L 866 226 L 94 226 L 94 185" fill="none" stroke="#00779B" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#flowArrowTeal)"/>
+    <rect x="276" y="213" width="408" height="25" rx="3" fill="#FAF9F6" stroke="#00779B" stroke-width="1"/>
+    <text x="480" y="230" text-anchor="middle" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10.5" font-weight="600" fill="#0A1628">අද විකුණුම් සහ තොග ගණන් හෙට ඇණවුම් වලට මඟ පෙන්වනවා</text>
+
+    <!-- Foundation line -->
+    <line x1="28" y1="256" x2="932" y2="256" stroke="#D5D1C8" stroke-width="1"/>
+    <text x="480" y="276" text-anchor="middle" font-family="Noto Sans Sinhala, Noto Sans, sans-serif" font-size="10" fill="#475569">හැම පියවරකටම යටින් ආධාරක වෙන්නේ:  භූමිකා සහ Audit ලොග් (පරි. 13)  ·  සැකසුම් (පරි. 14)  ·  LAN සින්ක් සහ බැකප් (පරි. 15)</text>
+  </svg>
+
+  <h3>කොතනින්ද පටන් ගන්නේ?</h3>
+  <div class="start-grid">
+    <div class="start-col">
+      <h4>අලුත්ම කඩ හිමියෙක් නම්</h4>
+      <p><strong>1 වෙනි පරිච්ඡේදය</strong> කියවලා Setup Wizard එක ඉවර කරලා ඔයාගේ Admin PIN එක හදාගන්න. ඊළඟට <strong>5 වෙනි පරිච්ඡේදයට</strong> ගිහින් මුල් භාණ්ඩ ටික දාලා, කඩේ අරින්න කලින් <strong>15 වෙනි පරිච්ඡේදයේ</strong> විදිහට බැකප් මුරපදයක් සෙට් කරගන්න.</p>
+    </div>
+    <div class="start-col">
+      <h4>මුල් දවසේ කැෂියර් කෙනෙක් නම්</h4>
+      <p>මුරය ලස්සනට කරගෙන යන්න ඔයාට ඕන පරිච්ඡේද තුනයි: ලොග් වෙන හැටි (<strong>පරිච්ඡේදය 1</strong>), කවුන්ටරේ බිල් දාන හැටි (<strong>පරිච්ඡේදය 3</strong>), සහ හවස ලාච්චුව ගණන් කරන හැටි (<strong>පරිච්ඡේදය 4</strong>). කෙටිමං යතුරු වලට <strong>පරිච්ඡේදය 17</strong> ළඟ තියාගන්න.</p>
+    </div>
+    <div class="start-col">
+      <h4>Excel හෝ වෙන POS එකකින් එනවා නම්</h4>
+      <p><strong>5 වෙනි පරිච්ඡේදයෙන්</strong> පටන් අරන් ලෑස්ති කරලා තියෙන Excel ටෙම්ප්ලේට් එක බාගෙන ඔයාගේ සම්පූර්ණ භාණ්ඩ ලැයිස්තුව විනාඩි කිහිපයකින් ආයාත කරගන්න. ආරම්භක තොග වටිනාකම් වලට <strong>පරිච්ඡේදය 7</strong> සහ පාරිභෝගික ණය ශේෂ වලට <strong>පරිච්ඡේදය 8</strong> බලන්න.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== TABLE OF CONTENTS ==================== -->
+<section class="toc" id="toc" style="font-size: 8.5pt;">
+  <div class="ch-eyebrow" style="margin-bottom: 1pt;">අන්තර්ගතය</div>
+  <h2 class="ch-title" style="margin-bottom: 2pt;">පටුන</h2>
+  <p class="lead" style="margin-bottom: 6pt; font-size: 8.4pt; line-height: 1.3;">අලුත් කඩයක් සෙට් කරගන්නකොට මුල ඉඳන් අගට කියවන්න, නැත්නම් අද කරන්න තියෙන වැඩේට කෙලින්ම යන්න.</p>
+
+  <div class="toc-part" style="margin-bottom: 4pt;">
+    <h3 class="toc-part-title" style="margin: 3pt 0 1.5pt; padding-bottom: 1.5pt; font-size: 8.3pt;">I කොටස — පටන් ගැනීම සහ දෛනික විකුණුම්</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-1" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">01</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">පළමු වරට ඇරීම, සැකසුම් විශාරද සහ ලොග් වීම</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">පියවර 4 wizard එක, SmartScreen, පෙරනිමි PIN ආරක්ෂාව සහ දෛනික ලොගින්</span></a></li>
+      <li><a href="#ch-2" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">02</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">මඟ හොයාගැනීම සහ දෛනික උපකරණ පුවරුව</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">පැති තීරුව, උඩ තීරුව, Shift+F1 උදව්, KPI, බදු එකතු සහ දැනුම්දීම් කාඩ්</span></a></li>
+      <li><a href="#ch-3" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">03</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">කවුන්ටරයේ ප්‍රවීණයා — POS බිල් දැමීම</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">සෙවුම් ක්‍රම, F2–F9 කෙටිමං, තැන්පත්/කෝටේෂන්/ණය, ආපසු ගෙවීම් සහ autosave</span></a></li>
+      <li><a href="#ch-4" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">04</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">මුර, මුදල් ලාච්චුව සහ දවස අවසන් කිරීම</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">ආරම්භක මුදල, මුදල් දාන්න/ගන්න, X-Read සහ Z-Report, අන්ධ ගණන් කිරීම සහ වෙනස</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom: 4pt;">
+    <h3 class="toc-part-title" style="margin: 3pt 0 1.5pt; padding-bottom: 1.5pt; font-size: 8.3pt;">II කොටස — තොග, සැපයුම්කරුවෝ සහ මිල නියම කිරීම</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-5" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">05</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">තොග කළමනාකරණය, භාණ්ඩ, කාණ්ඩ, ඒකක, CSV ආයාතය සහ ලේබල්</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">භාණ්ඩ වර්ග, ත්‍රිභාෂා නම්, Excel ටෙම්ප්ලේට් සහ බාර්කෝඩ් ස්ටිකර්</span></a></li>
+      <li><a href="#ch-6" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">06</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">තොග පාලනය, සකස් කිරීම්, ගණන් කිරීම, නැවත ඇණවුම් සහ කාණ්ඩ ඉකුත්වීම</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">තොග චලනය, අඩුවීම් පාලනය, සජීවී ගණන් කිරීම සහ ඉකුත් වෙන තොග බේරාගැනීම</span></a></li>
+      <li><a href="#ch-7" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">07</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">මිලදී ගැනීම් — සැපයුම්කරුවෝ, PO, GRN සහ ගෙවිය යුතු මුදල්</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">PO ක්‍රියාවලිය, AVCO පිරිවැය, Input VAT සහ සැපයුම්කරු ලෙජරය</span></a></li>
+      <li><a href="#ch-8" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">08</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">පාරිභෝගිකයන්, ණය පොත, ගිණුම් විවරණ සහ ලෝයල්ටි ලකුණු</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">ණය සීමා, ආපසු ගෙවීම්, ප්‍රින්ට් කළ හැකි ස්ටේට්මන්ට් සහ ලකුණු ප්‍රතිලාභ</span></a></li>
+      <li><a href="#ch-9" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">09</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">මිල බලය — මිල ලැයිස්තු, තොග සැකසුම, මිල පුවරුව සහ ප්‍රවර්ධන</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">තොග මිල මට්ටම්, වටකුරු කිරීම, F11 දෛනික යාවත්කාලීන සහ වට්ටම් රීති</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom: 4pt;">
+    <h3 class="toc-part-title" style="margin: 3pt 0 1.5pt; padding-bottom: 1.5pt; font-size: 8.3pt;">III කොටස — ආරක්ෂාව, ලේඛන සහ තොරතුරු</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-10" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">10</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">වගකීම්, අනුක්‍රමික අංක, හිමිකම් පුවරුව සහ දීර්ඝ කළ සැලසුම්</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">IMEI සටහන් කිරීම, F9 පරීක්ෂාව, අලුත්වැඩියා ලුහුබැඳීම සහ සැපයුම්කරු RMA</span></a></li>
+      <li><a href="#ch-11" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">11</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">ලේඛන බ්‍රව්සරය, වාණිජ ඉන්වොයිස් සහ 2026 VAT බදු ඉන්වොයිස්</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">ගැනුම්කරු TIN, පිළිවෙළට අංක යෙදීම, ORIGINAL/COPY මුද්‍රා සහ PDF අපනයනය</span></a></li>
+      <li><a href="#ch-12" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">12</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">වාර්තා නාමාවලිය (වාර්තා 23 ම) සහ සන්නාමගත අපනයන</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">විකුණුම්, තොග, බදු, audit, වගකීම්, Excel, PDF සහ ඊමේල්</span></a></li>
+    </ol>
+  </div>
+
+  <div class="toc-part" style="margin-bottom: 0;">
+    <h3 class="toc-part-title" style="margin: 3pt 0 1.5pt; padding-bottom: 1.5pt; font-size: 8.3pt;">IV කොටස — කණ්ඩායම්, සැකසුම් සහ දෛනික රටා</h3>
+    <ol class="toc-list">
+      <li><a href="#ch-13" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">13</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">පරිශීලකයින්, භූමිකා, අවසර සහ ක්‍රියාකාරකම් ඉතිහාසය</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">වෙනම PIN, අවශ්‍යම අවසර පමණක්, අනුමැතීන් සහ audit ඉතිහාසය</span></a></li>
+      <li><a href="#ch-14" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">14</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">සැකසුම් A–Z (පිටු 11 ම)</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">කඩේ විස්තර, බදු, අංක යෙදීම, දෘඩාංග, රිසිට්, නෙට්වර්ක් සහ විශේෂාංග</span></a></li>
+      <li><a href="#ch-15" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">15</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">ටර්මිනල් කිහිපයක සින්ක් සහ දත්ත ආරක්ෂක බැකප් අත්පොත</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">මේන් පීසී + කවුන්ටර, LAN සින්ක්, ලොක් කළ බැකප් සහ ආරක්ෂිත රීස්ටෝර්</span></a></li>
+      <li><a href="#ch-16" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">16</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">සැබෑ වැඩ රටා — ඔයාගේ කඩේ සාමාන්‍ය දවසක්</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">උදේ කඩේ ඇරපු වෙලාවේ ඉඳන් රෑ වහනකම් ශ්‍රී ලාංකික කඩ වලට ගැළපෙන රටාව</span></a></li>
+      <li><a href="#ch-17" style="padding: 2pt 2pt; row-gap: 0.5pt;"><span class="toc-num" style="font-size: 8pt;">17</span><span class="toc-name" style="font-size: 8.3pt; line-height: 1.2;">ඉක්මන් යොමුව — කෙටිමං, ගැටලු විසඳීම, බලපත්‍රය සහ පෞද්ගලිකත්වය</span><span class="toc-desc" style="font-size: 7.1pt; line-height: 1.2;">කෙටිමං යතුරු, සුලභ විසඳුම්, සහාය සම්බන්ධතා සහ offline පොරොන්දුව</span></a></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ==================== CHAPTER 1 ==================== -->
+<section class="chapter" id="ch-1">
+  <div class="ch-eyebrow">පරිච්ඡේදය 01 · පටන් ගැනීම</div>
+  <h2 class="ch-title">පළමු වරට ඇරීම, සැකසුම් විශාරද සහ ලොග් වීම</h2>
+  <p class="ch-quote">“මුල් දවසේ නිස්කලංකව වියදම් කරන විනාඩි පහෙන්, මාස ගාණක කවුන්ටරේ අනුමාන ඉතුරු වෙනවා.”</p>
+  <p class="lead">
+    CB POS සෙට් කරගන්න අන්තර්ජාල සම්බන්ධතාවයක්, cloud මාසික ගාස්තුවක්, නැත්නම් කාර්මිකයෙක් ගෙන්නගන්න ඕන නැහැ. පළවෙනි පාරට ඇප් එක ඇරියාම, පියවර හතරක සරල <strong>CB POS සැකසුම් විශාරද</strong> (Setup Wizard) එකකින් ඔයාගේ කඩේ විස්තර, ව්‍යාපාරයට ගැළපෙන පෙරනිමි සැකසුම්, ප්‍රින්ටරය, සහ පෞද්ගලික Admin PIN එක සකස් කරලා දෙනවා.
+  </p>
+
+  <aside class="warn-note">
+    <strong>මුල්ම install එකේදී එන Windows SmartScreen පණිවිඩය:</strong> CB POS කියන්නේ Ceylon Byte ආයතනයෙන් කෙලින්ම නොමිලේ දෙන ප්‍රජා සංස්කරණයක් නිසා, මුල්ම වතාවට installer එක රන් කරනකොට Windows Defender SmartScreen එකෙන් <em>“Windows protected your PC”</em> කියලා පෙන්වන්න පුළුවන්. ඔයා installer එක ගත්තේ නිල CeyByte වෙබ් පිටුවෙන්ද කියලා තහවුරු කරගෙන, <strong>More info</strong> ඔබලා ඊළඟට <strong>Run anyway</strong> ක්ලික් කරන්න.
+  </aside>
+
+  <h3>පියවර 4 සැකසුම් විශාරද (Setup Wizard)</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/02_setup_wizard.png" alt="CB POS සැකසුම් විශාරද">
+    <figcaption><strong>CB POS සැකසුම් විශාරද:</strong> පළවෙනි පාරිභෝගිකයා එන්න කලින්ම කෙටි තිර හතරකින් ඔයාගේ රිසිට්පත්, කඩේ විශේෂාංග, කඩදාසි පළල සහ පෞද්ගලික Admin PIN එක ලෑස්ති කරගන්න.</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>පියවරෙන් පියවර බලමු</h4>
+      <ol class="step-list">
+        <li><strong>පියවර 1/4 — කඩයේ තොරතුරු:</strong> <strong>සාප්පුවේ නම *</strong> (අනිවාර්යයි), <strong>ලිපිනය</strong>, <strong>දුරකථන</strong> අංකය, සහ තියෙනවා නම් <strong>VAT අංකය</strong> දාන්න. මේ විස්තර හැම රිසිට්පතකම සහ ඉන්වොයිසයකම උඩින් ප්‍රින්ට් වෙනවා. <strong>ඊළඟ</strong> ඔබන්න.</li>
+        <li><strong>පියවර 2/4 — කඩයේ වර්ගය:</strong> ඔයාගේ කඩේට ළඟම වර්ගය තෝරන්න: සිල්ලර කඩ, ෆාමසි, හාඩ්වෙයාර්, රෙදිපිළි, දුරකථන/ඉලෙක්ට්‍රොනික්, පොත්හල, බේකරි, හෝ වෙනත්. CB POS ඉබේම ප්‍රයෝජනවත් විශේෂාංග ඔන් කරනවා — උදාහරණයක් විදිහට ෆාමසියකට කාණ්ඩ ඉකුත්වීම, ඉලෙක්ට්‍රොනික් කඩයකට වගකීම් ලුහුබැඳීම. මේක පස්සේ ඕනම වෙලාවක සැකසුම් වලින් වෙනස් කරගන්න පුළුවන්.</li>
+        <li><strong>පියවර 3/4 — උපකරණ සැකසුම:</strong> <strong>රිසිට්පත් මුද්‍රණ යන්ත්‍රය</strong> (Windows ප්‍රින්ටරය, IP එකෙන් නෙට්වර්ක් ප්‍රින්ටරය, හෝ VID:PID පාවිච්චි කරලා USB කෙලින්ම), ඉන්වොයිස් වලට අවශ්‍ය නම් <strong>A4 මුද්‍රණ යන්ත්‍රය</strong>, සහ <strong>කඩදාසි පළල</strong> (<strong>80mm</strong> හෝ <strong>58mm</strong>) තෝරන්න. ප්‍රින්ටරය තාම පෙට්ටිය ඇතුළේ නම් <strong>නැත — පසුව සකසන්න</strong> තියලා සෙටප් එක ඉවර කරන්න.</li>
+        <li><strong>පියවර 4/4 — ආරක්ෂාව:</strong> ඔයාගේ <strong>පරිපාලක PIN *</strong> එක (ඉලක්කම් විතරයි, ඉලක්කම් 4 ඉඳන් 6 දක්වා) හදාගෙන, <strong>PIN තහවුරු කරන්න *</strong> කොටුවේ ආයෙත් ඒකම දාලා <strong>අවසන් කරන්න</strong> ඔබන්න.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>මුල් දවසේ ඉක්මන් චෙක්ලිස්ට් එක</h4>
+      <ul class="check-list">
+        <li>ඔයාගේ බිල් පොතේ හෝ ලියාපදිංචියේ තියෙන විදිහටම හරි කඩේ නම දැම්මද බලන්න.</li>
+        <li>පාරිභෝගිකයන්ට රිසිට් එක බලලා කතා කරන්න පුළුවන් වෙන්න ප්‍රදේශ කේතයත් එක්ක දුරකථන අංකය දාන්න.</li>
+        <li>කඩේ VAT ලියාපදිංචි නම් විතරක් VAT අංකය දාන්න.</li>
+        <li>රිසිට් රෝලේ පළල තහවුරු කරගන්න: <strong>80mm</strong> (සාමාන්‍ය පළල) හෝ <strong>58mm</strong> (පොඩි රෝල).</li>
+        <li>Admin PIN එක මතක තියාගෙන ආරක්ෂිත තැනක ලියලා තියන්න — කවදාවත් මොනිටරේ අලවන්න එපා.</li>
+      </ul>
+      <aside class="warn-note">
+        <strong>පෙරනිමි මුරපද ආරක්ෂක පරීක්ෂාව:</strong> කවදාහරි අලුත් දත්ත සමුදායක් wizard එකෙන් පිටත හැදුණොත්, CB POS එකෙන් පෙරනිමි Admin ගිණුමක් (username <code>admin</code>, PIN <code>1234</code>) හැදෙනවා. කවදාවත් <code>1234</code> තියාගෙන සැබෑ කඩයක් දුවන්න එපා. ඉක්මනට Admin PIN එක වෙනස් කරලා, 13 වෙනි පරිච්ඡේදයේ විදිහට හැම කැෂියර්ටම තමන්ගේම වෙනම PIN එකක් හදලා දෙන්න.
+      </aside>
+    </div>
+  </div>
+
+  <h3 style="margin: 6pt 0 3pt;">හැමදාම උදේට ලොග් වෙන හැටි</h3>
+  <figure class="full-shot" style="margin: 3pt 0 5pt;">
+    <img src="{{SCREENSHOTS}}/01_login.png" alt="PIN අංක පුවරුව සහිත CB POS ත්‍රිභාෂා ලොගින් තිරය" style="max-height: 76mm; width: auto; margin: 0 auto;">
+    <figcaption><strong>PIN ලොගින් තිරය:</strong> <em>Welcome / ආයුබෝවන් / வணக்கம்</em> ත්‍රිභාෂා පිළිගැනීම, වැරදි PIN ආරක්ෂක ලොක් එක, සහ මුරය මාරු වෙද්දී කරත්තේ තියෙන බඩු නැති නොවී රඳවගන්නා පහසුකමත් එක්ක, කීබෝඩ් එකෙන් හෝ touchscreen එකෙන් වේගයෙන් ලොග් වෙන්න හදලා තියෙන්නේ.</figcaption>
+  </figure>
+
+  <ol class="screen-key" style="padding: 3pt 0; margin: 3pt 0 4pt; gap: 3pt 10pt;">
+    <li><strong>ත්‍රිභාෂා පිළිගැනීම:</strong> <em>Welcome / ආයුබෝවන් / வணக்கம்</em> කියලා පෙන්වන නිසා හැම කාර්ය මණ්ඩල සාමාජිකයෙක්ටම මුල් තත්පරේ ඉඳන්ම හුරුපුරුදු ගතියක් දැනෙනවා.</li>
+    <li><strong>PIN ඇතුළත් කරන කොටුව:</strong> කීබෝඩ් එකෙන් ඔයාගේ ඉලක්කම් 4–6 PIN එක ගහලා <strong>Enter</strong> ඔබන්න. හැම PIN එකක්ම අයිති එක්කෙනෙක්ට විතරයි — ඒ නිසා ලැයිස්තුවකින් username තෝරන්න ඕන නැහැ.</li>
+    <li><strong>තිරයේ අංක පුවරුව (Numpad):</strong> Touchscreen වලට හරිම ලේසියි. <strong>0–9</strong> ඉලක්කම් තට්ටු කරන්න, <strong>C</strong> එකෙන් මකන්න, <strong>Enter</strong> ඔබලා ඇතුළු වෙන්න.</li>
+    <li><strong>ලොක් වීම සහ රඳවාගත් බිල් ආරක්ෂාව:</strong> දිගටම වැරදි PIN ගැහුවොත්, කවුන්ටරය ටික වෙලාවකට ලොක් වෙන්න කලින් තව කී පාරක් ට්‍රයි කරන්න පුළුවන්ද කියලා ගණන් කරලා පෙන්වනවා. කරත්තේ බඩු තියෙද්දී ඔයා ලොග් අවුට් වුණොත්, CB POS ඒක ඉබේම රඳවගෙන <strong>F7</strong> වලින් ආපහු ගන්න පුළුවන් බිල් අංකය පෙන්වනවා.</li>
+  </ol>
+
+  <aside class="scenario-note" style="margin: 4pt 0; padding: 4pt 8pt; font-size: 7.9pt; line-height: 1.32;">
+    <strong>මහරගම සාමාන්‍ය සඳුදා උදෑසනක්:</strong> ඔයා උදේ 7:45ට ඇවිත් PC එක ඔන් කරලා, ඔයාගේ ඉලක්කම් 4 Admin PIN එක ගහලා ඊයේ වැසීමේ ගණන් ටික බලනවා. උදේ 8:00ට කැෂියර් එයාගේම PIN එකෙන් ලොග් වෙනවා. දවල් 1:00ට කෑම වෙලාවට තව කෙනෙක් මාරු වෙද්දී පුරුදු පාරිභෝගිකයෙක් තාම බඩු තෝරමින් හිටියත්, ලොග් අවුට් වෙනකොටම ඒ විවෘත කරත්තය රඳවාගත් බිලක් විදිහට සුරැකෙනවා — එකම අයිතමයක්වත් නැති වෙන්නේ නැහැ.
+  </aside>
+
+  <aside class="pro-note" style="margin: 4pt 0; padding: 4pt 8pt; font-size: 7.9pt; line-height: 1.32;">
+    <strong>වෙන වෙනම PIN තියාගන්න එක වැදගත් ඇයි?</strong> මුල් සතියේ හැමෝම එකම Admin PIN එක පාවිච්චි කරන එක ලේසියි වගේ පෙනෙයි — හැබැයි කවදාහරි ලාච්චුවේ සල්ලි අඩු වුණොත් හෝ අමුතු වට්ටමක් දාලා තිබුණොත් තමයි ප්‍රශ්නේ තේරෙන්නේ. 13 වෙනි පරිච්ඡේදයේදී වෙනම PIN හදන්න යන්නේ විනාඩි දෙකයි. එතකොට හැම බිලකම, අවලංගු කිරීමකම, සහ මුදල් ගැනීමකම ඇත්තටම ඒක කරපු කෙනාගේ නම සටහන් වෙනවා.
+  </aside>
+
+  <footer class="connect-foot" style="margin: 4pt 0 0; padding: 4pt 8pt; font-size: 7.8pt; line-height: 1.3;">
+    <strong>සම්බන්ධ වෙන්නේ:</strong> කඩේ විස්තර ප්‍රින්ට් වෙන්නේ <em>රිසිට්පත් සහ VAT ඉන්වොයිස් (පරි. 11)</em> වල · ප්‍රින්ටර් පාවිච්චි වෙන්නේ <em>POS බිල් දැමීම (පරි. 3)</em> සහ <em>ලේබල් මුද්‍රණය (පරි. 5)</em> වලට · වෙනම PIN හදන්නේ <em>පරිශීලකයින් සහ භූමිකා (පරි. 13)</em> වලින්.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 2 ==================== -->
+<section class="chapter" id="ch-2">
+  <div class="ch-eyebrow" style="margin-bottom: 1pt;">පරිච්ඡේදය 02 · පාලන මධ්‍යස්ථානය</div>
+  <h2 class="ch-title" style="margin-bottom: 2pt;">මඟ හොයාගැනීම සහ දෛනික උපකරණ පුවරුව</h2>
+  <p class="ch-quote" style="margin: 2pt 0 4pt; font-size: 8.6pt; line-height: 1.3;">“හවස කැල්කියුලේටරයක් අරන් වාඩි වෙනවට වඩා, උදේ උපකරණ පුවරුව දිහා විනාඩි පහක් බැලුවාම ගොඩක් දේවල් පේනවා.”</p>
+  <p class="lead" style="margin: 0 0 4pt; font-size: 8pt; line-height: 1.32;">
+    CB POS වල හැම මෙවලමක්ම තියෙන්නේ වම් පැත්තේ එකම නිස්කලංක පැති තීරුව (sidebar) ඇතුළේ — හැංගුණු මෙනු හෝ කලබලකාරී බොත්තම් පේළි නැහැ. උඩින් සිහින් ස්ථිර තීරුවක සජීවී ඔරලෝසුව, කෙලින්ම කවුන්ටරයට යන <strong>POS / විකුණුම්</strong> බොත්තම, <strong>උදව් සහ විස්තර</strong> (<code>Shift+F1</code>), සහ <strong>ලොග් අවුට්</strong> තියෙනවා. ඔයාගේ මුල් තිරය වෙන <strong>උපකරණ පුවරුව</strong> (Dashboard), ඉවර වුණු රිසිට්පත් පැහැදිලි විකුණුම් රටා, බදු ගණන්, සහ කල්තියා අනතුරු අඟවන කාඩ් බවට ඉබේම හරවනවා.
+  </p>
+
+  <figure class="full-shot" style="margin: 2pt 0 4pt;">
+    <img src="{{SCREENSHOTS}}/03_dashboard.png" alt="CB POS දෛනික උපකරණ පුවරුව" style="max-height: 60mm; width: auto; margin: 0 auto;">
+    <figcaption style="font-size: 7.1pt; line-height: 1.24; margin-top: 2pt;"><strong>දෛනික උපකරණ පුවරුව:</strong> මාසික විකුණුම් සංසන්දනය, කැමති දින පරාසයක කාලීන වාර්තා, වැඩිම සෙනඟ එන පැය, සජීවී VAT සහ SSCL එකතු, සහ කල් ඉකුත් වෙන කාණ්ඩ හා පමා වූ වගකීම් හිමිකම් පෙන්වන කාඩ්.</figcaption>
+  </figure>
+
+  <ol class="screen-key" style="padding: 2pt 0; margin: 2pt 0 3pt; gap: 2pt 8pt; font-size: 7pt; line-height: 1.22;">
+    <li><strong>වම් පැති තීරුව (Navigation Sidebar):</strong> ඔයාගේ ප්‍රධාන අංශ අතර ලේසියෙන් මාරු වෙන්න පුළුවන් — උපකරණ පුවරුව, තොග කළමනාකරණය, මිලදී ගැනීම්, පාරිභෝගිකයන්, වාර්තා, ලේඛන, පරිශීලකයින්, මිල ලැයිස්තු, ප්‍රවර්ධන, තොග පාලනය, සහ වගකීම් සහ අලුත්වැඩියා. ලැප්ටොප් තිරයක වගු පළලට බලන්න ඕන වුණාම <strong>පැති තීරුව හකුලන්න</strong> බොත්තම ඔබන්න.</li>
+    <li><strong>උඩ තීරුව සහ ඉක්මන් උදව්:</strong> සජීවී දිනය සහ වේලාව එක්ක කෙලින්ම කවුන්ටරයට යන්න <strong>POS / විකුණුම්</strong> බොත්තම තියෙනවා. ඕනම තිරයකදී <code>Shift+F1</code> ඔබලා <strong>උදව් සහ විස්තර</strong> අරින්න (වර්ෂන් අංකය, බලපත්‍ර විස්තර, සහ මාර්ගෝපදේශ සබැඳි බලන්න; සාමාන්‍ය <code>F1</code> එකෙන් POS ඇතුළේ කෙටිමං යතුරු පෙන්වනවා).</li>
+    <li><strong>මාසික විකුණුම් ප්‍රස්ථාරය:</strong> අවුරුද්දේ මාතෘකාව ළඟ තියෙන වම්/දකුණු ඊතල වලින් මේ අවුරුද්ද ගිය අවුරුද්ද එක්ක සංසන්දනය කරන්න. ළඟින්ම <strong>මුළු විකුණුම්</strong> සහ <strong>වැඩිම විකුණුම් වුන මාසය</strong> පේනවා.</li>
+    <li><strong>කාලීන වාර්තා දින පරාසය:</strong> කැමති ආරම්භක සහ අවසන් දිනයක් තෝරලා, අනිත් කවුන්ටර වලින් අලුතින් වැටුණු බිල් ගන්න රිෆ්‍රෙෂ් ඔබන්න.</li>
+    <li><strong>KPI සාරාංශ පේළිය සහ පැයෙන් පැය විකුණුම්:</strong> <strong>සාමාන්‍ය ඇණවුම් වටිනාකම</strong>, <strong>විකුණපු අයිතම</strong>, <strong>වෙනස් පාරිභෝගිකයෝ</strong>, <strong>ගනුදෙනු</strong>, <strong>ශුද්ධ ආදායම</strong>, <strong>එකතු කරපු VAT</strong>, සහ <strong>SSCL බැඳීම</strong> පෙන්වනවා. <strong>පැයෙන් පැය විකුණුම්</strong> ප්‍රස්ථාරයෙන් ඔයාගේ කඩේ ඇත්තටම කලබල පැය මොනවද කියලා හරියටම පේනවා.</li>
+    <li><strong>ප්‍රමුඛ ශ්‍රේණිගත කිරීම් සහ අනතුරු ඇඟවීම් කාඩ්:</strong> තෝරපු කාලයට <strong>ප්‍රමුඛ භාණ්ඩ</strong>, <strong>වැඩිම විකුණුම් කාණ්ඩ</strong>, සහ <strong>වැඩිම මිලදී ගත් පාරිභෝගිකයෝ</strong> පෙළගස්වලා තියෙනවා. ඊට යාබදව <strong>ළඟදීම ඉකුත් වේ</strong> (<strong>කාණ්ඩ බලන්න</strong> ඔබලා කෙලින්ම 6 වෙනි පරිච්ඡේදයට යන්න) සහ <strong>වගකීම් හිමිකම්</strong> (<em>විවෘත හිමිකම්</em>, <em>භාරදීමට සූදානම්</em>, සහ <em>සැපයුම්කරු ළඟ (දින 14ට වැඩි)</em>) කාඩ් දෙක තියෙනවා.</li>
+  </ol>
+
+  <div class="two-col" style="margin: 2pt 0; gap: 4pt 10pt;">
+    <div>
+      <h4 style="margin: 2pt 0 2pt; font-size: 8.2pt;">උදේ තත්පර 60ක කියවීමේ පුරුද්ද</h4>
+      <ol class="step-list" style="font-size: 7.3pt; line-height: 1.24; margin: 0;">
+        <li style="margin-bottom: 1.5pt;"><strong>ළඟදීම ඉකුත් වේ</strong> කාඩ් එක දිහා බලලා බෙහෙත්, කෑම පැකට් හෝ කිරිපිටි ඉකුත් වෙන්න ළඟ නම් <strong>කාණ්ඩ බලන්න</strong> ඔබන්න.</li>
+        <li style="margin-bottom: 1.5pt;"><strong>වගකීම් හිමිකම්</strong> බලන්න — <em>භාරදීමට සූදානම්</em> හෝ සැපයුම්කරු ළඟ දින 14කට වඩා තියෙන බඩු වලට ඉක්මන් කෝල් එකක් දෙන්න.</li>
+        <li style="margin-bottom: 1.5pt;"><strong>කාලීන වාර්තා</strong> දිනය ඊයේට මාරු කරලා, <strong>ගනුදෙනු</strong> සහ <strong>ශුද්ධ ආදායම</strong> ඊයේ Z-වාර්තාවට ගැළපෙනවද තහවුරු කරගන්න.</li>
+        <li style="margin-bottom: 0;">කවුන්ටරය අරින්න උඩ තීරුවේ <strong>POS / විකුණුම්</strong> ඔබන්න.</li>
+      </ol>
+    </div>
+    <div>
+      <h4 style="margin: 2pt 0 2pt; font-size: 8.2pt;">පැති තීරුවේ ටැබ් පේන්නේ කාටද?</h4>
+      <table class="data-table" style="margin: 0; font-size: 7.1pt;">
+        <thead>
+          <tr>
+            <th style="padding: 2pt 4pt;">පැති තීරුවේ අංශය</th>
+            <th style="padding: 2pt 4pt;">කැෂියර්</th>
+            <th style="padding: 2pt 4pt;">අයිතිකරු / කළමනාකරු</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;"><strong>POS / විකුණුම්</strong></td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">හැමදාම පේනවා</td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">හැමදාම පේනවා</td>
+          </tr>
+          <tr>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;"><strong>තොග කළමනාකරණය සහ පාලනය</strong></td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">අවසර දුන්නොත් විතරයි</td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">සම්පූර්ණ ප්‍රවේශය</td>
+          </tr>
+          <tr>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;"><strong>වාර්තා සහ ලේඛන</strong></td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">සීමිතයි හෝ සැඟවිලා</td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">සම්පූර්ණ ප්‍රවේශය + ලාභ ආන්තික</td>
+          </tr>
+          <tr>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;"><strong>පරිශීලකයින් සහ සැකසුම්</strong></td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">සැඟවිලා</td>
+            <td style="padding: 1.6pt 4pt; line-height: 1.2;">Admin (හෝ කළමනාකරු අනුමැතිය)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="pro-note" style="margin: 2.5pt 0; padding: 2.5pt 7pt; font-size: 7.2pt; line-height: 1.24;">
+    <strong>තිරය හිර නොවී වේගවත්ව තියෙන්නේ ඇයි?</strong> උපකරණ පුවරුවේ ගණන් ටික පසුබිමෙන් ලෝඩ් වෙන්නේ වින්ඩෝ එක හිර නොකරයි. අවුරුදු ගාණක රිසිට් තිබුණත්, ප්‍රස්ථාර රිෆ්‍රෙෂ් වෙන අතරෙම ඔයාට වෙන තිරයකට මාරු වෙන්න හෝ POS කවුන්ටරය අරින්න ක්ෂණිකව පුළුවන්.
+  </aside>
+
+  <footer class="connect-foot" style="margin: 2pt 0 0; padding: 2.5pt 7pt; font-size: 7.2pt; line-height: 1.24;">
+    <strong>සම්බන්ධ වෙන්නේ:</strong> සජීවී ගණන් එන්නේ <em>POS බිල් දැමීම (පරි. 3)</em>, <em>කාණ්ඩ ඉකුත්වීම (පරි. 6)</em>, සහ <em>වගකීම් හිමිකම් (පරි. 10)</em> වලින් · ප්‍රින්ට් කරන්න පුළුවන් ගැඹුරු සාරාංශ තියෙන්නේ <em>වාර්තා නාමාවලියේ (පරි. 12)</em>.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 3 ==================== -->
+<section class="chapter" id="ch-3">
+  <div class="ch-eyebrow">පරිච්ඡේදය 03 · ඉදිරි කවුන්ටරය</div>
+  <h2 class="ch-title">කවුන්ටරයේ ප්‍රවීණයා — POS බිල් දැමීම</h2>
+  <p class="ch-quote">“පෝලිම දොර ගාවට දික් වෙද්දී, උඩ බලන්නෙවත් නැතුව ඊළඟ යතුර ඔයාගේ ඇඟිලි වලට දැනෙන්න ඕන.”</p>
+  <p class="lead">
+    POS තිරය හදලා තියෙන්නේ කීබෝඩ් එකේ සහ බාර්කෝඩ් ස්කෑනරේ ස්ථාවර වේගයට — මවුස් එක අල්ලන්නෙවත් නැතුව මුළු බාස්කට් එකක්ම බිල් කරන්න පුළුවන්. බර අනුව විකුණන බඩු, කාණ්ඩ ඉකුත්වීම් තේරීම, අනුක්‍රමික අංක, කොටස් වශයෙන් ගෙවීම්, ලෝයල්ටි ලකුණු අඩු කිරීම්, සහ නිල VAT බදු ඉන්වොයිස් මේ ඔක්කොම මෙතනින් ලේසියෙන් වෙනවා. ඒ අතරේ හදිසි කරන්ට් කැපීමකදීවත් දත්ත නැති නොවෙන්න කරත්තය නිහඬව බැකප් වෙනවා.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/04_pos_checkout.png" alt="CB POS ප්‍රධාන බිල් දැමීමේ තිරය">
+    <figcaption><strong>POS බිල් දැමීමේ තිරය:</strong> උඩින් සෙවුම් සහ ස්කෑන් තීරුව, මැද බදු විස්තර එක්ක පැහැදිලි සජීවී කරත්තය, දකුණු පැත්තේ පාරිභෝගික කොටස, සහ තැන්පත්, නැවත ගන්න, ප්‍රමාණය, ලාච්චුව, අවලංගු, ආපසු, සහ ගෙවීම සඳහා වෙන්වුණු බොත්තම්.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>ඒකාබද්ධ සෙවුම් සහ ස්කෑන් තීරුව:</strong> ඕනම USB බාර්කෝඩ් ස්කෑනරයක් හෝ කීබෝඩ් එකක් එක්ක වැඩ කරනවා. සෙවුම් ක්‍රම <strong>සියල්ල</strong>, <strong>බාර්කෝඩ්</strong>, <strong>කේතය</strong>, හෝ <strong>නම</strong> අතර මාරු කරගන්න. ඕනම වෙලාවක <strong>F3</strong> ඔබලා <strong>උසස් සෙවීම</strong> අරින්න.</li>
+    <li><strong>සජීවී කරත්තය සහ පේළි පාලනය:</strong> ඊතල යතුරු වලින් (හෝ <strong>PgUp</strong> / <strong>PgDn</strong>) පේළි අතර යන්න. ප්‍රමාණය, ඒකක මිල, යොදපු වට්ටම්, පේළියේ බදු, සහ දුවන එකතුව පේනවා. ඉක්මන් වැඩ වලට ඕනම පේළියක right-click කරන්න.</li>
+    <li><strong>පාරිභෝගික සහ ලෝයල්ටි කොටස:</strong> පටන් ගන්නේ <em>සාමාන්‍ය පාරිභෝගික</em> විදිහට. පුරුදු පාරිභෝගිකයෙක් දාගන්න, එයාගේ තොග මිල ලැයිස්තුව ඉබේම යොදන්න, ලෝයල්ටි ලකුණු බලන්න, නැත්නම් ණය විකුණුමක් දාන්න <strong>+ තෝරන්න</strong> ඔබන්න (නැත්නම් <strong>F2</strong>).</li>
+    <li><strong>ඇණවුම් සහ ගනුදෙනු පැනලය:</strong> <strong>පාරිභෝගික</strong>, <strong>සොයන්න</strong>, <strong>ප්‍රමාණය</strong>, <strong>තැන්පත්</strong> (<code>F6</code>), <strong>නැවත ගන්න</strong> (<code>F7</code>), <strong>ලාච්චුව</strong> (<code>F8</code>), <strong>අවලංගු</strong>, <strong>ආපසු</strong>, සහ <strong>ගෙවීම</strong> (<code>F5</code> / <code>F10</code>) වලට එක ක්ලික් එකෙන් යන්න.</li>
+  </ol>
+
+  <div class="two-col">
+    <div>
+      <h4>ස්කෑන් කරන තැන ඉඳන් රිසිට් එක දක්වා බිලක් දාන හැටි</h4>
+      <ol class="step-list">
+        <li><strong>ස්කෑන් කරන්න නැත්නම් සොයන්න:</strong> බඩුවක් ස්කෑන් කරන්න හරි නමේ අකුරු කිහිපයක් ටයිප් කරලා <strong>Enter</strong> ඔබන්න. කිරලා දෙන බඩු (පරිප්පු, සීනි, එළවළු වගේ) ඇහුවාම හරි බර ටයිප් කරන්න.</li>
+        <li><strong>විශේෂ අයිතම විමසීම්:</strong> කාණ්ඩ අනුව යන බඩු වලට (ෆාමසි බෙහෙත් වගේ) ඉකුත් දිනය සහ MRP එක්ක හරි කාණ්ඩය තෝරන්න අහනවා. අනුක්‍රමික බඩු වලට IMEI හෝ serial අංකය අහනවා. වයස් සීමා බඩු වලට ඉක්මන් තහවුරු කිරීමක් අහනවා.</li>
+        <li><strong>පේළි වේගයෙන් හදාගන්න:</strong> ප්‍රමාණය වෙනස් කරන්න <code>F4</code>, අයිතමයට වට්ටමක් දාන්න <code>Ctrl+L</code>, බිල්පත් වට්ටමට <code>Ctrl+B</code>, මිල වෙනස් කරන්න <code>Ctrl+P</code> (ස්ථාවර MRP බඩු වලට ඉබේම අවහිරයි), සටහනක් දාන්න <code>Ctrl+N</code>, පේළියක් අයින් කරන්න <code>Ctrl+Backspace</code>, නැත්නම් වැරදිලා අයින් කළොත් ආපහු ගන්න <code>Ctrl+Z</code>.</li>
+        <li><strong>ගෙවීම ගන්න:</strong> ගෙවීමේ කවුළුව අරින්න <code>F5</code> හෝ <code>F10</code> ඔබන්න — නැත්නම් සැකසුම් වල ඔන් කරලා තියෙනවා නම් ඉක්මන් කෑෂ් ගෙවීමට <code>F12</code> ඔබන්න.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>අත්‍යවශ්‍ය කවුන්ටර කෙටිමං (<code>F1</code> එකෙන් ඔක්කොම පේනවා)</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>යතුර</th>
+            <th>ක්‍රියාව</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>F1</code></td><td>කවුන්ටරේ යතුරුපුවරු කෙටිමං තිරය අරින්න</td></tr>
+          <tr><td><code>F2</code></td><td>පාරිභෝගිකයා තෝරන්න හෝ වෙනස් කරන්න</td></tr>
+          <tr><td><code>F3</code></td><td>උසස් අයිතම සෙවීම</td></tr>
+          <tr><td><code>F4</code></td><td>තේරූ පේළියේ ප්‍රමාණය වෙනස් කරන්න</td></tr>
+          <tr><td><code>F5</code> / <code>F10</code></td><td>ගෙවීමේ කවුළුව අරින්න</td></tr>
+          <tr><td><code>F6</code></td><td>දැන් තියෙන බිල තැන්පත් කරන්න (Hold)</td></tr>
+          <tr><td><code>F7</code></td><td>තැන්පත් කළ බිලක් ආපහු ගන්න (Recall)</td></tr>
+          <tr><td><code>F8</code></td><td>මුදල් ලාච්චුව අරින්න</td></tr>
+          <tr><td><code>F9</code></td><td>වගකීම් පරීක්ෂාව</td></tr>
+          <tr><td><code>F11</code></td><td>දෛනික මිල පුවරුව (ඔන් කරලා තියෙනවා නම්)</td></tr>
+          <tr><td><code>F12</code></td><td>ඉක්මන් කෑෂ් ගෙවීම (ගෙවීම ඇතුළේ: විකුණුම අවසන් කරන්න)</td></tr>
+          <tr><td><code>Ctrl+Alt+C</code></td><td>ඇතුළේ තියෙන ගණක යන්ත්‍රය අරින්න</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>තැන්පත් බිල vs. කෝටේෂන් vs. ණය විකුණුම — මොකක්ද පාවිච්චි කරන්නේ?</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>කවුන්ටරේදී වෙන සිද්ධිය</th>
+        <th>මේක පාවිච්චි කරන්න</th>
+        <th>තොගෙන් අඩු වෙනවද?</th>
+        <th>ගෙවීම ගන්නවද?</th>
+        <th>පස්සේ කොහෙන්ද හොයාගන්නේ?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>අනිත් අය බලන් ඉද්දී පාරිභෝගිකයා සීනි ගේන්න ආපහු ගියා</td>
+        <td><strong>තැන්පත් බිල</strong> (<code>F6</code>)</td>
+        <td>නැහැ — කරත්තය රඳවලා විතරයි</td>
+        <td>නැහැ</td>
+        <td>කවුන්ටරේදීම <strong>නැවත ගන්න</strong> (<code>F7</code>) ඔබන්න</td>
+      </tr>
+      <tr>
+        <td>පාසලක්, ඔෆිස් එකක් හෝ කොන්ත්‍රාත්කරුවෙක් ලිඛිත මිල ගණනක් ඉල්ලුවා</td>
+        <td><strong>කෝටේෂන් / Proforma</strong></td>
+        <td>නැහැ — මිල ගණනක් විතරයි</td>
+        <td>නැහැ</td>
+        <td><strong>ලේඛන</strong> බ්‍රව්සරය → කෙලින්ම විකුණුමකට හරවන්න (පරි. 11)</td>
+      </tr>
+      <tr>
+        <td>විශ්වාසවන්ත පුරුදු පාරිභෝගිකයෙක් අද බඩු අරන් මාසේ අන්තිමට ගෙවනවා</td>
+        <td><strong>ණය විකුණුම</strong></td>
+        <td>ඔව් — විකුණුම ඉවරයි</td>
+        <td>පාරිභෝගික ශේෂයට වැටෙනවා</td>
+        <td><strong>පාරිභෝගිකයන්</strong> ණය ලෙජරය සහ ප්‍රින්ට් කළ හැකි ස්ටේට්මන්ට් එක (පරි. 8)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>කොටස් වශයෙන් ගෙවීම්, ලෝයල්ටි සහ බදු ඉන්වොයිස් ගැනීම</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/05_pos_payment.png" alt="CB POS ගෙවීමේ කවුළුව">
+    <figcaption><strong>ගෙවීමේ කවුළුව:</strong> එකම බිලකට මුදල්, කාඩ්, QR, බැංකු මාරු හෝ ණය එකතු කරන්න, ලෝයල්ටි ලකුණු ක්ෂණික වට්ටමක් විදිහට අඩු කරන්න, සහ අවශ්‍ය නම් Section 20 VAT බදු ඉන්වොයිසයක් නිකුත් කරන්න.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>ගෙවීම් ක්‍රමය සහ කොටස් ගෙවීම්:</strong> ක්‍රමයක් තෝරලා, මුදල දාලා <strong>ගෙවීම එකතු කරන්න (↵)</strong> ඔබන්න. Rs. 4,500ක බිලක් කාඩ් සහ මුදල් වලින් බෙදලා ගන්නවා නම්, මුලින් Rs. 2,000 කාඩ් දාන්න — CB POS ඒ වෙලාවෙම <strong>ඉතිරි: Rs. 2,500.00</strong> කියලා පෙන්වනවා. වැරදිලා කාඩ් එකකින් හෝ ණය ගිණුමකින් වැඩියෙන් අය නොවෙන්න මුදල් නොවන ගෙවීම් ආරක්ෂිතව සීමා කරලා තියෙනවා.</li>
+    <li><strong>ලෝයල්ටි ලකුණු අඩු කිරීම:</strong> පාරිභෝගිකයෙක් දාලා, ලෝයල්ටි ඔන් කරලා තියෙනවා නම් <strong>ලකුණු භාවිතා කරන්න</strong> ඔබලා එයාගේ ලකුණු වටිනාකම කෙලින්ම බිල් එකෙන් අඩු කරන්න.</li>
+    <li><strong>VAT බදු ඉන්වොයිස් විකල්පය:</strong> VAT ලියාපදිංචි ව්‍යාපාරික ගැනුම්කරුවන්ට නිල VAT බදු ඉන්වොයිසයක් දෙන්න ටික් එක දාලා එයාලගේ නම, ලිපිනය සහ ඉලක්කම් 9 TIN එක දාන්න (11 වෙනි පරිච්ඡේදයේ සම්පූර්ණයෙන් තියෙනවා).</li>
+    <li><strong>අවසන් කරලා ප්‍රින්ට් කරන්න:</strong> ඉතිරි මුදල <code>0.00</code> වුණාම <strong>විකුණුම අවසන් කරන්න (F12)</strong> ඔබන්න. දිය යුතු ඉතිරි මුදල පැහැදිලිව පේනවා, රිසිට් එක ප්‍රින්ට් වෙනවා, මුදල් ලාච්චුව ඇරෙනවා. ප්‍රින්ටරේ පොඩි ප්‍රශ්නයක් ආවත් සුරැකුණු විකුණුම කවදාවත් නැති වෙන්නේ නැහැ.</li>
+  </ol>
+
+  <h3>අවලංගු කිරීම (Void) vs. ආපසු ගෙවීම (Refund) — වැරදි පිළිවෙළට හදන්න</h3>
+  <p>
+    <strong>අවලංගු</strong> (Void) පාවිච්චි කරන්නේ ගෙවන්න කලින් දැන් විවෘත කරත්තය අවලංගු කරන්න විතරයි (නැත්නම් ඉන්වොයිස් නොවුණු වැරැද්දකට කළමනාකරු අනුමැතිය එක්ක, හැමදාම හේතුවක් සටහන් කරලා). පාරිභෝගිකයා ගෙවලා රිසිට් එකත් අරන් ගියාට පස්සේ, තොග ගණන්, මුදල් එකතු, සහ බදු වාර්තා පිරිසිදුව තියාගන්න <strong>ආපසු ගෙවීම</strong> (Refund) පාවිච්චි කරන්න. නිල VAT බදු ඉන්වොයිසයක් නිකුත් කරලා තියෙනවා නම්, ඔයාගේ නීතිමය බදු වාර්තාව ආරක්ෂා කරන්න CB POS එකෙන් කෙලින්ම void කරන එක අවහිර කරනවා.
+  </p>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/08_pos_refund.png" alt="CB POS ආපසු ගෙවීමේ කවුළුව">
+    <figcaption><strong>ආපසු ගෙවීම:</strong> ඕනම රිසිට් අංකයක් හොයලා, ආපසු ගන්න හරි ප්‍රමාණය දාන්න නැත්නම් <strong>ඉතිරි සියල්ල ආපසු ගන්න</strong> ඔබන්න, හේතුවක් තෝරලා ආපහු දෙන ක්‍රමය තහවුරු කරන්න.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li>POS පැනලයේ <strong>ආපසු</strong> ඔබලා, රිසිට් අංකය දාලා මුල් විකුණුම හොයාගන්න (නැත්නම් පහළ <strong>විකුණුම් ඉතිහාසය</strong> එකෙන් ළඟදී දාපු බිල් බලන්න).</li>
+    <li>ආපසු එන හැම ප්‍රමාණයක්ම දාලා (නැත්නම් <strong>ඉතිරි සියල්ල ආපසු ගන්න</strong> ඔබලා) පැහැදිලි හේතුවක් තෝරන්න: <em>හානි වූ</em>, <em>වැරදි භාණ්ඩය</em>, <em>පාරිභෝගිකයා අදහස වෙනස් කළා</em>, <em>කල් ඉකුත් වූ</em>, හෝ <em>වෙනත්</em>. Serial තියෙන බඩු වලට ආපහු එන හරි serial/IMEI අංකය ටික් කරන්න අහනවා.</li>
+    <li>සල්ලි ආපහු යන විදිහ තහවුරු කරන්න — මුදල්, ණය පොත, හෝ කාඩ්/QR ආපසු හැරවීම. අවසර තියෙන කළමනාකරුවන්ට හේතුවක් සටහන් කරලා ආපසු ගෙවන ක්‍රමය වෙනස් කරන්න පුළුවන්.</li>
+    <li>ආපසු ගෙවීම ඉවර කරන්න. තොගය ඉබේම ආපහු තොග කළමනාකරණයට එකතු වෙනවා, මුල් රිසිට් තත්ත්වය <em>කොටසක් ආපසු ගෙවූ</em> හෝ <em>ආපසු ගෙවූ</em> විදිහට යාවත්කාලීන වෙනවා.</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/09_pos_sale_history.png" alt="CB POS විකුණුම් ඉතිහාසය කවුළුව">
+    <figcaption><strong>විකුණුම් ඉතිහාසය:</strong> රිසිට් අංකයෙන් හෝ පාරිභෝගිකයාගෙන් හොයන්න, අයිතම සහ ගෙවීම් ක්‍රම බලන්න, රිසිට් නැවත ප්‍රින්ට් කරන්න, බදු ඉන්වොයිසයක් නිකුත් කරන්න/බලන්න, නැත්නම් කෙලින්ම ආපසු ගෙවීමට යන්න.</figcaption>
+  </figure>
+
+  <aside class="scenario-note">
+    <strong>කරන්ට් කැපුණත් බය වෙන්න දෙයක් නැහැ (Autosave):</strong> හිතන්නකෝ අකුණු ගහන හවසක අයිතම 30ක බඩු මල්ලක් බිල් කර කර ඉද්දී — කවුන්ටරේ UPS එකක්වත් නැතුව — ලයිට් ගියා කියලා. CB POS ඔයාගේ සක්‍රිය කරත්තය පසුබිමෙන් නිහඬව <strong>Power-Cut Autosave</strong> යටතේ සුරකිනවා. PC එක ආයෙත් ඔන් කරලා ලොග් වුණාම, හැම පැකට් එකක්ම ආයෙත් ස්කෑන් කරන්නේ නැතුවම බාස්කට් එක ආපහු ගන්න ලෑස්ති වෙලා තියෙනවා.
+  </aside>
+
+  <aside class="warn-note">
+    <strong>ආරක්ෂිත නීතිය (Fail-closed):</strong> දුර්ලභ දෝෂයක් නිසා විකුණුමක් දත්ත සමුදායට සුරකින්න බැරි වුණොත්, විකුණුම <strong>සටහන් වුණේ නැහැ</strong> කියලත් <strong>බඩු දෙන්න එපා</strong> කියලත් CB POS පැහැදිලිව අනතුරු අඟවනවා. කරත්තය ආරක්ෂිතව තියාගන්න <code>F6</code> ඔබන්න, නැත්නම් ප්‍රශ්නේ විසඳුණාම ආයෙත් උත්සාහ කරන්න.
+  </aside>
+
+  <footer class="connect-foot">
+    <strong>සම්බන්ධ වෙන්නේ:</strong> ගෙවීම් එකතු වෙන්නේ <em>මුර (පරි. 4)</em> වලට · තොග යාවත්කාලීන වෙන්නේ <em>තොග කළමනාකරණය (පරි. 5)</em> ඇතුළේ · ණය විකුණුම් වැටෙන්නේ <em>පාරිභෝගිකයන් (පරි. 8)</em> වලට · බදු ඉන්වොයිස් සේව් වෙන්නේ <em>ලේඛන (පරි. 11)</em> වල.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 4 ==================== -->
+<section class="chapter" id="ch-4">
+  <div class="ch-eyebrow">පරිච්ඡේදය 04 · මුදල් පාලනය</div>
+  <h2 class="ch-title">මුර, මුදල් ලාච්චුව සහ දවස අවසන් කිරීම</h2>
+  <p class="ch-quote">“අවංක ලාච්චුවක් දෙපාරක් ගණන් කරනවා: එක පාරක් මුල් බිලට කලින්, අනිත් පාර අන්තිම බිලෙන් පස්සේ.”</p>
+  <p class="lead">
+    හැම උදේකම පටන් ගන්නේ ලාච්චුවේ පොඩි මාරු සල්ලි ටිකක් එක්ක, ගොඩක් දවස් වලට පාන් වෑන් එකට හරි කිරි සැපයුම්කරුට හරි පොඩි ගෙවීමක්වත් කරන්න වෙනවා. CB POS හැම කැෂියර් කෙනෙක්ම වෙනම <strong>මුරයක්</strong> (Shift) ඇතුළේ තියලා, පටන් ගන්නකොටත් වහනකොටත් අන්ධ ගණන් කිරීමකින් (blind count), පැහැදිලි මුදල් දාන්න/ගන්න සටහන් වලින්, දවල්ට X-වාර්තාවකින්, සහ රෑට නිල Z-වාර්තාවකින් හැම රුපියලක්ම හරියට බලාගන්නවා.
+  </p>
+
+  <div class="two-col">
+    <div>
+      <h4>මුරයක් පටන් ගැනීම (ආරම්භක මුදල)</h4>
+      <ol class="step-list">
+        <li>දවසේ මුල්ම ලොගින් එකෙන් පස්සේ <strong>මුරය පටන් ගන්න</strong> කවුළුව ඉබේම ඇරෙනවා — හැම විකුණුමක්ම ඇත්ත ආරම්භක මුදලකට අයිති වෙන්න ඕන නිසා ඒක මඟහරින්න බැහැ.</li>
+        <li>ලාච්චුව ඇතුළේ තියෙන නෝට්ටු සහ කාසි ගණන් කරලා (මුදල් වර්ග කොටුව හෝ එකතු කොටුව පාවිච්චි කරලා) ආරම්භක මුදල තහවුරු කරන්න.</li>
+        <li>කවුන්ටරය අරින්න <strong>මුරය පටන් ගන්න</strong> ඔබන්න.</li>
+      </ol>
+    </div>
+    <div>
+      <h4>X-වාර්තාව vs. Z-වාර්තාව එක බැල්මෙන්</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>කොළය</th>
+            <th>ප්‍රින්ට් කරන්නේ කවද්ද?</th>
+            <th>මුරය වහනවද?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>X-වාර්තාව</strong></td>
+            <td>දවල්ට බලන්න හෝ කෑම මාරුවට කෙටි පරීක්ෂාවකට</td>
+            <td><strong>නැහැ</strong> — විකුණුම් සාමාන්‍ය විදිහටම යනවා</td>
+          </tr>
+          <tr>
+            <td><strong>Z-වාර්තාව</strong></td>
+            <td>කැෂියර් මුරය ඉවර වෙද්දී හෝ කඩේ වහනකොට</td>
+            <td><strong>ඔව්</strong> — එකතු ලොක් කරලා වෙනස සටහන් කරනවා</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>දවස තුළ මුදල් කළමනාකරණය කිරීම</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/06_pos_shift_mgmt.png" alt="CB POS මුර කළමනාකරණ කවුළුව">
+    <figcaption><strong>මුරය කවුළුව:</strong> මේ මුරයේ මෙතෙක් සජීවී ගණන් (ගෙවීම් ක්‍රම අනුව විකුණුම්, මුදල් ඇතුල් කිරීම්, මුදල් පිටවීම්, සහ අපේක්ෂිත මුදල) බලන්න, X-වාර්තාවක් ප්‍රින්ට් කරන්න, කල් ඉකුත් වූ මුර හසුරුවන්න, නැත්නම් <strong>මුරය ඉවර කරන්න</strong> ඔබන්න.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>මේ මුරයේ මෙතෙක්:</strong> මුදල්, කාඩ්, ණය, QR/ජංගම, චෙක්පත්, සහ බැංකු මාරු විකුණුම් වලින් බෙදපු සජීවී එකතු, එක්ක ගනුදෙනු සහ අවලංගු කිරීම් ගණන.</li>
+    <li><strong>මුදල් දාන්න (Cash In):</strong> විකුණුම් නොවන මුදල් ලාච්චුවට දැම්මාම සටහන් කරන්න — උදාහරණයක් විදිහට මාරු සල්ලි වලට ගෙනාපු රු. 100 නෝට්ටු Rs. 5,000ක්.</li>
+    <li><strong>මුදල් ගන්න (Cash Out):</strong> ඕනම පොඩි ගෙවීමක් කරන වෙලාවෙම සටහන් කරන්න — උදාහරණයක් විදිහට බේකරි වෑන් එකට ගෙවපු Rs. 1,200ක්. හැමදාම කෙටි, පැහැදිලි හේතුවක් ලියන්න.</li>
+    <li><strong>X-වාර්තාව ප්‍රින්ට් කරන්න:</strong> මුරයට බාධාවක් නොවී දවල් සාරාංශ කොළයක් ප්‍රින්ට් කරනවා.</li>
+    <li><strong>කල් ඉකුත් වූ මුරය අනතුරු ඇඟවීම:</strong> ඊයේ මුරය පැය 24කට වඩා විවෘතව තිබුණොත් (හෝ වෙන ටර්මිනලයක ඇරලා තිබුණොත්), CB POS ඒකට <strong>කල් ඉකුත් වූ මුරය</strong> කියලා සලකුණු කරනවා. කළමනාකරුවන්ට <strong>වෙනත් කල් ඉකුත් වූ මුර බලන්න</strong> හරහා බලලා අනිවාර්ය හේතුවක් දාලා <strong>බලහත්කාරයෙන් අවසන් කරන්න…</strong> ඔබලා පිළිවෙළට වහන්න පුළුවන්.</li>
+  </ol>
+
+  <h3 style="margin: 6pt 0 3pt;">සැහැල්ලු පියවර දෙකකින් දවස අවසන් කරන්න</h3>
+  <figure class="dialog-shot" style="margin: 3pt 0 4pt;">
+    <img src="{{SCREENSHOTS}}/07_pos_shift_close.png" alt="CB POS මුරය වැසීමේ විශාරද" style="max-height: 66mm; width: auto; margin: 0 auto;">
+    <figcaption><strong>මුරය වසීම (පියවර 2):</strong> පියවර 1 දී අපේක්ෂිත එකතුව පෙන්වන්න කලින් ලාච්චුවේ ඇත්ත මුදල අන්ධව ගණන් කරනවා. පියවර 2 දී වෙනස බලලා, බිංදුව නොවේ නම් හේතුවක් ඉල්ලලා, Z-වාර්තාව ප්‍රින්ට් කරලා, බැකප් එකක් ගන්න යෝජනා කරනවා.</figcaption>
+  </figure>
+
+  <ol class="step-list" style="font-size: 8.1pt; line-height: 1.34; margin: 3pt 0;">
+    <li style="margin-bottom: 2pt;"><strong>මුරය</strong> කවුළුව ඇරලා <strong>මුරය ඉවර කරන්න</strong> ඔබන්න.</li>
+    <li style="margin-bottom: 2pt;"><strong>පියවර 1: කෑෂ් ගණන් කරන්න (අන්ධ ගණන් කිරීම):</strong> පද්ධතියේ අපේක්ෂිත ගණන මුලින් නොබලා, ඔයාගේ ආරම්භක මුදලත් එක්ක ලාච්චුවේ තියෙන හැම ඇත්ත නෝට්ටුවක්ම සහ කාසියක්ම ගණන් කරන්න. අන්ධ ගණන් කිරීමකින් අනුමාන ගහන එක නතර වෙලා සැබෑ වගවීමක් හැදෙනවා. <strong>ඊළඟ</strong> ඔබන්න.</li>
+    <li style="margin-bottom: 2pt;"><strong>පියවර 2: සමාලෝචනය &amp; වසන්න:</strong> CB POS එකෙන් <strong>අපේක්ෂිත</strong>, <strong>සැබෑ</strong>, සහ <strong>වෙනස</strong> එක ළඟ පෙන්වනවා. වෙනස <code>0.00</code> නොවන ඕනම ගණනක් නම්, හේතු කාණ්ඩයක් (<em>මුදල් පෙට්ටියේ වැරැද්දක්</em>, <em>වැරදි ගණන් කිරීමක්</em>, <em>හේතුවක් නැති හිඟයක්</em>, හෝ <em>වෙනත්</em>) තෝරලා <strong>වෙනසට හේතුව</strong> යටතේ පැහැදිලි සටහනක් ලියන්න.</li>
+    <li style="margin-bottom: 2pt;"><strong>Z-වාර්තාව ප්‍රින්ට් කරලා බැකප් කරන්න:</strong> <strong>මුරය වසන්න &amp; ප්‍රින්ට් කරන්න</strong> ඔබන්න. ප්‍රින්ටරය ඕෆ් නම් හෝ කොළ ඉවර නම්, මුරය ආරක්ෂිතව වැහුණා කියලා කියලා <strong>ආයෙත් උත්සාහ කරන්න</strong> හෝ <strong>ප්‍රින්ට් නොකර ඉස්සරහට යන්න</strong> තෝරන්න දෙනවා. ඊළඟට එන පණිවිඩය පිළිගෙන USB ඩ්‍රයිව් එකකට හෝ වෙන ෆෝල්ඩරයකට ලොක් කළ බැකප් එකක් සේව් කරගන්න.</li>
+  </ol>
+
+  <aside class="scenario-note" style="margin: 3.5pt 0; padding: 3.5pt 8pt; font-size: 7.8pt; line-height: 1.3;">
+    <strong>Rs. 200ක හිඟයක් කලබල නොවී හොයාගන්න හැටි:</strong> හොරකමක් ගැන බය වෙන්න කලින් සුලභ හේතු තුනක් බලන්න: ඩිලිවරි රයිඩර් කෙනෙක්ට දුන්නු සටහන් නොකරපු <strong>මුදල් පිටවීමක්</strong>, කාසි තැටිය යටට ගිය නෝට්ටුවක්, නැත්නම් පාරිභෝගිකයෙක්ට වැඩියෙන් ගිය ඉතිරි සල්ලි. ඇත්ත ගණන් කිරීම අවංකව සටහන් කරලා හොයාගත්ත දේ ලියන්න — සතියක් යද්දී <em>Shift Variance Report</em> (පරිච්ඡේදය 12) එකෙන් ඒක අහම්බයක්ද නැත්නම් දිගටම වෙන රටාවක්ද කියලා පේනවා.
+  </aside>
+
+  <aside class="pro-note" style="margin: 3.5pt 0; padding: 3.5pt 8pt; font-size: 7.8pt; line-height: 1.3;">
+    <strong>නුවර සිල්ලර කඩයක හොඳ පුරුද්දක්:</strong> Rs. 5,000ක ආරම්භක මාරු සල්ලි පෙට්ටියක් වෙනම තියාගන්න. වහන වෙලාවට මුලින්ම හෙට ආරම්භක පෙට්ටියට Rs. 5,000ක් ගණන් කරලා දාන්න. ඊළඟට ඉතුරු සල්ලි ටික Z-වාර්තාවේ ශුද්ධ ගණනට ගැළපෙන්න ලියුම් කවරෙක දාගන්න. පහුවදා උදේ කඩේ අරින්න යන්නේ විනාඩියකටත් අඩු වෙලාවක්.
+  </aside>
+
+  <footer class="connect-foot" style="margin: 3.5pt 0 0; padding: 3.5pt 8pt; font-size: 7.7pt; line-height: 1.28;">
+    <strong>සම්බන්ධ වෙන්නේ:</strong> ගෙවීම් එකතු ගන්නේ <em>POS බිල් දැමීම (පරි. 3)</em> වලින් · <em>ලොක් කළ බැකප් (පරි. 15)</em> ආරම්භ කරනවා · වෙනස සහ මුදල් චලන ඉතිහාසය යන්නේ <em>වාර්තා (පරි. 12)</em> සහ <em>Audit ලොග් (පරි. 13)</em> වලට.
+  </footer>
+</section>
+
+<!-- ==================== CHAPTER 5 ==================== -->
+<section class="chapter" id="ch-5">
+  <div class="ch-eyebrow">පරිච්ඡේදය 05 · භාණ්ඩ නාමාවලිය</div>
+  <h2 class="ch-title">තොග කළමනාකරණය, භාණ්ඩ, කාණ්ඩ, ඒකක, CSV ආයාතය සහ ලේබල්</h2>
+  <p class="ch-quote">“පිරිසිදු භාණ්ඩ නම් සහ නිවැරදි ඒකක නිසා හෙමින් ටයිප් කරන එක වේගවත් ස්කෑන් කිරීමක් බවට හැරෙනවා.”</p>
+  <p class="lead">
+    ඔයාගේ <strong>තොග කළමනාකරණය</strong> (Inventory) කොටසේ කඩෙන් ගන්න සහ විකුණන හැම බඩුවක්ම එකම පිළිවෙළ නාමාවලියක තියෙනවා. භාණ්ඩ එකින් එක එකතු කරන්න, Excel හෝ CSV එකකින් දහස් ගණන් ආයාත කරන්න, 50 kg මල්ලෙන් හාල් අරන් 500 g පැකට් වලින් විකුණන්න, කොම්බෝ පැක් සහ සේවා වාර්තා කරන්න, ඉංග්‍රීසි එක්ක සිංහල සහ දෙමළ නම් තියාගන්න, සහ ඔයාගේ කවුන්ටරේම පැහැදිලි බාර්කෝඩ් ස්ටිකර් ප්‍රින්ට් කරගන්න.
+  </p>
+
+  <figure class="full-shot">
+    <img src="{{SCREENSHOTS}}/10_inventory.png" alt="CB POS තොග කළමනාකරණ තිරය">
+    <figcaption><strong>තොග කළමනාකරණය:</strong> බාර්කෝඩ් හෝ නමෙන් වේගවත්ව පිටු වෙන් කළ සෙවීම, සහ <strong>නව භාණ්ඩය</strong>, <strong>තොග සකස් කිරීම</strong> (<code>Ctrl+J</code>), Excel/CSV ආයාතය, කාණ්ඩ සහ ඒකක කළමනාකරණය, සහ ලේබල් මුද්‍රණයට කෙලින්ම යන බොත්තම්.</figcaption>
+  </figure>
+
+  <ol class="screen-key">
+    <li><strong>නාමාවලි සෙවීම සහ වගුව:</strong> බාර්කෝඩ් එකක් හෝ නමේ කොටසක් ටයිප් කරලා ඒ වෙලාවෙම පෙරන්න. විස්තර වෙනස් කරන්න හෝ තොග ඉතිහාසය බලන්න ඕනම පේළියක් ක්ලික් කරන්න.</li>
+    <li><strong>එකතු කිරීම සහ සකස් කිරීම:</strong> අලුත් අයිතම හදන්න, කෙලින්ම ඉක්මන් තොග සකස් කිරීමට යන්න (<code>Ctrl+J</code>, 6 වෙනි පරිච්ඡේදයේ විස්තර තියෙනවා), නැත්නම් අවසරය තියෙනවා නම් පිරිවැය අතින් වෙනස් කරන්න.</li>
+    <li><strong>සැකසුම් සහ තොග මෙවලම්:</strong> තිරයෙන් එළියට යන්නේ නැතුවම <strong>කාණ්ඩ කළමනාකරණය</strong>, <strong>ඒකක</strong>, <strong>භාණ්ඩ ආයාතය (Excel / CSV)</strong>, සහ <strong>ලේබල් මුද්‍රණය</strong> අරින්න.</li>
+  </ol>
+
+  <h3>විකුණන්න පුළුවන් භාණ්ඩ වර්ග</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>භාණ්ඩ වර්ගය</th>
+        <th>සාමාන්‍ය උදාහරණය</th>
+        <th>CB POS මේක හසුරුවන හැටි</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>සාමාන්‍ය භාණ්ඩ</strong></td>
+        <td>බිස්කට් පැකට්, සබන් කැට, ඉබ්බා</td>
+        <td>සාමාන්‍ය බාර්කෝඩ් ස්කෑන් එක, විකුණුමේදී ගණන අඩු වෙනවා.</td>
+      </tr>
+      <tr>
+        <td><strong>බර අනුව විකුණන අයිතම</strong></td>
+        <td>රතු පරිප්පු, ළූණු, කිලෝ එකට විකුණන ඇණ</td>
+        <td>බර අහනවා (දශම 3ක් දක්වා) නැත්නම් තරාදි බාර්කෝඩ් කියවනවා.</td>
+      </tr>
+      <tr>
+        <td><strong>සේවා අයිතම</strong></td>
+        <td>ෆොටෝකොපි, ෆෝන් රෙපෙයාර් ගාස්තු, ඩිලිවරි ගාස්තු</td>
+        <td>තොග ගණන් කිරීමක් නැතුවම කවුන්ටරේ විකුණනවා.</td>
+      </tr>
+      <tr>
+        <td><strong>සංයුක්ත (Bundle / Hamper)</strong></td>
+        <td>අවුරුදු හැම්පර්, තෑගි පැක්, කොම්බෝ මීල්</td>
+        <td>විකුණුවාම ඇතුළේ තියෙන හැම උප අයිතමයක්ම තොගෙන් ඉබේම අඩු වෙනවා.</td>
+      </tr>
+      <tr>
+        <td><strong>කාණ්ඩ සහිත භාණ්ඩ</strong></td>
+        <td>බෙහෙත් පෙති පටි, කිරිපිටි, යෝගට්</td>
+        <td>කාණ්ඩ අංක, ඉකුත් දින සහ MRP සටහන් කරනවා; කැෂියර්ට කාණ්ඩය තෝරන්න අහනවා.</td>
+      </tr>
+      <tr>
+        <td><strong>Serial / IMEI භාණ්ඩ</strong></td>
+        <td>ස්මාර්ට්ෆෝන්, බ්ලෙන්ඩර්, පවර් ඩ්‍රිල්</td>
+        <td>වගකීම් පරීක්ෂාවට සහ ආපසු ගැනීම් වලට විකුණනකොට හැම වෙනම serial/IMEI අංකයක්ම ගන්නවා.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>ටැබ් 5 භාණ්ඩ සංස්කාරකය ඇතුළේ</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/11_product_editor_general.png" alt="භාණ්ඩ සංස්කාරකය සාමාන්‍ය ටැබ් එක">
+    <figcaption><strong>භාණ්ඩය සංස්කරණය — සාමාන්‍ය ටැබ්:</strong> ත්‍රිභාෂා නම් (EN, SI, TA) දාන්න, බාර්කෝඩ් එකක් ස්කෑන් කරන්න හෝ ඉබේම හදාගන්න, කාණ්ඩයක් දාන්න, විකුණුම් සහ මිලදී ගත් මිල දාන්න, සහ බිල් දැමීමේ නීති සකස් කරන්න.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>සාමාන්‍ය ටැබ්:</strong> <strong>නම (ඉංග්‍රීසි)*</strong> (අනිවාර්යයි) දාලා, පාරිභෝගිකයන් කියවන භාෂාවෙන් රිසිට් සහ රාක්ක ලේබල් ලස්සනට ප්‍රින්ට් වෙන්න <strong>නම (සිංහල)</strong> සහ <strong>නම (දෙමළ)</strong> දාන්න. ඉබේම බාර්කෝඩ් එකක් හැදෙන්න <strong>බාර්කෝඩ්*</strong> හිස්ව තියන්න. <strong>කාණ්ඩය</strong>, <strong>විකුණුම් මිල*</strong> දාලා මේ බිල් දැමීමේ නීති ඔන්/ඕෆ් කරන්න: <strong>ගෙවීමේදී මිල වෙනස් කරන්න දෙන්න</strong> (ස්ථාවර MRP බඩු වලට ඕෆ් කරන්න), <strong>නිතර මිල වෙනස් වේ (මිල පුවරුව)</strong> (බිත්තර, එළවළු වගේ දේවල් <code>F11</code> මිල පුවරුවට දානවා), <strong>කාණ්ඩ සහ කල් ඉකුත්වීම සටහන් කරන්න</strong>, සහ <strong>වයස් සීමා අයිතමය</strong>.</li>
+    <li><strong>තොග ටැබ්:</strong> <strong>තොග ප්‍රමාණය</strong>, <strong>නැවත ඇණවුම් මට්ටම</strong>, <strong>කැමති ප්‍රමාණය</strong>, <strong>පෙරනිමි සැපයුම්කරු</strong>, සහ <strong>මිනුම් ඒකකය</strong> සකස් කරන්න. පෙට්ටියෙන් අරන් කෑල්ලෙන් විකුණනවද? <strong>මිලදී ගැනීමේ ඒකකය</strong> තෝරලා <strong>පරිවර්තන සාධකය</strong> දාන්න (උදාහරණයක් විදිහට <em>1 Case = 24 pcs</em>). ඒ වගේම මෙතනින් <strong>බර අනුව විකුණන අයිතමය</strong> හෝ <strong>සේවා අයිතමය</strong> කියලා සලකුණු කරන්නත් පුළුවන්.</li>
+    <li><strong>සංයුතිය ටැබ්:</strong> උප අයිතම වල බාර්කෝඩ් සහ ප්‍රමාණ දාලා හැම්පර් හෝ කොම්බෝ බන්ඩල් හදාගන්න.</li>
+    <li><strong>රූපය ටැබ්:</strong> ඉක්මනින් අඳුරගන්න භාණ්ඩයේ ඡායාරූපයක් අප්ලෝඩ් කරන්න (ඕනම වෙලාවක අයින් කරන්නත් පුළුවන්).</li>
+    <li><strong>වගකීම ටැබ්:</strong> ඔයාගේ කඩ වර්ගයට වගකීම් ඔන් කරලා තියෙනකොට පේනවා (පහළ පින්තූරයේ තියෙනවා).</li>
+  </ol>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/12_product_editor_warranty.png" alt="භාණ්ඩ සංස්කාරකය වගකීම ටැබ් එක">
+    <figcaption><strong>භාණ්ඩය සංස්කරණය — වගකීම ටැබ්:</strong> කාණ්ඩයේ පෙරනිමිය ගන්න, විශේෂිත වගකීම් ප්‍රතිපත්තියක් තෝරන්න, බිල් දාද්දී serial/IMEI අංකය අක්‍රිය/විකල්ප/අනිවාර්ය කරන්න, නැත්නම් අයිතමය දීර්ඝ කළ වගකීම් සැලැස්මක් ලෙස සලකුණු කරන්න.</figcaption>
+  </figure>
+
+  <h3>කාණ්ඩ සහ ඒකක පිළිවෙළට හදාගැනීම</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/13_category_manager.png" alt="කාණ්ඩ කළමනාකරණ කවුළුව">
+    <figcaption><strong>කාණ්ඩ කළමනාකරණය:</strong> එක මට්ටමක උප-කාණ්ඩ එක්ක පිරිසිදු ප්‍රධාන කාණ්ඩ හදන්න, වර්ණ දාන්න, පෙරනිමි වගකීම් ප්‍රතිපත්තියක් සම්බන්ධ කරන්න, සහ අවසර තියෙන VAT/SSCL නිදහස් කිරීම් සකස් කරන්න. <code>Ctrl+N</code> (අලුත්) සහ <code>Ctrl+S</code> (සුරකින්න).</figcaption>
+  </figure>
+
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/14_unit_manager.png" alt="ඒකක කළමනාකරණ කවුළුව">
+    <figcaption><strong>ඒකක කළමනාකරණය:</strong> <em>pcs</em>, <em>kg</em>, <em>g</em>, <em>bottle</em>, හෝ <em>meter</em> වගේ මිනුම් ඒකක දශම ස්ථාන එක්ක හදාගන්න — සම්පූර්ණ බඩු වලට <code>0</code> ද, ග්‍රෑම් සහ කිලෝ වලට <code>3</code> ද පාවිච්චි කරන්න.</figcaption>
+  </figure>
+
+  <h3>තොග වශයෙන් Excel / CSV ආයාතය</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/15_csv_import.png" alt="Excel සහ CSV ආයාත කවුළුව">
+    <figcaption><strong>භාණ්ඩ ආයාතය (Excel / CSV):</strong> ඇතුළේම කාණ්ඩ සහ ඒකක dropdown තියෙන, ආරක්ෂිත ඉලක්කම් 13 බාර්කෝඩ් සහ සම්පූර්ණ සිංහල/දෙමළ සහාය තියෙන <code>.xlsx</code> ටෙම්ප්ලේට් එක බාගන්න (නිර්දේශිතයි).</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div>
+      <h4>පියවර 4 පිරිසිදු ආයාත ක්‍රමය</h4>
+      <ol class="step-list">
+        <li><strong>Excel ටෙම්ප්ලේට් (.xlsx)</strong> බාගන්න (කැමති නම් CSV) — Excel එකේ ඔයාගේ භාණ්ඩ ටික පිළිවෙළට පුරවගන්න.</li>
+        <li><strong>ෆයිල් එක තෝරන්න</strong> ඔබලා සේව් කරපු ස්ප්‍රෙඩ්ෂීට් එක තෝරන්න.</li>
+        <li>දැනටමත් තියෙන බාර්කෝඩ් වලට කරන දේ තෝරන්න: <strong>මඟ හරින්න (ආරක්ෂිතයි)</strong> හෝ <strong>විස්තර යාවත්කාලීන කරන්න (තොග සහ පිරිවැය තියාගන්න)</strong>. අලුත් කාණ්ඩ ඉබේම හැදෙන්න ඕන නම් <strong>නැති කාණ්ඩ ඉබේම හදන්න</strong> ටික් කරන්න.</li>
+        <li><strong>ආයාත කරන්න</strong> ඔබන්න. අලුත්, යාවත්කාලීන, මඟ හැරුණ, සහ අසාර්ථක ගණන් බලන්න — පේළියක වැරැද්දක් තිබුණොත් <strong>වැරදි පේළි බාගන්න (.csv)</strong> ඔබලා ඒ පේළි ටික විතරක් හදලා ආයෙත් ආයාත කරන්න.</li>
+      </ol>
+    </div>
+    <div>
+      <aside class="pro-note">
+        <strong>ආරක්ෂිත නැවත ආයාත උපක්‍රමය:</strong> කඩේ දැනටමත් දුවන ගමන් භාණ්ඩ 500කට සිංහල හෝ දෙමළ නම් ටික විතරක් එකතු කරන්න ඕනද? භාණ්ඩ ටික export කරලා, Excel එකේ නම් තීරු පුරවලා, <strong>විස්තර යාවත්කාලීන කරන්න (තොග සහ පිරිවැය තියාගන්න)</strong> තෝරලා ආයාත කරන්න. ඔයාගේ සජීවී රාක්ක තොග සහ AVCO පිරිවැය වලට කිසිම වෙනසක් වෙන්නේ නැහැ.
+      </aside>
+      <aside class="warn-note">
+        <strong>ටර්මිනල් කිහිපයක් තියෙන කඩ වලට සටහනක්:</strong> Main PC එකට සම්බන්ධ කරපු දෙවෙනි කවුන්ටරයක භාණ්ඩ ලැයිස්තුව තියෙන්නේ කියවන්න විතරයි (read-only) — එතකොට කවුන්ටර දෙකක් එකිනෙකාගේ දත්ත උඩ ලියන්නේ නැහැ. අයිතම එකතු කරන සහ වෙනස් කරන දේවල් Main PC එකෙන් කරන්න; හැම කවුන්ටරයකටම ඉබේම සින්ක් වෙනවා.
+      </aside>
+    </div>
+  </div>
+
+  <h3>බාර්කෝඩ් සහ රාක්ක ලේබල් මුද්‍රණය</h3>
+  <figure class="dialog-shot">
+    <img src="{{SCREENSHOTS}}/16_label_print.png" alt="ලේබල් මුද්‍රණ කවුළුව">
+    <figcaption><strong>ලේබල් මුද්‍රණය:</strong> අයිතම හොයලා පෝලිමට දාන්න, පිටපත් ගණන දාන්න, ප්‍රින්ට් කරන්න කලින් සජීවීව පෙරදසුන බලන්න, සහ ඔයාගේ ලේබල් හෝ රිසිට් ප්‍රින්ටරයට EN, SI, TA හෝ ද්විභාෂා පැහැදිලි ස්ටිකර් යවන්න.</figcaption>
+  </figure>
+
+  <ol class="step-list">
+    <li><strong>ලේබල් මුද්‍රණය</strong> ඇතුළේ හැම භාණ්ඩයක්ම ස්කෑන් කරලා හරි හොයලා, <strong>ප්‍රමාණය</strong> යටතේ ඕන ස්ටිකර් ගණන දාන්න.</li>
+    <li>ලේබල් ප්‍රමාණය (<code>50 × 30 mm</code>, <code>40 × 25 mm</code>, <code>58 mm (රිසිට්)</code>, නැත්නම් <code>25 × 15 mm</code> දක්වා කැමති ප්‍රමාණයක්) සහ කැමති භාෂා සැකැස්ම තෝරන්න.</li>
+    <li>ස්ටිකර් රෝල් අපතේ යන්නේ නැති වෙන්න, පෙළගැස්ම සහ සිංහල/දෙමළ අකුරු පැහැදිලිද බලන්න <strong>ලේබල් පෙරදසුන</strong> ඔබන්න.</li>
+    <li><strong>ලේබල් මුද්‍රණය</strong> (<code>Ctrl+P</code>) ඔබන්න. ප්‍රින්ට් වෙන්නේ නැත්නම් <em>සැකසුම් → දෘඩාංග</em> යටතේ ප්‍රින්ටර තේරීම බලන්න.</li>
+  </ol>
+
+  <footer class="connect-foot">
+    <strong>සම්බන්ධ වෙන්නේ:</strong> පිරිවැය ඉබේම යාවත්කාලීන වෙන්නේ <em>GRN (පරි. 7)</em> හරහා · තොග සකස් කිරීම් සහ ගණන් කිරීම් තියෙන්නේ <em>තොග පාලනය (පරි. 6)</em> වල · බිල් දැමීමේ විමසීම් මේ නීති වලට අනුව වැඩ කරන්නේ <em>POS බිල් දැමීම (පරි. 3)</em> වල.
+  </footer>
+</section>

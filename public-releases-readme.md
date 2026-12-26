@@ -49,8 +49,6 @@ Whether you run a *sathosa*, a pharmacy in Kandy, a hardware store in Galle, or 
   <img src="assets/screenshots/receipt-print.png" alt="Receipt Printing" width="45%"/>
 </p>
 
-> *Screenshots coming soon. Install and see for yourself!*
-
 ---
 
 ## Features
@@ -190,7 +188,7 @@ Start scanning items, processing sales, and printing receipts. CB POS is designe
 | Component | Description |
 |---|---|
 | **CB POS Application** | The full 64-bit Windows POS software with all features and shop presets |
-| **User Guide (PDF)** | Complete A–Z manual (`UserGuide.pdf`) bundled with the installer |
+| **User Guide (PDF)** | Complete A–Z manual (`UserGuide.pdf`), bundled with the installer and downloadable from each GitHub Release |
 | **Sample Data** | Demo products, customers, and sales to explore before adding your own |
 | **Sinhala & Tamil Fonts** | Slimmed Noto Sans fonts for crisp trilingual display and vector PDF invoices |
 | **Dark & Light Themes** | Choose the look that suits your shop |

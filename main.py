@@ -198,28 +198,37 @@ def ensure_data_dir() -> None:
     if not legacy_db.exists():
         return  # Truly fresh install, nothing to migrate
 
-    _early_log.append(f"Migrating user data to {data_dir}")
-    for filename in ("cbpos.db", "settings.json", ".encryption_key"):
-        src = exe_dir / filename
-        dst = data_dir / filename
-        if src.exists() and not dst.exists():
-            try:
-                shutil.copy2(str(src), str(dst))
-                _early_log.append(f"Migrated {filename}")
-            except OSError as e:
-                _early_log.append(f"WARNING: Could not copy {filename}: {e}")
+    import sqlite3
+    from contextlib import closing
+    from tempfile import TemporaryDirectory
 
-    # Migrate product images
-    legacy_images = exe_dir / "cbpos" / "assets" / "products"
-    new_images = data_dir / "product_images"
-    if legacy_images.exists() and not new_images.exists():
-        try:
-            shutil.copytree(str(legacy_images), str(new_images))
-            _early_log.append("Migrated product images")
-        except OSError as e:
-            _early_log.append(f"WARNING: Could not copy product images: {e}")
+    # A raw file copy misses committed WAL pages. Stage on the same volume,
+    # publishing the DB last so interrupted migrations are retried on launch.
+    with TemporaryDirectory(dir=data_dir, prefix=".migration-") as temp:
+        stage = Path(temp)
+        with (
+            closing(sqlite3.connect(legacy_db.as_uri() + "?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(stage / new_db.name)) as target,
+        ):
+            source.backup(target)
+            if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("Legacy database integrity check failed")
 
-    _early_log.append("Data migration complete.")
+        for filename in ("settings.json", ".encryption_key"):
+            src = exe_dir / filename
+            dst = data_dir / filename
+            if src.exists():
+                if dst.exists() and src.read_bytes() != dst.read_bytes():
+                    raise FileExistsError(f"Conflicting legacy file: {filename}")
+                if not dst.exists():
+                    shutil.copy2(src, stage / filename)
+
+        legacy_images = exe_dir / "cbpos" / "assets" / "products"
+        if legacy_images.exists() and not (data_dir / "product_images").exists():
+            shutil.copytree(legacy_images, stage / "product_images")
+        for name in ("settings.json", ".encryption_key", "product_images", new_db.name):
+            if (stage / name).exists():
+                (stage / name).rename(data_dir / name)
 
 
 def setup_logging() -> None:

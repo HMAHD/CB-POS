@@ -909,20 +909,9 @@ class ReportEmailWorker(QThread):
 
     def _log_audit(self) -> None:
         try:
-            from cbpos.core.database import Database
-            from cbpos.core.models import AuditLog
-            from cbpos.core.services.auth_service import AuthService
+            from cbpos.core.services.email_service import record_report_delivery
 
-            user = AuthService.get_current_user()
-            with Database().get_session() as session:
-                session.add(
-                    AuditLog(
-                        action="REPORT_EMAILED",
-                        event_type="REPORT",
-                        user_id=user.id if user else None,
-                        details=f"report={self.report_id or self.report_name}, format={self.attachment_format}, to={self.to_email}",
-                    )
-                )
+            record_report_delivery(self.report_id or self.report_name, self.attachment_format, self.to_email)
         except Exception:
             logger.exception("Could not record REPORT_EMAILED audit event")
 

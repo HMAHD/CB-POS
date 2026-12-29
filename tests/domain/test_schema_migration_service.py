@@ -341,3 +341,24 @@ def test_partial_schema_untouched(tmp_path):
         SchemaMigrationService.migrate_to_head(uri)
     assert inspect(engine).get_table_names() == ["users"]
     assert [c["name"] for c in inspect(engine).get_columns("users")] == ["id"]
+
+
+def test_incomplete_v122_not_modified(tmp_path):
+    uri = f"sqlite:///{tmp_path / 'legacy.db'}"
+    engine = create_engine(uri)
+    BaseV122.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE purchase_items")
+    with pytest.raises(MigrationError, match="unknown_schema"):
+        SchemaMigrationService.migrate_to_head(uri)
+    assert not inspect(engine).has_table("alembic_version")
+
+
+def test_recover_empty_version_table(tmp_path):
+    uri = f"sqlite:///{tmp_path / 'recover.db'}"
+    engine = create_engine(uri)
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)")
+    SchemaMigrationService.migrate_to_head(uri)
+    assert SchemaMigrationService.current_revision(uri) == SchemaMigrationService.head_revision()

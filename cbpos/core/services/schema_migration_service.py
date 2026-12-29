@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from alembic import command
 from cbpos.config import Config
 from cbpos.core.models import Base
+from cbpos.core.services.legacy_schema import V122_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -99,12 +100,13 @@ class SchemaMigrationService:
             try:
                 inspector = inspect(engine)
                 table_names = set(inspector.get_table_names())
-                has_version_table = "alembic_version" in table_names
+                with engine.connect() as conn:
+                    current_revs = MigrationContext.configure(conn).get_current_heads()
                 business_tables = table_names - {"alembic_version", "sqlite_sequence"}
             finally:
                 engine.dispose()
 
-            if not has_version_table:
+            if not current_revs:
                 if not business_tables:
                     # Case 1: Brand-new empty database.
                     # create_all() is handled elsewhere; stamp at head so subsequent
@@ -113,29 +115,18 @@ class SchemaMigrationService:
                     logger.info("Empty database stamped at migration head.")
                     return
 
-                # Case 2: Business tables exist, but no alembic_version table.
-                # Evidence-based baseline detection.
-                engine = create_engine(db_uri)
-                try:
-                    inspector = inspect(engine)
-                    user_cols = (
-                        {c["name"] for c in inspector.get_columns("users")} if "users" in business_tables else set()
-                    )
-                    sales_cols = (
-                        {c["name"] for c in inspector.get_columns("sales")} if "sales" in business_tables else set()
-                    )
-                finally:
-                    engine.dispose()
-
-                # v1.2.2 fingerprint: users exists, lacks failed_login_attempts,
-                # and sales lacks loyalty_points_earned.
-                is_v122 = (
-                    {"users", "sales", "documents", "roles", "products", "customers"} <= business_tables
-                    and {"id", "username", "pin_hash", "role_id"} <= user_cols
-                    and {"id", "customer_id", "total_amount"} <= sales_cols
-                    and "failed_login_attempts" not in user_cols
-                    and "loyalty_points_earned" not in sales_cols
-                )
+                # Require the complete historical shape before any baseline stamp.
+                is_v122 = False
+                if business_tables == V122_COLUMNS.keys():
+                    engine = create_engine(db_uri)
+                    try:
+                        inspector = inspect(engine)
+                        is_v122 = all(
+                            {column["name"] for column in inspector.get_columns(table)} == set(columns)
+                            for table, columns in V122_COLUMNS.items()
+                        )
+                    finally:
+                        engine.dispose()
                 if is_v122:
                     logger.info("Detected unstamped v1.2.2 database. Stamping baseline %s...", cls.V1_2_2_HEAD)
                     command.stamp(alembic_cfg, cls.V1_2_2_HEAD)
@@ -163,15 +154,6 @@ class SchemaMigrationService:
                 logger.error("Unknown database schema with diffs: %s", diffs[:5])
                 raise MigrationError("unknown_schema", diffs[:5])
 
-            # Case 3: alembic_version table exists.
-            engine = create_engine(db_uri)
-            try:
-                with engine.connect() as conn:
-                    context = MigrationContext.configure(conn)
-                    current_revs = context.get_current_heads()
-            finally:
-                engine.dispose()
-
             known = cls.known_revisions(db_uri)
             for rev in current_revs:
                 if rev not in known:
@@ -181,7 +163,7 @@ class SchemaMigrationService:
             script = ScriptDirectory.from_config(alembic_cfg)
             head_rev = script.get_current_head()
 
-            if not current_revs or head_rev not in current_revs:
+            if head_rev not in current_revs:
                 if status is not None:
                     status("startup.updating_data")
                 command.upgrade(alembic_cfg, "head")

@@ -30,6 +30,24 @@ class EmailNotConfiguredError(Exception):
     """SMTP settings are missing, so no email can be sent."""
 
 
+def record_report_delivery(report: str, attachment_format: str, recipient: str) -> None:
+    """Record successful delivery without altering the outcome of the send."""
+    from cbpos.core.database import Database
+    from cbpos.core.models import AuditLog
+    from cbpos.core.services.auth_service import AuthService
+
+    user = AuthService.get_current_user()
+    with Database().get_session() as session:
+        session.add(
+            AuditLog(
+                action="REPORT_EMAILED",
+                event_type="REPORT",
+                user_id=user.id if user else None,
+                details=f"report={report}, format={attachment_format}, to={recipient}",
+            )
+        )
+
+
 def parse_recipients(raw: str) -> list[str]:
     """Split comma/semicolon-separated recipients, rejecting CRLF injection and invalid emails."""
     if "\r" in raw or "\n" in raw:

@@ -14,5 +14,5 @@ if ($registrations.Count -ne 1) { throw "Expected one uninstall entry" }
 $links = Get-ChildItem ([Environment]::GetFolderPath('CommonPrograms')) -Recurse -Filter "CB POS.lnk"
 $shell = New-Object -ComObject WScript.Shell
 if (!($links | Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq $exe })) { throw "Missing Start Menu shortcut" }
-uv run --no-sync --with pywinauto scripts/smoke_windows_ui.py "$exe"
+uv run --no-sync --with pywinauto python -X utf8 -m scripts.smoke_windows_ui "$exe"
 if ($LASTEXITCODE -ne 0) { throw "Installed application failed the UI smoke test" }

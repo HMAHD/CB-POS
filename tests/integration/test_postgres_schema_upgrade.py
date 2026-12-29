@@ -116,3 +116,39 @@ def test_network_restart_with_saved_credentials(pg_engine, monkeypatch):
                 assert conn.scalar(text("SELECT 1")) == 1
         finally:
             engine.dispose()
+
+
+@pytest.mark.postgres
+def test_first_run_then_upgrade_under_advisory_lock(pg_engine, monkeypatch):
+    """Upgrade one private schema, ensure an idempotent restart and a released lock."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from sqlalchemy.schema import CreateSchema, DropSchema
+
+    from alembic import command
+    from cbpos.core.services.database_setup_service import DatabaseSetupService
+
+    schema = "test_setup_" + uuid4().hex
+    with pg_engine.begin() as conn:
+        conn.execute(CreateSchema(schema))
+    url = pg_engine.url.update_query_dict({"options": f"-csearch_path={schema}"})
+    shop = create_engine(url)
+    try:
+        with shop.connect() as conn:
+            assert conn.scalar(text("SELECT current_schema()")) == schema
+        monkeypatch.setattr("cbpos.core.services.database_setup_service.Database", lambda: SimpleNamespace(engine=shop))
+        DatabaseSetupService.create_empty_database(admin_pin="836519")
+        command.downgrade(SchemaMigrationService._get_alembic_config(url), "-1")
+        assert SchemaMigrationService.pending(url)
+        SchemaMigrationService.upgrade_with_lock(url)
+        SchemaMigrationService.upgrade_with_lock(url)
+        assert not SchemaMigrationService.pending(url)
+        with shop.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM users WHERE username = 'admin'")) == 1
+            assert conn.scalar(text("SELECT count(*) FROM audit_logs WHERE action='SCHEMA_UPGRADE'")) == 1
+            assert conn.scalar(text("SELECT pg_try_advisory_xact_lock(727001)"))
+    finally:
+        shop.dispose()
+        with pg_engine.begin() as conn:
+            conn.execute(DropSchema(schema, cascade=True))

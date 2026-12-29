@@ -909,19 +909,22 @@ class ReportEmailWorker(QThread):
 
     def _log_audit(self) -> None:
         try:
-            from cbpos.core.services.audit_service import AuditService
+            from cbpos.core.database import Database
+            from cbpos.core.models import AuditLog
             from cbpos.core.services.auth_service import AuthService
 
             user = AuthService.get_current_user()
-            AuditService.log(
-                action="REPORT_EMAILED",
-                user_id=user.id if user else None,
-                details=(
-                    f"report={self.report_id or self.report_name}, format={self.attachment_format}, to={self.to_email}"
-                ),
-            )
-        except Exception as exc:
-            logger.debug("Skipped REPORT_EMAILED audit log: %s", exc)
+            with Database().get_session() as session:
+                session.add(
+                    AuditLog(
+                        action="REPORT_EMAILED",
+                        event_type="REPORT",
+                        user_id=user.id if user else None,
+                        details=f"report={self.report_id or self.report_name}, format={self.attachment_format}, to={self.to_email}",
+                    )
+                )
+        except Exception:
+            logger.exception("Could not record REPORT_EMAILED audit event")
 
 
 class SyncTestWorker(QThread):

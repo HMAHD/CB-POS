@@ -152,6 +152,5 @@ def test_an_already_loaded_stage_is_not_announced(monkeypatch):
     seen: list[str] = []
     loaded = {"cbpos.core.services.printer_service"}
     monkeypatch.setattr(main, "_is_imported", lambda module: module in loaded)
-    monkeypatch.setattr(main.importlib, "import_module", lambda _name: MagicMock())
     main._load_main_window_class(seen.append)
     assert seen == ["startup.loading_pdf", "startup.loading_screens"]

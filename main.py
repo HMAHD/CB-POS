@@ -1,4 +1,3 @@
-import importlib
 import logging
 import logging.handlers
 import os
@@ -49,11 +48,23 @@ def _load_main_window_class(status: Callable[[str], None]) -> type:
     Returns:
         type: The MainWindow class.
     """
-    for key, module in _MAIN_WINDOW_IMPORT_STAGES:
+
+    def announce(index: int) -> None:
+        key, module = _MAIN_WINDOW_IMPORT_STAGES[index]
         if not _is_imported(module):
             status(key)
-            importlib.import_module(module)
-    return importlib.import_module("cbpos.ui.main_window").MainWindow
+
+    # Keep these imports explicit so PyInstaller follows the full UI graph.
+    announce(0)
+    import cbpos.core.services.printer_service
+
+    announce(1)
+    import cbpos.core.services.export_service  # noqa: F401
+
+    announce(2)
+    from cbpos.ui.main_window import MainWindow
+
+    return MainWindow
 
 
 def _close_splash() -> None:

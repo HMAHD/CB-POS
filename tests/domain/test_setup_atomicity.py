@@ -79,3 +79,33 @@ def test_demo_has_linked_history_and_balanced_accounts(store):
             "select id from products p where abs(stock_qty-coalesce((select sum(qty_change) from stock_movements where product_id=p.id),0))>0.001 and not is_service and not is_composite"
         ).all()
         assert not query("pragma foreign_key_check").all()
+        assert not query(
+            "select id from products where not coalesce(length(name_si),0) or not coalesce(length(name_ta),0)"
+        ).all()
+        assert not query(
+            "select id from price_lists where id not in (select price_list_id from price_list_items)"
+        ).all()
+
+
+def test_demo_admin_pin_unique_even_on_staff_collision(store):
+    import bcrypt
+
+    DatabaseSetupService.create_demo_database(admin_pin="5678")
+    with store.connect() as conn:
+        pins = conn.execute(select(User.username, User.pin_hash))
+        assert [name for name, value in pins if bcrypt.checkpw(b"5678", value.encode())] == ["admin"]
+
+
+def test_config_preserves_literal_percent_escapes(tmp_path, monkeypatch):
+    import platform
+    import runpy
+    import sys
+
+    from sqlalchemy.engine import make_url
+
+    profile = tmp_path / "user%20name%2F"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    monkeypatch.setenv("LOCALAPPDATA", str(profile))
+    config = runpy.run_path("cbpos/config.py")["Config"]
+    assert make_url(config.DB_URI).database == str(profile / "CB POS" / "cbpos.db")

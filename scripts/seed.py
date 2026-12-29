@@ -169,10 +169,15 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         # 3. USERS
         # =============================================================
         print("Seeding Users...")
+
+        def staff_hash(pin: str) -> str:
+            # Preserve unique identities if the selected admin PIN matches a demo account.
+            return hash_pin("1234" if pin == admin_pin else pin)
+
         admin = User(username="admin", pin_hash=hash_pin(admin_pin), role_id=admin_role.id)
-        manager = User(username="manager", pin_hash=hash_pin("5678"), role_id=manager_role.id)
-        cashier = User(username="cashier", pin_hash=hash_pin("0000"), role_id=cashier_role.id)
-        cashier2 = User(username="nimal", pin_hash=hash_pin("1111"), role_id=cashier_role.id)
+        manager = User(username="manager", pin_hash=staff_hash("5678"), role_id=manager_role.id)
+        cashier = User(username="cashier", pin_hash=staff_hash("0000"), role_id=cashier_role.id)
+        cashier2 = User(username="nimal", pin_hash=staff_hash("1111"), role_id=cashier_role.id)
         session.add_all([admin, manager, cashier, cashier2])
         session.flush()
 
@@ -220,7 +225,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         ]
         session.add_all(price_lists)
         session.flush()
-        _pl_standard, pl_wholesale, _pl_happy = price_lists
+        pl_standard, pl_wholesale, pl_happy = price_lists
 
         # =============================================================
         # 6. UNITS OF MEASUREMENT
@@ -748,6 +753,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000108",
                 "name_en": "Munchee Super Cream Cracker 490g",
+                "name_ta": "மஞ்சி சூப்பர் கிரீம் கிராக்கர் 490g",
                 "name_si": "මන්චි සුපර් ක්‍රීම් ක්‍රැකර්",
                 "price": "650.00",
                 "cost": "500.00",
@@ -761,6 +767,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000115",
                 "name_en": "Munchee Lemon Puff 200g",
+                "name_ta": "மஞ்சி லெமன் பஃப் 200g",
                 "name_si": "මන්චි ලෙමන් පෆ්",
                 "price": "350.00",
                 "cost": "280.00",
@@ -774,6 +781,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000122",
                 "name_en": "Munchee Chocolate Biscuit 200g",
+                "name_ta": "மஞ்சி சாக்லேட் பிஸ்கட் 200g",
                 "name_si": "මන්චි චොකලට් බිස්කට්",
                 "price": "380.00",
                 "cost": "300.00",
@@ -787,6 +795,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000139",
                 "name_en": "CBL Marie Biscuit 400g",
+                "name_ta": "சிபிஎல் மேரி பிஸ்கட் 400g",
                 "name_si": "CBL මේරි බිස්කට්",
                 "price": "290.00",
                 "cost": "230.00",
@@ -800,6 +809,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000146",
                 "name_en": "Maliban Gold Marie 330g",
+                "name_ta": "மலிபன் கோல்ட் மேரி 330g",
                 "name_si": "මාලිබන් ගෝල්ඩ් මේරි",
                 "price": "310.00",
                 "cost": "250.00",
@@ -813,6 +823,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000153",
                 "name_en": "Maliban Cream Wafer Chocolate 225g",
+                "name_ta": "மலிபன் சாக்லேட் கிரீம் வேஃபர் 225g",
                 "name_si": "මාලිබන් ක්‍රීම් වේෆර්",
                 "price": "320.00",
                 "cost": "260.00",
@@ -826,6 +837,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000160",
                 "name_en": "KitKat 2 Finger 17g",
+                "name_si": "කිට්කැට් දෙකේ පැකට්ටුව 17g",
+                "name_ta": "கிட்காட் இரட்டைச் சாக்லேட் 17g",
                 "price": "120.00",
                 "cost": "95.00",
                 "stock": 300,
@@ -837,6 +850,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4792049000177",
                 "name_en": "Tipi Tip Chilli Chips 55g",
+                "name_ta": "டிபி டிப் மிளகாய் சிப்ஸ் 55g",
                 "name_si": "ටිපි ටිප්",
                 "price": "100.00",
                 "cost": "78.00",
@@ -851,6 +865,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131805",
                 "name_en": "Coca-Cola 1.5L",
+                "name_si": "කොකා කෝලා 1.5L",
+                "name_ta": "கோகா கோலா 1.5L",
                 "price": "490.00",
                 "cost": "420.00",
                 "stock": 80,
@@ -862,6 +878,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131812",
                 "name_en": "Coca-Cola 400ml",
+                "name_si": "කොකා කෝලා 400ml",
+                "name_ta": "கோகா கோலா 400ml",
                 "price": "180.00",
                 "cost": "150.00",
                 "stock": 200,
@@ -873,6 +891,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131829",
                 "name_en": "Sprite 1.5L",
+                "name_si": "ස්ප්‍රයිට් 1.5L",
+                "name_ta": "ஸ்பிரைட் 1.5L",
                 "price": "490.00",
                 "cost": "420.00",
                 "stock": 60,
@@ -884,6 +904,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131836",
                 "name_en": "Elephant House Cream Soda 400ml",
+                "name_ta": "எலிஃபன்ட் ஹவுஸ் கிரீம் சோடா 400ml",
                 "name_si": "එලිපන්ට් හවුස් ක්‍රීම් සෝඩා",
                 "price": "150.00",
                 "cost": "120.00",
@@ -896,6 +917,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131843",
                 "name_en": "Elephant House Ginger Beer 400ml",
+                "name_ta": "எலிஃபன்ட் ஹவுஸ் ஜிஞ்சர் பியர் 400ml",
                 "name_si": "එලිපන්ට් හවුස් ජින්ජර් බියර්",
                 "price": "150.00",
                 "cost": "120.00",
@@ -908,6 +930,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "5449000131850",
                 "name_en": "Elephant House Necto 200ml",
+                "name_ta": "எலிஃபன்ட் ஹவுஸ் நெக்டோ 200ml",
                 "name_si": "නෙක්ටෝ",
                 "price": "80.00",
                 "cost": "60.00",
@@ -934,6 +957,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796002000028",
                 "name_en": "Zesta Premium Tea 200g",
+                "name_ta": "செஸ்டா பிரீமியம் தேயிலை 200g",
                 "name_si": "සෙස්ටා තේ",
                 "price": "650.00",
                 "cost": "540.00",
@@ -946,6 +970,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796002000035",
                 "name_en": "Nescafe Classic 100g",
+                "name_si": "නෙස්කැෆේ ක්ලැසික් 100g",
+                "name_ta": "நெஸ்கஃபே கிளாசிக் 100g",
                 "price": "1350.00",
                 "cost": "1150.00",
                 "stock": 40,
@@ -997,6 +1023,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796009000028",
                 "name_en": "Anchor Butter 227g",
+                "name_ta": "ஆங்கர் வெண்ணெய் 227g",
                 "name_si": "ඇන්කර් බටර්",
                 "price": "980.00",
                 "cost": "850.00",
@@ -1009,6 +1036,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796009000035",
                 "name_en": "Kotmale Yoghurt Strawberry 80g",
+                "name_ta": "கொத்மலை ஸ்ட்ராபெரி யோகட் 80g",
                 "name_si": "කොත්මලේ යෝගට්",
                 "price": "85.00",
                 "cost": "65.00",
@@ -1021,6 +1049,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796009000042",
                 "name_en": "Pelwatte Margarine 250g",
+                "name_ta": "பெல்வத்த மார்ஜரின் 250g",
                 "name_si": "පැල්වත්ත මාගරින්",
                 "price": "450.00",
                 "cost": "380.00",
@@ -1034,6 +1063,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796011000015",
                 "name_en": "Sunlight Dishwash Liquid 500ml",
+                "name_ta": "சன்லைட் பாத்திரம் கழுவும் திரவம் 500ml",
                 "name_si": "සන්ලයිට් බඳුන් සෝදන",
                 "price": "520.00",
                 "cost": "430.00",
@@ -1047,6 +1077,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796011000022",
                 "name_en": "Vim Scouring Powder 500g",
+                "name_ta": "விம் தேய்ப்புத் தூள் 500g",
                 "name_si": "විම් පිරිසිදු කුඩු",
                 "price": "280.00",
                 "cost": "230.00",
@@ -1060,6 +1091,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796011000039",
                 "name_en": "Harpic Toilet Cleaner 500ml",
+                "name_si": "හාපික් වැසිකිළි පිරිසිදුකාරක 500ml",
+                "name_ta": "ஹார்பிக் கழிப்பறை சுத்திகரிப்பான் 500ml",
                 "price": "680.00",
                 "cost": "570.00",
                 "stock": 45,
@@ -1071,6 +1104,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796011000046",
                 "name_en": "Dettol Antiseptic Liquid 250ml",
+                "name_si": "ඩෙටෝල් විෂබීජ නාශක දියර 250ml",
+                "name_ta": "டெட்டோல் கிருமிநாசினி 250ml",
                 "price": "850.00",
                 "cost": "720.00",
                 "stock": 35,
@@ -1083,6 +1118,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796012000012",
                 "name_en": "Sunlight Washing Powder 1kg",
+                "name_ta": "சன்லைட் சலவைத் தூள் 1kg",
                 "name_si": "සන්ලයිට් සෝදන කුඩු",
                 "price": "480.00",
                 "cost": "400.00",
@@ -1096,6 +1132,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796012000029",
                 "name_en": "Surf Excel Washing Powder 1kg",
+                "name_ta": "சர்ஃப் எக்செல் சலவைத் தூள் 1kg",
                 "name_si": "සර්ෆ් එක්සෙල්",
                 "price": "620.00",
                 "cost": "520.00",
@@ -1109,6 +1146,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796012000036",
                 "name_en": "Sunlight Bar Soap 115g",
+                "name_ta": "சன்லைட் சலவைச் சவர்க்காரம் 115g",
                 "name_si": "සන්ලයිට් සබන්",
                 "price": "110.00",
                 "cost": "90.00",
@@ -1122,6 +1160,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796012000043",
                 "name_en": "Comfort Fabric Softener 200ml",
+                "name_ta": "கம்ஃபர்ட் துணி மென்மையாக்கி 200ml",
                 "name_si": "කම්ෆට්",
                 "price": "350.00",
                 "cost": "290.00",
@@ -1136,6 +1175,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000019",
                 "name_en": "Signal Toothpaste 120g",
+                "name_ta": "சிக்னல் பற்பசை 120g",
                 "name_si": "සිග්නල් දන්ත පේස්ට්",
                 "price": "380.00",
                 "cost": "310.00",
@@ -1149,6 +1189,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000026",
                 "name_en": "Closeup Toothpaste 120g",
+                "name_si": "ක්ලෝස්අප් දන්තාලේප 120g",
+                "name_ta": "குளோசப் பற்பசை 120g",
                 "price": "350.00",
                 "cost": "290.00",
                 "stock": 65,
@@ -1161,6 +1203,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000033",
                 "name_en": "Lifebuoy Soap 100g",
+                "name_ta": "லைஃப்பாய் சவர்க்காரம் 100g",
                 "name_si": "ලයිෆ්බෝයි සබන්",
                 "price": "160.00",
                 "cost": "130.00",
@@ -1174,6 +1217,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000040",
                 "name_en": "Lux Beauty Soap 100g",
+                "name_ta": "லக்ஸ் அழகுச் சவர்க்காரம் 100g",
                 "name_si": "ලක්ස් සබන්",
                 "price": "195.00",
                 "cost": "160.00",
@@ -1187,6 +1231,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000057",
                 "name_en": "Sunsilk Shampoo 80ml",
+                "name_ta": "சன்சில்க் ஷாம்பு 80ml",
                 "name_si": "සන්සිල්ක් ශැම්පූ",
                 "price": "280.00",
                 "cost": "230.00",
@@ -1200,6 +1245,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796013000064",
                 "name_en": "Vaseline Petroleum Jelly 100ml",
+                "name_si": "වැස්ලින් පෙට්‍රෝලියම් ජෙලි 100ml",
+                "name_ta": "வாசலின் பெட்ரோலியம் ஜெல்லி 100ml",
                 "price": "450.00",
                 "cost": "380.00",
                 "stock": 40,
@@ -1227,6 +1274,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796015000020",
                 "name_en": "Vitamin C 500mg x30",
+                "name_ta": "விட்டமின் சி 500mg x 30",
                 "name_si": "විටමින් C",
                 "price": "450.00",
                 "cost": "350.00",
@@ -1240,6 +1288,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796015000037",
                 "name_en": "Siddhalepa Balm 5g",
+                "name_ta": "சித்தாலேப தைலம் 5g",
                 "name_si": "සිද්ධාලේප",
                 "price": "180.00",
                 "cost": "140.00",
@@ -1252,6 +1301,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796015000044",
                 "name_en": "Band-Aid Strips 10pcs",
+                "name_si": "බෑන්ඩ් ඒඩ් තුවාල පටි 10",
+                "name_ta": "பேண்ட் எய்ட் காயப் பட்டைகள் 10",
                 "price": "220.00",
                 "cost": "170.00",
                 "stock": 50,
@@ -1455,6 +1506,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796020000010",
                 "name_en": "Atlas A4 Book 200 Pages",
+                "name_ta": "அட்லஸ் A4 புத்தகம் 200 பக்கங்கள்",
                 "name_si": "ඇට්ලස් පොත",
                 "price": "320.00",
                 "cost": "260.00",
@@ -1467,6 +1519,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796020000027",
                 "name_en": "Atlas A5 Exercise Book 80 Pages",
+                "name_ta": "அட்லஸ் A5 பயிற்சிப் புத்தகம் 80 பக்கங்கள்",
                 "name_si": "ඇට්ලස් කුඩා පොත",
                 "price": "120.00",
                 "cost": "95.00",
@@ -1479,6 +1532,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796020000034",
                 "name_en": "Cello Pen Blue",
+                "name_si": "සෙලෝ නිල් පෑන",
+                "name_ta": "செல்லோ நீலப் பேனா",
                 "price": "35.00",
                 "cost": "22.00",
                 "stock": 300,
@@ -1490,6 +1545,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796020000041",
                 "name_en": "Eraser White",
+                "name_si": "සුදු මකනය",
+                "name_ta": "வெள்ளை அழிப்பான்",
                 "price": "25.00",
                 "cost": "15.00",
                 "stock": 200,
@@ -1502,6 +1559,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796022000014",
                 "name_en": "Eveready Battery AA 2-Pack",
+                "name_si": "එවරෙඩි AA බැටරි 2",
+                "name_ta": "எவரெடி AA மின்கலங்கள் 2",
                 "price": "280.00",
                 "cost": "220.00",
                 "stock": 80,
@@ -1514,6 +1573,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "4796022000021",
                 "name_en": "Wipro LED Bulb 9W",
+                "name_si": "විප්‍රෝ LED බල්බය 9W",
+                "name_ta": "விப்ரோ LED மின்விளக்கு 9W",
                 "price": "350.00",
                 "cost": "270.00",
                 "stock": 40,
@@ -1568,6 +1629,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             {
                 "barcode": "SVC002",
                 "name_en": "Carry Bag - Large",
+                "name_ta": "பெரிய கைப்பை",
                 "name_si": "කවරය - විශාල",
                 "price": "20.00",
                 "cost": "12.00",
@@ -1625,16 +1687,24 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         # Dedicated perishable items with traceable opening lots.
         from cbpos.core.models import ProductBatch
 
-        for index, name in enumerate(("Fresh Curd 500g", "Plain Yoghurt 80g", "Pasteurized Milk 1L"), 1):
+        dairy_names = (
+            ("Fresh Curd 500g", "නැවුම් මුදවපු කිරි 500g", "புதிய தயிர் 500g"),
+            ("Plain Yoghurt 80g", "සාමාන්‍ය යෝගට් 80g", "சாதாரண யோகட் 80g"),
+            ("Pasteurized Milk 1L", "පාස්චරීකෘත කිරි 1L", "பதப்படுத்திய பால் 1L"),
+        )
+        for index, (name, sinhala, tamil) in enumerate(dairy_names, 1):
             dairy = Product(
                 barcode=f"DEMO-DAIRY-{index}",
                 name_en=name,
+                name_si=sinhala,
+                name_ta=tamil,
                 price=Decimal(150 * index),
                 cost=Decimal(110 * index),
                 category=cat_dairy,
                 tracks_batches=True,
                 stock_qty=30,
             )
+            prod_map[dairy.barcode] = dairy
             session.add(dairy)
             session.flush()
             for lot, days in enumerate((3, 21), 1):
@@ -1666,6 +1736,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         hamper = Product(
             barcode="HAMPER001",
             name_en="New Year Hamper",
+            name_ta="புத்தாண்டுப் பரிசுக் கூடை",
             name_si="අලුත් අවුරුදු තිළිණය",
             price=Decimal("1500.00"),
             cost=Decimal("1090.00"),
@@ -1884,6 +1955,16 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             ("4796002000042", "770.00"),  # Ratthi
             ("4796018000016", "320.00"),  # Sugar
         ]
+        for product in prod_map.values():
+            session.add(PriceListItem(price_list_id=pl_standard.id, product_id=product.id, price=product.price))
+            if product.category_id == sub_soft.id:
+                session.add(
+                    PriceListItem(
+                        price_list_id=pl_happy.id,
+                        product_id=product.id,
+                        price=(product.price * Decimal("0.90")).quantize(Decimal("0.01")),
+                    )
+                )
         for barcode, price in wholesale_discounts:
             if barcode in prod_map:
                 session.add(

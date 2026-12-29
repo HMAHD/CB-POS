@@ -42,8 +42,8 @@ class SchemaMigrationService:
     @classmethod
     def _get_alembic_config(cls, db_uri: str) -> AlembicConfig:
         alembic_cfg = AlembicConfig(str(Config.BASE_DIR / "alembic.ini"))
-        alembic_cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic"))
-        alembic_cfg.set_main_option("sqlalchemy.url", db_uri)
+        alembic_cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic").replace("%", "%%"))
+        alembic_cfg.set_main_option("sqlalchemy.url", db_uri.replace("%", "%%"))
         alembic_cfg.attributes["configure_logger"] = False
         return alembic_cfg
 
@@ -129,7 +129,9 @@ class SchemaMigrationService:
                 # v1.2.2 fingerprint: users exists, lacks failed_login_attempts,
                 # and sales lacks loyalty_points_earned.
                 is_v122 = (
-                    "users" in business_tables
+                    {"users", "sales", "documents", "roles", "products", "customers"} <= business_tables
+                    and {"id", "username", "pin_hash", "role_id"} <= user_cols
+                    and {"id", "customer_id", "total_amount"} <= sales_cols
                     and "failed_login_attempts" not in user_cols
                     and "loyalty_points_earned" not in sales_cols
                 )
@@ -195,7 +197,9 @@ class SchemaMigrationService:
         """Stamp the database at db_uri with the latest Alembic head revision."""
         alembic_cfg = cls._get_alembic_config(str(db_uri))
         command.stamp(alembic_cfg, "head")
-        logger.info("Database %s stamped at head revision.", db_uri)
+        if cls.current_revision(db_uri) != cls.head_revision(db_uri):
+            raise MigrationError("stamp_failed")
+        logger.info("Database stamped at head revision.")
 
     @classmethod
     def pending(cls, db_uri: str) -> bool:

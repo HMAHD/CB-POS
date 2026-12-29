@@ -295,3 +295,21 @@ def test_u0_shell_002_seed_data_repeat_reset_succeeds(tmp_path, monkeypatch):
             assert fk_state == 1
     finally:
         eng.dispose()
+
+
+@pytest.mark.parametrize("mode", ["empty", "demo"])
+def test_setup_revision_and_restart(mode, tmp_path, monkeypatch):
+    from cbpos.core.services.schema_migration_service import SchemaMigrationService as migrations
+
+    engine, db = _make_real_sqlite_db(tmp_path / "සියයට 90% CB POS.db")
+    monkeypatch.setattr("cbpos.core.services.database_setup_service.Database", lambda: db)
+    monkeypatch.setattr("scripts.seed.Database", lambda: db)
+    monkeypatch.setattr("cbpos.core.services.auth_service.Database", lambda: db)
+    getattr(DatabaseSetupService, f"create_{mode}_database")(admin_pin="482913")
+    uri = str(engine.url)
+    engine.dispose()
+    assert migrations.current_revision(uri) == migrations.head_revision(uri)
+    migrations.migrate_to_head(uri)
+    assert AuthService.verify_pin("482913").username == "admin"
+    assert not DatabaseSetupService.needs_setup()
+    engine.dispose()

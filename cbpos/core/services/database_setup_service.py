@@ -59,17 +59,9 @@ class DatabaseSetupService:
         Called after ``create_all()`` so that future Alembic migrations
         know the schema is already up to date and don't try to re-apply.
         """
-        try:
-            from cbpos.core.database import Database
-            from cbpos.core.services.schema_migration_service import SchemaMigrationService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
-            target_uri = db_uri
-            if target_uri is None:
-                db = Database()
-                target_uri = str(db.engine.url)
-            SchemaMigrationService.stamp_head(target_uri)
-        except Exception as e:
-            logger.warning("Could not stamp alembic version: %s", e)
+        SchemaMigrationService.stamp_head(db_uri or str(Database().engine.url))
 
     @classmethod
     def check_setup_state(cls) -> SetupState:

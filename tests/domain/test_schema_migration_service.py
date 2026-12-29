@@ -323,3 +323,21 @@ def test_issue_1078_reconciles_drifted_head_missing_inventory_logs_synced(tmp_pa
         assert "synced" in inv_cols
     finally:
         engine.dispose()
+
+
+def test_windows_url_roundtrip():
+    from sqlalchemy.engine import URL
+
+    uri = str(URL.create("sqlite", database=r"C:\Users\Demo\CB POS\cbpos.db"))
+    assert SchemaMigrationService._get_alembic_config(uri).get_main_option("sqlalchemy.url") == uri
+
+
+def test_partial_schema_untouched(tmp_path):
+    uri = f"sqlite:///{tmp_path / 'partial.db'}"
+    engine = create_engine(uri)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+    with pytest.raises(MigrationError, match="unknown_schema"):
+        SchemaMigrationService.migrate_to_head(uri)
+    assert inspect(engine).get_table_names() == ["users"]
+    assert [c["name"] for c in inspect(engine).get_columns("users")] == ["id"]

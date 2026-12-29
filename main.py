@@ -163,7 +163,7 @@ def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
 
     try:
         SchemaMigrationService.migrate_to_head(Config.DB_URI, status=status)
-        _early_log.append("Database schema check / migration completed.")
+        logging.getLogger("cbpos.bootstrap").info("Database schema check / migration completed.")
     except MigrationError as e:
         _early_log.append(f"ERROR: Auto-migration failed: {e}")
         return e.code

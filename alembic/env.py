@@ -31,7 +31,7 @@ target_metadata = Base.metadata
 # if not explicitly configured programmatically (e.g. CLI vs SchemaMigrationService).
 current_url = config.get_main_option("sqlalchemy.url")
 if not current_url or current_url == "sqlite:///cbpos.db":
-    config.set_main_option("sqlalchemy.url", Config.DB_URI)
+    config.set_main_option("sqlalchemy.url", Config.DB_URI.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

@@ -239,8 +239,8 @@ html, body {
 
 html[lang="si"] body,
 html[lang="ta"] body {
-  line-height: 1.62;
-  font-size: 8.85pt;
+  line-height: 1.55;
+  font-size: 8.65pt;
 }
 
 p {
@@ -617,8 +617,8 @@ html[lang="ta"] .ch-quote {
 
 html[lang="si"] .lead,
 html[lang="ta"] .lead {
-  font-size: 9.1pt;
-  line-height: 1.62;
+  font-size: 8.9pt;
+  line-height: 1.55;
 }
 
 h2, .section-head {
@@ -1230,4 +1230,75 @@ html[lang="ta"] tr.table-group td {
 html[lang="si"] .flow-svg text,
 html[lang="ta"] .flow-svg text {
   letter-spacing: 0;
+}
+
+/* Tighten Indic vertical rhythm slightly to prevent orphan connect-foot/colophon pages */
+html[lang="si"] p,
+html[lang="ta"] p {
+  margin-bottom: 4.2pt;
+}
+
+html[lang="si"] .connect-foot,
+html[lang="ta"] .connect-foot {
+  margin-top: 5pt;
+  padding: 4pt 7.5pt;
+  font-size: 7.75pt;
+  line-height: 1.36;
+}
+
+html[lang="si"] .decision-table tbody td,
+html[lang="si"] .data-table tbody td,
+html[lang="ta"] .decision-table tbody td,
+html[lang="ta"] .data-table tbody td {
+  padding: 2.8pt 5pt;
+  font-size: 7.95pt;
+  line-height: 1.34;
+}
+
+html[lang="si"] .full-shot img,
+html[lang="ta"] .full-shot img {
+  max-height: 104mm;
+}
+
+html[lang="si"] .dialog-shot img,
+html[lang="ta"] .dialog-shot img {
+  max-height: 95mm;
+}
+
+html[lang="si"] .ch-title,
+html[lang="ta"] .ch-title {
+  font-size: 17.6pt;
+  line-height: 1.2;
+}
+
+html[lang="si"] #ch-17 .colophon,
+html[lang="ta"] #ch-17 .colophon {
+  margin-top: 5pt;
+  padding-top: 4pt;
+  font-size: 7.45pt;
+  line-height: 1.32;
+}
+
+html[lang="si"] #ch-1 .dialog-shot img,
+html[lang="ta"] #ch-1 .dialog-shot img {
+  max-height: 78mm;
+}
+
+html[lang="si"] #ch-13 .data-table tbody td,
+html[lang="si"] #ch-13 .decision-table tbody td,
+html[lang="ta"] #ch-13 .data-table tbody td,
+html[lang="ta"] #ch-13 .decision-table tbody td {
+  padding: 2.1pt 4.5pt;
+  font-size: 7.7pt;
+  line-height: 1.3;
+}
+
+html[lang="si"] #ch-13 .warn-note,
+html[lang="si"] #ch-13 .pro-note,
+html[lang="ta"] #ch-13 .warn-note,
+html[lang="ta"] #ch-13 .pro-note {
+  margin: 3.5pt 0;
+  padding: 3.5pt 7.5pt;
+  font-size: 7.9pt;
+  line-height: 1.34;
 }

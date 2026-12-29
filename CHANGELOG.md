@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file. Never delet
 
 ## [1.5.0] - 2026-12-26
 
+### Windows pre-launch rebuild
+
+- Restore packaged login and sales screens after fresh and demo setup. Preserve existing data during setup and upgrades.
+- Handle Windows database paths, saved network credentials and report email auditing.
+- Expand demo history with a month of sales, expiry batches, quotations, purchase orders, payments and claim timelines.
+
 ### Added — Warranty & Repairs (Phase 9)
 
 - **Warranty policies & product assignment (#821)**: Configurable `WarrantyPolicy` models and CRUD management screen with default policy assignment per product.

@@ -80,8 +80,8 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────
   build:
     name: Build Windows Installer
-    needs: test
     runs-on: windows-latest
+    timeout-minutes: 35
 
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -94,13 +94,16 @@ jobs:
 
       - name: Determine version
         id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VER="${{ github.event.inputs.version }}"
+            VER="$RELEASE_VERSION"
           else
             VER="${GITHUB_REF_NAME#v}"
           fi
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "installer_name=CBPOSSetup-$VER.exe" >> "$GITHUB_OUTPUT"
           echo "Building version: $VER"
@@ -144,6 +147,11 @@ jobs:
 
       - name: Build executable with PyInstaller
         run: uv run pyinstaller cbpos.spec
+
+      - name: Check the frozen startup graph
+        env:
+          CBPOS_EXE: dist/cbpos/cbpos.exe
+        run: uv run --no-sync --with pytest --with pytest-qt python -m pytest tests/guardrails/test_frozen_startup.py -q
 
       - name: Verify build output
         shell: bash
@@ -196,6 +204,11 @@ jobs:
           path: installer/cbpos.iss
           options: /DMyAppVersion=${{ steps.version.outputs.version }}
 
+      - name: Exercise installed setup, login and restart
+        timeout-minutes: 12
+        shell: pwsh
+        run: ./scripts/smoke_windows_install.ps1 -Installer "dist/installer/${{ steps.version.outputs.installer_name }}"
+
       - name: Compute SHA-256
         id: hash
         shell: bash
@@ -226,7 +239,8 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────
   publish:
     name: Publish to Releases Repo
-    needs: build
+    needs: [test, build]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
 
     steps:
@@ -250,6 +264,11 @@ jobs:
         shell: bash
         run: |
           tag_name="v${{ needs.build.outputs.version }}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == cbpos-1.5.0-rebuild.1 && "$tag_name" == v1.5.0 ]]; then
+            tag_name="cbpos-1.5.0-rebuild.1"
+            echo "REBUILD=true" >> "$GITHUB_ENV"
+          fi
+          echo "SOURCE_TAG=$tag_name" >> "$GITHUB_ENV"
           if ! git rev-parse -q --verify "refs/tags/${tag_name}" >/dev/null; then
             echo "Error: Release tag ${tag_name} does not exist in repository" >&2
             exit 1
@@ -262,10 +281,29 @@ jobs:
           if ! python scripts/changelog_section.py "${{ needs.build.outputs.version }}" > changelog.txt || [ ! -s changelog.txt ]; then
             echo "Release notes for version ${{ needs.build.outputs.version }}" > changelog.txt
           fi
-          source_url="https://github.com/HMAHD/CB-POS/tree/v${{ needs.build.outputs.version }}"
+          source_url="https://github.com/HMAHD/CB-POS/tree/$tag_name"
           echo -e "\n\n### Corresponding Source Code (GNU GPLv3)\nThe complete corresponding source code for CB POS v${{ needs.build.outputs.version }} is published at:\n${source_url}" >> changelog.txt
 
+      - name: Replace pre-launch installer only
+        if: env.REBUILD == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_PAT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=ceybyte/cbpos-releases
+          exe=CBPOSSetup-1.5.0.exe
+          expected="${{ needs.build.outputs.sha256 }}"
+          echo "$expected  dist/$exe" | sha256sum --check
+          old=$(gh api "repos/$repo/releases/tags/v1.5.0" --jq '.assets[] | select(.name=="CBPOSSetup-1.5.0.exe") | .digest')
+          [[ "$old" == "sha256:3c03f0c37982ad0818c3f3e8b2dac1ab9c369089803b7fc81b6daa0de4c61136" && "$old" != "sha256:$expected" ]]
+          gh release upload v1.5.0 "dist/$exe" --repo "$repo" --clobber
+          curl --retry 4 --retry-all-errors -fsSL "https://github.com/$repo/releases/download/v1.5.0/$exe" -o verified.exe
+          echo "$expected  verified.exe" | sha256sum --check
+          gh release edit v1.5.0 --repo "$repo" --notes-file changelog.txt
+
       - name: Create GitHub Release on releases repo
+        if: env.REBUILD != 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_PAT }}
         run: |
@@ -291,7 +329,7 @@ jobs:
               "version": version,
               "release_date": date_str,
               "download_url": f"https://github.com/ceybyte/cbpos-releases/releases/download/v{version}/{installer_name}",
-              "source_url": f"https://github.com/HMAHD/CB-POS/tree/v{version}",
+              "source_url": f"https://github.com/HMAHD/CB-POS/tree/${{ env.SOURCE_TAG }}",
               "changelog": notes,
               "min_version": "1.0.0",
               "sha256": sha256

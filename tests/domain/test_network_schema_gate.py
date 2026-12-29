@@ -61,3 +61,29 @@ def test_issue_799_gate_skipped_when_not_network_mode():
     """When DB_MODE is not network, check_and_gate proceeds immediately."""
     with patch("cbpos.core.services.config_service.ConfigService.get", return_value="local"):
         assert NetworkSchemaGate.check_and_gate() is True
+
+
+def test_network_saved_password_and_bad_config(monkeypatch):
+    from sqlalchemy.engine import make_url
+
+    from cbpos.core.services.config_service import ConfigService
+
+    settings = {"db_mode": "network", "network_db_password": "example%/@:!"}
+    monkeypatch.setattr(ConfigService, "get", settings.get)
+    uri = ConfigService.get_postgres_uri()
+    assert make_url(uri).password == settings["network_db_password"]
+    assert "example" not in str(uri)
+    settings["network_db_port"] = "invalid"
+    with patch("cbpos.ui.network_schema_gate.QMessageBox.critical"):
+        assert not NetworkSchemaGate.check_and_gate()
+
+
+def test_network_ignores_broken_local_db(tmp_path, monkeypatch):
+    import main
+    from cbpos.core.services.config_service import ConfigService
+
+    (tmp_path / "cbpos.db").write_bytes(b"invalid" * 512)
+    monkeypatch.setattr(main.Config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main.Config, "DB_URI", f"sqlite:///{tmp_path / 'cbpos.db'}")
+    monkeypatch.setattr(ConfigService, "get", {"db_mode": "network"}.get)
+    assert main.run_migrations() is None

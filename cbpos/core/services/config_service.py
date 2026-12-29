@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy.engine import URL
 
 from cbpos.config import Config
 
@@ -863,9 +864,8 @@ class ConfigService:
             raise
 
     @classmethod
-    def get_postgres_uri(cls) -> str:
+    def get_postgres_uri(cls) -> URL:
         """Construct PostgreSQL database URL from saved network configuration."""
-        from sqlalchemy.engine import URL
 
         host = cls.get("network_db_host") or "localhost"
         port = int(cls.get("network_db_port") or 5432)
@@ -887,4 +887,4 @@ class ConfigService:
             database=dbname,
             query=query,
         )
-        return str(url_obj)
+        return url_obj

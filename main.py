@@ -149,10 +149,14 @@ def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
     (None on success, error message or code on failure).
     """
     from cbpos.config import Config
+    from cbpos.core.services.config_service import ConfigService
     from cbpos.core.services.schema_migration_service import (
         MigrationError,
         SchemaMigrationService,
     )
+
+    if ConfigService.get("db_mode") == "network":
+        return None  # NetworkSchemaGate handles the active PostgreSQL store.
 
     db_path = Config.DATA_DIR / "cbpos.db"
     if not db_path.exists():

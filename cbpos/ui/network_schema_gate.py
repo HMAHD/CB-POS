@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy import URL
 
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.config_service import ConfigService
@@ -69,7 +70,7 @@ class UpgradeWorker(QThread):
     success = pyqtSignal()
     error = pyqtSignal(str)
 
-    def __init__(self, db_uri: str, user_id: int | None = None, parent: QWidget | None = None):
+    def __init__(self, db_uri: str | URL, user_id: int | None = None, parent: QWidget | None = None):
         super().__init__(parent)
         self.db_uri = db_uri
         self.user_id = user_id
@@ -101,7 +102,8 @@ class NetworkSchemaGate:
             pg_uri = ConfigService.get_postgres_uri()
         except Exception as e:
             logger.error("Could not obtain PostgreSQL URI: %s", e)
-            return True
+            QMessageBox.critical(parent, _t("common.error"), _t("db_setup.unavailable_body"))
+            return False
 
         is_owner = bool(ConfigService.get("network_schema_owner"))
 
@@ -153,7 +155,7 @@ class NetworkSchemaGate:
         return True
 
     @classmethod
-    def _run_owner_upgrade(cls, pg_uri: str, parent: QWidget | None = None) -> bool:
+    def _run_owner_upgrade(cls, pg_uri: str | URL, parent: QWidget | None = None) -> bool:
         """Prompt admin PIN and perform off-thread database upgrade."""
         msg = QMessageBox(
             QMessageBox.Icon.Question,

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import URL, inspect, select, text
 from sqlalchemy.orm import Session
 
 from cbpos.core.constants.permissions import Permissions
@@ -55,7 +55,7 @@ class DatabaseSetupService:
     """Handles first-run database initialization."""
 
     @staticmethod
-    def stamp_alembic_head(db_uri: str | None = None) -> None:
+    def stamp_alembic_head(db_uri: str | URL | None = None) -> None:
         """Stamp the database with the current Alembic head revision.
 
         Called after ``create_all()`` so that future Alembic migrations
@@ -63,7 +63,7 @@ class DatabaseSetupService:
         """
         from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
-        SchemaMigrationService.stamp_head(db_uri or str(Database().engine.url))
+        SchemaMigrationService.stamp_head(db_uri or Database().engine.url)
 
     @classmethod
     def check_setup_state(cls) -> SetupState:

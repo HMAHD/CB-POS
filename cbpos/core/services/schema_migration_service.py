@@ -13,7 +13,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config as AlembicConfig
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import URL, create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from alembic import command
@@ -40,29 +40,30 @@ class SchemaMigrationService:
     V1_2_2_HEAD = "b41b19d9b69a"
 
     @classmethod
-    def _get_alembic_config(cls, db_uri: str) -> AlembicConfig:
+    def _get_alembic_config(cls, db_uri: str | URL) -> AlembicConfig:
         alembic_cfg = AlembicConfig(str(Config.BASE_DIR / "alembic.ini"))
         alembic_cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic").replace("%", "%%"))
-        alembic_cfg.set_main_option("sqlalchemy.url", db_uri.replace("%", "%%"))
+        uri = db_uri.render_as_string(hide_password=False) if isinstance(db_uri, URL) else db_uri
+        alembic_cfg.set_main_option("sqlalchemy.url", uri.replace("%", "%%"))
         alembic_cfg.attributes["configure_logger"] = False
         return alembic_cfg
 
     @classmethod
-    def known_revisions(cls, db_uri: str | None = None) -> set[str]:
+    def known_revisions(cls, db_uri: str | URL | None = None) -> set[str]:
         """Return the set of all Alembic revision identifiers known to this codebase."""
         cfg = cls._get_alembic_config(db_uri or Config.DB_URI)
         script = ScriptDirectory.from_config(cfg)
         return {rev.revision for rev in script.walk_revisions()}
 
     @classmethod
-    def head_revision(cls, db_uri: str | None = None) -> str | None:
+    def head_revision(cls, db_uri: str | URL | None = None) -> str | None:
         """Return the current head revision identifier in the migration scripts."""
         cfg = cls._get_alembic_config(db_uri or Config.DB_URI)
         script = ScriptDirectory.from_config(cfg)
         return script.get_current_head()
 
     @classmethod
-    def current_revision(cls, db_uri: str) -> str | None:
+    def current_revision(cls, db_uri: str | URL) -> str | None:
         """Return the database's current stamped Alembic revision, or None if unversioned."""
         engine = create_engine(db_uri)
         try:
@@ -79,7 +80,7 @@ class SchemaMigrationService:
     @classmethod
     def migrate_to_head(
         cls,
-        db_uri: str,
+        db_uri: str | URL,
         status: Callable[[str], None] | None = None,
     ) -> None:
         """Migrate the database at db_uri to head, fingerprinting unstamped databases.
@@ -193,21 +194,21 @@ class SchemaMigrationService:
             raise MigrationError("migration_failed", str(e)) from e
 
     @classmethod
-    def stamp_head(cls, db_uri: str) -> None:
+    def stamp_head(cls, db_uri: str | URL) -> None:
         """Stamp the database at db_uri with the latest Alembic head revision."""
-        alembic_cfg = cls._get_alembic_config(str(db_uri))
+        alembic_cfg = cls._get_alembic_config(db_uri)
         command.stamp(alembic_cfg, "head")
         if cls.current_revision(db_uri) != cls.head_revision(db_uri):
             raise MigrationError("stamp_failed")
         logger.info("Database stamped at head revision.")
 
     @classmethod
-    def pending(cls, db_uri: str) -> bool:
+    def pending(cls, db_uri: str | URL) -> bool:
         """Return True if the database at db_uri requires a schema migration."""
-        cur = cls.current_revision(str(db_uri))
-        head = cls.head_revision(str(db_uri))
+        cur = cls.current_revision(db_uri)
+        head = cls.head_revision(db_uri)
         if cur is None:
-            engine = create_engine(str(db_uri))
+            engine = create_engine(db_uri)
             try:
                 tables = inspect(engine).get_table_names()
                 business_tables = set(tables) - {"alembic_version", "sqlite_sequence"}
@@ -219,7 +220,7 @@ class SchemaMigrationService:
     @classmethod
     def upgrade_with_lock(
         cls,
-        db_uri: str,
+        db_uri: str | URL,
         user_id: int | None = None,
         status: Callable[[str], None] | None = None,
     ) -> None:
@@ -229,32 +230,32 @@ class SchemaMigrationService:
         runs migrate_to_head, releases the lock, and logs to AuditLog.
         On SQLite: runs migrate_to_head directly and logs to AuditLog.
         """
-        engine = create_engine(str(db_uri))
+        engine = create_engine(db_uri)
         is_pg = engine.dialect.name == "postgresql"
 
-        from_rev = cls.current_revision(str(db_uri))
-        head_rev = cls.head_revision(str(db_uri))
+        from_rev = cls.current_revision(db_uri)
+        head_rev = cls.head_revision(db_uri)
 
         if from_rev == head_rev and from_rev is not None:
-            logger.info("Database at %s is already at head revision %s.", db_uri, head_rev)
+            logger.info("Database is already at head revision %s.", head_rev)
             engine.dispose()
             return
 
         if is_pg:
             lock_conn = engine.connect()
             try:
-                logger.info("Acquiring PostgreSQL advisory lock 727001 on %s...", db_uri)
+                logger.info("Acquiring PostgreSQL advisory lock 727001...")
                 lock_conn.execute(text("SELECT pg_advisory_lock(727001)"))
                 logger.info("Advisory lock 727001 acquired. Checking current revision under lock...")
 
-                cur_under_lock = cls.current_revision(str(db_uri))
+                cur_under_lock = cls.current_revision(db_uri)
                 if cur_under_lock == head_rev and cur_under_lock is not None:
                     logger.info("Database was already upgraded by another process to %s.", head_rev)
                     return
 
-                cls.migrate_to_head(str(db_uri), status=status)
-                to_rev = cls.current_revision(str(db_uri))
-                cls._record_upgrade_audit(str(db_uri), cur_under_lock, to_rev, user_id=user_id)
+                cls.migrate_to_head(db_uri, status=status)
+                to_rev = cls.current_revision(db_uri)
+                cls._record_upgrade_audit(db_uri, cur_under_lock, to_rev, user_id=user_id)
             finally:
                 try:
                     lock_conn.execute(text("SELECT pg_advisory_unlock(727001)"))
@@ -265,16 +266,16 @@ class SchemaMigrationService:
                 engine.dispose()
         else:
             try:
-                cls.migrate_to_head(str(db_uri), status=status)
-                to_rev = cls.current_revision(str(db_uri))
-                cls._record_upgrade_audit(str(db_uri), from_rev, to_rev, user_id=user_id)
+                cls.migrate_to_head(db_uri, status=status)
+                to_rev = cls.current_revision(db_uri)
+                cls._record_upgrade_audit(db_uri, from_rev, to_rev, user_id=user_id)
             finally:
                 engine.dispose()
 
     @classmethod
     def _record_upgrade_audit(
         cls,
-        db_uri: str,
+        db_uri: str | URL,
         from_rev: str | None,
         to_rev: str | None,
         user_id: int | None = None,
@@ -286,7 +287,7 @@ class SchemaMigrationService:
             from cbpos.core.models import AuditLog
             from cbpos.core.services.config_service import ConfigService
 
-            engine = create_engine(str(db_uri))
+            engine = create_engine(db_uri)
             SessionMaker = sessionmaker(bind=engine)
             with SessionMaker() as session:
                 log = AuditLog(
@@ -304,12 +305,12 @@ class SchemaMigrationService:
             logger.warning("Could not record SCHEMA_UPGRADE audit log: %s", e)
 
     @classmethod
-    def get_schema_owner_host(cls, db_uri: str) -> str | None:
+    def get_schema_owner_host(cls, db_uri: str | URL) -> str | None:
         """Query shop_meta for the designated schema owner hostname."""
         try:
             from cbpos.core.models import ShopMeta
 
-            engine = create_engine(str(db_uri))
+            engine = create_engine(db_uri)
             inspector = inspect(engine)
             if "shop_meta" not in inspector.get_table_names():
                 engine.dispose()
@@ -321,16 +322,16 @@ class SchemaMigrationService:
             engine.dispose()
             return host
         except Exception as e:
-            logger.warning("Could not query schema_owner_host from %s: %s", db_uri, e)
+            logger.warning("Could not query schema_owner_host: %s", e)
             return None
 
     @classmethod
-    def set_schema_owner_host(cls, db_uri: str, host: str) -> None:
+    def set_schema_owner_host(cls, db_uri: str | URL, host: str) -> None:
         """Persist the designated schema owner hostname to shop_meta."""
         try:
             from cbpos.core.models import ShopMeta
 
-            engine = create_engine(str(db_uri))
+            engine = create_engine(db_uri)
             inspector = inspect(engine)
             if "shop_meta" not in inspector.get_table_names():
                 from cbpos.core.models import Base
@@ -348,7 +349,7 @@ class SchemaMigrationService:
             engine.dispose()
             logger.info("Updated schema_owner_host to '%s' in shop_meta.", host)
         except Exception as e:
-            logger.error("Could not set schema_owner_host in %s: %s", db_uri, e)
+            logger.error("Could not set schema_owner_host: %s", e)
             raise
 
     @classmethod
@@ -374,7 +375,7 @@ class SchemaMigrationService:
         )
 
     @classmethod
-    def inspect_schema_state(cls, db_uri: str) -> str:
+    def inspect_schema_state(cls, db_uri: str | URL) -> str:
         """Return target PostgreSQL schema state: 'empty', 'ok', 'behind', or 'newer'."""
         rev = cls.current_revision(db_uri)
         head = cls.head_revision(db_uri)
@@ -396,7 +397,7 @@ class SchemaMigrationService:
         return "newer"
 
     @classmethod
-    def initialize_empty_network_database(cls, db_uri: str, owner_host: str) -> None:
+    def initialize_empty_network_database(cls, db_uri: str | URL, owner_host: str) -> None:
         """Create baseline schema, stamp Alembic head, and record Main PC hostname."""
         from cbpos.core.services.database_setup_service import DatabaseSetupService
 
@@ -411,7 +412,7 @@ class SchemaMigrationService:
     @classmethod
     def upgrade_and_set_owner_host(
         cls,
-        db_uri: str,
+        db_uri: str | URL,
         owner_host: str,
         user_id: int | None = None,
     ) -> None:

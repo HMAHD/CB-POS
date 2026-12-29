@@ -86,7 +86,7 @@ class Database:
         """Generate SQLite database URI."""
         return Config.DB_URI
 
-    def _get_postgres_uri(self) -> str:
+    def _get_postgres_uri(self) -> URL:
         """Generate PostgreSQL database URI from network settings."""
         return ConfigService.get_postgres_uri()
 

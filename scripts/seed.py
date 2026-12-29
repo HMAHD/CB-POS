@@ -8,7 +8,7 @@ Usage:
 
 import random
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -109,6 +109,9 @@ def seed_data(engine=None):
 
 def seed_demo_rows(session, admin_pin: str) -> None:
     """Insert sample data into the caller's transaction without resetting tables."""
+    from scripts.demo_history import seed_accounts, seed_documents, seed_movements
+
+    rng = random.Random(150)
     with session.no_autoflush:
         # =============================================================
         # 1. PERMISSIONS
@@ -1619,6 +1622,44 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         prod_map = {p.barcode: p for p in product_objs}
 
         # =============================================================
+        # Dedicated perishable items with traceable opening lots.
+        from cbpos.core.models import ProductBatch
+
+        for index, name in enumerate(("Fresh Curd 500g", "Plain Yoghurt 80g", "Pasteurized Milk 1L"), 1):
+            dairy = Product(
+                barcode=f"DEMO-DAIRY-{index}",
+                name_en=name,
+                price=Decimal(150 * index),
+                cost=Decimal(110 * index),
+                category=cat_dairy,
+                tracks_batches=True,
+                stock_qty=30,
+            )
+            session.add(dairy)
+            session.flush()
+            for lot, days in enumerate((3, 21), 1):
+                batch = ProductBatch(
+                    product_id=dairy.id,
+                    batch_no=f"D{index}-{lot}",
+                    qty_on_hand=15,
+                    expiry_date=datetime.now().date() + timedelta(days=days),
+                    mrp=dairy.price,
+                    cost=dairy.cost,
+                )
+                session.add(batch)
+                session.flush()
+                session.add(
+                    StockMovement(
+                        product_id=dairy.id,
+                        batch_id=batch.id,
+                        user_id=admin.id,
+                        timestamp=batch.received_at,
+                        type="OPENING",
+                        qty_change=15,
+                        balance_after=lot * 15,
+                    )
+                )
+
         # 10. COMPOSITE ITEMS
         # =============================================================
         print("Seeding Composite Items...")
@@ -1862,6 +1903,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         promotions = [
             Promotion(
                 name="Weekend 5% Off All Snacks",
+                category_id=cat_snacks.id,
                 start_time=now - timedelta(days=3),
                 end_time=now + timedelta(days=30),
                 days_of_week="5,6",  # Sat, Sun
@@ -1870,7 +1912,10 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                 is_active=True,
             ),
             Promotion(
-                name="Evening Happy Hour - 10% Off Beverages",
+                name="Evening Happy Hour - 10% Off Soft Drinks",
+                category_id=sub_soft.id,
+                daily_start=time(17),
+                daily_end=time(20),
                 start_time=now - timedelta(days=7),
                 end_time=now + timedelta(days=60),
                 type="PERCENTAGE",
@@ -1878,7 +1923,8 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                 is_active=True,
             ),
             Promotion(
-                name="Rs.50 Off Sunlight Products",
+                name="Rs.50 Off Laundry Products",
+                category_id=sub_laundry.id,
                 start_time=now - timedelta(days=1),
                 end_time=now + timedelta(days=14),
                 type="FIXED_AMOUNT",
@@ -1905,35 +1951,31 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         # =============================================================
-        # 15. HISTORICAL SALES (30 sales over last 14 days)
+        # 15. HISTORICAL SALES (31 days, including today)
         # =============================================================
         print("Seeding Sales History...")
         sale_products = [p for p in product_objs if not p.is_composite and not p.is_service]
         sale_counter = 0
 
-        for days_ago in range(14, -1, -1):
-            # 2 sales per day on average
-            num_sales = random.randint(1, 4)
+        for days_ago in range(30, -1, -1):
+            num_sales = rng.randint(3, 5)
             for _ in range(num_sales):
                 sale_counter += 1
-                sale_date = datetime.now() - timedelta(
-                    days=days_ago,
-                    hours=random.randint(8, 20),
-                    minutes=random.randint(0, 59),
-                )
-                sale_user = random.choice([cashier, cashier2, manager])
-                sale_customer = random.choice([*customers[:7], None, None, None])  # 30% chance walk-in
+                day = now - timedelta(days=days_ago)
+                sale_date = min(now, day.replace(hour=8 + 3 * _, minute=rng.randrange(60), second=0, microsecond=0))
+                sale_user = rng.choice([cashier, cashier2, manager])
+                sale_customer = rng.choice([*customers[:7], None, None, None])  # 30% chance walk-in
 
                 # Pick 1-6 random items
-                num_items = random.randint(1, 6)
-                chosen = random.sample(sale_products, min(num_items, len(sale_products)))
+                num_items = rng.randint(1, 6)
+                chosen = rng.sample(sale_products, min(num_items, len(sale_products)))
 
                 items = []
                 total = Decimal("0.00")
                 for prod in chosen:
-                    qty = Decimal(str(random.randint(1, 5)))
+                    qty = Decimal(str(rng.randint(1, 5)))
                     if prod.is_weighted:
-                        qty = Decimal(str(round(random.uniform(0.25, 3.0), 3)))
+                        qty = Decimal(str(round(rng.uniform(0.25, 3.0), 3)))
                     subtotal = (prod.price * qty).quantize(Decimal("0.01"))
                     total += subtotal
                     items.append(
@@ -1941,6 +1983,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                             product_id=prod.id,
                             qty=qty,
                             unit_price=prod.price,
+                            unit_cost=prod.cost,
                             original_price=prod.price,
                             subtotal=subtotal,
                         )
@@ -1953,12 +1996,18 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                 net_revenue = (total - tax_vat - tax_sscl).quantize(Decimal("0.01"))
 
                 # Payment method
-                method = random.choices(
+                method = rng.choices(
                     ["Cash", "Card", "Credit", "QR/Mobile"],
                     weights=[60, 20, 10, 10],
                 )[0]
 
-                doc_number = f"INV-2026-{sale_counter:05d}"
+                if method == "Credit":
+                    sale_customer = next(
+                        (c for c in customers if c.is_company and c.current_debt + total <= c.credit_limit), None
+                    )
+                    if sale_customer is None:
+                        method = "Cash"
+                doc_number = f"INV-{sale_date.year}-{sale_counter:05d}"
                 sale = Sale(
                     document_number=doc_number,
                     date=sale_date,
@@ -1974,6 +2023,21 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                     payments=[SalePayment(payment_method=method, amount=total)],
                 )
                 session.add(sale)
+                if method == "Credit":
+                    session.flush()
+                    sale_customer.current_debt += total
+                    session.add(
+                        CustomerLedgerEntry(
+                            customer_id=sale_customer.id,
+                            entry_type="SALE",
+                            amount=total,
+                            balance_after=sale_customer.current_debt,
+                            reference_id=sale.id,
+                            reference_doc=doc_number,
+                            user_id=sale_user.id,
+                            timestamp=sale_date,
+                        )
+                    )
 
         session.flush()
 
@@ -1981,7 +2045,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         sale_counter += 1
         void_date = datetime.now() - timedelta(days=2, hours=14)
         void_sale = Sale(
-            document_number=f"INV-2026-{sale_counter:05d}",
+            document_number=f"INV-{void_date.year}-{sale_counter:05d}",
             date=void_date,
             user_id=manager.id,
             status="VOID",
@@ -2038,7 +2102,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         net_rev1 = (sale1_total - tax_vat1 - tax_sscl1).quantize(Decimal("0.01"))
 
         sale1 = Sale(
-            document_number=f"INV-2026-{sale_counter:05d}",
+            document_number=f"INV-{sale1_date.year}-{sale_counter:05d}",
             date=sale1_date,
             user_id=cashier.id,
             status="COMPLETED",
@@ -2057,7 +2121,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         base_w1 = Warranty(
-            code="WRN-2026-00001",
+            code=f"WRN-{now.year}-00001",
             unit_index=1,
             sale_id=sale1.id,
             sale_item_id=sale1_item_phone.id,
@@ -2082,7 +2146,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         ext_w1 = Warranty(
-            code="WRN-2026-00002",
+            code=f"WRN-{now.year}-00002",
             unit_index=1,
             sale_id=sale1.id,
             sale_item_id=sale1_item_phone.id,
@@ -2124,7 +2188,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         net_rev2 = (sale2_total - tax_vat2 - tax_sscl2).quantize(Decimal("0.01"))
 
         sale2 = Sale(
-            document_number=f"INV-2026-{sale_counter:05d}",
+            document_number=f"INV-{sale2_date.year}-{sale_counter:05d}",
             date=sale2_date,
             user_id=cashier.id,
             status="COMPLETED",
@@ -2141,7 +2205,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         base_w2 = Warranty(
-            code="WRN-2026-00003",
+            code=f"WRN-{now.year}-00003",
             unit_index=1,
             sale_id=sale2.id,
             sale_item_id=sale2_item.id,
@@ -2181,7 +2245,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         net_rev3 = (sale3_total - tax_vat3 - tax_sscl3).quantize(Decimal("0.01"))
 
         sale3 = Sale(
-            document_number=f"INV-2026-{sale_counter:05d}",
+            document_number=f"INV-{sale3_date.year}-{sale_counter:05d}",
             date=sale3_date,
             user_id=manager.id,
             status="COMPLETED",
@@ -2198,7 +2262,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         base_w3 = Warranty(
-            code="WRN-2026-00004",
+            code=f"WRN-{now.year}-00004",
             unit_index=1,
             sale_id=sale3.id,
             sale_item_id=sale3_item.id,
@@ -2225,7 +2289,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         # Two Claims:
         # Claim 1: Open claim in INTAKE on base_w2
         claim1 = WarrantyClaim(
-            document_number="CLM-2026-00001",
+            document_number=f"CLM-{now.year}-00001",
             date=datetime.now() - timedelta(days=3, hours=4),
             user_id=cashier.id,
             status="COMPLETED",
@@ -2248,7 +2312,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         # Claim 2: Resolved claim with replacement on base_w3
         softlogic_sup = sup_map.get("Softlogic Retail (Pvt) Ltd")
         claim2 = WarrantyClaim(
-            document_number="CLM-2026-00002",
+            document_number=f"CLM-{now.year}-00002",
             date=datetime.now() - timedelta(days=20, hours=6),
             user_id=manager.id,
             status="COMPLETED",
@@ -2277,7 +2341,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
             collected_at=datetime.now() - timedelta(days=12, hours=3),
             defective_unit_status="RETURNED_FROM_SUPPLIER",
             supplier_id=softlogic_sup.id if softlogic_sup else None,
-            supplier_rma_ref="RMA-SL-2026-881",
+            supplier_rma_ref=f"RMA-SL-{now.year}-881",
             sent_to_supplier_at=datetime.now() - timedelta(days=18, hours=2),
             returned_from_supplier_at=datetime.now() - timedelta(days=14, hours=4),
             supplier_outcome="CREDIT_NOTE",
@@ -2362,7 +2426,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                     )
 
             purchase = Purchase(
-                document_number=f"GRN-2026-{po_idx:05d}",
+                document_number=f"GRN-{po_date.year}-{po_idx:05d}",
                 date=po_date,
                 user_id=admin.id,
                 status="COMPLETED",
@@ -2374,26 +2438,12 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         session.flush()
 
         # =============================================================
-        # 17. STOCK MOVEMENTS (for recent purchases)
-        # =============================================================
-        print("Seeding Stock Movements...")
-        for po_data in purchases_data:
-            for barcode, qty, _ in po_data["items"]:
-                if barcode in prod_map:
-                    prod = prod_map[barcode]
-                    session.add(
-                        StockMovement(
-                            product_id=prod.id,
-                            user_id=admin.id,
-                            timestamp=datetime.now() - timedelta(days=po_data["days_ago"]),
-                            qty_change=Decimal(str(qty)),
-                            balance_after=prod.stock_qty,
-                            type="PURCHASE",
-                        )
-                    )
+        # 17. Payables, contacts, orders, quotes and stock history
+        seed_accounts(session, admin, customers, suppliers, now)
+        seed_documents(session, admin, customers, product_objs, now)
+        seed_movements(session, admin, product_objs, now)
         session.flush()
 
-        # =============================================================
         # 18. SHIFTS (recent shift history)
         # =============================================================
         print("Seeding Shifts...")
@@ -2401,12 +2451,12 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         for days_ago in range(7, 0, -1):
             shift_start = datetime.now() - timedelta(days=days_ago, hours=16)
             shift_end = datetime.now() - timedelta(days=days_ago, hours=6)
-            shift_user = random.choice([cashier, cashier2])
+            shift_user = rng.choice([cashier, cashier2])
 
             start_cash = Decimal("5000.00")
             # Simulate some variance
-            expected = start_cash + Decimal(str(random.randint(8000, 25000)))
-            actual = expected + Decimal(str(random.randint(-200, 100)))
+            expected = start_cash + Decimal(str(rng.randint(8000, 25000)))
+            actual = expected + Decimal(str(rng.randint(-200, 100)))
 
             shift = Shift(
                 user_id=shift_user.id,
@@ -2442,7 +2492,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                     shift_id=shift.id,
                     user_id=shift.user_id,
                     type="DROP",
-                    amount=Decimal(str(random.randint(3000, 8000))),
+                    amount=Decimal(str(rng.randint(3000, 8000))),
                     reason="Safe drop — excess cash in drawer",
                     timestamp=shift.start_time + timedelta(hours=4),
                 )
@@ -2467,7 +2517,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         audit_actions = []
         for days_ago in range(7, 0, -1):
             t = datetime.now() - timedelta(days=days_ago, hours=16)
-            u = random.choice(users)
+            u = rng.choice(users)
             audit_actions.append(
                 AuditLog(
                     user_id=u.id,
@@ -2481,7 +2531,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
                     user_id=u.id,
                     action=f"User {u.username} logged out",
                     event_type="LOGOUT",
-                    timestamp=t + timedelta(hours=random.randint(4, 10)),
+                    timestamp=t + timedelta(hours=rng.randint(4, 10)),
                 )
             )
 
@@ -2489,7 +2539,7 @@ def seed_demo_rows(session, admin_pin: str) -> None:
         audit_actions.append(
             AuditLog(
                 user_id=admin.id,
-                action="Voided sale INV-2026-00031 — Cashier Mistake",
+                action=f"Voided sale {void_sale.document_number} — Cashier Mistake",
                 event_type="TRANSACTION",
                 details="Void reason: MISTAKE, Amount: Rs. 1,250.00",
                 timestamp=datetime.now() - timedelta(days=2, hours=14),

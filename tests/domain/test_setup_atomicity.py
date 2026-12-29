@@ -47,3 +47,35 @@ def test_setup_holds_write_lock_and_rolls_back_on_stamp_failure(store, monkeypat
     with store.connect() as conn:
         assert conn.scalar(select(User.id)) is None
     DatabaseSetupService.create_empty_database(admin_pin="945732")
+
+
+def test_demo_has_linked_history_and_balanced_accounts(store):
+    DatabaseSetupService.create_demo_database(admin_pin="945732")
+    with store.connect() as conn:
+        query = conn.exec_driver_sql
+        assert query("select count(distinct date(date)) from sales join documents using(id)").scalar() >= 31
+        assert query("select count(*) from sales where payment_method='Credit'").scalar() > 0
+        assert not query(
+            "select id from sales where payment_method='Credit' and (customer_id is null or id not in (select reference_id from customer_ledger where entry_type='SALE'))"
+        ).all()
+        for table in (
+            "proforma_items",
+            "purchase_order_items",
+            "customer_contacts",
+            "customer_payments",
+            "supplier_payments",
+            "product_batches",
+            "warranty_claim_events",
+        ):
+            assert query(f"select count(*) from {table}").scalar() >= 2
+        for entity, balance in (("customer", "current_debt"), ("supplier", "current_payable")):
+            assert not query(
+                f"select id from {entity}s e where abs({balance}-coalesce((select sum(amount) from {entity}_ledger where {entity}_id=e.id),0))>0.001"
+            ).all()
+        assert not query(
+            "select id from products p where tracks_batches and stock_qty != (select sum(qty_on_hand) from product_batches where product_id=p.id)"
+        ).all()
+        assert not query(
+            "select id from products p where abs(stock_qty-coalesce((select sum(qty_change) from stock_movements where product_id=p.id),0))>0.001 and not is_service and not is_composite"
+        ).all()
+        assert not query("pragma foreign_key_check").all()

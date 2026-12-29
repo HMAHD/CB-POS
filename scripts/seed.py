@@ -103,6 +103,13 @@ def seed_data(engine=None):
         session_ctx = db.get_session
 
     with session_ctx() as session:
+        seed_demo_rows(session, "1234")
+        session.commit()
+
+
+def seed_demo_rows(session, admin_pin: str) -> None:
+    """Insert sample data into the caller's transaction without resetting tables."""
+    with session.no_autoflush:
         # =============================================================
         # 1. PERMISSIONS
         # =============================================================
@@ -159,7 +166,7 @@ def seed_data(engine=None):
         # 3. USERS
         # =============================================================
         print("Seeding Users...")
-        admin = User(username="admin", pin_hash=hash_pin("1234"), role_id=admin_role.id)
+        admin = User(username="admin", pin_hash=hash_pin(admin_pin), role_id=admin_role.id)
         manager = User(username="manager", pin_hash=hash_pin("5678"), role_id=manager_role.id)
         cashier = User(username="cashier", pin_hash=hash_pin("0000"), role_id=cashier_role.id)
         cashier2 = User(username="nimal", pin_hash=hash_pin("1111"), role_id=cashier_role.id)
@@ -2550,29 +2557,6 @@ def seed_data(engine=None):
         ]
         session.add_all(inv_logs)
         session.flush()
-
-        # =============================================================
-        # COMMIT
-        # =============================================================
-        session.commit()
-
-    # Final summary
-    print("\n" + "=" * 50)
-    print("  SEEDING COMPLETE!")
-    print("=" * 50)
-    print("  Users:            4  (admin/1234, manager/5678, cashier/0000, nimal/1111)")
-    print(f"  Categories:       {10 + 10}  (10 parent + 10 sub)")
-    print("  Suppliers:        9")
-    print(f"  Products:         {len(product_objs)}  (incl. weighted, composite, service)")
-    print(f"  Customers:        {len(customers)}  (incl. 3 B2B companies)")
-    print(f"  Sales:            ~{sale_counter}")
-    print("  Warranties:       4  (3 base + 1 extended)")
-    print("  Claims:           2  (1 intake + 1 resolved)")
-    print("  Purchases:        5")
-    print(f"  Shifts:           {len(shifts)}")
-    print("  Promotions:       3")
-    print("  Payment Methods:  6")
-    print("=" * 50)
 
 
 if __name__ == "__main__":

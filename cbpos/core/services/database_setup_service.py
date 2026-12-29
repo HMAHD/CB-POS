@@ -7,10 +7,12 @@ Provides two modes:
 """
 
 import logging
+from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
 
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
+from sqlalchemy.orm import Session
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import PaymentMethodKind
@@ -118,35 +120,45 @@ class DatabaseSetupService:
         """
         return cls.check_setup_state() is SetupState.NEEDS_SETUP
 
-    @classmethod
-    def _assert_database_empty(cls) -> None:
-        """Verify that the database has zero rows in core business tables.
+    @staticmethod
+    @contextmanager
+    def _setup_session():
+        """Serialize first-run checks, schema creation, seeding and stamping."""
+        from alembic.migration import MigrationContext
+        from alembic.script import ScriptDirectory
 
-        Raises:
-            DatabaseNotEmptyError: If users, documents, products, or customers have rows.
-            DatabaseUnavailableError: If database cannot be inspected or queried.
-        """
+        from cbpos.core.services.schema_migration_service import MigrationError, SchemaMigrationService
+
         engine = Database().engine
-        try:
-            inspector = inspect(engine)
-            existing_tables = set(inspector.get_table_names())
-        except Exception as e:
-            raise DatabaseUnavailableError("unreachable", str(e)) from e
+        with engine.begin() as conn:
+            if engine.dialect.name == "sqlite":
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+            else:
+                conn.exec_driver_sql("SELECT pg_advisory_xact_lock(727001)")
 
-        tables_to_check = ["users", "documents", "products", "customers"]
-        with engine.connect() as conn:
-            for table in tables_to_check:
-                if table in existing_tables:
-                    try:
-                        count = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
-                        if count and count > 0:
-                            raise DatabaseNotEmptyError(
-                                f"Cannot run destructive database initialization: table '{table}' contains {count} record(s)."
-                            )
-                    except DatabaseNotEmptyError:
-                        raise
-                    except Exception as e:
-                        raise DatabaseUnavailableError("unreadable", str(e)) from e
+            tables = set(inspect(conn).get_table_names()) - {"alembic_version", "sqlite_sequence"}
+            for name in sorted(tables - {"shop_meta"}):
+                table = Base.metadata.tables.get(name)
+                if table is None:
+                    raise DatabaseUnavailableError("unknown_schema", name)
+                if conn.scalar(select(1).select_from(table).limit(1)):
+                    raise DatabaseNotEmptyError(f"Cannot initialize populated table '{name}'")
+            if tables and not Base.metadata.tables.keys() <= tables:
+                raise DatabaseUnavailableError("partial_schema")
+
+            cfg = SchemaMigrationService._get_alembic_config(str(engine.url))
+            scripts = ScriptDirectory.from_config(cfg)
+            head = scripts.get_current_head()
+            context = MigrationContext.configure(conn)
+            if context.get_current_heads() not in ((), (head,)):
+                raise MigrationError("unknown_schema")
+            Base.metadata.create_all(conn)
+            with Session(bind=conn, autoflush=False) as session:
+                yield session
+                session.flush()
+                context.stamp(scripts, "head")
+                if context.get_current_revision() != head:
+                    raise MigrationError("stamp_failed")
 
     @classmethod
     def create_empty_database(cls, admin_pin: str | None = None, shop_type: str | None = None) -> None:
@@ -156,17 +168,7 @@ class DatabaseSetupService:
         user (with admin_pin or 1234), void reasons, payment methods, units,
         warranty templates, and applies the selected shop-type preset (#942).
         """
-        import cbpos.core.models  # noqa: F401 — ensure all models are imported
-
-        db = Database()
-        Base.metadata.create_all(db.engine)
-        cls._assert_database_empty()
-
-        with db.get_session() as session:
-            # Check if already seeded (idempotent)
-            if session.query(User).count() > 0:
-                return
-
+        with cls._setup_session() as session:
             # 0. Local database identity (#866)
             import uuid
 
@@ -351,36 +353,13 @@ class DatabaseSetupService:
                 session=session,
             )
 
-        # Stamp the alembic version so future migrations apply correctly
-        cls.stamp_alembic_head()
-        logger.info("Empty database initialized with default admin (admin/1234).")
+        logger.info("Empty database initialized.")
 
     @classmethod
     def create_demo_database(cls, admin_pin: str | None = None) -> None:
-        """Create tables and populate with full demo/sample data.
+        """Populate a verified empty store without invoking the developer reset."""
+        from scripts.seed import seed_demo_rows
 
-        Runs the same seed logic as scripts/seed.py.
-        """
-        cls._assert_database_empty()
-        import sys
-        from pathlib import Path
-
-        # Add project root to path so seed.py imports work
-        project_root = Path(__file__).parent.parent.parent
-        if str(project_root) not in sys.path:
-            sys.path.insert(0, str(project_root))
-
-        from scripts.seed import seed_data
-
-        seed_data()
-        if admin_pin is not None:
-            db = Database()
-            with db.get_session() as session:
-                admin = session.query(User).filter(User.username == "admin").first()
-                if not admin:
-                    raise RuntimeError("Failed to set admin PIN: admin user not found in demo database")
-                admin.pin_hash = AuthService.hash_pin(admin_pin)
-
-        # Stamp the alembic version so future migrations apply correctly
-        cls.stamp_alembic_head()
+        with cls._setup_session() as session:
+            seed_demo_rows(session, admin_pin or "1234")
         logger.info("Demo database created with sample data.")

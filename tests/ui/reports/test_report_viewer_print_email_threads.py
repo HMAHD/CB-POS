@@ -65,7 +65,7 @@ class TestReportEmailWorker:
             export_service.export_to_pdf.side_effect = lambda _df, path, _name: open(path, "wb").write(b"%PDF")
         return ReportEmailWorker(export_service, _DF, "Stock / Value", "owner@shop.lk", "Report: Stock", "Body")
 
-    def test_sends_the_pdf_then_reports_the_recipient_and_cleans_up(self, monkeypatch):
+    def test_sends_the_pdf_then_reports_the_recipient_and_cleans_up(self, monkeypatch, db_session):
         sent = {}
 
         def _deliver(to, subject, body, attachment):

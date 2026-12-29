@@ -330,7 +330,7 @@ class TestHardenedEmailDeliveryAndWorker:
         with pytest.raises(ValueError, match="18 MB size limit"):
             email_service.deliver_email("a@b.lk", "Big", "Body", str(big))
 
-    def test_report_email_worker_both_format_sends_pdf_and_excel(self, monkeypatch):
+    def test_report_email_worker_both_format_sends_pdf_and_excel(self, monkeypatch, db_session):
         captured = {}
 
         def _fake_deliver(to, subject, body, attachment_path=None, *, attachment_paths=None):

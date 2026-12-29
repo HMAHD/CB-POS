@@ -9,7 +9,7 @@ def test_installer_checked_before_publication():
 
 
 def test_rebuild_checks_source_and_public_bytes_before_manifest():
-    assert 'tag_name="cbpos-1.5.0-rebuild.1"' in WORKFLOW
+    assert 'tag_name="cbpos-1.5.0-rebuild.2"' in WORKFLOW
     assert WORKFLOW.index("tag_commit=") < WORKFLOW.index("gh release upload")
     assert (
         WORKFLOW.index("gh release upload")

@@ -278,8 +278,8 @@ jobs:
         shell: bash
         run: |
           tag_name="v${{ needs.build.outputs.version }}"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == cbpos-1.5.0-rebuild.1 && "$tag_name" == v1.5.0 ]]; then
-            tag_name="cbpos-1.5.0-rebuild.1"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == cbpos-1.5.0-rebuild.2 && "$tag_name" == v1.5.0 ]]; then
+            tag_name="cbpos-1.5.0-rebuild.2"
             echo "REBUILD=true" >> "$GITHUB_ENV"
           fi
           echo "SOURCE_TAG=$tag_name" >> "$GITHUB_ENV"
@@ -296,7 +296,7 @@ jobs:
             echo "Release notes for version ${{ needs.build.outputs.version }}" > changelog.txt
           fi
           source_url="https://github.com/HMAHD/CB-POS/tree/v${{ needs.build.outputs.version }}"
-          if [[ "$tag_name" == cbpos-1.5.0-rebuild.1 ]]; then
+          if [[ "$tag_name" == cbpos-1.5.0-rebuild.2 ]]; then
             source_url="https://github.com/HMAHD/CB-POS/tree/$tag_name"
             echo "Windows rebuild $(date -u +%F) from $GITHUB_SHA" >> changelog.txt
           fi

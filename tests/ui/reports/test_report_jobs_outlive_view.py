@@ -98,6 +98,10 @@ def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qt
         gate.wait(10)
         sent.append(to)
 
+    # A real QThread must never borrow the fixture's main-thread SQLAlchemy session.
+    # The service's persistence is verified independently in test_report_email_audit.
+    audit = MagicMock()
+    monkeypatch.setattr(email_service, "record_report_delivery", audit)
     monkeypatch.setattr(email_service, "deliver_email", _slow_deliver)
     monkeypatch.setattr(email_service.EmailService, "is_configured", staticmethod(lambda: True))
     monkeypatch.setattr(
@@ -134,6 +138,7 @@ def test_report_viewer_email_job_outlives_the_viewer(db_session, monkeypatch, qt
     qtbot.waitUntil(lambda: not running_background_jobs(), timeout=10000)
     QCoreApplication.processEvents()
     assert sent == ["owner@shop.lk"]
+    audit.assert_called_once_with("stock", "pdf", "owner@shop.lk")
     rv.QMessageBox.information.assert_not_called()
     rv.QMessageBox.warning.assert_not_called()
 

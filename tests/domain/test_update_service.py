@@ -125,3 +125,18 @@ def test_issue_808_setting_fails_closed_on_error():
 
     with patch.object(ConfigService, "get", side_effect=RuntimeError("DB offline")):
         assert UpdateService.should_check_on_startup() is False
+
+
+@pytest.mark.parametrize(("local", "offered"), [("1.4.0", True), ("1.5.0", False)])
+def test_rebuilt_installer_preserves_update_comparison(local, offered):
+    manifest = {
+        "version": "1.5.0",
+        "min_version": "1.0.0",
+        "download_url": "https://github.com/ceybyte/cbpos-releases/releases/download/v1.5.0/CBPOSSetup-1.5.0.exe",
+    }
+    with (
+        patch("cbpos.config.Config.VERSION", local),
+        patch("urllib.request.urlopen", return_value=_fake_response(manifest)),
+    ):
+        result = UpdateService.check_for_update()
+        assert (result is not None) == offered

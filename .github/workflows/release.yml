@@ -28,6 +28,14 @@ jobs:
     name: Test & Lint
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: 'fixture%/@'
+          POSTGRES_DB: cbpos_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
 
     steps:
       - name: Checkout code
@@ -62,6 +70,12 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+
+      - name: Verify saved PostgreSQL connections
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CBPOS_TEST_PG_URL: postgresql+psycopg2://postgres:fixture%25%2F%40@localhost:5432/cbpos_test
+        run: uv run python -m pytest tests/integration/test_postgres_schema_upgrade.py::test_network_restart_with_saved_credentials -q
 
       - name: Run tests with coverage
         env:
@@ -281,7 +295,11 @@ jobs:
           if ! python scripts/changelog_section.py "${{ needs.build.outputs.version }}" > changelog.txt || [ ! -s changelog.txt ]; then
             echo "Release notes for version ${{ needs.build.outputs.version }}" > changelog.txt
           fi
-          source_url="https://github.com/HMAHD/CB-POS/tree/$tag_name"
+          source_url="https://github.com/HMAHD/CB-POS/tree/v${{ needs.build.outputs.version }}"
+          if [[ "$tag_name" == cbpos-1.5.0-rebuild.1 ]]; then
+            source_url="https://github.com/HMAHD/CB-POS/tree/$tag_name"
+            echo "Windows rebuild $(date -u +%F) from $GITHUB_SHA" >> changelog.txt
+          fi
           echo -e "\n\n### Corresponding Source Code (GNU GPLv3)\nThe complete corresponding source code for CB POS v${{ needs.build.outputs.version }} is published at:\n${source_url}" >> changelog.txt
 
       - name: Replace pre-launch installer only
@@ -295,11 +313,30 @@ jobs:
           exe=CBPOSSetup-1.5.0.exe
           expected="${{ needs.build.outputs.sha256 }}"
           echo "$expected  dist/$exe" | sha256sum --check
-          old=$(gh api "repos/$repo/releases/tags/v1.5.0" --jq '.assets[] | select(.name=="CBPOSSetup-1.5.0.exe") | .digest')
-          [[ "$old" == "sha256:3c03f0c37982ad0818c3f3e8b2dac1ab9c369089803b7fc81b6daa0de4c61136" && "$old" != "sha256:$expected" ]]
-          gh release upload v1.5.0 "dist/$exe" --repo "$repo" --clobber
+          assets="repos/$repo/releases/assets"
+          candidate="candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.exe"
+          release=$(gh api "repos/$repo/releases/tags/v1.5.0")
+          old=$(jq -r --arg name "$exe" '.assets[] | select(.name==$name) | .digest' <<< "$release")
+          original=944126283
+          old_hash="3c03f0c37982ad0818c3f3e8b2dac1ab9c369089803b7fc81b6daa0de4c61136"
+          [[ "$expected" != "$old_hash" ]]
+          if [[ "$old" != "sha256:$expected" ]]; then
+            [[ "$old" == "sha256:$old_hash" ]]
+            jq -e --arg name "$exe" '.assets[] | select(.name==$name and .id==944126283)' <<< "$release"
+            cp "dist/$exe" "$candidate"
+            gh release upload v1.5.0 "$candidate" --repo "$repo"
+            new=$(gh api "repos/$repo/releases/tags/v1.5.0" | jq -er --arg name "$candidate" --arg digest "sha256:$expected" '.assets[] | select(.name==$name and .digest==$digest) | .id')
+            gh api -X PATCH "$assets/$original" -f name="previous-$GITHUB_RUN_ID.bin" --silent
+            if ! gh api -X PATCH "$assets/$new" -f name="$exe" --silent; then
+              gh api -X PATCH "$assets/$original" -f name="$exe" --silent
+              exit 1
+            fi
+          fi
           curl --retry 4 --retry-all-errors -fsSL "https://github.com/$repo/releases/download/v1.5.0/$exe" -o verified.exe
           echo "$expected  verified.exe" | sha256sum --check
+          if gh api "$assets/$original" --silent; then
+            gh api -X DELETE "$assets/$original"
+          fi
           gh release edit v1.5.0 --repo "$repo" --notes-file changelog.txt
 
       - name: Create GitHub Release on releases repo

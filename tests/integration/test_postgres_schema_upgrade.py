@@ -93,3 +93,26 @@ def test_issue_799_advisory_lock_serialises(pg_engine):
         holding_conn.execute(text("SELECT pg_advisory_unlock(727001)"))
         holding_conn.close()
         holding_engine.dispose()
+
+
+@pytest.mark.postgres
+def test_network_restart_with_saved_credentials(pg_engine, monkeypatch):
+    """Reconnect from saved settings to the CI-only PostgreSQL fixture."""
+    from cbpos.core.services.config_service import ConfigService
+
+    url = pg_engine.url
+    settings = {
+        "network_db_host": url.host,
+        "network_db_port": url.port,
+        "network_db_name": url.database,
+        "network_db_user": url.username,
+        "network_db_password": url.password,
+    }
+    monkeypatch.setattr(ConfigService, "get", settings.get)
+    for _ in range(2):
+        engine = create_engine(ConfigService.get_postgres_uri())
+        try:
+            with engine.connect() as conn:
+                assert conn.scalar(text("SELECT 1")) == 1
+        finally:
+            engine.dispose()

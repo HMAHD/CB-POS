@@ -60,8 +60,10 @@ def exercise(exe, root, mode, first):
     try:
         if first:
             edits(4)[0].type_keys("TestShop")
-            for _ in range(3):
+            for step in ("Step 2 of 4 - Shop Type", "Step 3 of 4 - Hardware Setup", "Step 4 of 4 - Security"):
                 click("Next")
+                wait(lambda step=step: controls("Text", step), step)
+                print(mode, step, flush=True)
             for field in edits(2):
                 field.type_keys(PIN)
             click("Finish")
@@ -71,7 +73,7 @@ def exercise(exe, root, mode, first):
         before = login_count()
         pin.type_keys(PIN + "{ENTER}")
         wait(lambda: login_count() > before, "authenticated session")
-        wait(lambda: not controls("Button", "1") or not pin.is_visible(), "leaving login")
+        wait(lambda: not controls("Button", "1"), "leaving login")
         with closing(sqlite3.connect(db)) as conn:
             assert conn.execute("select version_num from alembic_version").fetchone() == (
                 ScriptDirectory("alembic").get_current_head(),

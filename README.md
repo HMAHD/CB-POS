@@ -68,6 +68,14 @@
 
 ## Installation
 
+### Windows shops and existing testers
+
+[Download CBPOSSetup-1.5.0.exe](https://github.com/ceybyte/cbpos-releases/releases/download/v1.5.0/CBPOSSetup-1.5.0.exe). If you installed an earlier 1.5.0 build, run this installer manually. The update checker only offers higher version numbers.
+
+Back up your shop, close CB POS on every terminal and install over the existing copy. Keep the database, settings and encryption key together. Never delete the database to bypass an upgrade error. For a network shop, back up the server first and upgrade the main PC before the terminals. After upgrading, check the last sale and stock balances before resuming checkout.
+
+### Running from source
+
 1. **Clone the Repository**
     ```bash
     git clone https://github.com/HMAHD/cb-pos.git

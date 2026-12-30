@@ -75,7 +75,7 @@ class PaymentMethodDialog(QDialog):
         self.lbl_name_locked.setProperty("class", "muted")
         self.lbl_name_locked.setWordWrap(True)
         self.lbl_name_locked.setVisible(self._name_locked)
-        self._form.addRow("", self.lbl_name_locked)
+        self._form.addRow(self.lbl_name_locked)
 
         # Kind combo (Phase 3A foundation)
         self._lbl_kind = QLabel()
@@ -97,7 +97,7 @@ class PaymentMethodDialog(QDialog):
         self.lbl_kind_help = QLabel()
         self.lbl_kind_help.setProperty("class", "muted")
         self.lbl_kind_help.setWordWrap(True)
-        self._form.addRow("", self.lbl_kind_help)
+        self._form.addRow(self.lbl_kind_help)
 
         if self._kind_locked:
             self.cmb_kind.setEnabled(False)

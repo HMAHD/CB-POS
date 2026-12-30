@@ -16,3 +16,5 @@ $shell = New-Object -ComObject WScript.Shell
 if (!($links | Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq $exe })) { throw "Missing Start Menu shortcut" }
 uv run --no-sync --with pywinauto python -X utf8 -m scripts.smoke_windows_ui "$exe"
 if ($LASTEXITCODE -ne 0) { throw "Installed application failed the UI smoke test" }
+uv run --no-sync python -X utf8 -m scripts.smoke_windows_upgrades "$exe"
+if ($LASTEXITCODE -ne 0) { throw "Installed application failed the historical database checks" }

@@ -200,6 +200,15 @@ class ProductService:
                 session.expunge(p)
             return results
 
+    def get_suggestion_matches(self, name: str) -> list[Product]:
+        """Resolve an autocomplete name, checking for duplicate active products."""
+        with self.db.get_session() as session:
+            stmt = select(Product).where(Product.name_en == name, Product.is_active).limit(2)
+            products = list(session.scalars(stmt))
+            for product in products:
+                session.expunge(product)
+            return products
+
     def get_top_products(self, limit: int = 100) -> list[str]:
         """Get top N product names for autocomplete."""
         with self.db.get_session() as session:

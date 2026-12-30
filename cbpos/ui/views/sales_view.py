@@ -1005,14 +1005,23 @@ class SalesView(QWidget):
 
     def process_barcode_external(self, barcode):
         """Handle barcode from global scanner hook."""
+        completer = self.barcode_input.completer()
+        if completer:
+            completer.popup().hide()
         self.barcode_input.setText(barcode)
         self.process_barcode()
 
     def process_barcode(self):
         """Process product search using current search mode (supports qty*barcode & D61 instant scan)."""
         completer = self.barcode_input.completer()
-        if completer and completer.popup() and completer.popup().isVisible():
-            if completer.popup().currentIndex().isValid():
+        if completer and completer.popup().isVisible():
+            # The window's Enter shortcuts run before QCompleter can accept the row.
+            popup = completer.popup()
+            name = popup.currentIndex().data()
+            popup.hide()
+            if name and name == self.barcode_input.text() and self.current_search_mode in ("ALL", "NAME"):
+                products = self.product_service.get_suggestion_matches(name)
+                self._handle_product_matches(products, name)
                 return
 
         raw_query = self.barcode_input.text().strip()
@@ -1058,6 +1067,10 @@ class SalesView(QWidget):
             if len(exact) == 1:
                 products = exact
 
+        self._handle_product_matches(products, query, parsed_qty, allow_instant=True)
+
+    def _handle_product_matches(self, products, query, parsed_qty=None, *, allow_instant=False):
+        """Share cart validation and duplicate handling across scans and suggestions."""
         if len(products) == 1:
             prod = products[0]
             SoundService.play("scan_success")
@@ -1068,7 +1081,7 @@ class SalesView(QWidget):
             if parsed_qty is not None:
                 if self._confirm_age_restriction(prod):
                     self._add_product_to_cart_with_serials(prod, parsed_qty)
-            elif instant_on and is_exact_barcode and not is_weighted:
+            elif allow_instant and instant_on and is_exact_barcode and not is_weighted:
                 if self._confirm_age_restriction(prod):
                     self._add_product_to_cart_with_serials(prod, Decimal("1"))
             else:

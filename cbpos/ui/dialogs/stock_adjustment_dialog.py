@@ -164,7 +164,7 @@ class StockAdjustmentDialog(QDialog):
         self.lbl_warning.setObjectName("LblWarning")
         self.lbl_warning.setWordWrap(True)
         self.lbl_warning.hide()
-        form_layout.addRow("", self.lbl_warning)
+        form_layout.addRow(self.lbl_warning)
 
         layout.addLayout(form_layout)
 

@@ -12,7 +12,7 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
-from cbpos.core.models import Customer
+from cbpos.core.models import Customer, Product
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 from cbpos.ui.views import sales_view as sales_view_module
 from cbpos.ui.views.sales_view import SalesView
@@ -211,3 +211,81 @@ class TestNoFocusStealWhileADialogIsOpen:
         assert view.focusWidget() is view.action_panel.btn_pay
         dialog.hide()
         dialog.deleteLater()
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter])
+def test_enter_accepts_highlighted_product_once(view, db_session, monkeypatch, key):
+    for i, name in enumerate(["Tea Green Large", "Tea Green", "Tea Black"]):
+        db_session.add(Product(name_en=name, barcode=f"TEA{i}", price=Decimal("125"), stock_qty=Decimal("10")))
+    db_session.commit()
+    monkeypatch.setattr(sales_view_module, "AdvancedSearchDialog", MagicMock())
+    quantity = _fake_dialog_cls(get_quantity=MagicMock(return_value=Decimal("1")))
+    monkeypatch.setattr(sales_view_module, "QuantityDialog", quantity)
+    view._on_autocomplete_loaded(["Tea Black", "Tea Green", "Tea White"])
+    field = view.barcode_input
+    field.setFocus()
+    QTest.keyClicks(field, "Tea")
+    popup = field.completer().popup()
+    assert popup.isVisible()
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Up)
+    assert popup.currentIndex().data() == "Tea Green"
+    QTest.keyClick(popup, key)
+    quantity.assert_called_once()
+    assert quantity.call_args.args[0].barcode == "TEA1"
+    assert len(view.cart_service.items) == 1
+    assert not field.text()
+    assert not popup.isVisible()
+    assert _search_has_focus(view)
+
+
+def test_backspace_edits_highlighted_suggestion_without_submitting(view, monkeypatch):
+    search = MagicMock()
+    monkeypatch.setattr(view.product_service, "get_suggestion_matches", search)
+    view._on_autocomplete_loaded(["Tea Black", "Tea Green"])
+    field = view.barcode_input
+    field.setFocus()
+    QTest.keyClicks(field, "Tea")
+    popup = field.completer().popup()
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Backspace)
+    assert field.text() == "Tea Blac"
+    search.assert_not_called()
+    assert not view.cart_service.items
+
+
+def test_duplicate_suggestion_names_require_disambiguation(view, db_session, monkeypatch):
+    for barcode in ("APPLE1", "APPLE2"):
+        db_session.add(Product(name_en="Apple", barcode=barcode, price=Decimal("25")))
+    db_session.commit()
+    advanced = MagicMock()
+    monkeypatch.setattr(sales_view_module, "AdvancedSearchDialog", advanced)
+    view.set_search_mode("NAME", "")
+    view._on_autocomplete_loaded(["Apple", "Apple"])
+    field = view.barcode_input
+    field.setFocus()
+    QTest.keyClicks(field, "App")
+    popup = field.completer().popup()
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Return)
+    advanced.return_value.search_input.setText.assert_called_once_with("Apple")
+    advanced.return_value.exec.assert_called_once()
+    assert not view.cart_service.items
+
+
+def test_external_scan_supersedes_highlighted_suggestion(view, monkeypatch):
+    search = MagicMock(return_value=[_product()])
+    monkeypatch.setattr(view.product_service, "search_products", search)
+    monkeypatch.setattr(sales_view_module, "QuantityDialog", _fake_dialog_cls(accept=False))
+    view._on_autocomplete_loaded(["Tea Green"])
+    field = view.barcode_input
+    field.setFocus()
+    QTest.keyClicks(field, "Tea")
+    popup = field.completer().popup()
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    assert popup.currentIndex().isValid()
+    view.process_barcode_external("FOCUS001")
+    search.assert_called_once_with("FOCUS001", mode=view.current_search_mode)
+    assert not popup.isVisible()

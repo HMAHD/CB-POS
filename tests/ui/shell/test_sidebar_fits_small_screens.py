@@ -1,14 +1,10 @@
-"""
-#591: CollapsibleSidebar (Settings and Management) stacked its nav buttons
-and the POS/Logout pair in one layout with no scroll area, so at 1366x768
-POS (then Logout) was clipped. The nav list now scrolls, POS/Logout are
-pinned outside it, and below ~800px the buttons go compact.
-"""
+"""Measure the shared navigation under both production themes."""
 
 import pytest
 from PyQt6.QtWidgets import QApplication, QScrollArea
 
 from cbpos.ui.widgets.collapsible_sidebar import CollapsibleSidebar
+from tests.helpers.qss import rendered_qss
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -34,11 +30,12 @@ def config_store(monkeypatch):
     return store
 
 
-def _build(collapsed: bool = False) -> CollapsibleSidebar:
+def _build(collapsed: bool = False, section: bool = True) -> CollapsibleSidebar:
     sidebar = CollapsibleSidebar()
     for i in range(4):
         sidebar.add_nav_button(f"Item {i}", "fa5s.store", i)
-    sidebar.add_section_label("Management")
+    if section:
+        sidebar.add_section_label("Management")
     for i in range(4, 11):
         sidebar.add_nav_button(f"Item {i}", "fa5s.store", i)
     sidebar.finalize()
@@ -60,14 +57,11 @@ def sidebars():
 
 
 def _show_at_height(sidebar: CollapsibleSidebar, height: int) -> None:
-    from PyQt6.QtCore import QSize
-    from PyQt6.QtGui import QResizeEvent
-
     sidebar.resize(sidebar.width(), height)
     sidebar.show()
     QApplication.processEvents()
-    if sidebar.height() != height:
-        sidebar.resizeEvent(QResizeEvent(QSize(sidebar.width(), height), sidebar.size()))
+    QApplication.processEvents()
+    assert sidebar.height() == height
 
 
 def _fully_inside(parent, child) -> bool:
@@ -101,22 +95,29 @@ def test_every_nav_button_is_reachable_by_scrolling(config_store, sidebars, coll
         assert _fully_inside(scroll.viewport(), btn)
 
 
-def test_compact_mode_below_800px(config_store, sidebars):
-    sidebar = _build()
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("section", [False, True])
+def test_navigation_fits_available_height(config_store, sidebars, theme, section):
+    sidebar = _build(section=section)
     sidebars.append(sidebar)
-    _show_at_height(sidebar, 728)
-
-    assert sidebar.is_compact
-    assert sidebar.nav_layout.spacing() == 4
-    assert all(btn.height() == 40 for btn in sidebar.nav_buttons)
-
-
-def test_tall_screens_keep_the_normal_buttons(config_store, sidebars):
-    sidebar = _build()
-    sidebars.append(sidebar)
-    _show_at_height(sidebar, 728)
-    _show_at_height(sidebar, 1040)
-
-    assert not sidebar.is_compact
-    assert all(btn.height() == 50 for btn in sidebar.nav_buttons)
-    assert sidebar.nav_scroll.verticalScrollBar().maximum() == 0
+    sidebar.setStyleSheet(rendered_qss(theme))
+    scroll = sidebar.nav_scroll
+    rows = {}
+    for height in (450, 700, 728, 799, 800, 1040):
+        _show_at_height(sidebar, height)
+        sidebar.highlight(0)
+        QApplication.processEvents()
+        (rows[height],) = {button.height() for button in sidebar.nav_buttons}
+        if height == 450:
+            assert rows[height] == 40
+            assert scroll.verticalScrollBar().maximum() > 0
+            for button in sidebar.nav_buttons:
+                scroll.ensureWidgetVisible(button)
+                assert _fully_inside(scroll.viewport(), button)
+        else:
+            assert 48 <= rows[height] <= 50
+            assert scroll.verticalScrollBar().maximum() == 0
+            assert all(_fully_inside(scroll.viewport(), button) for button in sidebar.nav_buttons)
+    assert abs(rows[799] - rows[800]) <= 1
+    assert rows[1040] == 50
+    assert sidebar.nav_layout.spacing() == 8

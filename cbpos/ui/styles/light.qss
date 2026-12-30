@@ -1350,10 +1350,7 @@ QToolButton#SidebarButton {
     border-radius: 8px;
     text-align: left;
     padding-left: 16px;
-    padding-top: 8px;
-    padding-bottom: 8px;
     margin: 1px 10px;
-    min-height: 36px;
     font-size: 15px;  /* Slightly larger for readability */
     font-weight: normal;
 }
@@ -1446,12 +1443,6 @@ QScrollArea#SidebarNavScroll {
 QWidget#SidebarNavInner,
 QWidget#SidebarSectionWrapper {
     background: transparent;
-}
-
-QToolButton#SidebarButton[compact="true"] {
-    min-height: 0px;
-    padding-top: 2px;
-    padding-bottom: 2px;
 }
 
 QToolButton#BtnPos[compact="true"],
@@ -6461,3 +6452,33 @@ QFrame#NetworkPairingCodeBox {
 
 
 
+
+/* Price list catalog */
+QPushButton#PriceListCard {
+    background-color: {{SURFACE_2}};
+    border: 2px solid transparent;
+    border-radius: 8px;
+    padding: 0;
+}
+QPushButton#PriceListCard:hover, QPushButton#PriceListCard:focus,
+QPushButton#PriceListFilter:focus {
+    border: 2px solid {{ACCENT}};
+}
+QPushButton#PriceListFilter {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 2px solid transparent;
+}
+QPushButton#PriceListFilter:checked {
+    background-color: {{ACCENT}};
+    color: {{ON_ACCENT}};
+}
+QLabel#PriceListCardName {
+    font-size: 16px;
+    font-weight: bold;
+    color: {{TEXT}};
+    background: transparent;
+}
+QPushButton#PriceListCard QLabel {
+    background: transparent;
+}

@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from types import EllipsisType
 
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from cbpos.core.constants.audit import PRICE_LIST_BULK_ADJUST, PRICING_EVENT
@@ -182,6 +182,16 @@ class PriceListService:
             for pl in lists:
                 session.expunge(pl)
             return lists
+
+    def get_override_counts(self) -> dict[int, int]:
+        """Count overrides for the entire catalog in one query, including empty lists."""
+        stmt = (
+            select(PriceList.id, func.count(PriceListItem.product_id))
+            .outerjoin(PriceListItem, PriceListItem.price_list_id == PriceList.id)
+            .group_by(PriceList.id)
+        )
+        with self.db.get_session() as session:
+            return dict(session.execute(stmt).all())
 
     def get_active_lists(self) -> list[PriceList]:
         """Return price lists that are active and currently within their validity window."""

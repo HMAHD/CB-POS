@@ -1,6 +1,7 @@
 """Drive the real installed app through Windows UI Automation on a disposable runner."""
 
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -83,7 +84,14 @@ def exercise(exe, root, mode, first):
             counts = tuple(
                 conn.execute(f"select count(*) from {table}").fetchone()[0] for table in ("users", "products", "sales")
             )
-            assert counts == (1, 0, 0) if mode == "empty" else counts[0] == 4 and counts[1] >= 85 and counts[2] >= 90
+            if mode == "legacy":
+                assert counts == (1, 1, 1)
+                assert conn.execute("SELECT stock_qty FROM products WHERE id=12").fetchone() == (8,)
+                assert conn.execute("SELECT amount FROM sale_payments WHERE sale_id=30").fetchone() == (250,)
+            elif mode == "empty":
+                assert counts == (1, 0, 0)
+            else:
+                assert counts[0] == 4 and counts[1] >= 85 and counts[2] >= 90
             return counts
     except Exception:
         for window in desktop.windows(process=process.pid):
@@ -125,3 +133,25 @@ if __name__ == "__main__":
             assert saved_key is None or key.read_bytes() == saved_key
             assert "TestShop" in (profile / "settings.json").read_text(encoding="utf8")
             print(mode, "setup, login and restart verified", initial)
+
+            if mode == "empty":
+                # Keep the wizard settings but start with an unstamped historical shop.
+                legacy = root / "legacy" / "CB POS"
+                legacy.mkdir(parents=True)
+                for name in ("settings.json", ".encryption_key"):
+                    if (profile / name).exists():
+                        shutil.copy2(profile / name, legacy / name)
+                with closing(sqlite3.connect(profile / "cbpos.db")) as current:
+                    digest = current.execute("SELECT pin_hash FROM users WHERE username='admin'").fetchone()[0]
+                with closing(sqlite3.connect(legacy / "cbpos.db")) as old:
+                    old.executescript(Path("tests/fixtures/schema_v130.sql").read_text(encoding="utf-8"))
+                    old.execute("INSERT INTO roles VALUES (42, 'Admin', 9, CURRENT_TIMESTAMP)")
+                    old.execute(
+                        "INSERT INTO users VALUES (7, 'admin', ?, 42, 1, 0, NULL, CURRENT_TIMESTAMP)", (digest,)
+                    )
+                    old.executescript(Path("tests/fixtures/sales_v130.sql").read_text(encoding="utf-8"))
+                    old.commit()
+                for _ in range(2):
+                    exercise(sys.argv[1], legacy.parent, "legacy", False)
+                assert len(list((legacy / "upgrade-backups").glob("pre-upgrade-*.db"))) == 1
+                print("Legacy shop migration, login, stock, payment and restart verified")

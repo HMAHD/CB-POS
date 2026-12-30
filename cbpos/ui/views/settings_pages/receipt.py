@@ -201,7 +201,7 @@ class ReceiptPage(SettingsPage):
         self.lbl_logo_hint = QLabel()
         self.lbl_logo_hint.setProperty("class", "muted")
         self.lbl_logo_hint.setWordWrap(True)
-        logo_form.addRow("", self.lbl_logo_hint)
+        logo_form.addRow(self.lbl_logo_hint)
         vbox_content.addLayout(logo_form)
 
         # Section: Header & Footer

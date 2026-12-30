@@ -1,6 +1,6 @@
 from typing import ClassVar
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -28,13 +28,41 @@ RESPONSIVE_BREAKPOINT = 1024
 CHEVRON_EXPANDED = "‹"  # noqa: RUF001
 CHEVRON_COLLAPSED = "›"  # noqa: RUF001
 
-# Below this height (1366x768 and 1024x768 screens) nav buttons shrink so
-# more fit before the list has to scroll (#591).
-COMPACT_HEIGHT = 800
 BUTTON_HEIGHT = 50
-COMPACT_BUTTON_HEIGHT = 40
-NAV_SPACING = 10
-COMPACT_NAV_SPACING = 4
+MIN_BUTTON_HEIGHT = 40
+NAV_SPACING = 8
+MIN_NAV_SPACING = 4
+
+
+def _nav_dimensions(viewport: int, buttons: int, non_button_height: int, gaps: int) -> tuple[int, int]:
+    """Spend spare height on full-size rows before increasing the gaps."""
+    if not buttons:
+        return BUTTON_HEIGHT, NAV_SPACING
+    available = viewport - non_button_height
+    spacing = NAV_SPACING
+    if gaps:
+        spacing = max(MIN_NAV_SPACING, min(NAV_SPACING, (available - buttons * BUTTON_HEIGHT) // gaps))
+    height = (available - gaps * spacing) // buttons
+    return max(MIN_BUTTON_HEIGHT, min(BUTTON_HEIGHT, height)), spacing
+
+
+class _NavigationButton(SidebarButton):
+    """Keep the full translation available even when the rail clips or hides it."""
+
+    _unsaved_hint = ""
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self.setAccessibleName(text.replace("&&", "&"))
+        self._update_tooltip()
+
+    def set_unsaved(self, unsaved: bool, tooltip: str = "") -> None:
+        super().set_unsaved(unsaved, tooltip)
+        self._unsaved_hint = tooltip if unsaved else ""
+        self._update_tooltip()
+
+    def _update_tooltip(self) -> None:
+        self.setToolTip("\n".join(filter(None, (self.accessibleName(), self._unsaved_hint))))
 
 
 class CollapsibleSidebar(QFrame):
@@ -92,7 +120,6 @@ class CollapsibleSidebar(QFrame):
         self.is_collapsed = bool(ConfigService.get("sidebar_collapsed"))
         self.nav_buttons: list[SidebarButton] = []
         self._section_labels: list[QLabel] = []
-        self.is_compact = False
 
         self.setFixedWidth(EXPANDED_WIDTH)
         self.setObjectName("SidebarContainer")
@@ -130,9 +157,7 @@ class CollapsibleSidebar(QFrame):
         self.btn_toggle = self.edge_toggle_btn  # Compatibility alias
 
         # --- Nav list (scrollable) ---
-        # add_nav_button()/add_section_label() fill this. It scrolls, while
-        # POS/Logout below stay pinned outside it, so they can never be
-        # clipped on a short screen such as 1366x768 (#591).
+        # The header actions remain outside this scroll area on short screens.
         self.nav_scroll = QScrollArea()
         self.nav_scroll.setObjectName("SidebarNavScroll")
         self.nav_scroll.setWidgetResizable(True)
@@ -144,7 +169,12 @@ class CollapsibleSidebar(QFrame):
         self.nav_layout.setContentsMargins(0, 0, 0, 0)
         self.nav_layout.setSpacing(NAV_SPACING)
         self.nav_scroll.setWidget(nav_inner)
-        self._layout.addWidget(self.nav_scroll, 1)
+        nav_inner.installEventFilter(self)
+        self.nav_scroll.viewport().installEventFilter(self)
+        nav_row = QHBoxLayout()
+        nav_row.setContentsMargins(0, 0, self.edge_toggle_btn.width(), 0)
+        nav_row.addWidget(self.nav_scroll)
+        self._layout.addLayout(nav_row, 1)
 
         # Stretch is added after nav buttons in finalize()
         self._stretch_added = False
@@ -176,14 +206,13 @@ class CollapsibleSidebar(QFrame):
         Returns:
             The created ``SidebarButton`` instance.
         """
-        btn = SidebarButton(text, icon)
+        btn = _NavigationButton(text, icon)
         btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         btn.clicked.connect(lambda checked=False, idx=index: self.nav_clicked.emit(idx))
-        if self.is_compact:
-            btn.setFixedHeight(COMPACT_BUTTON_HEIGHT)
         self.nav_layout.addWidget(btn)
         self.nav_buttons.append(btn)
+        btn.installEventFilter(self)
         return btn
 
     def add_section_label(self, text: str) -> QLabel:
@@ -300,28 +329,37 @@ class CollapsibleSidebar(QFrame):
         self._update_all_styles()
 
     def resizeEvent(self, event) -> None:
-        """Switch to compact buttons on short screens and keep edge toggle centered."""
+        """Keep edge toggle centered."""
         super().resizeEvent(event)
-        self.set_compact(event.size().height() < COMPACT_HEIGHT)
         btn_w, btn_h = self.edge_toggle_btn.width(), self.edge_toggle_btn.height()
         self.edge_toggle_btn.move(self.width() - btn_w, (self.height() - btn_h) // 2)
         self.edge_toggle_btn.raise_()
 
-    def set_compact(self, compact: bool) -> None:
-        """Shrink nav and POS/Logout buttons and their spacing on a short screen.
+    def eventFilter(self, watched, event):
+        """Refit after layout changes and scroll focused destinations into view."""
+        if event.type() == QEvent.Type.FocusIn and isinstance(watched, SidebarButton):
+            self.nav_scroll.ensureWidgetVisible(watched)
+        elif not isinstance(watched, SidebarButton) and event.type() in (
+            QEvent.Type.LayoutRequest,
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+        ):
+            self._fit_navigation()
+        return super().eventFilter(watched, event)
 
-        Args:
-            compact: True for 40px buttons 4px apart, False for 50px buttons 10px apart.
-        """
-        if compact == self.is_compact:
-            return
-        self.is_compact = compact
-        self.nav_layout.setSpacing(COMPACT_NAV_SPACING if compact else NAV_SPACING)
-        height = COMPACT_BUTTON_HEIGHT if compact else BUTTON_HEIGHT
-        for btn in self.nav_buttons:
-            btn.setFixedHeight(height)
-            btn.setProperty("compact", compact)
-            refresh_style(btn)
+    def _fit_navigation(self) -> None:
+        buttons = [button for button in self.nav_buttons if not button.isHidden()]
+        sections = [label.parentWidget() for label in self._section_labels if not label.parentWidget().isHidden()]
+        margins = self.nav_layout.contentsMargins()
+        occupied = margins.top() + margins.bottom() + sum(section.sizeHint().height() for section in sections)
+        height, spacing = _nav_dimensions(
+            self.nav_scroll.viewport().height(), len(buttons), occupied, max(0, len(buttons) + len(sections) - 1)
+        )
+        if self.nav_layout.spacing() != spacing:
+            self.nav_layout.setSpacing(spacing)
+        for button in buttons:
+            if button.minimumHeight() != height or button.maximumHeight() != height:
+                button.setFixedHeight(height)
 
     def handle_resize(self, width: int) -> None:
         """Auto-collapse/expand based on parent width.

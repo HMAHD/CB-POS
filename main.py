@@ -142,7 +142,7 @@ def _report_crash(exc_type, exc_value, exc_traceback) -> None:
         )
 
 
-def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
+def run_migrations(status: Callable[[str], None] | None = None, *, retry: bool = False) -> str | None:
     """Apply pending Alembic migrations to bring the database schema up to date.
 
     Delegates to ``SchemaMigrationService``, preserving the return contract
@@ -159,6 +159,8 @@ def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
         return None  # NetworkSchemaGate handles the active PostgreSQL store.
 
     db_path = Config.DATA_DIR / "cbpos.db"
+    if SchemaMigrationService.upgrade_marker(db_path).exists() and (not retry or not db_path.exists()):
+        return "upgrade_interrupted"
     if not db_path.exists():
         return None  # No database yet — will be created by DatabaseSetupService
 
@@ -166,7 +168,7 @@ def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
         status("startup.checking_data")
 
     try:
-        SchemaMigrationService.migrate_to_head(Config.DB_URI, status=status)
+        SchemaMigrationService.migrate_to_head(Config.DB_URI, status=status, retry=retry)
         logging.getLogger("cbpos.bootstrap").info("Database schema check / migration completed.")
     except MigrationError as e:
         _early_log.append(f"ERROR: Auto-migration failed: {e}")
@@ -175,6 +177,58 @@ def run_migrations(status: Callable[[str], None] | None = None) -> str | None:
         _early_log.append(f"ERROR: Auto-migration failed: {e}")
         return str(e)
     return None
+
+
+def _recover_upgrade(error: str) -> bool:
+    """Offer recovery before opening any setup or login window."""
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QDesktopServices
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.services.schema_migration_service import SchemaMigrationService
+    from cbpos.i18n import _t
+
+    path = Config.DATA_DIR / "cbpos.db"
+    title = _t("main_window.migration_failed_title")
+    while error:
+        if error in ("newer_version", "unknown_schema") and not SchemaMigrationService.upgrade_marker(path).exists():
+            QMessageBox.critical(None, title, _t(f"startup.migration_{error}"))
+            return False
+        box = QMessageBox(QMessageBox.Icon.Critical, title, _t("startup.upgrade_recovery"))
+        retry = box.addButton(_t("common.retry"), QMessageBox.ButtonRole.AcceptRole)
+        folder = box.addButton(_t("startup.open_backups"), QMessageBox.ButtonRole.ActionRole)
+        restore = box.addButton(_t("startup.restore_upgrade"), QMessageBox.ButtonRole.DestructiveRole)
+        restore.setEnabled(SchemaMigrationService.upgrade_marker(path).exists())
+        box.addButton(_t("common.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is folder:
+            backups = path.parent / "upgrade-backups"
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(backups if backups.is_dir() else path.parent)))
+            continue
+        if clicked is restore:
+            if (
+                QMessageBox.question(
+                    None,
+                    title,
+                    _t("startup.confirm_upgrade_restore"),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                != QMessageBox.StandardButton.Yes
+            ):
+                continue
+            try:
+                SchemaMigrationService.restore_upgrade_snapshot(path)
+            except Exception as exc:
+                logging.getLogger("cbpos.bootstrap").error("Upgrade restore failed (%s)", type(exc).__name__)
+                QMessageBox.critical(None, title, _t("startup.restore_upgrade_failed"))
+                continue
+        elif clicked is not retry:
+            return False
+        error = run_migrations(retry=True) or ""
+        _flush_early_log()
+    return True
 
 
 def ensure_data_dir() -> None:
@@ -193,7 +247,7 @@ def ensure_data_dir() -> None:
         return
 
     new_db = data_dir / "cbpos.db"
-    if new_db.exists():
+    if new_db.exists() or new_db.with_name("cbpos.db.upgrading").exists():
         return  # Already migrated or fresh install with DB created
 
     # Look for legacy data next to the executable (old install layout).
@@ -416,23 +470,9 @@ def main():
 
     # Never run on an out-of-date schema -- a failed migration must block startup (#630).
     if migration_error:
-        from PyQt6.QtWidgets import QMessageBox
-
-        from cbpos.i18n import _t
-
         _close_splash()
-        if migration_error == "newer_version":
-            body = _t("startup.migration_newer_version")
-        elif migration_error == "unknown_schema":
-            body = _t("startup.migration_unknown_schema")
-        else:
-            body = _t("main_window.migration_failed_body", error=migration_error)
-        QMessageBox.critical(
-            None,
-            _t("main_window.migration_failed_title"),
-            body,
-        )
-        sys.exit(1)
+        if not _recover_upgrade(migration_error):
+            sys.exit(1)
 
     # Register Reports
     set_startup_status("startup.setting_up_reports")

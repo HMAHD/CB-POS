@@ -6,7 +6,9 @@ from decimal import Decimal
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -15,7 +17,6 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -39,6 +40,8 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import INFO, NEUTRAL, SUCCESS, status_color
 from cbpos.ui.styles.style_helpers import refresh_style
 from cbpos.ui.styles.tokens import THEME_TOKENS
+from cbpos.ui.widgets.elided_label import ElidedLabel
+from cbpos.ui.widgets.flow_layout import FlowLayout
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -55,8 +58,96 @@ PRICE_ROLE = Qt.ItemDataRole.UserRole
 BATCH_SIZE = 50
 
 
+def _validity(price_list) -> str:
+    start = format_date(price_list.start_date) if price_list.start_date else _t("common.na")
+    end = format_date(price_list.end_date) if price_list.end_date else _t("common.na")
+    return _t("pricelist.valid_range", start=start, end=end)
+
+
+class _PriceCard(QPushButton):
+    def __init__(self, price_list, count, parent):
+        super().__init__(parent)
+        self.setObjectName("PriceListCard")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName(price_list.name)
+        self.setToolTip(price_list.name)
+        self.status = PriceListService.get_status(price_list)
+        self.title = ElidedLabel()
+        self.title.setObjectName("PriceListCardName")
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setText(price_list.name)
+        status = QLabel(_t(f"pricelist.status_{self.status}"))
+        status.setObjectName("PriceListStatusBadge")
+        status.setProperty("status", _status_style(self.status))
+        dates = QLabel(_validity(price_list))
+        dates.setObjectName("PriceListDates")
+        dates.setWordWrap(True)
+        overrides = QLabel(_t("pricelist.override_count", count=count))
+        self.setAccessibleDescription(", ".join([status.text(), dates.text(), overrides.text()]))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(5)
+        for label in (self.title, status, dates, overrides):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            layout.addWidget(label)
+
+    def sizeHint(self):
+        return QSize(280, self.layout().totalHeightForWidth(280))
+
+    def minimumSizeHint(self):
+        return QSize(0, self.sizeHint().height())
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+
+def _status_style(status):
+    return {"disabled": "neutral", "expired": "neutral", "upcoming": "accent"}.get(status, "success")
+
+
+class _CatalogScroll(QScrollArea):
+    """Reflow cards when the usable viewport changes, including scrollbar changes."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(12)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        container = QWidget()
+        container.setLayout(self.grid)
+        self.setWidget(container)
+        self.columns = 0
+        self.visible_cards = []
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+    def arrange(self, cards=None):
+        columns = max(1, min(3, (self.viewport().width() + 12) // 292))
+        if cards is None and columns == self.columns:
+            return
+        if cards is not None:
+            self.visible_cards = cards
+        self.columns = columns
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for i, card in enumerate(self.visible_cards):
+            self.grid.addWidget(card, *divmod(i, columns))
+
+
 class PriceListView(QWidget, Activatable):
-    """Price list management view with a sidebar of lists and a per-product price table."""
+    """Searchable price list catalog and full-width price editor."""
 
     def __init__(self):
         """Initialize services, build the UI, and load existing price lists."""
@@ -65,7 +156,9 @@ class PriceListView(QWidget, Activatable):
         self.price_list_service = PriceListService()
         self.product_service = ProductService()
         self.current_list = None
-        self._nav_buttons: dict[int, QPushButton] = {}
+        self.cards: dict[int, _PriceCard] = {}
+        self._lists = {}
+        self._counts = {}
         self._all_products: list = []
         self._price_map: dict[int, Decimal] = {}
         self._displayed_products: list = []
@@ -77,133 +170,100 @@ class PriceListView(QWidget, Activatable):
         self.load_lists()
 
     def init_ui(self):
-        """Build the sidebar navigation panel and the product price table layout."""
+        """Keep the terminal permission banner above both pages."""
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
         self.read_only_banner = ReadOnlyBanner()
         root.addWidget(self.read_only_banner)
+        self.content_stack = QStackedWidget()
+        root.addWidget(self.content_stack, 1)
 
-        layout = QHBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        root.addLayout(layout, 1)
-
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setObjectName("PriceListSplitter")
-        splitter.setHandleWidth(1)
-        splitter.setChildrenCollapsible(False)
-
-        # ===== LEFT SIDEBAR: Navigation Panel =====
-        sidebar = QWidget()
-        sidebar.setObjectName("PriceListSidebarPanel")
-        sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(12, 16, 12, 12)
-        sidebar_layout.setSpacing(8)
-
-        # Title
-        self.sidebar_title = QLabel()
-        self.sidebar_title.setObjectName("PriceListSidebarTitle")
-        sidebar_layout.addWidget(self.sidebar_title)
-
-        # Scrollable navigation area
-        scroll = QScrollArea()
-        scroll.setObjectName("PriceListSidebarScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-
-        self.nav_container = QWidget()
-        self.nav_container.setObjectName("PriceListNavContainer")
-        self.nav_layout = QVBoxLayout(self.nav_container)
-        self.nav_layout.setContentsMargins(0, 0, 0, 0)
-        self.nav_layout.setSpacing(6)
-        self.nav_layout.addStretch()
-
-        scroll.setWidget(self.nav_container)
-        sidebar_layout.addWidget(scroll, 1)
-
-        # Sidebar buttons row
-        sidebar_btn_row = QHBoxLayout()
-        sidebar_btn_row.setSpacing(6)
-
+        catalog = QWidget()
+        self.content_stack.addWidget(catalog)
+        layout = QVBoxLayout(catalog)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+        header = QHBoxLayout()
+        self.catalog_search = QLineEdit()
+        self.catalog_search.setClearButtonEnabled(True)
+        self.catalog_search.textChanged.connect(self._filter_cards)
+        self.catalog_search.returnPressed.connect(self._open_first)
+        header.addWidget(self.catalog_search, 1)
         self.btn_add = QPushButton()
         self.btn_add.setObjectName("PriceListAddBtn")
         self.btn_add.setProperty("class", "primary")
         self.btn_add.clicked.connect(self.add_price_list)
-        sidebar_btn_row.addWidget(self.btn_add)
+        header.addWidget(self.btn_add)
+        layout.addLayout(header)
 
+        filters = FlowLayout()
+        self.filters = {}
+        self.filter_group = QButtonGroup(self)
+        for key in ("all", "active", "upcoming", "expired", "disabled"):
+            button = QPushButton()
+            button.setObjectName("PriceListFilter")
+            button.setCheckable(True)
+            self.filter_group.addButton(button)
+            button.clicked.connect(self._filter_cards)
+            self.filters[key] = button
+            filters.addWidget(button)
+        self.filters["all"].setChecked(True)
+        layout.addLayout(filters)
+        self.notice = QLabel()
+        self.notice.setWordWrap(True)
+        self.notice.hide()
+        layout.addWidget(self.notice)
+        self.scroll = _CatalogScroll()
+        layout.addWidget(self.scroll, 1)
+        self.empty_page = QWidget()
+        empty = QVBoxLayout(self.empty_page)
+        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_text = QLabel()
+        self.empty_text.setObjectName("PriceListEmptyText")
+        self.empty_text.setWordWrap(True)
+        empty.addWidget(self.empty_text)
+        self.empty_action = QPushButton()
+        self.empty_action.clicked.connect(self._recover_catalog)
+        empty.addWidget(self.empty_action, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_page, 1)
+
+        data_page = QWidget()
+        self.content_stack.addWidget(data_page)
+        data_layout = QVBoxLayout(data_page)
+        data_layout.setContentsMargins(16, 16, 16, 16)
+        data_layout.setSpacing(10)
+        detail = QFrame()
+        detail.setObjectName("PriceListHeader")
+        detail_layout = QVBoxLayout(detail)
+        actions = QHBoxLayout()
+        self.btn_back = QPushButton()
+        self.btn_back.clicked.connect(self._close_editor)
+        actions.addWidget(self.btn_back)
+        self.lbl_list_name = ElidedLabel()
+        self.lbl_list_name.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_list_name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.lbl_list_name.setObjectName("PriceListTitle")
+        actions.addWidget(self.lbl_list_name, 1)
         self.btn_edit = QPushButton()
         self.btn_edit.setObjectName("PriceListEditBtn")
         self.btn_edit.clicked.connect(self.edit_price_list)
-        sidebar_btn_row.addWidget(self.btn_edit)
-
+        actions.addWidget(self.btn_edit)
         self.btn_delete = QPushButton()
         self.btn_delete.setObjectName("PriceListDeleteBtn")
         self.btn_delete.setProperty("class", "danger")
         self.btn_delete.clicked.connect(self.delete_price_list)
-        sidebar_btn_row.addWidget(self.btn_delete)
-
-        sidebar_layout.addLayout(sidebar_btn_row)
-
-        splitter.addWidget(sidebar)
-
-        # ===== RIGHT PANEL: Content =====
-        content = QWidget()
-        content.setObjectName("PriceListContentPanel")
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(16, 16, 16, 16)
-        content_layout.setSpacing(12)
-
-        # Content stack: empty state vs data
-        self.content_stack = QStackedWidget()
-        self.content_stack.setObjectName("PriceListContentStack")
-
-        # Page 0: Empty state
-        empty_page = QWidget()
-        empty_page.setObjectName("PriceListEmptyState")
-        empty_layout = QVBoxLayout(empty_page)
-        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self.empty_text = QLabel()
-        self.empty_text.setObjectName("PriceListEmptyText")
-        self.empty_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self.empty_text)
-
-        self.empty_sub = QLabel()
-        self.empty_sub.setObjectName("PriceListEmptySubtext")
-        self.empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_sub.setWordWrap(True)
-        empty_layout.addWidget(self.empty_sub)
-
-        self.content_stack.addWidget(empty_page)
-
-        # Page 1: Data view
-        data_page = QWidget()
-        data_layout = QVBoxLayout(data_page)
-        data_layout.setContentsMargins(0, 0, 0, 0)
-        data_layout.setSpacing(10)
-
-        # Header
-        header = QFrame()
-        header.setObjectName("PriceListHeader")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(12, 10, 12, 10)
-
-        self.lbl_list_name = QLabel()
-        self.lbl_list_name.setObjectName("PriceListTitle")
-        header_layout.addWidget(self.lbl_list_name)
-
-        self.lbl_status = QLabel("")
+        actions.addWidget(self.btn_delete)
+        detail_layout.addLayout(actions)
+        metadata = FlowLayout()
+        self.lbl_status = QLabel()
         self.lbl_status.setObjectName("PriceListStatusBadge")
-        header_layout.addWidget(self.lbl_status)
-
-        self.lbl_dates = QLabel("")
+        metadata.addWidget(self.lbl_status)
+        self.lbl_dates = QLabel()
         self.lbl_dates.setObjectName("PriceListDates")
-        header_layout.addStretch()
-        header_layout.addWidget(self.lbl_dates)
-
-        data_layout.addWidget(header)
+        self.lbl_dates.setWordWrap(True)
+        metadata.addWidget(self.lbl_dates)
+        detail_layout.addLayout(metadata)
+        data_layout.addWidget(detail)
 
         # Search bar
         search_row = QHBoxLayout()
@@ -245,8 +305,7 @@ class PriceListView(QWidget, Activatable):
         self.table.verticalScrollBar().valueChanged.connect(self._on_table_scroll)
         data_layout.addWidget(self.table)
 
-        set_price_row = QHBoxLayout()
-        set_price_row.addStretch()
+        set_price_row = FlowLayout(align_right=True)
         self.btn_bulk_adjust = QPushButton()
         self.btn_bulk_adjust.setObjectName("BtnBulkAdjust")
         self.btn_bulk_adjust.clicked.connect(self.open_bulk_adjust_dialog)
@@ -268,8 +327,10 @@ class PriceListView(QWidget, Activatable):
 
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
 
-        QShortcut(QKeySequence(Qt.Key.Key_Return), self.table).activated.connect(self.edit_selected_item_price)
-        QShortcut(QKeySequence(Qt.Key.Key_Enter), self.table).activated.connect(self.edit_selected_item_price)
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            shortcut = QShortcut(QKeySequence(key), self.table)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(self.edit_selected_item_price)
 
         # Footer
         footer = QFrame()
@@ -284,22 +345,9 @@ class PriceListView(QWidget, Activatable):
 
         self.hint_label = QLabel()
         self.hint_label.setObjectName("PriceListFooterHint")
+        self.hint_label.setWordWrap(True)
         footer_layout.addWidget(self.hint_label)
         data_layout.addWidget(footer)
-
-        self.content_stack.addWidget(data_page)
-        content_layout.addWidget(self.content_stack)
-
-        splitter.addWidget(content)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([240, 760])
-
-        layout.addWidget(splitter)
-
-    # ------------------------------------------------------------------
-    # Retranslation
-    # ------------------------------------------------------------------
 
     def _update_read_only_state(self) -> None:
         """Update action buttons and tooltip based on terminal catalog read-only state."""
@@ -326,12 +374,15 @@ class PriceListView(QWidget, Activatable):
         """Update all translatable strings."""
         self.read_only_banner.retranslate_ui()
         self._update_read_only_state()
-        self.sidebar_title.setText(_t("pricelist.sidebar_title"))
-        self.btn_add.setText(_t("pricelist.btn_add"))
+        self.catalog_search.setPlaceholderText(_t("pricelist.catalog_search"))
+        self.btn_add.setText(_t("pricelist.dialog_title"))
+        self.btn_back.setText(_t("common.back"))
         self.btn_edit.setText(_t("pricelist.btn_edit"))
         self.btn_delete.setText(_t("pricelist.btn_delete"))
-        self.empty_text.setText(_t("pricelist.empty_title"))
-        self.empty_sub.setText(_t("pricelist.empty_subtitle"))
+        self.notice.setText(_t("pricelist.unavailable"))
+        self._render_catalog()
+        if self.current_list:
+            self._update_header()
         self.table.setHorizontalHeaderLabels(
             [
                 _t("pricelist.header_id"),
@@ -364,63 +415,109 @@ class PriceListView(QWidget, Activatable):
         return _t(f"pricelist.status_{status}"), status_color(meaning)
 
     # ------------------------------------------------------------------
-    # Sidebar Navigation
+    # Catalog
     # ------------------------------------------------------------------
 
     def load_lists(self):
-        """Load all price lists into the sidebar navigation."""
-        # Clear existing nav buttons
-        for btn in self._nav_buttons.values():
-            btn.deleteLater()
-        self._nav_buttons.clear()
+        """Read all list metadata in two queries regardless of catalog size."""
+        self._lists = {pl.id: pl for pl in self.price_list_service.get_all_lists()}
+        self._counts = self.price_list_service.get_override_counts()
+        self._render_catalog()
+        if self.current_list is not None:
+            selected = self._lists.get(self.current_list.id)
+            if selected is None:
+                self._close_editor(missing=True)
+            else:
+                self.current_list = selected
+                self._update_header()
+                self.load_items()
 
-        # Remove stretch
-        while self.nav_layout.count():
-            item = self.nav_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+    def _render_catalog(self):
+        for card in self.cards.values():
+            card.hide()
+            card.deleteLater()
+        self.cards.clear()
+        totals = dict.fromkeys(self.filters, 0)
+        totals["all"] = len(self._lists)
+        for key, pl in self._lists.items():
+            card = _PriceCard(pl, self._counts.get(key, 0), self.scroll.widget())
+            card.clicked.connect(lambda checked, list_id=key: self._open_by_id(list_id))
+            self.cards[key] = card
+            totals[card.status] += 1
+        for key, button in self.filters.items():
+            label = _t("common.all") if key == "all" else _t(f"pricelist.status_{key}")
+            button.setText(f"{label} ({totals[key]})")
+        self._filter_cards()
 
-        lists = self.price_list_service.get_all_lists()
-        for pl in lists:
-            status_text, status_colour = self._get_price_list_status(pl)
-            btn = QPushButton(pl.name)
-            btn.setObjectName("PriceListNavItem")
-            btn.setIcon(Icons.get("fa5s.circle", status_colour.name()))
-            btn.setIconSize(QSize(10, 10))
-            btn.setToolTip(status_text)
-            btn.setCheckable(True)
-            btn.setAutoExclusive(True)
-            btn.setProperty("list_id", pl.id)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            btn.clicked.connect(lambda checked, price_list=pl: self._on_nav_clicked(price_list))
-            self.nav_layout.addWidget(btn)
-            self._nav_buttons[pl.id] = btn
+    def _filter_cards(self):
+        query = self.catalog_search.text().strip().casefold()
+        status = next(key for key, button in self.filters.items() if button.isChecked())
+        matches = []
+        for card in self.cards.values():
+            show = (status == "all" or status == card.status) and query in card.accessibleName().casefold()
+            if show:
+                matches.append(card)
+            card.setVisible(show)
+        self.scroll.arrange(matches)
+        self.scroll.setVisible(bool(matches))
+        self.empty_page.setVisible(not matches)
+        self.empty_text.setText(_t("pricelist.no_matches" if self.cards else "pricelist.empty_title"))
+        self.empty_action.setText(_t("pricelist.clear_filters" if self.cards else "pricelist.create"))
+        self.empty_action.setVisible(bool(self.cards) or self.btn_add.isEnabled())
 
-        self.nav_layout.addStretch()
+    def _recover_catalog(self):
+        if not self.cards:
+            self.add_price_list()
+            return
+        self.filters["all"].setChecked(True)
+        self.catalog_search.clear()
+        self._filter_cards()
+        self.catalog_search.setFocus()
 
-    def _on_nav_clicked(self, price_list) -> None:
-        """Handle navigation item click."""
-        self.current_list = price_list
-        self.lbl_list_name.setText(price_list.name)
+    def _open_first(self):
+        if self.scroll.visible_cards:
+            self.scroll.visible_cards[0].click()
 
-        start = format_date(price_list.start_date) if price_list.start_date else _t("common.na")
-        end = format_date(price_list.end_date) if price_list.end_date else _t("common.na")
-        self.lbl_dates.setText(_t("pricelist.valid_range", start=start, end=end))
-
-        # Update status badge
-        status = PriceListService.get_status(price_list)
-        status_meaning = {"disabled": "neutral", "expired": "neutral", "upcoming": "accent"}.get(status, "success")
-        self.lbl_status.setText(_t(f"pricelist.status_{status}"))
-        self.lbl_status.setProperty("status", status_meaning)
-        refresh_style(self.lbl_status)
-
-        self.search_input.blockSignals(True)
+    def _close_editor(self, *, missing=False):
+        key = self.current_list.id
+        self.current_list = None
+        self._all_products = []
+        self._price_map.clear()
         self.search_input.clear()
-        self.search_input.blockSignals(False)
-        self._search_query = ""
+        self._apply_filter_and_reset_table()
+        self.notice.setVisible(missing)
+        if not missing:
+            self.load_lists()
+        self.content_stack.setCurrentIndex(0)
+        card = self.cards.get(key)
+        (card if card and not card.isHidden() else self.catalog_search).setFocus()
 
+    def _open_by_id(self, list_id):
+        """A card can outlive a remote rename or deletion while browsing."""
+        selected = next((pl for pl in self.price_list_service.get_all_lists() if pl.id == list_id), None)
+        if selected is None:
+            self.load_lists()
+            self.notice.show()
+            self.catalog_search.setFocus()
+            return
+        self._on_nav_clicked(selected)
+
+    def _on_nav_clicked(self, price_list):
+        self.notice.hide()
+        self.current_list = price_list
+        self._update_header()
+        self.search_input.clear()
         self.load_items()
         self.content_stack.setCurrentIndex(1)
+        self.search_input.setFocus()
+
+    def _update_header(self):
+        self.lbl_list_name.setText(self.current_list.name)
+        self.lbl_dates.setText(_validity(self.current_list))
+        status = PriceListService.get_status(self.current_list)
+        self.lbl_status.setText(_t(f"pricelist.status_{status}"))
+        self.lbl_status.setProperty("status", _status_style(status))
+        refresh_style(self.lbl_status)
 
     # ------------------------------------------------------------------
     # Data
@@ -565,12 +662,6 @@ class PriceListView(QWidget, Activatable):
             return
 
         self.load_lists()
-        updated = next((pl for pl in self.price_list_service.get_all_lists() if pl.id == list_id), None)
-        if updated:
-            btn = self._nav_buttons.get(list_id)
-            if btn:
-                btn.setChecked(True)
-            self._on_nav_clicked(updated)
 
     def delete_price_list(self) -> None:
         """Delete the currently selected price list after confirmation."""
@@ -596,9 +687,7 @@ class PriceListView(QWidget, Activatable):
         if reply == QMessageBox.StandardButton.Yes:
             try:
                 self.price_list_service.delete_price_list(self.current_list.id)
-                self.current_list = None
-                self.content_stack.setCurrentIndex(0)
-                self.load_lists()
+                self._close_editor()
             except Exception as e:
                 logger.exception("Failed to delete price list: %s", e)
                 QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
@@ -653,7 +742,7 @@ class PriceListView(QWidget, Activatable):
             parent=self,
         )
         if dialog.exec():
-            self.load_items()
+            self.load_lists()
 
     def _show_item_context_menu(self, position) -> None:
         if catalog_is_read_only():
@@ -699,7 +788,7 @@ class PriceListView(QWidget, Activatable):
 
         try:
             self.price_list_service.delete_item_price(self.current_list.id, product_id)
-            self.load_items()
+            self.load_lists()
         except Exception as e:
             logger.exception("Failed to delete item price: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
@@ -723,7 +812,7 @@ class PriceListView(QWidget, Activatable):
             new_price = dialog.get_price()
             try:
                 self.price_list_service.set_item_price(self.current_list.id, product_id, new_price)
-                self.load_items()
+                self.load_lists()
             except Exception as e:
                 logger.exception("Failed to set item price: %s", e)
                 QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

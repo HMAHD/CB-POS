@@ -54,7 +54,7 @@ class DocumentPage(SettingsPage):
         self._lbl_fmt_legend = QLabel()
         self._lbl_fmt_legend.setProperty("class", "muted")
         self._lbl_fmt_legend.setWordWrap(True)
-        self._form_docs.addRow("", self._lbl_fmt_legend)
+        self._form_docs.addRow(self._lbl_fmt_legend)
 
         # (input, label, preview, document type the format numbers)
         self._fmt_fields = [

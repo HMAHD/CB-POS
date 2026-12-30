@@ -13,31 +13,22 @@ from cbpos.core.services.config_service import ConfigService
 
 
 def make_pos_db(path: Path, marker: str = "original", stamped: bool = True) -> Path:
-    """Create a small, real SQLite DB with the tables a CB POS database has."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    try:
-        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
-        conn.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)")
-        conn.execute(
-            'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT, description TEXT, "group" TEXT, last_modified DATETIME)'
-        )
-        conn.execute("CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER)")
-        conn.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)")
-        conn.execute("CREATE TABLE documents (id INTEGER PRIMARY KEY, document_number TEXT)")
-        conn.execute("CREATE TABLE sales (id INTEGER PRIMARY KEY)")
-        conn.execute("CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER)")
-        conn.execute("INSERT INTO products (name) VALUES (?)", (marker,))
-        if stamped:
-            from cbpos.core.services.schema_migration_service import SchemaMigrationService
+    """Build a store that actually matches the revision checked on restore."""
+    from sqlalchemy import URL, create_engine
 
-            head = SchemaMigrationService.head_revision()
-            if head:
-                conn.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
-                conn.execute("INSERT INTO alembic_version (version_num) VALUES (?)", (head,))
-        conn.commit()
+    from cbpos.core.models import Base, Product
+    from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(URL.create("sqlite", database=str(path)))
+    try:
+        Base.metadata.create_all(engine)
+        with engine.begin() as conn:
+            conn.execute(Product.__table__.insert().values(name_en=marker, barcode="123", price=1, cost=1))
+        if stamped:
+            SchemaMigrationService.stamp_head(engine.url)
     finally:
-        conn.close()
+        engine.dispose()
     return path
 
 
@@ -45,7 +36,7 @@ def read_marker(path: Path) -> str:
     """Return the marker product name written by make_pos_db()."""
     conn = sqlite3.connect(path)
     try:
-        return conn.execute("SELECT name FROM products ORDER BY id LIMIT 1").fetchone()[0]
+        return conn.execute("SELECT name_en FROM products ORDER BY id LIMIT 1").fetchone()[0]
     finally:
         conn.close()
 

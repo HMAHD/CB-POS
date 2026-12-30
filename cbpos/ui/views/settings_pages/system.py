@@ -134,7 +134,7 @@ class SystemPage(SettingsPage):
         self.lbl_auto_update_help = QLabel()
         self.lbl_auto_update_help.setWordWrap(True)
         self.lbl_auto_update_help.setProperty("class", "muted")
-        self._form_updates.addRow("", self.lbl_auto_update_help)
+        self._form_updates.addRow(self.lbl_auto_update_help)
 
         self.btn_check_updates = QPushButton()
         self.btn_check_updates.setProperty("class", "secondary")

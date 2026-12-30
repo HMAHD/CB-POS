@@ -144,3 +144,63 @@ class TestHeaderAndToggleStylesheetRules:
         # Dark mode color tokens
         assert "#252526" in dark_css  # SURFACE_1 (D20: #242428 snapped)
         assert "#2D2D30" in dark_css  # SURFACE_2 (D20: #2E2E34 snapped)
+
+
+def test_navigation_reflows_with_visibility_and_keeps_focus_clear_of_toggle(qtbot, config_store):
+    sidebar = CollapsibleSidebar()
+    qtbot.addWidget(sidebar)
+    buttons = [sidebar.add_nav_button(str(i), "fa5s.store", i) for i in range(11)]
+    sidebar.finalize()
+    sidebar.resize(250, 450)
+    sidebar.setStyleSheet(rendered_qss("dark"))
+    sidebar.show()
+    last = buttons[-1]
+    qtbot.waitUntil(lambda: last.height() == 40)
+    last.setText("விற்பனை மற்றும் வரி அமைப்புகள்")
+    sidebar.setStyleSheet(rendered_qss("light") + "QToolButton#SidebarButton {font-size: 22px;}")
+    qtbot.waitUntil(lambda: last.accessibleName() == last.text())
+    assert last.toolTip() == last.text()
+    last.setFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.waitUntil(last.hasFocus)
+    viewport = sidebar.nav_scroll.viewport()
+    assert viewport.rect().contains(last.rect().translated(last.mapTo(viewport, last.rect().topLeft())))
+    for button in buttons[1:6]:
+        button.hide()
+    qtbot.waitUntil(lambda: last.height() == 50 and sidebar.nav_scroll.verticalScrollBar().maximum() == 0)
+    sidebar.edge_toggle_btn.click()
+    qtbot.waitUntil(lambda: sidebar.width() == 70)
+    assert config_store.get("sidebar_collapsed")
+    for button in buttons:
+        if button.isVisible():
+            assert button.mapTo(sidebar, button.rect().topRight()).x() < sidebar.edge_toggle_btn.x()
+
+
+@pytest.mark.parametrize("view_type", [ManagementView, SettingsView])
+def test_sidebar_with_restricted_destinations(db_session, config_store, qtbot, monkeypatch, view_type):
+    from types import SimpleNamespace
+
+    from cbpos.core.constants.permissions import Permissions
+    from cbpos.core.services import feature_flags
+
+    monkeypatch.setattr(feature_flags, "feature_visible", lambda feature: False)
+    view = view_type()
+    qtbot.addWidget(view)
+    code = Permissions.MANAGEMENT_VIEW if view_type is ManagementView else Permissions.SETTINGS_VIEW
+    role = SimpleNamespace(name="Custom", permissions=[SimpleNamespace(code=code)])
+    view.set_user(SimpleNamespace(id=1, username="operator", role=role))
+    view.setStyleSheet(rendered_qss("dark" if view_type is ManagementView else "light"))
+    view.show()
+    for width, height in [(1280, 720), (1366, 768), (1920, 1080)]:
+        view.resize(width, height)
+        qtbot.waitUntil(lambda: view.sidebar.nav_scroll.verticalScrollBar().maximum() == 0)
+        visible = [button for button in view.sidebar.nav_buttons if button.isVisible()]
+        assert 0 < len(visible) < 11
+        assert all(button.height() == 50 for button in visible)
+        if view_type is ManagementView:
+            assert view.btn_customers.isHidden()
+            assert view.btn_users.isHidden()
+        else:
+            assert view.btn_features.isHidden()
+        for button in (view.btn_header_pos, view.btn_header_logout):
+            assert button.isVisible()
+            assert view.rect().contains(button.mapTo(view, button.rect().center()))

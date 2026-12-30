@@ -13,7 +13,8 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
+  statuses: read
 
 env:
   PYTHON_VERSION: "3.12"
@@ -26,6 +27,7 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────
   test:
     name: Test & Lint
+    if: github.event.forced != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -75,25 +77,26 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           CBPOS_TEST_PG_URL: postgresql+psycopg2://postgres:fixture%25%2F%40@localhost:5432/cbpos_test
-        run: uv run python -m pytest tests/integration/test_postgres_schema_upgrade.py::test_network_restart_with_saved_credentials -q
+        run: uv run python -m pytest tests/integration/test_postgres_schema_upgrade.py -k "network_restart_with_saved_credentials or first_run_then_upgrade_under_advisory_lock" -q --cov=cbpos --cov-report=
 
       - name: Run tests with coverage
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run python -m pytest tests/ -q -n auto --cov=cbpos --cov-report=xml
+        run: uv run python -m pytest tests/ -q -n auto --cov=cbpos --cov-append --cov-report=xml
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
-          fail_ci_if_error: false
+          fail_ci_if_error: true
 
   # ──────────────────────────────────────────────────────────────────────
   # 2. Build Windows executable + Inno Setup installer
   # ──────────────────────────────────────────────────────────────────────
   build:
     name: Build Windows Installer
+    if: github.event.forced != true
     runs-on: windows-latest
     timeout-minutes: 35
 
@@ -278,10 +281,6 @@ jobs:
         shell: bash
         run: |
           tag_name="v${{ needs.build.outputs.version }}"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == cbpos-1.5.0-rebuild.2 && "$tag_name" == v1.5.0 ]]; then
-            tag_name="cbpos-1.5.0-rebuild.2"
-            echo "REBUILD=true" >> "$GITHUB_ENV"
-          fi
           echo "SOURCE_TAG=$tag_name" >> "$GITHUB_ENV"
           if ! git rev-parse -q --verify "refs/tags/${tag_name}" >/dev/null; then
             echo "Error: Release tag ${tag_name} does not exist in repository" >&2
@@ -296,51 +295,25 @@ jobs:
             echo "Release notes for version ${{ needs.build.outputs.version }}" > changelog.txt
           fi
           source_url="https://github.com/HMAHD/CB-POS/tree/v${{ needs.build.outputs.version }}"
-          if [[ "$tag_name" == cbpos-1.5.0-rebuild.2 ]]; then
-            source_url="https://github.com/HMAHD/CB-POS/tree/$tag_name"
-            echo "Windows rebuild $(date -u +%F) from $GITHUB_SHA" >> changelog.txt
-          fi
           echo -e "\n\n### Corresponding Source Code (GNU GPLv3)\nThe complete corresponding source code for CB POS v${{ needs.build.outputs.version }} is published at:\n${source_url}" >> changelog.txt
 
-      - name: Replace pre-launch installer only
-        if: env.REBUILD == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_PAT }}
+      - name: Require successful patch coverage for this release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          repo=ceybyte/cbpos-releases
-          exe=CBPOSSetup-1.5.0.exe
-          expected="${{ needs.build.outputs.sha256 }}"
-          echo "$expected  dist/$exe" | sha256sum --check
-          assets="repos/$repo/releases/assets"
-          candidate="candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.exe"
-          release=$(gh api "repos/$repo/releases/tags/v1.5.0")
-          old=$(jq -r --arg name "$exe" '.assets[] | select(.name==$name) | .digest' <<< "$release")
-          original=944126283
-          old_hash="3c03f0c37982ad0818c3f3e8b2dac1ab9c369089803b7fc81b6daa0de4c61136"
-          [[ "$expected" != "$old_hash" ]]
-          if [[ "$old" != "sha256:$expected" ]]; then
-            [[ "$old" == "sha256:$old_hash" ]]
-            jq -e --arg name "$exe" '.assets[] | select(.name==$name and .id==944126283)' <<< "$release"
-            cp "dist/$exe" "$candidate"
-            gh release upload v1.5.0 "$candidate" --repo "$repo"
-            new=$(gh api "repos/$repo/releases/tags/v1.5.0" | jq -er --arg name "$candidate" --arg digest "sha256:$expected" '.assets[] | select(.name==$name and .digest==$digest) | .id')
-            gh api -X PATCH "$assets/$original" -f name="previous-$GITHUB_RUN_ID.bin" --silent
-            if ! gh api -X PATCH "$assets/$new" -f name="$exe" --silent; then
-              gh api -X PATCH "$assets/$original" -f name="$exe" --silent
-              exit 1
-            fi
-          fi
-          curl --retry 4 --retry-all-errors -fsSL "https://github.com/$repo/releases/download/v1.5.0/$exe" -o verified.exe
-          echo "$expected  verified.exe" | sha256sum --check
-          if gh api "$assets/$original" --silent; then
-            gh api -X DELETE "$assets/$original"
-          fi
-          gh release edit v1.5.0 --repo "$repo" --notes-file changelog.txt
+          for attempt in {1..30}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '.statuses[] | select(.context=="codecov/patch") | .state')
+            case "$state" in
+              success) exit 0 ;;
+              failure|error) echo "Patch coverage failed"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "No successful patch coverage status received"
+          exit 1
 
       - name: Create GitHub Release on releases repo
-        if: env.REBUILD != 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_PAT }}
         run: |
@@ -349,7 +322,14 @@ jobs:
             --title "CB POS v${{ needs.build.outputs.version }}" \
             --notes-file ../changelog.txt \
             ../dist/${{ needs.build.outputs.installer_name }} \
-            ../docs/UserGuide.pdf
+            ../docs/UserGuide.pdf ../docs/UserGuide_si.pdf ../docs/UserGuide_ta.pdf
+
+      - name: Verify public download before advertising it
+        shell: bash
+        run: |
+          exe="${{ needs.build.outputs.installer_name }}"
+          curl --retry 4 --retry-all-errors -fsSL "https://github.com/ceybyte/cbpos-releases/releases/download/$SOURCE_TAG/$exe" -o verified.exe
+          echo "${{ needs.build.outputs.sha256 }}  verified.exe" | sha256sum --check
 
       - name: Generate latest.json
         shell: bash

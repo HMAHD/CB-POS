@@ -340,16 +340,14 @@ class TestSafetySnapshot:
         """Restoring an older-version backup migrates its schema to Alembic head."""
         import sqlite3
 
+        from sqlalchemy import URL
+
+        from alembic import command
         from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
-        older_db = env / "older.db"
-        make_pos_db(older_db, marker="older version", stamped=False)
-        conn = sqlite3.connect(older_db)
-        conn.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
-        # Stamp at d2b635fce696 (immediate parent of 07efbe333f81_add_login_throttle)
-        conn.execute("INSERT INTO alembic_version (version_num) VALUES ('d2b635fce696')")
-        conn.commit()
-        conn.close()
+        older_db = make_pos_db(env / "older.db", marker="older version")
+        cfg = SchemaMigrationService._get_alembic_config(URL.create("sqlite", database=str(older_db)))
+        command.downgrade(cfg, "d2b635fce696")
 
         backup = _encrypted_zip(
             env / "older_backup.zip",
@@ -394,6 +392,7 @@ class TestSafetySnapshot:
         )
 
         def failing_migrate(db_uri, status=None):
+            SchemaMigrationService.upgrade_marker(env / "cbpos.db").touch()
             raise MigrationError("corrupt_schema", "injected migration failure")
 
         monkeypatch.setattr(SchemaMigrationService, "migrate_to_head", failing_migrate)
@@ -404,6 +403,7 @@ class TestSafetySnapshot:
                 BackupService.restore_backup(backup, SHOP_PASSWORD, snapshot_dir=str(snaps))
 
             assert exc.value.code == "migration_failed"
+            assert not SchemaMigrationService.upgrade_marker(env / "cbpos.db").exists()
             # Live database and settings must be restored from pre-restore snapshot
             assert read_marker(env / "cbpos.db") == "live data"
             assert ConfigService.get("shop_name") == "LIVE SHOP BEFORE MIGRATION FAILURE"

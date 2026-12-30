@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file. Never delet
 
 ## [1.5.0] - 2026-12-26
 
+### December 30 update
+
+- Existing 1.5.0 testers can install the refreshed `CBPOSSetup-1.5.0.exe` over their current installation. Back up first, close CB POS and keep the shop database. The version check only announces higher versions.
+- Recognize unversioned v1.3.0 SQLite shops, verify a local snapshot before migration and provide recovery after interruptions. Block incompatible schemas.
+- Use the arrow keys and Enter to select a suggested product at checkout. Duplicate names open Advanced Search.
+- Browse price lists by name and status, then edit prices in the full content area. Refresh changed or deleted lists when returning.
+- Fit Management and Settings navigation to the available height. Give update, receipt logo, hardware and other form hints the available row width.
+
 ### Windows pre-launch rebuild
 
 - Restore packaged login and sales screens after fresh and demo setup. Preserve existing data during setup and upgrades.

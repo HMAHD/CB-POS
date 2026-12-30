@@ -127,3 +127,17 @@ class TestDeleteItemPrice:
         remaining = service.get_items(test_list.id)
         assert len(remaining) == 1
         assert remaining[0].product_id == other_product.id
+
+
+def test_override_counts_include_empty_lists(service, test_list, test_product):
+    other = service.create_price_list(f"Empty_{_next_suffix()}")
+    service.set_item_price(test_list.id, test_product.id, Decimal("19.99"))
+    counts = service.get_override_counts()
+    assert counts[test_list.id] == 1
+    assert counts[other.id] == 0
+
+
+def test_price_list_dates_are_inclusive(service, test_list):
+    now = datetime(2026, 1, 1)
+    test_list.start_date = test_list.end_date = now
+    assert service.get_status(test_list, now) == "active"

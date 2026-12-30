@@ -68,7 +68,7 @@ class HardwarePage(SettingsPage):
         self.lbl_usb_hint = QLabel()
         self.lbl_usb_hint.setProperty("class", "muted")
         self.lbl_usb_hint.setWordWrap(True)
-        sel_form.addRow("", self.lbl_usb_hint)
+        sel_form.addRow(self.lbl_usb_hint)
 
         self.combo_printer_type.currentIndexChanged.connect(self._update_connection_fields)
         self._update_connection_fields()
@@ -165,7 +165,7 @@ class HardwarePage(SettingsPage):
         self.lbl_auto_cut_hint = QLabel()
         self.lbl_auto_cut_hint.setProperty("class", "muted")
         self.lbl_auto_cut_hint.setWordWrap(True)
-        cut_form.addRow("", self.lbl_auto_cut_hint)
+        cut_form.addRow(self.lbl_auto_cut_hint)
 
         self.combo_cut_type = QComboBox()
         self._lbl_cut_type = QLabel()

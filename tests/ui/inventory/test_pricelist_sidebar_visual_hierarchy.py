@@ -1,63 +1,59 @@
-"""
-#306: the sidebar's only nav-item styling was `padding: 10px 12px;` with
-2px between buttons, and each label was a single plain string like
-"Wholesale  [Active]" -- no icon, no badge, no breathing room. Fine at
-3 items, but it already reads as an afterthought next to Reports'
-sidebar, and won't scale to 8-10 price lists. Give each item a colored
-status dot (matching the header badge's colors), drop the bracketed
-text from the label, and open up padding/spacing.
-"""
+"""The catalog and detail page share one content column on laptop screens."""
 
 from datetime import datetime
-from pathlib import Path
 
 import pytest
+from PyQt6.QtWidgets import QLabel, QSplitter
 
+from cbpos.core.services.price_list_service import PriceListService
+from cbpos.core.services.theme_service import ThemeService
+from cbpos.i18n import _t, get_language, set_language
 from cbpos.ui.views.pricelist_view import PriceListView
 
-pytestmark = pytest.mark.usefixtures("qapp")
 
-STYLE_DIR = Path(__file__).resolve().parents[3] / "cbpos" / "ui" / "styles"
-
-_counter = 0
-
-
-def _next_suffix() -> str:
-    global _counter
-    _counter += 1
-    return str(_counter)
-
-
-def _make_price_list(view, name="Wholesale"):
-    return view.price_list_service.create_price_list(
-        f"{name}_{_next_suffix()}",
-        start_date=datetime(2026, 1, 1),
-        end_date=datetime(2026, 12, 31),
-    )
-
-
-class TestNavItemLabelIsJustTheName:
-    def test_button_text_has_no_bracketed_status(self, db_session):
+@pytest.mark.parametrize("theme", ["Dark", "Light"])
+@pytest.mark.parametrize("language", ["en", "si", "ta"])
+def test_catalog_and_detail_fit_laptop_content_widths(qapp, qtbot, db_session, theme, language):
+    service = PriceListService()
+    name = "Very long wholesale & retail " * 6
+    key = service.create_price_list(name, datetime(2022, 1, 1), datetime(2024, 12, 31)).id
+    service.create_price_list("Retail")
+    service.create_price_list("Members")
+    original = get_language()
+    try:
+        set_language(language)
         view = PriceListView()
-        pl = _make_price_list(view)
-        view.load_lists()
-
-        btn = view._nav_buttons[pl.id]
-        assert "[" not in btn.text()
-        assert btn.text() == pl.name
-
-
-class TestNavItemHasAStatusIndicator:
-    def test_button_carries_a_non_null_status_icon(self, db_session):
-        view = PriceListView()
-        pl = _make_price_list(view)
-        view.load_lists()
-
-        btn = view._nav_buttons[pl.id]
-        assert not btn.icon().isNull()
-
-
-class TestSidebarHasMoreBreathingRoom:
-    def test_nav_layout_spacing_is_wider_than_the_old_2px(self, db_session):
-        view = PriceListView()
-        assert view.nav_layout.spacing() >= 6
+        qtbot.addWidget(view)
+        view.setStyleSheet(ThemeService.render_stylesheet(theme))
+        view.show()
+        assert not view.findChildren(QSplitter)
+        for width, height, columns in [(510, 390, 1), (720, 460, 2), (1030, 610, 3), (1116, 658, 3), (1670, 970, 3)]:
+            view.resize(width, height)
+            qapp.processEvents()
+            assert view.width() == width
+            card = view.cards[key]
+            assert card.toolTip() == name
+            assert len({c.x() for c in view.cards.values()}) == columns
+            assert card.width() >= 280
+            labels = card.findChildren(QLabel)
+            assert _t("pricelist.status_expired") in [label.text() for label in labels]
+            assert all(card.rect().contains(label.geometry()) for label in labels)
+            for button in [view.btn_add, *view.filters.values()]:
+                assert button.width() >= button.sizeHint().width()
+                assert button.parentWidget().rect().contains(button.geometry())
+            card.click()
+            qapp.processEvents()
+            assert view.lbl_list_name.toolTip() == name
+            for button in [
+                view.btn_back,
+                view.btn_edit,
+                view.btn_delete,
+                view.btn_set_item_price,
+                view.btn_bulk_adjust,
+                view.btn_remove_override,
+            ]:
+                assert button.width() >= button.sizeHint().width()
+                assert button.parentWidget().rect().contains(button.geometry())
+            view.btn_back.click()
+    finally:
+        set_language(original)

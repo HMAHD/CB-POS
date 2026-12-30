@@ -37,8 +37,9 @@ def _integrity(db_path: str) -> str:
 
 class TestBackupUsesSqliteBackupApi:
     def test_committed_data_still_in_the_wal_is_in_the_backup(self, tmp_path):
-        db = make_pos_db(tmp_path / "cbpos.db")
+        db = tmp_path / "cbpos.db"
         live = sqlite3.connect(db)
+        live.execute("CREATE TABLE sales (id INTEGER PRIMARY KEY)")
         live.execute("PRAGMA journal_mode=WAL")
         live.execute("PRAGMA wal_autocheckpoint=0")  # keep the sale in the WAL
         live.execute("INSERT INTO sales DEFAULT VALUES")
@@ -60,8 +61,10 @@ class TestBackupUsesSqliteBackupApi:
             conn.close()
 
     def test_backup_taken_while_sales_are_being_saved_passes_integrity_check(self, tmp_path):
-        db = make_pos_db(tmp_path / "cbpos.db")
+        db = tmp_path / "cbpos.db"
         setup = sqlite3.connect(db)
+        setup.execute("CREATE TABLE sales (id INTEGER PRIMARY KEY)")
+        setup.execute("CREATE TABLE documents (document_number TEXT)")
         setup.execute("PRAGMA journal_mode=WAL")
         setup.close()
         stop = threading.Event()

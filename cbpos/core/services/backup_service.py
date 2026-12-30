@@ -335,9 +335,11 @@ class BackupService:
             ConfigService.freeze_writes()
 
             # Run Alembic migrations on the restored database (#873)
+            from sqlalchemy import URL
+
             from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
-            db_uri = f"sqlite:///{db_file}"
+            db_uri = URL.create("sqlite", database=str(db_file))
             try:
                 SchemaMigrationService.migrate_to_head(db_uri)
             except Exception as e:
@@ -350,6 +352,7 @@ class BackupService:
                             rb_db = rb_path / "cbpos.db"
                             if rb_db.exists():
                                 BackupService._replace_database(rb_db, db_file)
+                                SchemaMigrationService.upgrade_marker(db_file).unlink(missing_ok=True)
                             rb_settings = rb_path / "settings.json"
                             if rb_settings.exists():
                                 shutil.copy2(str(rb_settings), str(settings_file))

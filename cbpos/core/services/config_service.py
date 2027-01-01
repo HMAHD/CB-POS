@@ -234,6 +234,21 @@ class ConfigService:
         cls.load()
 
     @classmethod
+    @contextlib.contextmanager
+    def restoring_settings(cls, *, reload_settings: bool):
+        """Keep the exact runtime state on failure, even if no settings file existed."""
+        previous = cls._settings, cls._undecryptable_keys, cls._frozen
+        try:
+            cls.freeze_writes()
+            if reload_settings:
+                cls._undecryptable_keys = set()
+                cls.load(for_restore=True)
+            yield
+        except BaseException:
+            cls._settings, cls._undecryptable_keys, cls._frozen = previous
+            raise
+
+    @classmethod
     def freeze_writes(cls) -> None:
         """Freeze settings writes until application restarts or unfreeze_writes is called (#873)."""
         cls._frozen = True
@@ -572,7 +587,7 @@ class ConfigService:
         logger.info("Shop backup password updated")
 
     @classmethod
-    def load(cls):
+    def load(cls, *, for_restore: bool = False):
         """Load settings from file, or create with defaults if not exists."""
         cls._undecryptable_keys.clear()
         cls._ensure_encryption_initialized()
@@ -594,10 +609,13 @@ class ConfigService:
                 if "setup_completed" not in cls._settings:
                     cls._settings["setup_completed"] = True
                     changed = True
-                if changed:
+                if changed and not for_restore:
                     cls.save()
                 return
             except Exception as e:
+                # Restore owns rollback. Never recover from a different file mid-swap.
+                if for_restore:
+                    raise
                 logger.error("Error loading settings: %s. Quarantining file.", e)
                 timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
                 corrupt_name = f"{os.path.basename(cls.SETTINGS_FILE)}.corrupt-{timestamp}"

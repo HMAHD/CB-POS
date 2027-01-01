@@ -9,6 +9,7 @@ overwrite the shop's data.
 """
 
 import zipfile
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -391,8 +392,13 @@ class TestSafetySnapshot:
             },
         )
 
+        migrate = SchemaMigrationService.migrate_to_head
+
         def failing_migrate(db_uri, status=None):
-            SchemaMigrationService.upgrade_marker(env / "cbpos.db").touch()
+            if read_marker(Path(db_uri.database)) == "live data":
+                return migrate(db_uri, status)
+
+            SchemaMigrationService.upgrade_marker(Path(db_uri.database)).touch()
             raise MigrationError("corrupt_schema", "injected migration failure")
 
         monkeypatch.setattr(SchemaMigrationService, "migrate_to_head", failing_migrate)
@@ -464,3 +470,74 @@ class TestSafetySnapshot:
         assert len(critical_boxes) == 1
         assert "close" in critical_boxes[0][1].lower() or "වසා" in critical_boxes[0][1]
         assert tab.window().isEnabled() is False
+
+
+def test_failed_db_swap_restores_absent_settings_and_original_runtime(env, monkeypatch):
+    """The first settings file must disappear if a restore into a clean profile fails."""
+    import os
+
+    backup = _encrypted_zip(
+        env / "with_settings.zip",
+        {"cbpos.db": (env / "cbpos.db").read_bytes(), "settings.json": b'{"shop_name":"archive"}'},
+    )
+    ConfigService.set("shop_name", "live")
+    settings = env / "settings.json"
+    settings.unlink()
+    replace = os.replace
+
+    def fail_db(src, dest):
+        if dest == env / "cbpos.db":
+            raise PermissionError("db locked")
+        return replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", fail_db)
+    with data_dir(env), pytest.raises(BackupError, match="db_in_use"):
+        BackupService.restore_backup(backup, SHOP_PASSWORD, str(env / "snapshots"))
+    assert not settings.exists()
+    assert ConfigService.get("shop_name") == "live"
+
+
+def test_rollback_failure_freezes_settings_and_retains_safety_snapshot(env, monkeypatch):
+    """If rollback cannot replace a file, the UI needs a distinct refusal code."""
+    import os
+
+    ConfigService.set("shop_name", "live")
+    backup = _encrypted_zip(
+        env / "with_settings.zip",
+        {"cbpos.db": (env / "cbpos.db").read_bytes(), "settings.json": b'{"shop_name":"archive"}'},
+    )
+    replace = os.replace
+    published = False
+
+    def fail_commit_and_rollback(src, dest):
+        nonlocal published
+        if dest == env / "cbpos.db":
+            raise PermissionError("database locked")
+        if dest == env / "settings.json":
+            if published:
+                raise PermissionError("rollback locked")
+            published = True
+        return replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", fail_commit_and_rollback)
+    snapshots = env / "snapshots"
+    with data_dir(env), pytest.raises(BackupError, match="rollback_failed"):
+        BackupService.restore_backup(backup, SHOP_PASSWORD, str(snapshots))
+    assert ConfigService.get("shop_name") == "live"
+    assert ConfigService._frozen
+    (snapshot,) = snapshots.glob("*.pre_restore.zip")
+    assert BackupService.verify_backup(str(snapshot), SHOP_PASSWORD)["valid"]
+
+
+def test_invalid_settings_fail_verification_before_snapshot(env):
+    backup = _encrypted_zip(
+        env / "broken.zip",
+        {"cbpos.db": (env / "cbpos.db").read_bytes(), "settings.json": b"[]"},
+    )
+    snapshots = env / "snapshots"
+    with data_dir(env):
+        assert BackupService.verify_backup(backup, SHOP_PASSWORD)["error_code"] == "corrupt"
+        with pytest.raises(BackupError, match="corrupt"):
+            BackupService.restore_backup(backup, SHOP_PASSWORD, str(snapshots))
+    assert not snapshots.exists()
+    _assert_db_untouched(env)

@@ -122,3 +122,35 @@ class TestLastBackupStatus:
 
     def test_no_backups(self):
         assert BackupService.last_backup_status([], SHOP_PASSWORD) == {"date": None, "restorable": False}
+
+
+@pytest.mark.parametrize("partial_schema", [False, True])
+def test_readable_invalid_archive_is_not_restorable_or_a_retention_replacement(env, partial_schema):
+    import sqlite3
+    from contextlib import closing
+
+    import pyzipper
+
+    ConfigService.set_backup_password(SHOP_PASSWORD)
+    backups = env / "backups"
+    with data_dir(env):
+        good = Path(BackupService.create_backup(str(backups), SHOP_PASSWORD))
+        newest = backups / "cbpos_backup_20990101_120000.zip"
+        newest.write_bytes(good.read_bytes())
+        listing = BackupService.list_backups(str(backups))
+        assert BackupService.last_backup_status(listing, SHOP_PASSWORD)["restorable"]
+        assert not BackupService.last_backup_status(listing, "wrong-password")["restorable"]
+        payload = b"not sqlite"
+        if partial_schema:
+            with closing(sqlite3.connect(":memory:")) as db:
+                for table in ("users", "products", "documents", "sales"):
+                    db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY)")
+                payload = db.serialize()
+        with pyzipper.AESZipFile(newest, "w", encryption=pyzipper.WZ_AES) as archive:
+            archive.setpassword(SHOP_PASSWORD.encode())
+            archive.writestr("cbpos.db", payload)
+        os.utime(newest, (good.stat().st_mtime + 5,) * 2)
+        assert BackupService.verify_backup(str(newest), SHOP_PASSWORD, deep=False)["valid"]
+        assert not BackupService.last_backup_status(listing, SHOP_PASSWORD)["restorable"]
+        assert BackupService.cleanup_old_backups(str(backups), keep_count=1) == 0
+        assert good.exists()

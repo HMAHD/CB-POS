@@ -7,6 +7,8 @@ Supports restore with safety snapshot, backup listing, retention
 cleanup, and verification.
 """
 
+import hmac
+import json
 import logging
 import os
 import re
@@ -14,6 +16,7 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +26,10 @@ from cbpos.config import Config
 from cbpos.core.utils.formatters import format_bytes
 
 logger = logging.getLogger(__name__)
+
+# Cache only successful status checks, never plaintext passwords or restore decisions.
+_STATUS_KEY = os.urandom(32)
+_VERIFIED = deque(maxlen=32)
 
 # AES-256 encryption for backup archives
 _ZIP_ENCRYPTION = pyzipper.WZ_AES
@@ -57,7 +64,7 @@ class BackupError(ValueError):
 
     Codes: ``no_password``, ``not_a_backup``, ``wrong_password``,
     ``db_invalid``, ``snapshot_failed``, ``db_in_use``, ``newer_version``,
-    ``network_mode``, ``migration_failed``.
+    ``network_mode``, ``migration_failed``, ``rollback_failed``.
     """
 
     def __init__(self, code: str, detail: str = "") -> None:
@@ -261,7 +268,7 @@ class BackupService:
             BackupError: If the archive isn't a usable CB POS backup, the
                 password is wrong, no shop backup password is set, the
                 safety snapshot can't be written, or the database is in use.
-                Nothing has been changed when this is raised.
+                A rollback_failed code requires manual recovery before trading.
         """
         BackupService._require_standalone()
 
@@ -272,15 +279,14 @@ class BackupService:
             raise FileNotFoundError(f"Backup file not found: {backup_path}")
 
         db_file = Config.DATA_DIR / "cbpos.db"
-        snapshot_path = None
-        snapshot_password = None
 
         # Extract to temp directory first and validate before touching anything
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
+        with tempfile.TemporaryDirectory(dir=Config.DATA_DIR, ignore_cleanup_errors=True) as tmp_dir:
+            tmp_path = Path(tmp_dir) / "archive"
             BackupService._open_archive(backup_file, password, extract_to=tmp_path)
             extracted_db = tmp_path / "cbpos.db"
             BackupService._validate_database(extracted_db)
+            BackupService._validate_settings(tmp_path / "settings.json")
 
             # Safety snapshot of the current data -- no snapshot, no restore
             if db_file.exists():
@@ -294,115 +300,104 @@ class BackupService:
                     snapshot_path = BackupService.create_backup(
                         str(snapshot_dir), snapshot_password, kind=KIND_SNAPSHOT
                     )
+                    if not BackupService.verify_backup(snapshot_path, snapshot_password)["valid"]:
+                        raise ValueError("Safety snapshot failed verification")
                 except Exception as e:
                     raise BackupError("snapshot_failed", str(e)) from e
                 logger.info("Pre-restore snapshot saved: %s", snapshot_path)
 
-            # Dispose database engine to release file locks
             from cbpos.core.database import Database
 
+            BackupService._prepare_database(extracted_db)
             try:
-                db = Database()
-                db.engine.dispose()
+                Database().engine.dispose()
             except Exception as e:
-                logger.error("Could not dispose database engine — restore may fail on Windows: %s", e)
-
-            BackupService._replace_database(extracted_db, db_file)
-            logger.info("Database restored from backup")
-
-            # Restore settings.json
-            extracted_settings = tmp_path / "settings.json"
-            settings_file = Config.DATA_DIR / "settings.json"
-            if extracted_settings.exists():
-                shutil.copy2(str(extracted_settings), str(settings_file))
-                logger.info("Settings restored from backup")
-
-            # Restore product images
-            extracted_images = tmp_path / "products"
-            if extracted_images.exists():
-                images_dir = Config.DATA_DIR / "product_images"
-                images_dir.mkdir(parents=True, exist_ok=True)
-                for img_file in extracted_images.rglob("*"):
-                    if img_file.is_file():
-                        dest_file = images_dir / img_file.relative_to(extracted_images)
-                        dest_file.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(str(img_file), str(dest_file))
-
-            BackupService._restore_assets(tmp_path / _ASSETS_DIR, Config.DATA_DIR / _ASSETS_DIR)
-
-            # Reload settings into ConfigService and freeze writes until restart (#873)
-            ConfigService.reload()
-            ConfigService.freeze_writes()
-
-            # Run Alembic migrations on the restored database (#873)
-            from sqlalchemy import URL
-
-            from cbpos.core.services.schema_migration_service import SchemaMigrationService
-
-            db_uri = URL.create("sqlite", database=str(db_file))
-            try:
-                SchemaMigrationService.migrate_to_head(db_uri)
-            except Exception as e:
-                logger.error("Schema migration failed after restoring DB: %s", e)
-                if snapshot_path and snapshot_password:
-                    try:
-                        with tempfile.TemporaryDirectory() as rollback_dir:
-                            rb_path = Path(rollback_dir)
-                            BackupService._open_archive(Path(snapshot_path), snapshot_password, extract_to=rb_path)
-                            rb_db = rb_path / "cbpos.db"
-                            if rb_db.exists():
-                                BackupService._replace_database(rb_db, db_file)
-                                SchemaMigrationService.upgrade_marker(db_file).unlink(missing_ok=True)
-                            rb_settings = rb_path / "settings.json"
-                            if rb_settings.exists():
-                                shutil.copy2(str(rb_settings), str(settings_file))
-                            rb_images = rb_path / "products"
-                            if rb_images.exists():
-                                images_dir = Config.DATA_DIR / "product_images"
-                                images_dir.mkdir(parents=True, exist_ok=True)
-                                for img_file in rb_images.rglob("*"):
-                                    if img_file.is_file():
-                                        dest_file = images_dir / img_file.relative_to(rb_images)
-                                        dest_file.parent.mkdir(parents=True, exist_ok=True)
-                                        shutil.copy2(str(img_file), str(dest_file))
-                            BackupService._restore_assets(rb_path / _ASSETS_DIR, Config.DATA_DIR / _ASSETS_DIR)
-                    except Exception as rb_err:
-                        logger.critical("Failed to restore snapshot during migration rollback: %s", rb_err)
-                    finally:
-                        ConfigService.reload()
-                raise BackupError("migration_failed", str(e)) from e
-
-            # Regenerate local database identity: a restored till represents a new database lifecycle (#866)
-            from cbpos.core.services.local_identity_service import LocalIdentityService
-
-            try:
-                LocalIdentityService.regenerate(db_uri=db_uri)
-            except Exception as e:
-                logger.warning("Could not regenerate database identity after restore: %s", e)
+                raise BackupError("db_in_use", str(e)) from e
+            BackupService._publish_restore(tmp_path, db_file)
 
         logger.info("Backup restored successfully from: %s", backup_path)
         return True
 
     @staticmethod
-    def _restore_assets(extracted: Path, assets_dir: Path) -> None:
-        """Put the backup's data-folder assets (receipt logo) back.
+    def _prepare_database(extracted_db: Path) -> None:
+        """Exercise the entire migration and identity change on a disposable copy."""
+        # Keep migration side effects (including upgrade markers) off the live store.
+        from sqlalchemy import URL
 
-        A logo in the backup replaces the current one -- including one
-        with another extension -- so the restored settings and the file
-        on disk agree. A backup without assets leaves them alone.
-        """
-        if not extracted.exists():
-            return
-        files = [f for f in extracted.rglob("*") if f.is_file()]
-        assets_dir.mkdir(parents=True, exist_ok=True)
-        if any(f.parent == extracted and f.stem == _RECEIPT_LOGO_STEM for f in files):
-            for old in assets_dir.glob(f"{_RECEIPT_LOGO_STEM}.*"):
-                old.unlink(missing_ok=True)
-        for asset in files:
-            dest = assets_dir / asset.relative_to(extracted)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(asset), str(dest))
-        logger.info("Restored %d asset file(s)", len(files))
+        from cbpos.core.services.local_identity_service import LocalIdentityService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        db_uri = URL.create("sqlite", database=str(extracted_db))
+        try:
+            SchemaMigrationService.migrate_to_head(db_uri)
+            LocalIdentityService.regenerate(db_uri=db_uri)
+            BackupService._validate_database(extracted_db)
+        except Exception as e:
+            raise BackupError("migration_failed", str(e)) from e
+
+    @staticmethod
+    def _validate_settings(settings: Path) -> None:
+        """Reject malformed settings before normal loading could quarantine the live file."""
+        if settings.exists():
+            try:
+                if not isinstance(json.loads(settings.read_text(encoding="utf-8")), dict):
+                    raise ValueError("settings must be an object")
+            except (OSError, ValueError) as e:
+                raise BackupError("corrupt", str(e)) from e
+
+    @staticmethod
+    def _publish_restore(archive: Path, db_file: Path) -> None:
+        """Journal affected files and commit by replacing the database last."""
+        from cbpos.core.services.config_service import ConfigService
+
+        root = db_file.parent
+        changes: dict[Path, Path | None] = {}
+        assets = archive / _ASSETS_DIR
+        if any(p.is_file() for p in assets.glob(f"{_RECEIPT_LOGO_STEM}.*")):
+            for old in (root / _ASSETS_DIR).glob(f"{_RECEIPT_LOGO_STEM}.*"):
+                changes[old] = None
+        for source, destination in ((archive / "products", root / "product_images"), (assets, root / _ASSETS_DIR)):
+            for item in source.rglob("*"):
+                if item.is_file():
+                    changes[destination / item.relative_to(source)] = item
+        settings = archive / "settings.json"
+        if settings.exists():
+            changes[root / settings.name] = settings
+
+        originals = archive.parent / "originals"
+        originals.mkdir()
+        undo: list[tuple[Path, Path | None]] = []
+        try:
+            for dest, staged in changes.items():
+                if dest.is_symlink() or not dest.resolve().is_relative_to(root.resolve()):
+                    raise BackupError("corrupt", "unsafe restore destination")
+                previous = None
+                if dest.exists():
+                    previous = originals / str(len(undo))
+                    shutil.copy2(dest, previous)
+                if staged is None:
+                    dest.unlink()
+                else:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(staged, dest)
+                undo.append((dest, previous))
+            with ConfigService.restoring_settings(reload_settings=root / settings.name in changes):
+                BackupService._replace_database(archive / "cbpos.db", db_file)
+        except BaseException as failure:
+            failed = False
+            for dest, previous in reversed(undo):
+                try:
+                    if previous is None:
+                        dest.unlink(missing_ok=True)
+                    else:
+                        os.replace(previous, dest)
+                except OSError:
+                    failed = True
+                    logger.exception("Could not roll back %s", dest)
+            if failed:
+                ConfigService.freeze_writes()
+                raise BackupError("rollback_failed") from failure
+            raise
 
     @staticmethod
     def _open_archive(
@@ -513,12 +508,10 @@ class BackupService:
             except OSError as e:
                 raise BackupError("db_in_use", str(e)) from e
 
-        staged = db_file.with_name(db_file.name + ".restoring")
         try:
-            shutil.copy2(str(new_db), str(staged))
-            os.replace(staged, db_file)
+            # Staging is on the live volume, so the final operation is atomic.
+            os.replace(new_db, db_file)
         except OSError as e:
-            staged.unlink(missing_ok=True)
             raise BackupError("db_in_use", str(e)) from e
 
     @staticmethod
@@ -599,7 +592,7 @@ class BackupService:
     @staticmethod
     def last_backup_status(backups: list[dict[str, object]], password: str | None) -> dict[str, object]:
         """
-        Report the newest manual/auto backup and whether the shop password opens it.
+        Report the newest manual/auto backup and whether it passes deep verification.
 
         Args:
             backups: Output of :meth:`list_backups` (newest first).
@@ -611,10 +604,37 @@ class BackupService:
         newest = next((b for b in backups if b.get("type") in (KIND_MANUAL, KIND_AUTO)), None)
         if newest is None:
             return {"date": None, "restorable": False}
-        restorable = (
-            bool(password) and BackupService.verify_backup(str(newest["path"]), password, deep=False)["valid"] is True
-        )
+        restorable = BackupService._verified(Path(str(newest["path"])), password)
         return {"date": newest["date"], "restorable": restorable}
+
+    @staticmethod
+    def _verified(path: Path, password: str | None) -> bool:
+        """Reuse a deep check only for an unchanged archive and the same credentials."""
+        if not password or not BackupService.is_supported():
+            return False
+
+        def identity():
+            stat = path.stat()
+            return (
+                path.resolve(),
+                stat.st_dev,
+                stat.st_ino,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                hmac.digest(_STATUS_KEY, password.encode(), "sha256"),
+            )
+
+        try:
+            key = identity()
+            if key in _VERIFIED:
+                return True
+            if BackupService.verify_backup(str(path), password)["valid"] and key == identity():
+                _VERIFIED.append(key)
+                return True
+        except OSError:
+            logger.warning("Cannot verify backup %s", path, exc_info=True)
+        return False
 
     @staticmethod
     def cleanup_old_backups(
@@ -644,6 +664,11 @@ class BackupService:
         if not backup_path.exists():
             return 0
 
+        from cbpos.core.services.config_service import ConfigService
+
+        password = ConfigService.get_backup_password()
+        if not password or keep_count < 1:
+            return 0
         all_backups = BackupService._backup_files(backup_path)
         to_delete: list[Path] = []
         for kind in kinds:
@@ -652,7 +677,9 @@ class BackupService:
                 key=lambda f: f.stat().st_mtime,
                 reverse=True,
             )
-            to_delete.extend(of_kind[keep_count:])
+            # A damaged new archive must never displace the last usable one.
+            if len(of_kind) > keep_count and any(BackupService._verified(f, password) for f in of_kind[:keep_count]):
+                to_delete.extend(of_kind[keep_count:])
 
         deleted = 0
         for old_backup in to_delete:
@@ -698,7 +725,7 @@ class BackupService:
             password: Decryption password.
             deep: Also extract cbpos.db to a temp folder and run the same
                 database checks a restore does (integrity_check, CB POS
-                tables). False only checks the archive opens and reads back.
+                tables, migration and identity refresh). False only checks readability.
 
         Returns:
             Dict with keys: valid (bool), files (list), size (str),
@@ -723,11 +750,14 @@ class BackupService:
         try:
             if deep:
                 BackupService._require_standalone()
-            result["files"] = BackupService._open_archive(backup_file, password)
-            if deep:
                 with tempfile.TemporaryDirectory() as tmp_dir:
-                    BackupService._open_archive(backup_file, password, Path(tmp_dir), members=["cbpos.db"])
-                    BackupService._validate_database(Path(tmp_dir) / "cbpos.db")
+                    extracted = Path(tmp_dir)
+                    result["files"] = BackupService._open_archive(backup_file, password, extracted)
+                    BackupService._validate_database(extracted / "cbpos.db")
+                    BackupService._validate_settings(extracted / "settings.json")
+                    BackupService._prepare_database(extracted / "cbpos.db")
+            else:
+                result["files"] = BackupService._open_archive(backup_file, password)
             result["valid"] = True
         except BackupError as e:
             result["error"] = str(e)

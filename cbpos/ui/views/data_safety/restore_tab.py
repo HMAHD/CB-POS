@@ -46,6 +46,7 @@ class RestoreTabWidget(QWidget):
         """
         super().__init__(parent)
         self._overlay = overlay
+        self._window_was_enabled: bool | None = None
         self._build_ui()
         self.retranslate_ui()
 
@@ -256,10 +257,26 @@ class RestoreTabWidget(QWidget):
         self._restore_worker.result.connect(self._on_restore_finished)
         self._restore_worker.refused.connect(self._on_restore_refused)
         self._restore_worker.error.connect(self._on_restore_error)
-        self._restore_worker.start()
+        # Block local checkout before the snapshot and keep it blocked through restart.
+        self._window_was_enabled = self.window().isEnabled()
+        self.window().setEnabled(False)
+        try:
+            self._restore_worker.start()
+        except RuntimeError as e:
+            self._on_restore_error(str(e))
+
+    def _unlock_after_failure(self) -> None:
+        if self._window_was_enabled is not None:
+            self.window().setEnabled(self._window_was_enabled)
+            self._window_was_enabled = None
 
     def _on_restore_refused(self, code: str) -> None:
         """The backup was rejected before anything changed -- say why in plain words."""
+        if code == "rollback_failed":
+            self._overlay.hide_loading()
+            self.window().setEnabled(False)
+            QMessageBox.critical(self, _t("data_safety.restore_failed_title"), _t("data_safety.error_rollback_failed"))
+            return
         self._on_restore_error(_t(f"data_safety.error_{code}"))
 
     def _on_restore_finished(self, success: bool) -> None:
@@ -288,6 +305,7 @@ class RestoreTabWidget(QWidget):
                     QMessageBox.StandardButton.Ok,
                 )
         else:
+            self._unlock_after_failure()
             QMessageBox.critical(
                 self,
                 _t("data_safety.restore_failed_title"),
@@ -295,6 +313,7 @@ class RestoreTabWidget(QWidget):
             )
 
     def _on_restore_error(self, error: str) -> None:
+        self._unlock_after_failure()
         self._overlay.hide_loading()
         self.btn_restore.setEnabled(True)
         self.btn_restore.setText(_t("data_safety.btn_restore"))

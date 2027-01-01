@@ -2,7 +2,8 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QEvent, QModelIndex, QSignalBlocker, Qt, QTimer
+from PyQt6.QtGui import QFocusEvent
 from PyQt6.QtWidgets import (
     QComboBox,
     QCompleter,
@@ -36,6 +37,15 @@ from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 logger = logging.getLogger(__name__)
 
 
+class _CustomerSearchEdit(QLineEdit):
+    """Keep QComboBox from treating a pasted search label as a selection on blur."""
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        # QComboBox resolves editingFinished by text, even after dismissing the popup.
+        with QSignalBlocker(self):
+            super().focusOutEvent(event)
+
+
 class ReceivePaymentDialog(QDialog):
     """Dialog to record a customer payment against their outstanding credit debt."""
 
@@ -49,7 +59,7 @@ class ReceivePaymentDialog(QDialog):
         """Build the dialog, optionally pre-selecting a customer to receive payment from."""
         super().__init__(parent)
         self.customer_service = CustomerService()
-        self.selected_customer_id = customer_id
+        self.selected_customer_id: int | None = None
         self.recorded_payment = None
         self._authorized_user = authorized_user
         self._customers_by_id: dict[int, Any] = {}
@@ -89,8 +99,11 @@ class ReceivePaymentDialog(QDialog):
         self.cmb_customer.setMinimumWidth(260)
         self.cmb_customer.setEditable(True)
         self.cmb_customer.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        if self.cmb_customer.lineEdit() is not None:
-            self.cmb_customer.lineEdit().setClearButtonEnabled(True)
+        editor = _CustomerSearchEdit(self.cmb_customer)
+        self.cmb_customer.setLineEdit(editor)
+        editor.setClearButtonEnabled(True)
+        editor.installEventFilter(self)
+        self.cmb_customer.installEventFilter(self)
         self._customer_completer = QCompleter(self.cmb_customer.model(), self.cmb_customer)
         self._customer_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self._customer_completer.setFilterMode(Qt.MatchFlag.MatchContains)
@@ -183,7 +196,7 @@ class ReceivePaymentDialog(QDialog):
         layout.addLayout(footer_layout)
 
         # Connect signals and load data AFTER all widgets exist
-        self._customer_completer.activated[str].connect(self._on_completer_activated)
+        self._customer_completer.activated[QModelIndex].connect(self._on_completer_activated)
         self.cmb_customer.activated.connect(self.on_customer_changed)
         self.cmb_customer.currentIndexChanged.connect(self.on_customer_changed)
         self.cmb_customer.editTextChanged.connect(self._on_customer_text_edited)
@@ -263,6 +276,12 @@ class ReceivePaymentDialog(QDialog):
         self.lbl_amount_hint.setVisible(bool(hint))
         self.btn_record.setEnabled(can_record)
 
+    @staticmethod
+    def _account_label(customer: Any) -> str:
+        """Keep the account number visible even when the name is long."""
+        company = f" · {customer.company_name}" if customer.company_name else ""
+        return f"#{customer.id} · {customer.name}{company}"
+
     def load_customers_with_debt(self) -> None:
         """Load active customers into the searchable combo box, debtors first."""
         customers = self.customer_service.get_all_customers() or []
@@ -279,7 +298,7 @@ class ReceivePaymentDialog(QDialog):
             debt = Decimal(str(customer.current_debt or "0.00"))
             phone = f" · {customer.phone}" if getattr(customer, "phone", None) else ""
             debt_str = f" — {_t('receive_payment.debt_label')} {format_currency(debt)}" if debt > 0 else ""
-            self.cmb_customer.addItem(f"{customer.name}{phone}{debt_str}", customer.id)
+            self.cmb_customer.addItem(f"{self._account_label(customer)}{phone}{debt_str}", customer.id)
 
         self.cmb_customer.setCurrentIndex(-1)
         if self.cmb_customer.lineEdit() is not None:
@@ -289,33 +308,31 @@ class ReceivePaymentDialog(QDialog):
         if self._customer_completer is not None:
             self._customer_completer.setModel(self.cmb_customer.model())
 
-    def _on_completer_activated(self, text: str) -> None:
-        """Sync combo selection and balance card when user picks from completer popup."""
-        idx = self.cmb_customer.findText(text, Qt.MatchFlag.MatchExactly)
-        if idx >= 0:
-            self.cmb_customer.blockSignals(True)
-            self.cmb_customer.setCurrentIndex(idx)
-            self.cmb_customer.blockSignals(False)
-            self.on_customer_changed(idx)
+    def eventFilter(self, watched, event):
+        """Return in the customer search must never trigger the default payment button."""
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and watched in (self.cmb_customer, self.cmb_customer.lineEdit())
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and not self._customer_completer.popup().isVisible()
+        ):
+            return True
+        return super().eventFilter(watched, event)
+
+    def _on_completer_activated(self, index: QModelIndex) -> None:
+        """Resolve the filtered popup row by account ID, independent of its label."""
+        customer_id = index.data(Qt.ItemDataRole.UserRole)
+        row = self.cmb_customer.findData(customer_id) if customer_id is not None else -1
+        self.cmb_customer.setCurrentIndex(row)
+        if row < 0 or self.selected_customer_id != customer_id:
+            self.on_customer_changed(row)
 
     def _on_customer_text_edited(self, text: str) -> None:
-        """Keep selected_customer_id synced with typed text so balances never go stale."""
-        stripped = text.strip()
-        if not stripped:
-            if self.selected_customer_id is not None:
-                self.on_customer_changed(-1)
-            return
-        idx = self.cmb_customer.findText(stripped, Qt.MatchFlag.MatchExactly)
-        if idx >= 0:
-            cid = self.cmb_customer.itemData(idx)
-            if cid != self.selected_customer_id:
-                self.on_customer_changed(idx)
-        elif self.selected_customer_id is not None:
-            self.selected_customer_id = None
-            self._current_debt = Decimal("0.00")
-            self._current_limit = Decimal("0.00")
-            self._render_balance_labels()
-            self._update_action_state()
+        """Typing can invalidate a selection, but cannot identify an account."""
+        if self.selected_customer_id is not None and text != self.cmb_customer.itemText(
+            self.cmb_customer.currentIndex()
+        ):
+            self.on_customer_changed(-1)
 
     def load_customer(self, customer_id: int) -> None:
         """Pre-select a customer in the combo box."""
@@ -346,10 +363,6 @@ class ReceivePaymentDialog(QDialog):
     def on_customer_changed(self, index: int) -> None:
         """Update balance display when customer selection changes."""
         customer_id = self.cmb_customer.itemData(index) if index >= 0 else None
-        if customer_id is None and self.cmb_customer.currentText().strip():
-            match_idx = self.cmb_customer.findText(self.cmb_customer.currentText().strip(), Qt.MatchFlag.MatchExactly)
-            if match_idx >= 0:
-                customer_id = self.cmb_customer.itemData(match_idx)
         if not customer_id:
             self.selected_customer_id = None
             self._current_debt = Decimal("0.00")
@@ -441,7 +454,7 @@ class ReceivePaymentDialog(QDialog):
             )
             self.recorded_payment = payment
             cust = self._customers_by_id.get(self.selected_customer_id)
-            customer_name = cust.name if cust is not None else self.cmb_customer.currentText()
+            customer_name = self._account_label(cust) if cust is not None else self.cmb_customer.currentText()
             QMessageBox.information(
                 self,
                 _t("receive_payment.success_title"),

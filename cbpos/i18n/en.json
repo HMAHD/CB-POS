@@ -3732,6 +3732,7 @@
     "resume_failed": "This draft could not be loaded — it may have already been finalized or voided.",
     "confirm_discard_title": "Discard Draft",
     "confirm_discard_message": "Discard this draft stock count? It will be marked void and cannot be resumed.",
+    "tracking_changed": "Batch tracking changed during this count. Void the count and start again with the current batches.",
     "product_already_in_count": "Product already in this stock count.",
     "not_in_draft_status": "Stock count not found or not in DRAFT status.",
     "cannot_approve_empty": "Cannot approve count with no items.",

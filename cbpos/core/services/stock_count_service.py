@@ -1,6 +1,7 @@
 """Service for managing physical stock take (count → compare → adjust) workflow."""
 
 import logging
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,7 +13,7 @@ from sqlalchemy.orm import joinedload
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
-from cbpos.core.models import Product, Role, StockCount, StockCountItem, User
+from cbpos.core.models import Product, ProductBatch, Role, StockCount, StockCountItem, User
 from cbpos.core.services.document_service import DocumentService
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.stock_service import StockService
@@ -100,6 +101,19 @@ class StockCountService:
             return stock_count
 
     @staticmethod
+    def _validate_count_lines(items: Iterable[StockCountItem]) -> None:
+        """Refuse ambiguous historical rows rather than choosing which count to keep."""
+        seen: dict[int, set[int | None]] = {}
+        for item in items:
+            if item.product and item.product.tracks_batches != (item.batch_id is not None):
+                raise ValueError("stock_count_tracking_changed")
+            lots = seen.setdefault(item.product_id, set())
+            # A null lot covers the entire product, so it overlaps every individual lot.
+            if item.batch_id in lots or None in lots or (item.batch_id is None and lots):
+                raise ValueError("Product already in this stock count.")
+            lots.add(item.batch_id)
+
+    @staticmethod
     def add_all_products(stock_count_id: int, category_id: int | None = None) -> int:
         """
         Snapshot current stock for all active products as expected quantities.
@@ -117,13 +131,11 @@ class StockCountService:
             if not stock_count or stock_count.status != DocumentStatus.DRAFT:
                 raise ValueError("Stock count not found or not in DRAFT status.")
 
-            # Get existing product IDs in this count (select only the column needed)
-            existing_ids = {
-                row[0]
-                for row in session.query(StockCountItem.product_id)
-                .filter(StockCountItem.stock_count_id == stock_count_id)
-                .all()
-            }
+            existing: dict[int, set[int | None]] = {}
+            for product_id, batch_id in session.query(StockCountItem.product_id, StockCountItem.batch_id).filter(
+                StockCountItem.stock_count_id == stock_count_id
+            ):
+                existing.setdefault(product_id, set()).add(batch_id)
 
             query = session.query(Product).filter(
                 Product.is_active.is_(True),
@@ -133,23 +145,31 @@ class StockCountService:
                 query = query.filter(Product.category_id == category_id)
 
             products = query.all()
+            tracked = [p.id for p in products if p.tracks_batches and None not in existing.get(p.id, ())]
+            active: dict[int, list[ProductBatch]] = defaultdict(list)
+            # Bound the number of parameters on older SQLite installations.
+            for start in range(0, len(tracked), 500):
+                for batch in session.query(ProductBatch).filter(
+                    ProductBatch.product_id.in_(tracked[start : start + 500]), ProductBatch.is_active.is_(True)
+                ):
+                    active[batch.product_id].append(batch)
             count = 0
 
             for product in products:
-                if getattr(product, "tracks_batches", False):
-                    from cbpos.core.models import ProductBatch
-                    from cbpos.core.services.batch_service import BatchService
-
-                    batches = (
-                        session.query(ProductBatch)
-                        .filter(ProductBatch.product_id == product.id, ProductBatch.is_active.is_(True))
-                        .all()
-                    )
+                lots = existing.get(product.id, set())
+                if None in lots:
+                    continue
+                if product.tracks_batches:
+                    batches = active[product.id]
                     if not batches:
+                        from cbpos.core.services.batch_service import BatchService
+
                         opening_b = BatchService.create_synthetic_opening_batch(product, session=session)
                         batches = [opening_b] if opening_b else []
 
                     for b in batches:
+                        if b.id in lots:
+                            continue
                         item = StockCountItem(
                             stock_count_id=stock_count_id,
                             product_id=product.id,
@@ -160,7 +180,7 @@ class StockCountService:
                         count += 1
                     continue
 
-                if product.id in existing_ids:
+                if lots:
                     continue
 
                 item = StockCountItem(
@@ -194,15 +214,17 @@ class StockCountService:
             if product.is_service:
                 raise ValueError("Service items are not stock-counted.")
 
-            from cbpos.core.models import ProductBatch
+            existing_lots = {
+                lot
+                for (lot,) in session.query(StockCountItem.batch_id).filter_by(
+                    stock_count_id=stock_count_id, product_id=product_id
+                )
+            }
+            if None in existing_lots:
+                raise ValueError("Product already in this stock count.")
 
             if batch_id is not None:
-                existing = (
-                    session.query(StockCountItem)
-                    .filter_by(stock_count_id=stock_count_id, product_id=product_id, batch_id=batch_id)
-                    .first()
-                )
-                if existing:
+                if batch_id in existing_lots:
                     raise ValueError("Product batch already in this stock count.")
 
                 batch = session.get(ProductBatch, batch_id)
@@ -234,12 +256,7 @@ class StockCountService:
                 if batches:
                     first_item = None
                     for b in batches:
-                        existing = (
-                            session.query(StockCountItem)
-                            .filter_by(stock_count_id=stock_count_id, product_id=product_id, batch_id=b.id)
-                            .first()
-                        )
-                        if not existing:
+                        if b.id not in existing_lots:
                             it = StockCountItem(
                                 stock_count_id=stock_count_id,
                                 product_id=product_id,
@@ -255,12 +272,7 @@ class StockCountService:
                         return first_item
                     raise ValueError("Product already in this stock count.")
 
-            existing = (
-                session.query(StockCountItem)
-                .filter_by(stock_count_id=stock_count_id, product_id=product_id, batch_id=None)
-                .first()
-            )
-            if existing:
+            if existing_lots:
                 raise ValueError("Product already in this stock count.")
 
             item = StockCountItem(
@@ -442,6 +454,8 @@ class StockCountService:
             if not stock_count.items:
                 raise ValueError("No items in stock count.")
 
+            StockCountService._validate_count_lines(stock_count.items)
+
             # Validate all items have been counted
             uncounted = [item for item in stock_count.items if item.counted_qty is None]
             if uncounted:
@@ -482,12 +496,17 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
-            stock_count = session.get(StockCount, stock_count_id, options=[joinedload(StockCount.items)])
+            stock_count = session.get(
+                StockCount,
+                stock_count_id,
+                options=[joinedload(StockCount.items).joinedload(StockCountItem.product)],
+            )
             if not stock_count:
                 raise ValueError("Stock count not found.")
             if stock_count.status != DocumentStatus.COUNTED:
                 raise ValueError("Stock count must be in COUNTED status to approve.")
 
+            StockCountService._validate_count_lines(stock_count.items)
             for item in stock_count.items:
                 if item.variance_qty and item.variance_qty != 0:
                     StockService.record_movement(

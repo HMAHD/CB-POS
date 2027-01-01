@@ -716,6 +716,7 @@ class StockTakeView(QWidget, Activatable):
         """Translate raw ValueError messages from StockCountService to localized strings."""
         msg = str(error)
         mapping = {
+            "stock_count_tracking_changed": _t("stock_take.tracking_changed"),
             "Product already in this stock count.": _t("stock_take.product_already_in_count"),
             "Stock count not found or not in DRAFT status.": _t("stock_take.not_in_draft_status"),
             "Product not found.": _t("stock_take.product_not_found"),

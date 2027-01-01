@@ -108,6 +108,31 @@ class SaleQueryService:
             return sales
 
     @staticmethod
+    def find_receipts(search: str, from_date: datetime, to_date: datetime) -> dict[str, int]:
+        """Resolve an exact number before suggesting recent partial matches."""
+        with Database().get_session() as session:
+            receipts = session.query(Sale.document_number, Sale.id)
+            exact = receipts.add_columns(Sale.date).filter(Sale.document_number == search).one_or_none()
+            if exact:
+                # An older exact receipt must never fall through to a newer partial match.
+                return {search: exact.id} if from_date <= exact.date < to_date else {}
+            # Match the partial search's case rules before applying the time window.
+            term = escape_like(search)
+            matches = receipts.add_columns(Sale.date).filter(Sale.document_number.ilike(term, escape="\\")).all()
+            if matches:
+                return {row.document_number: row.id for row in matches if from_date <= row.date < to_date}
+            return dict(
+                receipts.filter(
+                    Sale.date >= from_date,
+                    Sale.date < to_date,
+                    Sale.document_number.ilike(f"%{term}%", escape="\\"),
+                )
+                .order_by(Sale.date.desc())
+                .limit(500)
+                .all()
+            )
+
+    @staticmethod
     def get_sale_details(sale_id: int) -> Sale:
         """
         Fetch a single sale with all relationships loaded.

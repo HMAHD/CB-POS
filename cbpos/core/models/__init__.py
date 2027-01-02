@@ -4,6 +4,7 @@ Contains SQLAlchemy declarative ORM models spanning users, authentication, produ
 inventory, suppliers, price lists, promotions, sales, documents, and audit logging.
 """
 
+import uuid
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Optional
@@ -556,8 +557,15 @@ class Customer(Base):
     """A customer record, optionally a company, with credit-limit/current-debt tracking for the Credit Book and loyalty points."""
 
     __tablename__ = "customers"
+    __table_args__ = (UniqueConstraint("sync_uid", name="uq_customers_sync_uid"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    sync_uid: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True,
+        default=lambda: str(uuid.uuid4()),
+    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     company_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     is_company: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -27,6 +27,7 @@ class CartService:
         """Start an empty cart with no customer and no cart-level discount."""
         self.items: list[dict[str, Any]] = []
         self._customer: Customer | None = None
+        self.customer_sync_uid: str | None = None
         self.cart_discount_type = "NONE"
         self.cart_discount_value = Decimal("0.00")
         self.loyalty_points_redeemed = 0
@@ -35,7 +36,11 @@ class CartService:
         """Set the customer for the current cart and recalculate prices."""
         self._customer = customer
         if customer is None:
+            self.customer_sync_uid = None
             self.loyalty_points_redeemed = 0
+        else:
+            raw_uid = getattr(customer, "sync_uid", None)
+            self.customer_sync_uid = str(raw_uid).strip() if isinstance(raw_uid, str) and raw_uid.strip() else None
         self._recalculate_all_prices()
 
     def get_customer(self) -> Customer | None:
@@ -287,6 +292,7 @@ class CartService:
         """Empty the cart."""
         self.items = []
         self._customer = None
+        self.customer_sync_uid = None
         self.cart_discount_type = "NONE"
         self.cart_discount_value = Decimal("0.00")
         self.loyalty_points_redeemed = 0
@@ -638,9 +644,11 @@ class CartService:
         snapshot.cart_discount_value = self.cart_discount_value
         snapshot.loyalty_points_redeemed = self.loyalty_points_redeemed
 
+        snapshot.customer_sync_uid = self.customer_sync_uid
         if self._customer is not None:
             snapshot._customer = types.SimpleNamespace(
                 id=getattr(self._customer, "id", None),
+                sync_uid=self.customer_sync_uid,
                 name=getattr(self._customer, "name", ""),
                 price_list_id=getattr(self._customer, "price_list_id", None),
                 customer_type=getattr(self._customer, "customer_type", None),

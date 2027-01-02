@@ -336,3 +336,160 @@ def test_migration_marks_existing_customers_synced(alembic_cfg):
 
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT synced FROM customers WHERE name = 'Old'").fetchone()[0] == 1
+
+
+def test_migration_backfills_unique_sync_uid_and_roundtrips(alembic_cfg):
+    cfg, db_path, uri = alembic_cfg
+
+    command.downgrade(cfg, "a1b2c3d4e5f7")
+    engine = create_engine(uri)
+    assert "sync_uid" not in {c["name"] for c in inspect(engine).get_columns("customers")}
+    engine.dispose()
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO customers (name, is_company, credit_limit, current_debt, payment_terms, loyalty_points,"
+            " is_active, synced, last_modified) VALUES ('Legacy 1', 0, 0, 0, 0, 0, 1, 1, '2026-10-01')"
+        )
+        conn.execute(
+            "INSERT INTO customers (name, is_company, credit_limit, current_debt, payment_terms, loyalty_points,"
+            " is_active, synced, last_modified) VALUES ('Legacy 2', 0, 0, 0, 0, 0, 1, 1, '2026-10-01')"
+        )
+
+    command.upgrade(cfg, "head")
+    # Re-running upgrade at head is a clean no-op
+    command.upgrade(cfg, "head")
+
+    with sqlite3.connect(db_path) as conn:
+        uids = [row[0] for row in conn.execute("SELECT sync_uid FROM customers ORDER BY id").fetchall()]
+    assert len(uids) == 2
+    assert all(isinstance(u, str) and len(u) == 36 for u in uids)
+    assert len(set(uids)) == 2
+
+    engine = create_engine(uri)
+    insp = inspect(engine)
+    col = {c["name"]: c for c in insp.get_columns("customers")}["sync_uid"]
+    assert col["nullable"] is False
+    assert "uq_customers_sync_uid" in {uq["name"] for uq in insp.get_unique_constraints("customers")}
+    assert "ix_customers_sync_uid" in {idx["name"] for idx in insp.get_indexes("customers")}
+    engine.dispose()
+
+    # Round-trip downgrade -> re-upgrade
+    command.downgrade(cfg, "a1b2c3d4e5f7")
+    command.upgrade(cfg, "head")
+
+
+class TestCustomerIdentityAcrossRenumber:
+    """R01 (#1116): open carts track Customer.sync_uid, never raw numeric id alone."""
+
+    def test_collision_open_cart_charges_till_customer_after_renumber(self, shop, catalog, monkeypatch):
+        from cbpos.core.models import Product, User
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.cart_service import CartService
+        from cbpos.core.services.transaction_service import TransactionService
+
+        main_b_id = _main_only_customer(shop, "Main B", "0779000001")
+        till_a_local_id = _new_customer(shop, TILL_A, "Till A", "0779000002")
+        assert till_a_local_id == main_b_id  # numeric ID clash before sync
+
+        # Open cart selects Till A and snapshots for checkout BEFORE sync renumbers it.
+        with shop.on(TILL_A):
+            with shop.session(TILL_A) as s:
+                till_a = s.get(Customer, till_a_local_id)
+                product = s.get(Product, catalog["product"])
+                user = s.get(User, catalog["user"])
+                s.expunge(till_a)
+                s.expunge(product)
+                s.expunge(user)
+            cart = CartService()
+            cart.add_item(product, qty=Decimal("1.000"))
+            cart.set_customer(till_a)
+            cart_snapshot = cart.snapshot_for_checkout()
+
+        # Sync pushes Till A, renumbers Till A on the till, and pulls Main B into Till A's old numeric id.
+        shop.cycle(TILL_A)
+        with shop.session(TILL_A) as s:
+            assert s.get(Customer, main_b_id).name == "Main B"
+            renamed_a = s.query(Customer).filter_by(name="Till A").one()
+            assert renamed_a.id != till_a_local_id
+            till_a_server_id = renamed_a.id
+
+        # Checkout runs with the stale numeric customer_id (now pointing to Main B).
+        monkeypatch.setattr(AuthService, "get_current_user", staticmethod(lambda: user))
+        with shop.on(TILL_A):
+            sale = TransactionService.process_sale(
+                cart_snapshot,
+                [{"method": "Credit", "amount": Decimal("100.00")}],
+                customer_id=till_a_local_id,
+            )
+
+        assert sale is not None
+        with shop.session(TILL_A) as s:
+            persisted_sale = s.get(Sale, sale.id)
+            assert persisted_sale.customer.name == "Till A"
+            till_a_row = s.get(Customer, till_a_server_id)
+            main_b_row = s.get(Customer, main_b_id)
+            assert till_a_row.current_debt == Decimal("100.00")
+            assert main_b_row.current_debt == Decimal("0.00")
+            till_a_ledger = s.query(CustomerLedgerEntry).filter_by(customer_id=till_a_server_id).all()
+            main_b_ledger = s.query(CustomerLedgerEntry).filter_by(customer_id=main_b_id).all()
+            assert len(till_a_ledger) == 1
+            assert till_a_ledger[0].amount == Decimal("100.00")
+            assert till_a_ledger[0].balance_after == Decimal("100.00")
+            assert main_b_ledger == []
+
+    def test_missing_or_mismatched_customer_sync_uid_fails_closed(self, shop, catalog, monkeypatch):
+        from cbpos.core.models import Product, User
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.cart_service import CartService
+        from cbpos.core.services.transaction_service import TransactionService
+
+        other_id = _new_customer(shop, TILL_A, "Other Customer", "0779000010")
+        with shop.session(TILL_A) as s:
+            other = s.get(Customer, other_id)
+            product = s.get(Product, catalog["product"])
+            user = s.get(User, catalog["user"])
+            initial_stock = product.stock_qty
+            s.expunge(other)
+            s.expunge(product)
+            s.expunge(user)
+
+        monkeypatch.setattr(AuthService, "get_current_user", staticmethod(lambda: user))
+
+        # (a) Explicit expected_sync_uid matching no row fails closed even when customer_id is valid.
+        with shop.on(TILL_A):
+            cart = CartService()
+            cart.add_item(product, qty=Decimal("1.000"))
+            with pytest.raises(ValueError, match="stale_customer_selection"):
+                TransactionService.process_sale(
+                    cart,
+                    [{"method": "Credit", "amount": Decimal("100.00")}],
+                    customer_id=other_id,
+                    customer_sync_uid="00000000-0000-4000-8000-000000000000",
+                )
+
+        # (b) Selected customer deleted after cart selection fails closed.
+        deleted_id = _new_customer(shop, TILL_A, "Temp Customer", "0779000011")
+        with shop.session(TILL_A) as s:
+            temp = s.get(Customer, deleted_id)
+            s.expunge(temp)
+        with shop.on(TILL_A):
+            cart_deleted = CartService()
+            cart_deleted.add_item(product, qty=Decimal("1.000"))
+            cart_deleted.set_customer(temp)
+            deleted_snapshot = cart_deleted.snapshot_for_checkout()
+        with shop.session(TILL_A) as s:
+            s.delete(s.get(Customer, deleted_id))
+
+        with shop.on(TILL_A), pytest.raises(ValueError, match="stale_customer_selection"):
+            TransactionService.process_sale(
+                deleted_snapshot,
+                [{"method": "Credit", "amount": Decimal("100.00")}],
+                customer_id=other_id,
+            )
+
+        with shop.session(TILL_A) as s:
+            assert s.query(Sale).count() == 0
+            assert s.query(CustomerLedgerEntry).count() == 0
+            assert s.get(Customer, other_id).current_debt == Decimal("0.00")
+            assert s.get(Product, catalog["product"]).stock_qty == initial_stock

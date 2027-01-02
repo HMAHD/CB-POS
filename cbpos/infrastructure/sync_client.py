@@ -246,7 +246,7 @@ def _rejected_tables(errors: Any) -> set[str]:
 
 def _unpushed_customer_keys(session: Any, existing_tables: set[str] | None = None) -> dict[str, set[Any]]:
     """Ids, phones and loyalty cards of the customers this till created and hasn't pushed."""
-    keys: dict[str, set[Any]] = {"id": set(), "phone": set(), "loyalty_card_code": set()}
+    keys: dict[str, set[Any]] = {"id": set(), "phone": set(), "loyalty_card_code": set(), "sync_uid": set()}
     if existing_tables is not None and "customers" not in existing_tables:
         return keys
     for customer in session.query(Customer).filter_by(synced=False):
@@ -1155,7 +1155,7 @@ class SyncClient(QThread):
                 unpushed_customers = (
                     _unpushed_customer_keys(session, existing_tables)
                     if "customers" in existing_tables
-                    else {"id": set(), "phone": set(), "loyalty_card_code": set()}
+                    else {"id": set(), "phone": set(), "loyalty_card_code": set(), "sync_uid": set()}
                 )
                 for table_name in CATALOG_TABLES:
                     records = payload.get(table_name, [])

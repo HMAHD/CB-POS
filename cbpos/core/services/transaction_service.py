@@ -105,6 +105,7 @@ class TransactionService:
         tax_invoice_details: dict | None = None,
         proforma_id: int | None = None,
         credit_limit_override_by: int | None = None,
+        customer_sync_uid: str | None = None,
     ) -> Sale | None:
         """
         Process the sale with multiple payments.
@@ -119,6 +120,7 @@ class TransactionService:
             tax_invoice_details: Optional buyer details for VAT tax invoice issuance.
             proforma_id: Optional proforma ID to mark CONVERTED atomically in the same transaction.
             credit_limit_override_by: Optional manager user ID authorizing credit limit override (D62).
+            customer_sync_uid: Optional durable Customer.sync_uid for identity-safe checkout (R01).
 
         Returns:
             Sale object on success, None on failure.
@@ -136,6 +138,7 @@ class TransactionService:
                 tax_invoice_details=tax_invoice_details,
                 proforma_id=proforma_id,
                 credit_limit_override_by=credit_limit_override_by,
+                customer_sync_uid=customer_sync_uid,
             )
         except ValueError:
             raise
@@ -234,12 +237,40 @@ class TransactionService:
                 )
 
     @staticmethod
+    def _resolve_customer(
+        session: Session,
+        customer_id: int | None,
+        expected_sync_uid: str | None = None,
+        *,
+        for_update: bool = False,
+    ) -> Customer | None:
+        """Resolve the target customer row, preferring durable ``sync_uid`` over numeric ``id`` (R01).
+
+        When ``expected_sync_uid`` is supplied, resolution fails closed with
+        ``ValueError("stale_customer_selection")`` unless exactly one row matches;
+        it never falls back to whatever row now sits at ``customer_id``.
+        """
+        if expected_sync_uid is not None:
+            stmt = select(Customer).where(Customer.sync_uid == expected_sync_uid)
+            if for_update:
+                stmt = stmt.with_for_update()
+            matches = session.execute(stmt).scalars().all()
+            if len(matches) != 1:
+                raise ValueError("stale_customer_selection")
+            return matches[0]
+        if customer_id:
+            return session.get(Customer, customer_id, with_for_update=for_update)
+        return None
+
+    @staticmethod
     def _charge_credit(
         session: Session,
         payments: list[dict[str, Any]],
         customer_id: int | None,
         kinds: dict[str, str] | None = None,
         credit_limit_override_by: int | None = None,
+        expected_sync_uid: str | None = None,
+        locked_customer: Customer | None = None,
     ) -> tuple[Decimal, Decimal] | None:
         """Apply CREDIT payments to the customer's balance, returning ``(total_credit, balance_after)``.
 
@@ -280,12 +311,30 @@ class TransactionService:
         if credit_total <= Decimal("0.00"):
             return None
 
-        if not customer_id:
-            raise ValueError("Customer required for Credit sale.")
+        if expected_sync_uid is not None:
+            customer = (
+                locked_customer
+                if locked_customer is not None
+                else TransactionService._resolve_customer(
+                    session,
+                    customer_id=customer_id,
+                    expected_sync_uid=expected_sync_uid,
+                    for_update=True,
+                )
+            )
+        else:
+            if not customer_id and locked_customer is None:
+                raise ValueError("Customer required for Credit sale.")
+            customer = (
+                locked_customer
+                if locked_customer is not None
+                else session.get(Customer, customer_id, with_for_update=True)
+            )
+            if not customer:
+                raise ValueError("Invalid Customer.")
 
-        customer = session.get(Customer, customer_id, with_for_update=True)
-        if not customer:
-            raise ValueError("Invalid Customer.")
+        if not customer.is_active:
+            raise ValueError("customer_inactive")
 
         if customer.current_debt + credit_total > customer.credit_limit:
             if credit_limit_override_by is None:
@@ -1000,6 +1049,7 @@ class TransactionService:
         tax_invoice_details: dict | None = None,
         proforma_id: int | None = None,
         credit_limit_override_by: int | None = None,
+        customer_sync_uid: str | None = None,
     ) -> Sale:
         """Write the sale in one transaction; see ``process_sale`` for the interface.
 
@@ -1010,20 +1060,41 @@ class TransactionService:
         if not cart_service.items:
             raise ValueError("empty_cart")
 
+        expected_sync_uid: str | None = None
+        if isinstance(customer_sync_uid, str) and customer_sync_uid.strip():
+            expected_sync_uid = customer_sync_uid.strip()
+        elif customer_sync_uid is None:
+            cart_uid = getattr(cart_service, "customer_sync_uid", None)
+            if cart_uid is None:
+                cart_cust = cart_service.get_customer()
+                cart_uid = getattr(cart_cust, "sync_uid", None) if cart_cust is not None else None
+            if isinstance(cart_uid, str) and cart_uid.strip():
+                expected_sync_uid = cart_uid.strip()
+
         db = Database()
         with db.get_session() as session:
+            resolved_customer_id = customer_id
+            if expected_sync_uid is not None:
+                pre_customer = TransactionService._resolve_customer(
+                    session,
+                    customer_id=customer_id,
+                    expected_sync_uid=expected_sync_uid,
+                    for_update=False,
+                )
+                resolved_customer_id = pre_customer.id
+
             # 0. Loyalty redemption validation & application (ADR-0002)
             if loyalty_points_redeemed > 0:
                 raw_totals = cart_service.get_totals()
                 pre_loyalty_total = raw_totals["subtotal"] - raw_totals["cart_discount"]
                 can_redeem, reason = LoyaltyService.can_redeem_points(
-                    customer_id, loyalty_points_redeemed, pre_loyalty_total, session=session
+                    resolved_customer_id, loyalty_points_redeemed, pre_loyalty_total, session=session
                 )
                 if not can_redeem:
                     raise ValueError(f"Loyalty redemption failed: {reason}")
 
             # 1. Validate payment, stock and cashier
-            has_cust = bool(customer_id or cart_service.get_customer())
+            has_cust = bool(resolved_customer_id or cart_service.get_customer())
             totals = cart_service.get_totals(loyalty_points=loyalty_points_redeemed, has_customer=has_cust)
             total_amount = totals["final_total"]
 
@@ -1106,13 +1177,23 @@ class TransactionService:
                 raise ValueError("No user logged in.")
             cashier_id = current_user.id
 
-            # 2. Charge credit (ledger row follows once the sale has an id)
+            # 2. Lock customer (by sync_uid when known) and charge credit
+            locked_customer = TransactionService._resolve_customer(
+                session,
+                customer_id=resolved_customer_id,
+                expected_sync_uid=expected_sync_uid,
+                for_update=True,
+            )
+            if expected_sync_uid is not None and locked_customer is not None:
+                resolved_customer_id = locked_customer.id
             credit_charge = TransactionService._charge_credit(
                 session,
                 payments,
-                customer_id,
+                resolved_customer_id,
                 kinds=kinds,
                 credit_limit_override_by=credit_limit_override_by,
+                expected_sync_uid=expected_sync_uid,
+                locked_customer=locked_customer,
             )
 
             # Look up open shift for this cashier on this terminal (#884)
@@ -1126,11 +1207,11 @@ class TransactionService:
             ).first()
 
             # 3. Write the numbered sale header, then its credit ledger row
-            sale = TransactionService._new_sale(totals, payments, cashier_id, customer_id, shift_id=open_shift)
+            sale = TransactionService._new_sale(totals, payments, cashier_id, resolved_customer_id, shift_id=open_shift)
             TransactionService._insert_numbered(session, sale, "SALE")
             TransactionService._record_credit_charge(session, sale, credit_charge)
             if credit_charge is not None and credit_limit_override_by is not None:
-                cust_row = session.get(Customer, customer_id)
+                cust_row = session.get(Customer, resolved_customer_id)
                 if cust_row and cust_row.current_debt > cust_row.credit_limit:
                     session.add(
                         AuditLog(

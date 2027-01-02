@@ -83,7 +83,7 @@ class _YearlyWorker(QThread):
 
         try:
             monthly = DashboardService.get_monthly_sales(self._year)
-            summary = DashboardService.get_yearly_summary(self._year)
+            summary = DashboardService.get_yearly_summary(self._year, monthly=monthly)
             self.loaded.emit(monthly, summary)
         except Exception as e:
             logger.exception("Failed to load yearly dashboard data")
@@ -96,16 +96,17 @@ class _PeriodicWorker(QThread):
     loaded = pyqtSignal(list, list, dict, list, list, dict)
     error_occurred = pyqtSignal(str)
 
-    def __init__(self, start_date: date, end_date: date, generation: int = 0) -> None:
+    def __init__(self, start_date: date, end_date: date, generation: int = 0, *, include_tax: bool = True) -> None:
         """Store the date range to fetch data for."""
         super().__init__()
         self._start = start_date
         self._end = end_date
         self.generation = generation
+        self._include_tax = include_tax
         self.finished.connect(self.deleteLater)
 
     def run(self) -> None:
-        """Fetch products, hourly sales, stats, categories, customers, and tax data, then emit `loaded`."""
+        """Fetch products, hourly sales, stats, categories, customers, and optional tax data, then emit `loaded`."""
         from cbpos.core.services.dashboard_service import DashboardService
 
         try:
@@ -114,7 +115,7 @@ class _PeriodicWorker(QThread):
             stats = DashboardService.get_period_stats(self._start, self._end)
             categories = DashboardService.get_top_categories(self._start, self._end)
             customers = DashboardService.get_top_customers(self._start, self._end)
-            tax_summary = DashboardService.get_today_tax_summary()
+            tax_summary = DashboardService.get_today_tax_summary() if self._include_tax else {}
             self.loaded.emit(products, hourly, stats, categories, customers, tax_summary)
         except Exception as e:
             logger.exception("Failed to load periodic dashboard data")
@@ -915,7 +916,8 @@ class DashboardView(QWidget):
         self.btn_refresh.setText("\u231b")  # hourglass while loading
         self.lbl_avg_order.setText(_t("dashboard.loading"))
 
-        worker = _PeriodicWorker(sd, ed, generation=self._periodic_generation)
+        include_tax = (not self.tax_today_panel.isHidden()) and TaxService.is_vat_active()
+        worker = _PeriodicWorker(sd, ed, generation=self._periodic_generation, include_tax=include_tax)
         self._periodic_worker = worker
         worker.loaded.connect(self._on_periodic_ready)
         worker.error_occurred.connect(self._on_periodic_error)
@@ -996,8 +998,8 @@ class DashboardView(QWidget):
                 item.setTextAlignment(align_right_vc)
                 set_item(row, 1, item)
 
-        # Hourly Sales chart
-        hourly_with_data = [h for h in hourly if h["total"] > 0]
+        # Hourly Sales chart — preserve net negative hours alongside positive ones
+        hourly_with_data = [h for h in hourly if h["total"] != 0]
         if not hourly_with_data:
             hourly_with_data = hourly
         hourly_chart_data = [
@@ -1026,10 +1028,11 @@ class DashboardView(QWidget):
         # Top Customers
         self.customer_chart.set_data([{"label": c["name"], "value": c["total"]} for c in customers])
 
-        # Tax Today
-        self.lbl_tax_vat.setText(format_currency(tax_summary["vat"]))
-        self.lbl_tax_sscl.setText(format_currency(tax_summary["sscl"]))
-        self.lbl_net_revenue.setText(format_currency(tax_summary["net_revenue"]))
+        # Tax Today (skipped when hidden)
+        if tax_summary:
+            self.lbl_tax_vat.setText(format_currency(tax_summary["vat"]))
+            self.lbl_tax_sscl.setText(format_currency(tax_summary["sscl"]))
+            self.lbl_net_revenue.setText(format_currency(tax_summary["net_revenue"]))
 
     def _on_periodic_error(self, message: str) -> None:
         """Re-enable controls left disabled mid-load when the worker fails (#270)."""

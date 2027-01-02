@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import Integer, case, extract, func
+from sqlalchemy import Integer, and_, case, extract, func
 from sqlalchemy.orm import joinedload
 
 from cbpos.core.constants.status import DocumentStatus, ShiftStatus
@@ -18,7 +18,9 @@ from cbpos.core.models import (
     SalePayment,
     Shift,
 )
+from cbpos.core.reports.sale_filters import completed_sales, revenue_documents
 from cbpos.core.services.product_service import ProductService
+from cbpos.core.utils.date_ranges import day_range, range_for
 
 MONTH_NAMES = [
     "January",
@@ -61,7 +63,7 @@ class DashboardService:
         """Today's KPIs: total_sales, txn_count, items_sold, avg_sale,
         low_stock_count, active_staff."""
         with _session() as session:
-            today = date.today()
+            start_dt, end_dt = day_range(date.today())
 
             total_sales = _decimal(
                 session.query(
@@ -72,16 +74,16 @@ class DashboardService:
                         )
                     )
                 )
-                .filter(func.date(Sale.date) == today, Sale.status == DocumentStatus.COMPLETED)
+                .filter(Sale.date >= start_dt, Sale.date < end_dt, revenue_documents())
                 .scalar()
             )
 
             txn_count = (
                 session.query(func.count(Sale.id))
                 .filter(
-                    func.date(Sale.date) == today,
-                    Sale.status == DocumentStatus.COMPLETED,
-                    Sale.refund_of_sale_id.is_(None),
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    completed_sales(),
                 )
                 .scalar()
                 or 0
@@ -97,7 +99,7 @@ class DashboardService:
                     )
                 )
                 .join(Sale, SaleItem.sale_id == Sale.id)
-                .filter(func.date(Sale.date) == today, Sale.status == DocumentStatus.COMPLETED)
+                .filter(Sale.date >= start_dt, Sale.date < end_dt, revenue_documents())
                 .scalar()
             )
 
@@ -127,20 +129,20 @@ class DashboardService:
     def get_yesterday_kpis() -> dict:
         """Yesterday's KPIs for trend calculation."""
         with _session() as session:
-            yesterday = date.today() - timedelta(days=1)
+            start_dt, end_dt = day_range(date.today() - timedelta(days=1))
 
             total_sales = _decimal(
                 session.query(func.sum(Sale.total_amount))
-                .filter(func.date(Sale.date) == yesterday, Sale.status == DocumentStatus.COMPLETED)
+                .filter(Sale.date >= start_dt, Sale.date < end_dt, revenue_documents())
                 .scalar()
             )
 
             txn_count = (
                 session.query(func.count(Sale.id))
                 .filter(
-                    func.date(Sale.date) == yesterday,
-                    Sale.status == DocumentStatus.COMPLETED,
-                    Sale.refund_of_sale_id.is_(None),
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    completed_sales(),
                 )
                 .scalar()
                 or 0
@@ -149,7 +151,7 @@ class DashboardService:
             items_sold = _decimal(
                 session.query(func.sum(SaleItem.qty))
                 .join(Sale, SaleItem.sale_id == Sale.id)
-                .filter(func.date(Sale.date) == yesterday, Sale.status == DocumentStatus.COMPLETED)
+                .filter(Sale.date >= start_dt, Sale.date < end_dt, revenue_documents())
                 .scalar()
             )
 
@@ -166,7 +168,7 @@ class DashboardService:
     def get_today_tax_summary() -> dict:
         """Today's tax summary: VAT collected, SSCL liability, net revenue."""
         with _session() as session:
-            today = date.today()
+            start_dt, end_dt = day_range(date.today())
 
             row = (
                 session.query(
@@ -175,8 +177,9 @@ class DashboardService:
                     func.coalesce(func.sum(Sale.net_revenue), 0),
                 )
                 .filter(
-                    func.date(Sale.date) == today,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .one()
             )
@@ -231,17 +234,28 @@ class DashboardService:
             ]
 
     @staticmethod
-    def get_yearly_summary(year: int) -> dict:
-        """Yearly total and top performing month."""
-        monthly = DashboardService.get_monthly_sales(year)
-        yearly_total = sum(m["total"] for m in monthly)
-
+    def summarize_monthly_sales(monthly: list[dict]) -> dict:
+        """Derive yearly total and top performing month from pre-fetched monthly rows."""
+        if not monthly:
+            return {
+                "total": Decimal("0"),
+                "top_month_name": MONTH_NAMES[0],
+                "top_month_total": Decimal("0"),
+            }
+        yearly_total = sum((m["total"] for m in monthly), Decimal("0"))
         top = max(monthly, key=lambda m: m["total"])
         return {
             "total": yearly_total,
             "top_month_name": MONTH_NAMES[top["month"] - 1],
             "top_month_total": top["total"],
         }
+
+    @staticmethod
+    def get_yearly_summary(year: int, monthly: list[dict] | None = None) -> dict:
+        """Yearly total and top performing month, reusing ``monthly`` when already fetched."""
+        if monthly is None:
+            monthly = DashboardService.get_monthly_sales(year)
+        return DashboardService.summarize_monthly_sales(monthly)
 
     # ------------------------------------------------------------------
     # Periodic (date-range) queries
@@ -251,6 +265,7 @@ class DashboardService:
     def get_period_top_products(start_date: date, end_date: date, limit: int = 5) -> list[dict]:
         """Top products by revenue within a date range."""
         with _session() as session:
+            start_dt, end_dt = range_for(start_date, end_date)
             rows = (
                 session.query(
                     Product.name_en,
@@ -264,9 +279,9 @@ class DashboardService:
                 .join(SaleItem, SaleItem.product_id == Product.id)
                 .join(Sale, SaleItem.sale_id == Sale.id)
                 .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .group_by(Product.id)
                 .order_by(
@@ -286,8 +301,7 @@ class DashboardService:
     @staticmethod
     def _hourly_sales_query(session, start_date: date, end_date: date):
         """Build the query for hourly sales distribution within a date range."""
-        start_dt = datetime.combine(start_date, datetime.min.time())
-        end_dt = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+        start_dt, end_dt = range_for(start_date, end_date)
         return (
             session.query(
                 func.cast(extract("hour", Sale.date), Integer).label("hour"),
@@ -301,28 +315,33 @@ class DashboardService:
             .filter(
                 Sale.date >= start_dt,
                 Sale.date < end_dt,
-                Sale.status == DocumentStatus.COMPLETED,
+                revenue_documents(),
             )
             .group_by("hour")
         )
 
     @staticmethod
     def get_hourly_sales(start_date: date, end_date: date) -> list[dict]:
-        """Hourly sales distribution within a date range (hours 6-22)."""
+        """Hourly sales distribution across all 24 hours (0-23) within a date range."""
         with _session() as session:
             rows = DashboardService._hourly_sales_query(session, start_date, end_date).all()
 
             hour_map = {r.hour: _decimal(r.total) for r in rows}
 
-            # Return business hours 6AM-10PM, filling gaps with zero
             results = []
-            for h in range(6, 23):
-                display_h = h if h <= 12 else h - 12
-                suffix = "AM" if h < 12 else "PM"
+            for h in range(24):
+                if h == 0:
+                    label = "12AM"
+                elif h < 12:
+                    label = f"{h}AM"
+                elif h == 12:
+                    label = "12PM"
+                else:
+                    label = f"{h - 12}PM"
                 results.append(
                     {
                         "hour": h,
-                        "label": str(display_h) + suffix,
+                        "label": label,
                         "total": hour_map.get(h, Decimal("0")),
                     }
                 )
@@ -330,38 +349,44 @@ class DashboardService:
 
     @staticmethod
     def get_period_stats(start_date: date, end_date: date) -> dict:
-        """Quick stats for a date range: avg_order, items_sold,
-        unique_customers, txn_count."""
+        """Quick stats for a date range: total_sales, txn_count, avg_order,
+        items_sold, unique_customers.
+
+        ``total_sales`` and ``items_sold`` include completed sales and refunds
+        (voids excluded). ``txn_count`` and ``unique_customers`` count ordinary
+        completed sales only so void-only and refund-only customers do not
+        inflate unique customer counts alongside zero transactions.
+        """
         with _session() as session:
-            total_sales = _decimal(
+            start_dt, end_dt = range_for(start_date, end_date)
+            is_completed_sale = completed_sales()
+
+            header = (
                 session.query(
                     func.sum(
                         case(
                             (Sale.refund_of_sale_id.is_not(None), -func.abs(Sale.total_amount)),
                             else_=Sale.total_amount,
                         )
-                    )
+                    ).label("total_sales"),
+                    func.count(case((is_completed_sale, Sale.id))).label("txn_count"),
+                    func.count(
+                        func.distinct(case((and_(is_completed_sale, Sale.customer_id.is_not(None)), Sale.customer_id)))
+                    ).label("unique_customers"),
                 )
                 .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
-                .scalar()
+                .one()
             )
 
-            txn_count = (
-                session.query(func.count(Sale.id))
-                .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
-                    Sale.refund_of_sale_id.is_(None),
-                )
-                .scalar()
-                or 0
-            )
+            total_sales = _decimal(header.total_sales)
+            txn_count = header.txn_count or 0
+            unique_customers = header.unique_customers or 0
 
+            # Keep item quantity aggregation separate so joining SaleItem never multiplies money.
             items_sold = _decimal(
                 session.query(
                     func.sum(
@@ -373,22 +398,11 @@ class DashboardService:
                 )
                 .join(Sale, SaleItem.sale_id == Sale.id)
                 .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .scalar()
-            )
-
-            unique_customers = (
-                session.query(func.count(func.distinct(Sale.customer_id)))
-                .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.customer_id.isnot(None),
-                )
-                .scalar()
-                or 0
             )
 
             avg_order = total_sales / Decimal(str(txn_count)) if txn_count > 0 else Decimal("0")
@@ -405,6 +419,7 @@ class DashboardService:
     def get_top_categories(start_date: date, end_date: date, limit: int = 6) -> list[dict]:
         """Top selling categories by revenue within a date range."""
         with _session() as session:
+            start_dt, end_dt = range_for(start_date, end_date)
             rows = (
                 session.query(
                     Category.name,
@@ -420,9 +435,9 @@ class DashboardService:
                 .outerjoin(Category, Product.category_id == Category.id)
                 .join(Sale, SaleItem.sale_id == Sale.id)
                 .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .group_by(Category.name)
                 .order_by(
@@ -443,6 +458,7 @@ class DashboardService:
     def get_top_customers(start_date: date, end_date: date, limit: int = 5) -> list[dict]:
         """Top customers by spend within a date range."""
         with _session() as session:
+            start_dt, end_dt = range_for(start_date, end_date)
             rows = (
                 session.query(
                     Customer.name,
@@ -455,9 +471,9 @@ class DashboardService:
                 )
                 .join(Sale, Sale.customer_id == Customer.id)
                 .filter(
-                    func.date(Sale.date) >= start_date,
-                    func.date(Sale.date) <= end_date,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .group_by(Customer.id)
                 .order_by(
@@ -517,7 +533,7 @@ class DashboardService:
     def get_top_selling_today(limit: int = 5) -> list:
         """Top products by quantity sold today."""
         with _session() as session:
-            today = date.today()
+            start_dt, end_dt = day_range(date.today())
 
             rows = (
                 session.query(
@@ -538,8 +554,9 @@ class DashboardService:
                 .join(SaleItem, SaleItem.product_id == Product.id)
                 .join(Sale, SaleItem.sale_id == Sale.id)
                 .filter(
-                    func.date(Sale.date) == today,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .group_by(Product.id)
                 .order_by(
@@ -567,7 +584,7 @@ class DashboardService:
     def get_payment_breakdown() -> list:
         """Payment method totals for today, grouped by method_kind (#845)."""
         with _session() as session:
-            today = date.today()
+            start_dt, end_dt = day_range(date.today())
 
             rows = (
                 session.query(
@@ -576,8 +593,9 @@ class DashboardService:
                 )
                 .join(Sale, SalePayment.sale_id == Sale.id)
                 .filter(
-                    func.date(Sale.date) == today,
-                    Sale.status == DocumentStatus.COMPLETED,
+                    Sale.date >= start_dt,
+                    Sale.date < end_dt,
+                    revenue_documents(),
                 )
                 .group_by(SalePayment.method_kind)
                 .order_by(func.sum(SalePayment.amount).desc())

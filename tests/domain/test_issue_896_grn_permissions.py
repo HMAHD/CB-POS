@@ -4,7 +4,18 @@ from decimal import Decimal
 import pytest
 
 from cbpos.core.constants.permissions import Permissions
-from cbpos.core.models import Permission, Product, Role, Supplier, User
+from cbpos.core.constants.status import DocumentStatus
+from cbpos.core.models import (
+    AuditLog,
+    Permission,
+    Product,
+    Purchase,
+    Role,
+    StockMovement,
+    Supplier,
+    SupplierLedgerEntry,
+    User,
+)
 from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
 from cbpos.core.services.supplier_service import SupplierService
 
@@ -196,3 +207,227 @@ def test_commit_purchase_requires_grn_permission_even_without_duplicates(
         approved_by_user_id=privileged_user.id,
     )
     assert committed.status == "COMPLETED"
+
+
+def _make_grn_approver(db_session):
+    uid = _uid()
+    p_grn = db_session.query(Permission).filter_by(code=Permissions.PURCHASE_CREATE_GRN).first()
+    if not p_grn:
+        p_grn = Permission(code=Permissions.PURCHASE_CREATE_GRN, description="Create GRN", group="Purchase")
+        db_session.add(p_grn)
+    role = Role(name=f"SplitApproverRole_{uid}", permissions=[p_grn])
+    user = User(username=f"split_approver_{uid}", pin_hash="hash", role=role, is_active=True)
+    db_session.add_all([role, user])
+    db_session.commit()
+    return user
+
+
+def _grn_state_snapshot(db_session, supplier_id: int, product_id: int) -> dict:
+    db_session.expire_all()
+    product = db_session.get(Product, product_id)
+    supplier = db_session.get(Supplier, supplier_id)
+    return {
+        "purchase_count": db_session.query(Purchase).filter_by(supplier_id=supplier_id).count(),
+        "completed_count": (
+            db_session.query(Purchase).filter_by(supplier_id=supplier_id, status=DocumentStatus.COMPLETED).count()
+        ),
+        "stock_qty": product.stock_qty,
+        "payable": supplier.current_payable,
+        "movement_count": db_session.query(StockMovement).filter_by(product_id=product_id).count(),
+        "ledger_count": db_session.query(SupplierLedgerEntry).filter_by(supplier_id=supplier_id).count(),
+    }
+
+
+def _invalidate_actor(db_session, case: str, operator: User, approver: User) -> int:
+    if case == "approver_disabled":
+        approver.is_active = False
+        db_session.commit()
+        return approver.id
+    if case == "operator_disabled":
+        operator.is_active = False
+        db_session.commit()
+        return approver.id
+    if case == "approver_revoked":
+        approver.role.permissions = [p for p in approver.role.permissions if p.code != Permissions.PURCHASE_CREATE_GRN]
+        db_session.commit()
+        return approver.id
+    if case == "approver_missing":
+        return 999999
+    raise ValueError(f"Unknown case: {case}")
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["approver_disabled", "operator_disabled", "approver_revoked", "approver_missing"],
+)
+def test_issue_1151_receive_goods_revalidates_actors(
+    db_session, supplier, product, unprivileged_user, privileged_user, case
+):
+    """receive_goods must reject disabled/missing operators and disabled/revoked/missing approvers."""
+    approver_id = _invalidate_actor(db_session, case, unprivileged_user, privileged_user)
+    before = _grn_state_snapshot(db_session, supplier.id, product.id)
+
+    req = GrnRequest(
+        supplier_id=supplier.id,
+        date_received=datetime.now(),
+        supplier_invoice_no=f"REV-DIRECT-{_uid()}",
+        input_vat=Decimal("0.00"),
+        lines=[GrnLine(product.id, Decimal("5"), Decimal("100.00"))],
+        user_id=unprivileged_user.id,
+        approved_by=approver_id,
+    )
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.receive_goods(req)
+
+    assert _grn_state_snapshot(db_session, supplier.id, product.id) == before
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["approver_disabled", "operator_disabled", "approver_revoked", "approver_missing"],
+)
+def test_issue_1151_commit_purchase_revalidates_actors(
+    db_session, supplier, product, unprivileged_user, privileged_user, case
+):
+    """commit_purchase must reject disabled/missing operators and disabled/revoked/missing approvers."""
+    draft = PurchaseService.create_purchase(supplier.id, f"REV-DRAFT-{_uid()}", unprivileged_user.id)
+    approver_id = _invalidate_actor(db_session, case, unprivileged_user, privileged_user)
+    before = _grn_state_snapshot(db_session, supplier.id, product.id)
+
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.commit_purchase(
+            draft.id,
+            [{"product_id": product.id, "qty": Decimal("5"), "cost": Decimal("100.00")}],
+            approved_by_user_id=approver_id,
+        )
+
+    assert _grn_state_snapshot(db_session, supplier.id, product.id) == before
+    assert db_session.get(Purchase, draft.id).status == DocumentStatus.DRAFT
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["approver_disabled", "operator_disabled", "approver_revoked", "approver_missing"],
+)
+def test_issue_1151_receive_goods_split_delivery_revalidates_actors(
+    db_session, supplier, product, unprivileged_user, privileged_user, case
+):
+    """Split delivery via receive_goods must revalidate operator and split approver inside posting tx."""
+    inv = f"REV-SPLIT-{_uid()}"
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no=inv,
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(product.id, Decimal("2"), Decimal("100.00"))],
+            user_id=privileged_user.id,
+        )
+    )
+    split_approver = _make_grn_approver(db_session)
+    # Keep entry-level approver active for approver_* cases so we specifically exercise split approval check.
+    entry_approver_id = privileged_user.id
+    split_approver_id = _invalidate_actor(db_session, case, unprivileged_user, split_approver)
+    before = _grn_state_snapshot(db_session, supplier.id, product.id)
+
+    req = GrnRequest(
+        supplier_id=supplier.id,
+        date_received=datetime.now(),
+        supplier_invoice_no=inv,
+        input_vat=Decimal("0.00"),
+        lines=[GrnLine(product.id, Decimal("3"), Decimal("100.00"))],
+        user_id=unprivileged_user.id,
+        approved_by=entry_approver_id,
+        reviewed_purchase_ids=(first.id,),
+        split_reason="Second delivery truck",
+        approved_by_user_id=split_approver_id,
+    )
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.receive_goods(req)
+
+    assert _grn_state_snapshot(db_session, supplier.id, product.id) == before
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["approver_disabled", "operator_disabled", "approver_revoked", "approver_missing"],
+)
+def test_issue_1151_commit_purchase_split_delivery_revalidates_actors(
+    db_session, supplier, product, unprivileged_user, privileged_user, case
+):
+    """Split delivery via commit_purchase must revalidate operator and split approver inside posting tx."""
+    inv = f"REV-DRAFT-SPLIT-{_uid()}"
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no=inv,
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(product.id, Decimal("2"), Decimal("100.00"))],
+            user_id=privileged_user.id,
+        )
+    )
+    draft = PurchaseService.create_purchase(supplier.id, inv, unprivileged_user.id)
+    split_approver = _make_grn_approver(db_session)
+    approver_id = _invalidate_actor(db_session, case, unprivileged_user, split_approver)
+    before = _grn_state_snapshot(db_session, supplier.id, product.id)
+
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.commit_purchase(
+            draft.id,
+            [{"product_id": product.id, "qty": Decimal("3"), "cost": Decimal("100.00")}],
+            reviewed_purchase_ids=(first.id,),
+            split_reason="Second delivery draft",
+            approved_by_user_id=approver_id,
+        )
+
+    assert _grn_state_snapshot(db_session, supplier.id, product.id) == before
+    assert db_session.get(Purchase, draft.id).status == DocumentStatus.DRAFT
+
+
+def test_issue_1151_audit_log_binds_operator_and_approver_ids(
+    db_session, supplier, product, unprivileged_user, privileged_user
+):
+    """COMMIT_PURCHASE and SPLIT_PURCHASE_DELIVERY audit rows must bind operator and approver IDs."""
+    inv = f"REV-AUDIT-{_uid()}"
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no=inv,
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(product.id, Decimal("2"), Decimal("100.00"))],
+            user_id=unprivileged_user.id,
+            approved_by=privileged_user.id,
+        )
+    )
+    split_approver = _make_grn_approver(db_session)
+    second = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no=inv,
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(product.id, Decimal("3"), Decimal("100.00"))],
+            user_id=unprivileged_user.id,
+            approved_by=privileged_user.id,
+            reviewed_purchase_ids=(first.id,),
+            split_reason="Second truck verified",
+            approved_by_user_id=split_approver.id,
+        )
+    )
+
+    commit_logs = db_session.query(AuditLog).filter_by(action="COMMIT_PURCHASE").order_by(AuditLog.id.asc()).all()
+    assert len(commit_logs) == 2
+    assert f"operator_user_id={unprivileged_user.id}" in commit_logs[0].details
+    assert f"approver_user_id={privileged_user.id}" in commit_logs[0].details
+    assert commit_logs[0].user_id == unprivileged_user.id
+
+    assert f"operator_user_id={unprivileged_user.id}" in commit_logs[1].details
+    assert f"approver_user_id={split_approver.id}" in commit_logs[1].details
+    assert second.delivery_ordinal == 2
+
+    split_logs = db_session.query(AuditLog).filter_by(action="SPLIT_PURCHASE_DELIVERY").all()
+    assert len(split_logs) == 1
+    assert f'"operator_user_id": {unprivileged_user.id}' in split_logs[0].details
+    assert f'"approver_user_id": {split_approver.id}' in split_logs[0].details

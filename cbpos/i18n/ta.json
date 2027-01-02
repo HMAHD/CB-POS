@@ -224,7 +224,9 @@
     "validation_error": "தப்பான உள்ளீடு",
     "insufficient_batch_stock": "தொகுதியில் போதிய ஸ்டாக் இல்ல. கிடைப்பது: {available}, தேவை: {required}",
     "transaction_failed": "விற்பனை சேமிக்கப்படவில்லை. பொருட்களைக் கொடுக்க வேண்டாம். {reason} மீண்டும் முயற்சிக்கவும், அல்லது பில்லை நிறுத்தி வைக்கவும் (F6).",
-    "calculator_tooltip": "கணிப்பான் (Ctrl+Alt+C)"
+    "calculator_tooltip": "கணிப்பான் (Ctrl+Alt+C)",
+    "scan_added": "சேர்த்தது: {product} (+{added}, அளவு: {qty})",
+    "scan_add_failed": "பொருளை வண்டியில் சேர்க்க முடியல."
   },
   "batch_picker": {
     "title": "தொகுதியைத் தேர்ந்தெடுக்கவும்",

@@ -12,6 +12,7 @@ import pytest
 
 from cbpos.core.models import Product
 from cbpos.core.services.config_service import ConfigService
+from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 from cbpos.ui.views.sales_view import SalesView
 
@@ -390,10 +391,7 @@ def test_exact_match_and_qty_prefix_emit_success_after_mutation_even_when_muted(
 
     assert events == [("cart_add", 0, Decimal("1")), ("sound", "scan_success")]
     assert not view.undo_toast.isHidden()
-    text1 = view.undo_toast.text()
-    assert short.name_en in text1
-    assert "+1" in text1
-    assert "1" in text1
+    assert view.undo_toast.text() == _t("sales.scan_added", product=short.name_en, added="1", qty="1")
 
     # Quantity-prefixed scan merges into row index 0
     events.clear()
@@ -401,10 +399,7 @@ def test_exact_match_and_qty_prefix_emit_success_after_mutation_even_when_muted(
     view.process_barcode()
 
     assert events == [("cart_add", 0, Decimal("4")), ("sound", "scan_success")]
-    text2 = view.undo_toast.text()
-    assert short.name_en in text2
-    assert "+3" in text2
-    assert "4" in text2
+    assert view.undo_toast.text() == _t("sales.scan_added", product=short.name_en, added="3", qty="4")
 
 
 def test_two_rapid_scans_of_first_row_show_accurate_merged_qty(view, products, monkeypatch):
@@ -435,11 +430,8 @@ def test_two_rapid_scans_of_first_row_show_accurate_merged_qty(view, products, m
         ("sound", "scan_success"),
     ]
     assert not view.undo_toast.isHidden()
-    text = view.undo_toast.text()
-    assert short.name_en in text
-    assert longer.name_en not in text
-    assert "+1" in text
-    assert "3" in text
+    assert view.undo_toast.text() == _t("sales.scan_added", product=short.name_en, added="1", qty="3")
+    assert longer.name_en not in view.undo_toast.text()
 
 
 def test_scale_barcode_emits_success_only_after_cart_add_and_not_on_decline(view, db_session, monkeypatch):
@@ -481,9 +473,7 @@ def test_scale_barcode_emits_success_only_after_cart_add_and_not_on_decline(view
     view.process_barcode()
     assert events == [("cart_add", 0, Decimal("1.250")), ("sound", "scan_success")]
     assert not view.undo_toast.isHidden()
-    text = view.undo_toast.text()
-    assert rice.name_en in text
-    assert "1.25" in text
+    assert view.undo_toast.text() == _t("sales.scan_added", product=rice.name_en, added="1.25", qty="1.25")
 
 
 def test_scanner_focus_preserved_after_confirmation_and_cancellation(view, products, opened, monkeypatch):
@@ -581,3 +571,61 @@ def test_scan_confirmation_does_not_discard_pending_undo(view, products, monkeyp
     assert view._undo_data is None
     assert not view.undo_toast.isHidden()
     assert longer.name_en in view.undo_toast.text()
+
+
+def test_open_advanced_search_clears_stale_confirmation_on_cancel(view, products, opened, monkeypatch):
+    _seed_stale_confirmation(view, products, monkeypatch)
+
+    view.open_advanced_search()
+
+    assert opened.get("search") is True
+    assert view.undo_toast.isHidden()
+    assert view.undo_toast.text() == ""
+
+
+def test_advanced_search_selected_cancelled_qty_or_age_never_signals_scan_success(
+    view, db_session, products, monkeypatch
+):
+    from PyQt6.QtWidgets import QMessageBox
+
+    _seed_stale_confirmation(view, products, monkeypatch)
+    restricted = Product(name_en="Adv Restricted", barcode="ADV-AGE-1110", price=Decimal("90"), is_age_restricted=True)
+    db_session.add(restricted)
+    db_session.commit()
+    initial_count = len(view.cart_service.items)
+    events = _record_scan_events(monkeypatch, view)
+
+    # 1. Quantity dialog cancelled
+    class _CancelQty:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def exec(self):
+            return False
+
+    monkeypatch.setattr("cbpos.ui.views.sales_view.QuantityDialog", _CancelQty)
+    view.on_advanced_search_product_selected(restricted)
+    assert len(view.cart_service.items) == initial_count
+    assert _success_count(events) == 0
+    assert view.undo_toast.isHidden()
+
+    # 2. Quantity accepted, age verification declined
+    class _AcceptQty:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def exec(self):
+            return True
+
+        def get_quantity(self):
+            return Decimal("2")
+
+    monkeypatch.setattr("cbpos.ui.views.sales_view.QuantityDialog", _AcceptQty)
+    monkeypatch.setattr(
+        "cbpos.ui.views.sales_view.QMessageBox.question",
+        lambda *_a, **_k: QMessageBox.StandardButton.No,
+    )
+    view.on_advanced_search_product_selected(restricted)
+    assert len(view.cart_service.items) == initial_count
+    assert _success_count(events) == 0
+    assert view.undo_toast.isHidden()

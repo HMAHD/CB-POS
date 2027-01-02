@@ -562,6 +562,7 @@ class SalesView(QWidget):
         self.undo_toast = QLabel(self.container_left)
         self.undo_toast.setObjectName("UndoToast")
         self.undo_toast.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.undo_toast.setWordWrap(True)
         self.undo_toast.setVisible(False)
 
         # 3. Order Bar (Tabs)
@@ -2348,7 +2349,9 @@ class SalesView(QWidget):
         """Position the undo toast at the bottom-center of the cart area."""
         parent_w = self.container_left.width()
         toast_w = min(self.undo_toast.sizeHint().width() + 32, max(parent_w - 40, 1))
-        toast_h = self.undo_toast.sizeHint().height()
+        hint_h = self.undo_toast.sizeHint().height()
+        wrapped_h = self.undo_toast.heightForWidth(toast_w) if self.undo_toast.hasHeightForWidth() else -1
+        toast_h = max(hint_h, wrapped_h) if wrapped_h > 0 else hint_h
         x = max(0, (parent_w - toast_w) // 2)
         y = max(0, self.container_left.height() - toast_h - 60)
         self.undo_toast.setGeometry(x, y, toast_w, toast_h)
@@ -2427,6 +2430,7 @@ class SalesView(QWidget):
 
     def open_advanced_search(self):
         """Open advanced search dialog (F3)."""
+        self._clear_scan_feedback()
         dialog = AdvancedSearchDialog(self)
         dialog.product_selected.connect(self.on_advanced_search_product_selected)
         dialog.exec()
@@ -2596,7 +2600,11 @@ class SalesView(QWidget):
         except ValueError as e:
             QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
             return False
-        if line_index is None or not (0 <= line_index < len(self.cart_service.items)):
+        if (
+            not isinstance(line_index, int)
+            or isinstance(line_index, bool)
+            or not (0 <= line_index < len(self.cart_service.items))
+        ):
             QMessageBox.warning(self, _t("common.validation_error"), _t("sales.scan_add_failed"))
             return False
         self.update_cart_display()

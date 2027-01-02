@@ -462,42 +462,9 @@ class MainWindow(QMainWindow):
             logger.info(_t("main_window.fullscreen_hint"))
 
     def on_convert_proforma(self, cart_data: dict) -> None:
-        """Handle proforma-to-sale conversion by loading items into the SalesView cart."""
-        from decimal import Decimal
-
-        # Clear existing cart and customer -- routed through the view's own
-        # clear_customer() (not cart_service directly) so the action panel
-        # display and self.customer stay in sync with cart_service instead
-        # of silently keeping whatever customer was selected before this
-        # conversion started.
-        self.sales_view.cart_service.clear()
-        self.sales_view.clear_customer()
-
-        # Load proforma items into cart
-        for item in cart_data.get("items", []):
-            product = item.get("product")
-            qty = Decimal(str(item.get("quantity", 1)))
-            if product:
-                self.sales_view.cart_service.add_item(product, qty)
-
-        # Set customer if specified -- via the view's own set_customer() so
-        # the action panel actually shows who the proforma was for, instead
-        # of the customer being attached to cart_service (for pricing) while
-        # the display and self.customer (used for the resulting Sale's own
-        # customer_id) stayed on Walk-in.
-        if cart_data.get("customer_id"):
-            from cbpos.core.services.customer_service import CustomerService
-
-            customer = CustomerService().get_customer(cart_data["customer_id"])
-            if customer:
-                self.sales_view.set_customer(customer)
-
-        # Store proforma_id for marking as converted after sale completes
-        self.sales_view._pending_proforma_id = cart_data.get("proforma_id")
-
-        # Switch to SalesView
-        self.stack.setCurrentWidget(self.sales_view)
-        self.sales_view.update_cart_display()
+        """Handle proforma-to-sale conversion by staging items before replacing the cart."""
+        if self.sales_view.load_proforma_cart(cart_data, parent=self):
+            self.stack.setCurrentWidget(self.sales_view)
 
     def closeEvent(self, event) -> None:
         """Warn about an active cart, auto-backup on close if enabled, stop sync threads."""

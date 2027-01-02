@@ -51,6 +51,7 @@ def opened(monkeypatch):
             calls["search"] = True
             self.search_input = type("_In", (), {"setText": lambda *_a: None})()
             self.product_selected = type("_Sig", (), {"connect": lambda *_a: None})()
+            self.product_selected_with_qty = type("_Sig", (), {"connect": lambda *_a: None})()
 
         def perform_search(self):
             pass

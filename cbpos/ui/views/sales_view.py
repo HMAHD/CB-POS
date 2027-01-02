@@ -1,7 +1,7 @@
 import dataclasses
 import logging
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from PyQt6 import sip
@@ -44,6 +44,7 @@ from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.services.transaction_service import TransactionService  # noqa: F401
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.escpos_driver import printer_not_configured_message, receipt_printer_configured
 from cbpos.infrastructure.system_tools import open_native_calculator
@@ -1100,9 +1101,10 @@ class SalesView(QWidget):
             self.barcode_input.clear()
             # Open advanced search with pre-filled query
             dialog = AdvancedSearchDialog(self)
-            dialog.search_input.setText(query)
+            initial_query = f"{format(parsed_qty.normalize(), 'f')}*{query}" if parsed_qty is not None else query
+            dialog.search_input.setText(initial_query)
             dialog.perform_search()
-            dialog.product_selected.connect(self.on_advanced_search_product_selected)
+            dialog.product_selected_with_qty.connect(self.on_advanced_search_product_selected)
             dialog.exec()
             self._focus_search()
         else:
@@ -1684,6 +1686,109 @@ class SalesView(QWidget):
             self._schedule_autosave()
         self._focus_search()
 
+    def _build_checkout_context(
+        self,
+        *,
+        mode: str,
+        payments: list[dict[str, Any]],
+        customer_id: int | None,
+        loyalty_points_redeemed: int = 0,
+        tax_invoice_details: dict[str, Any] | None = None,
+        dialog_ref: Any = None,
+    ) -> _ActiveSaleCheckout:
+        """Build a checkout context carrying the active pending proforma for every path."""
+        return _ActiveSaleCheckout(
+            mode=mode,
+            payments=[dict(p) for p in payments],
+            customer_id=customer_id,
+            loyalty_points_redeemed=loyalty_points_redeemed,
+            tax_invoice_details=dict(tax_invoice_details) if tax_invoice_details is not None else None,
+            proforma_id=self._pending_proforma_id,
+            dialog_ref=dialog_ref,
+            remaining_attempts=len(self.cart_service.items) + 1,
+        )
+
+    def load_proforma_cart(self, cart_data: dict[str, Any], *, parent: QWidget | None = None) -> bool:
+        """Stage a proforma quotation before replacing the active cart (#1127 T14).
+
+        Honors ``preserve_quoted_terms`` (applying quoted unit prices and line discounts
+        without repricing when True, or loading live customer prices when False). If the
+        active cart is non-empty, prompts Hold / Discard / Cancel only after staging
+        succeeds so Cancel or any loading error leaves the active cart intact.
+        """
+        dialog_parent = parent if parent is not None else self
+        preserve_quoted = bool(cart_data.get("preserve_quoted_terms", False))
+        approved_by = (
+            cart_data.get("authorized_by_user_id")
+            or cart_data.get("acting_user_id")
+            or cart_data.get("created_by_user_id")
+        )
+
+        staged_cart = CartService()
+        try:
+            customer_id = cart_data.get("customer_id")
+            if customer_id:
+                customer = self.customer_service.get_customer(customer_id)
+                if customer:
+                    staged_cart.set_customer(customer)
+
+            for item in cart_data.get("items", []):
+                product = item.get("product")
+                if product is None:
+                    raise ValueError("Missing product in quotation item")
+                qty = Decimal(str(item.get("quantity", 1)))
+                idx = staged_cart.add_item(product, qty)
+                if preserve_quoted:
+                    quoted_raw = item.get("quoted_unit_price")
+                    if quoted_raw is None:
+                        quoted_raw = item.get("unit_price")
+                    if quoted_raw is not None:
+                        staged_cart.restore_line_override(idx, round_money(quoted_raw), approved_by=approved_by)
+                    disc_type = str(item.get("discount_type") or "NONE").upper()
+                    disc_val_raw = item.get("discount_value")
+                    if disc_type in ("PERCENTAGE", "FIXED") and disc_val_raw is not None:
+                        disc_val = round_money(disc_val_raw)
+                        if disc_val > Decimal("0.00"):
+                            staged_cart.restore_line_discount(idx, disc_type, disc_val)
+        except (InvalidOperation, ValueError, TypeError, RuntimeError) as exc:
+            logger.error("Failed to stage proforma cart %s: %s", cart_data.get("proforma_id"), exc)
+            QMessageBox.critical(dialog_parent, _t("common.error"), _t("document_browser.convert_failed"))
+            return False
+
+        if self.cart_service.items:
+            box = QMessageBox(dialog_parent)
+            box.setWindowTitle(_t("main_window.exit_confirm_title"))
+            box.setText(_t("orders.void_confirm"))
+            box.setIcon(QMessageBox.Icon.Warning)
+            hold_btn = box.addButton(_t("autosave.btn_hold"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(_t("autosave.btn_discard"), QMessageBox.ButtonRole.DestructiveRole)
+            cancel_btn = box.addButton(_t("common.cancel"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(cancel_btn)
+            box.exec()
+
+            clicked = box.clickedButton()
+            if clicked is cancel_btn or clicked is None:
+                return False
+            if clicked is hold_btn:
+                if not self.hold_bill():
+                    return False
+
+        self._reset_bill_state(clear_active_order=True)
+        target = self.cart_service
+        target.items = staged_cart.items
+        target._customer = staged_cart._customer
+        target.customer_sync_uid = staged_cart.customer_sync_uid
+        target.cart_discount_type = staged_cart.cart_discount_type
+        target.cart_discount_value = staged_cart.cart_discount_value
+        target.loyalty_points_redeemed = staged_cart.loyalty_points_redeemed
+        self._sync_customer_display(staged_cart.get_customer())
+        self._pending_proforma_id = cart_data.get("proforma_id")
+        self._had_items = bool(target.items)
+        if hasattr(self, "cart_table"):
+            self.update_cart_display()
+        self._schedule_autosave()
+        return True
+
     def process_payment(self):
         """Open the payment dialog and complete the sale on confirmation (F5/F10)."""
         if self._processing or self._active_checkout is not None:
@@ -1729,15 +1834,13 @@ class SalesView(QWidget):
             if not isinstance(tax_invoice_details, dict):
                 tax_invoice_details = None
 
-            ctx = _ActiveSaleCheckout(
+            ctx = self._build_checkout_context(
                 mode="payment",
-                payments=[dict(p) for p in payments],
+                payments=payments,
                 customer_id=customer_id,
                 loyalty_points_redeemed=redeemed_points,
-                tax_invoice_details=dict(tax_invoice_details) if tax_invoice_details is not None else None,
-                proforma_id=self._pending_proforma_id,
+                tax_invoice_details=tax_invoice_details,
                 dialog_ref=dialog_ref,
-                remaining_attempts=len(self.cart_service.items) + 1,
             )
             last_checkout = ctx
             self._active_checkout = ctx
@@ -2516,16 +2619,20 @@ class SalesView(QWidget):
         """Open advanced search dialog (F3)."""
         self._clear_scan_feedback()
         dialog = AdvancedSearchDialog(self)
-        dialog.product_selected.connect(self.on_advanced_search_product_selected)
+        dialog.product_selected_with_qty.connect(self.on_advanced_search_product_selected)
         dialog.exec()
         self._focus_search()
 
-    def on_advanced_search_product_selected(self, product):
-        """Handle product selection from advanced search."""
+    def on_advanced_search_product_selected(self, product, qty: Decimal | None = None):
+        """Handle product selection from advanced search, honoring parsed multiplier qty (#1123 Z05)."""
         self._clear_scan_feedback()
-        dialog = QuantityDialog(product, self)
-        if dialog.exec() and self._confirm_age_restriction(product):
-            self._add_product_to_cart_with_serials(product, dialog.get_quantity())
+        if qty is not None and qty > Decimal("0") and qty != Decimal("1"):
+            if self._confirm_age_restriction(product):
+                self._add_product_to_cart_with_serials(product, qty)
+        else:
+            dialog = QuantityDialog(product, self)
+            if dialog.exec() and self._confirm_age_restriction(product):
+                self._add_product_to_cart_with_serials(product, dialog.get_quantity())
         self._focus_search()
 
     def _confirm_age_restriction(self, product) -> bool:
@@ -3153,11 +3260,10 @@ class SalesView(QWidget):
             self._autosave_timer.stop()
             self._on_autosave_timer_fired()
 
-        ctx = _ActiveSaleCheckout(
+        ctx = self._build_checkout_context(
             mode="quick_pay",
             payments=payments,
             customer_id=customer_id,
-            remaining_attempts=len(self.cart_service.items) + 1,
         )
         self._active_checkout = ctx
         self._set_checkout_busy(True)

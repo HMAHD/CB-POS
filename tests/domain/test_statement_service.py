@@ -341,3 +341,25 @@ class TestStatementService:
         db_session.commit()
 
         assert StatementService.get_first_entry_date(customer.id) == six_years_ago
+
+    def test_issue_1116_build_thermal_commands_mixed_date_and_exclusive_midnight(self, db_session):
+        """build_thermal_commands treats exclusive midnight period_to with plain date period_from as inclusive prior day."""
+        from datetime import date
+
+        customer = self._create_customer(db_session, debt=Decimal("0.00"))
+        stmt = {
+            "customer": {"id": customer.id, "name": customer.name, "phone": customer.phone},
+            "period_from": date(2027, 1, 1),
+            "period_to": datetime(2027, 1, 6, 0, 0),
+            "opening_balance": Decimal("0.00"),
+            "closing_balance": Decimal("0.00"),
+            "total_sales": Decimal("0.00"),
+            "total_payments": Decimal("0.00"),
+            "net_adjustments": Decimal("0.00"),
+            "entries": [],
+        }
+        commands = StatementService.build_thermal_commands(stmt)
+        full_text = "\n".join(c["val"] for c in commands if c.get("type") == "text")
+        assert "2027-01-01" in full_text
+        assert "2027-01-05" in full_text
+        assert "2027-01-06" not in full_text

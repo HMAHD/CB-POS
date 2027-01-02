@@ -417,6 +417,9 @@ class CustomerCreditService:
                 delta = round_money(Decimal(str(amount)))
                 new_debt = current_debt + delta
 
+            if delta == Decimal("0.00"):
+                raise ValueError("Adjustment amount cannot be zero.")
+
             customer.current_debt = new_debt
 
             entry = CustomerLedgerEntry(

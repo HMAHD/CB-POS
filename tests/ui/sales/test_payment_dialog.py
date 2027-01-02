@@ -12,6 +12,7 @@ engine plugin being present, and to match the established convention.
 from decimal import Decimal
 
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QPushButton
 
 from cbpos.core.models import PaymentMethod
@@ -360,3 +361,63 @@ def test_issue_1116_y17_payment_dialog_rejects_inactive_customer_for_credit(qapp
         assert dlg.customer_id is None
     finally:
         dlg.deleteLater()
+
+
+def test_issue_1116_r07_switch_credit_customer_via_index_and_completer(qapp, qtbot, db_session):
+    """R07: Switching an already-selected customer c1 -> c2 via setCurrentIndex or QCompleter succeeds."""
+    from cbpos.core.constants.status import PaymentMethodKind
+    from cbpos.core.models import Customer
+    from cbpos.core.models.feature_flag import FeatureFlag
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
+    db_session.merge(FeatureFlag(name="credit_book", enabled=True))
+
+    c1 = Customer(name="Switch Alpha", phone="0778880001", is_active=True)
+    c2 = Customer(name="Switch Beta", phone="0778880002", is_active=True)
+    credit = db_session.query(PaymentMethod).filter_by(name="Credit").first()
+    if not credit:
+        credit = PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_cash=False, is_active=True)
+        db_session.add(credit)
+    db_session.add_all([c1, c2])
+    db_session.commit()
+
+    # 1. Switch via setCurrentIndex
+    dlg = PaymentDialog(Decimal("100.00"), customer=None)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    credit_method, credit_btn = next((m, b) for b, m in dlg._method_buttons if m.name == "Credit")
+    dlg.select_method(credit_method, credit_btn)
+    idx1 = dlg.cmb_customer.findData(c1.id)
+    idx2 = dlg.cmb_customer.findData(c2.id)
+    dlg.cmb_customer.setCurrentIndex(idx1)
+    dlg.cmb_customer.setCurrentIndex(idx2)
+    dlg.txt_amount.setText("50.00")
+    dlg.add_payment()
+    assert dlg.customer_id == c2.id
+    assert len(dlg.payments) == 1
+    assert dlg.payments[0]["amount"] == Decimal("50.00")
+
+    # 2. Switch via QCompleter activated popup
+    dlg2 = PaymentDialog(Decimal("100.00"), customer=None)
+    qtbot.addWidget(dlg2)
+    dlg2.show()
+    credit_method2, credit_btn2 = next((m, b) for b, m in dlg2._method_buttons if m.name == "Credit")
+    dlg2.select_method(credit_method2, credit_btn2)
+    idx1_b = dlg2.cmb_customer.findData(c1.id)
+    dlg2.cmb_customer.setCurrentIndex(idx1_b)
+    completer = dlg2.cmb_customer.completer()
+    editor = dlg2.cmb_customer.lineEdit()
+    editor.selectAll()
+    qtbot.keyClicks(editor, "Switch Beta")
+    completer.complete()
+    popup = completer.popup()
+    qtbot.waitUntil(popup.isVisible)
+    first_match = popup.model().index(0, 0)
+    qtbot.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=popup.visualRect(first_match).center())
+    qapp.processEvents()
+    dlg2.txt_amount.setText("60.00")
+    dlg2.add_payment()
+    assert dlg2.customer_id == c2.id
+    assert len(dlg2.payments) == 1
+    assert dlg2.payments[0]["amount"] == Decimal("60.00")

@@ -415,3 +415,20 @@ def test_issue_1116_y07_adjust_points_target_zero_leaves_zero_residue(db_session
     assert entry.balance_after == 0
     db_session.refresh(c)
     assert c.loyalty_points == 0
+
+
+def test_issue_1116_y06_adjust_points_requires_user_id(db_session):
+    """Y06: LoyaltyService.adjust_points rejects user_id=None."""
+    c = Customer(name="Y06 No User", phone="0781116008", loyalty_points=25)
+    db_session.add(c)
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="user_id"):
+        LoyaltyService.adjust_points(
+            customer_id=c.id,
+            points_delta=5,
+            reason="Missing user",
+            user_id=None,
+        )
+    db_session.refresh(c)
+    assert c.loyalty_points == 25

@@ -590,3 +590,34 @@ def test_issue_1116_y15_customer_search_escapes_percent_underscore_backslash(db_
     for term in ("100%", "Demo_", "Demo_100%", r"%\Shop"):
         results = svc.search_customers(term)
         assert [c.id for c in results] == [literal.id], f"Failed literal search for {term!r}"
+
+
+def test_issue_1116_y05_record_adjustment_rejects_zero_delta(db_session, test_user):
+    """Y05: record_adjustment rejects no-op zero delta in both delta and target modes."""
+    customer = Customer(
+        name="Y05 Zero Delta",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("100.00"),
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="zero"):
+        CustomerCreditService.record_adjustment(
+            customer_id=customer.id,
+            amount=Decimal("0.00"),
+            note="No-op delta",
+            user_id=test_user.id,
+        )
+
+    with pytest.raises(ValueError, match="zero"):
+        CustomerCreditService.record_adjustment(
+            customer_id=customer.id,
+            amount=Decimal("0.00"),
+            note="No-op target",
+            user_id=test_user.id,
+            expected_balance=Decimal("100.00"),
+            target_balance=Decimal("100.00"),
+        )
+
+    assert db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).count() == 0

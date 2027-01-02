@@ -538,6 +538,10 @@ class PaymentDialog(QDialog):
 
     def _on_credit_customer_text_edited(self, text: str) -> None:
         """Clear the stored credit customer ID as soon as free text diverges from the selected item."""
+        cur_idx = self.cmb_customer.currentIndex()
+        if cur_idx >= 0 and text == self.cmb_customer.itemText(cur_idx):
+            self._credit_combo_customer_id = self.cmb_customer.itemData(cur_idx)
+            return
         if self._credit_combo_customer_id is None:
             return
         idx = self.cmb_customer.findData(self._credit_combo_customer_id)

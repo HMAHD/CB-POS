@@ -177,8 +177,9 @@ class StatementService:
         period_from = statement_data["period_from"]
         period_to = statement_data["period_to"]
         from_str = period_from.strftime("%Y-%m-%d")
+        period_from_dt = period_from if isinstance(period_from, datetime) else datetime.combine(period_from, time.min)
         if isinstance(period_to, datetime):
-            if period_to.time() == time.min and isinstance(period_from, datetime) and period_to > period_from:
+            if period_to.time() == time.min and period_to > period_from_dt:
                 to_date = (period_to - timedelta(days=1)).date()
             else:
                 to_date = period_to.date()

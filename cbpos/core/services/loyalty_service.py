@@ -429,7 +429,7 @@ class LoyaltyService:
         customer_id: int,
         points_delta: int | None = None,
         reason: str = "",
-        user_id: int = None,
+        user_id: int | None = None,
         session: Session | None = None,
         *,
         expected_points: int | None = None,
@@ -442,7 +442,7 @@ class LoyaltyService:
             points_delta: Positive (add) or negative (remove) points change (ignored
                 when ``target_points`` is supplied).
             reason: Required explanation for the manual adjustment.
-            user_id: ID of the user performing the adjustment.
+            user_id: Required ID of the user performing the adjustment.
             session: Optional existing SQLAlchemy session. If None, manages its own transaction.
             expected_points: Optional balance originally reviewed; raises ValueError if
                 the locked row changed before saving.
@@ -452,9 +452,12 @@ class LoyaltyService:
             The created LoyaltyLedgerEntry.
 
         Raises:
-            ValueError: If reason is missing, delta is zero/invalid, balance changed
+            ValueError: If reason or user_id is missing, delta is zero/invalid, balance changed
                 concurrently, or balance drops below zero.
         """
+        if user_id is None:
+            raise ValueError("user_id is required.")
+
         if not reason or not reason.strip():
             raise ValueError("Adjustment reason is required.")
 
@@ -499,31 +502,22 @@ class LoyaltyService:
             )
             sess.add(entry)
 
-            effective_user_id = user_id
-            if effective_user_id is None:
-                from cbpos.core.services.auth_service import AuthService
-
-                current_user = AuthService.get_current_user()
-                if current_user:
-                    effective_user_id = current_user.id
-
-            if effective_user_id is not None:
-                audit_details = json.dumps(
-                    {
-                        "customer": customer.name,
-                        "old": old_points,
-                        "new": new_points,
-                        "points_delta": effective_delta,
-                        "reason": reason.strip(),
-                    }
-                )
-                audit = AuditLog(
-                    user_id=effective_user_id,
-                    action="LOYALTY_ADJUSTMENT",
-                    event_type="LOYALTY",
-                    details=audit_details,
-                )
-                sess.add(audit)
+            audit_details = json.dumps(
+                {
+                    "customer": customer.name,
+                    "old": old_points,
+                    "new": new_points,
+                    "points_delta": effective_delta,
+                    "reason": reason.strip(),
+                }
+            )
+            audit = AuditLog(
+                user_id=user_id,
+                action="LOYALTY_ADJUSTMENT",
+                event_type="LOYALTY",
+                details=audit_details,
+            )
+            sess.add(audit)
             return entry
 
         if session is not None:

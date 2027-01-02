@@ -337,6 +337,22 @@ class TestPromotionScheduleAndOverlap:
         assert is_promotion_applicable(promo, mon_10) is True
         assert is_promotion_applicable(promo, tue_10) is False
         assert is_promotion_applicable(promo, mon_20) is False
+        # Exact daily window end (17:00:00.000000) is exclusive; matches _daily_windows_overlap
+        assert is_promotion_applicable(promo, datetime(2026, 10, 12, 17, 0, 0)) is False
+        assert is_promotion_applicable(promo, datetime(2026, 10, 12, 16, 59, 59)) is True
+        # Exact 18:00:00.000000 boundary check for a 14:00-18:00 window
+        promo_hh = Promotion(
+            name="HappyHour",
+            type="PERCENTAGE",
+            value=Decimal("10"),
+            start_time=datetime(2026, 10, 1, 0, 0),
+            end_time=datetime(2026, 10, 31, 0, 0),
+            daily_start=time(14, 0),
+            daily_end=time(18, 0),
+            is_active=True,
+        )
+        assert is_promotion_applicable(promo_hh, datetime(2026, 10, 12, 18, 0, 0)) is False
+        assert is_promotion_applicable(promo_hh, datetime(2026, 10, 12, 14, 0, 0)) is True
 
     def test_issue_1126_a09_overlap_requires_occurrence_in_common_interval(self, db_session):
         svc = PromotionService()
@@ -510,3 +526,71 @@ class TestOpt38Opt39Projections:
         db_session.commit()
 
         assert ProductService().get_active_product_count() == before + 1
+
+    def test_issue_1126_w06_pg_lock_order_compiles_without_outer_join(self):
+        from sqlalchemy import select
+        from sqlalchemy.dialects import postgresql
+
+        stmt = select(Category).where(Category.id.in_([1, 2, 3])).order_by(Category.id).with_for_update()
+        sql = str(stmt.compile(dialect=postgresql.dialect())).lower()
+        assert "order by categories.id" in sql
+        assert "for update" in sql
+        assert "outer join" not in sql
+
+    def test_issue_1126_a05_integrity_error_translated_to_stale_preview(self, db_session, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+        from sqlalchemy.orm import Session
+
+        service = PriceListService()
+        pl = service.create_price_list(f"A05IE_{_sfx()}")
+        p = Product(
+            barcode=f"A05IE-{_sfx()}", name_en=f"A05IEP_{_sfx()}", price=Decimal("100.00"), cost=Decimal("50.00")
+        )
+        db_session.add(p)
+        db_session.commit()
+
+        rule = BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="SELECTED", product_ids=[p.id])
+        preview = service.calculate_preview(pl.id, rule)
+
+        orig_commit = Session.commit
+
+        def _boom(self_sess):
+            raise IntegrityError("INSERT", {}, Exception("uq_pricelist_product"))
+
+        monkeypatch.setattr(Session, "commit", _boom)
+        with pytest.raises(StalePreviewError):
+            service.apply_bulk_adjust(pl.id, preview, "10% off")
+        monkeypatch.setattr(Session, "commit", orig_commit)
+        assert p.id not in service.get_override_prices(pl.id)
+
+    def test_issue_1126_a03_audit_log_counts_zero_price_outcome(self, db_session, monkeypatch):
+        import json
+
+        from cbpos.core.constants.audit import PRICE_LIST_BULK_ADJUST
+        from cbpos.core.models import AuditLog
+        from cbpos.core.services.auth_service import AuthService
+
+        editor = _make_editor(db_session)
+        monkeypatch.setattr(AuthService, "get_current_user", lambda: editor)
+
+        service = PriceListService()
+        pl = service.create_price_list(f"A03AUD_{_sfx()}")
+        p = Product(barcode=f"A03A-{_sfx()}", name_en=f"A03AP_{_sfx()}", price=Decimal("100.00"), cost=Decimal("0.00"))
+        db_session.add(p)
+        db_session.commit()
+
+        rule = BulkAdjustmentRule(
+            rule_type="PERCENTAGE_OFF", value=Decimal("100"), scope="SELECTED", product_ids=[p.id]
+        )
+        preview = service.calculate_preview(pl.id, rule)
+        service.apply_bulk_adjust(pl.id, preview, "100% off")
+
+        audit = (
+            db_session.query(AuditLog)
+            .filter(AuditLog.action == PRICE_LIST_BULK_ADJUST)
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        assert audit is not None
+        details = json.loads(audit.details)
+        assert details["changes"]["below_cost_count"]["new"] == 1

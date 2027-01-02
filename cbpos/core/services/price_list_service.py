@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from types import EllipsisType
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from cbpos.core.constants.audit import PRICE_LIST_BULK_ADJUST, PRICING_EVENT
@@ -565,7 +566,7 @@ class PriceListService:
 
             below_cost_count = 0
             for preview_item in items:
-                if preview_item.is_below_cost:
+                if preview_item.is_below_cost or preview_item.new_list_price <= Decimal("0.00"):
                     below_cost_count += 1
 
                 existing = existing_items_map.get(preview_item.product_id)
@@ -597,5 +598,11 @@ class PriceListService:
                 log_details,
             )
 
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise StalePreviewError(
+                    "Product prices or costs changed since preview. Please refresh the preview before applying adjustments."
+                ) from exc
             return len(items)

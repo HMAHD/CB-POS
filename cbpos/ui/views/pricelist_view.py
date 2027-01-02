@@ -94,12 +94,12 @@ class _PriceCard(QPushButton):
         dates = QLabel(_validity(price_list))
         dates.setObjectName("PriceListDates")
         dates.setWordWrap(True)
-        overrides = QLabel(_t("pricelist.override_count", count=count))
-        self.setAccessibleDescription(", ".join([status.text(), dates.text(), overrides.text()]))
+        self.overrides_label = QLabel(_t("pricelist.override_count", count=count))
+        self.setAccessibleDescription(", ".join([status.text(), dates.text(), self.overrides_label.text()]))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(5)
-        for label in (self.title, status, dates, overrides):
+        for label in (self.title, status, dates, self.overrides_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             layout.addWidget(label)
 
@@ -569,10 +569,7 @@ class PriceListView(QWidget, Activatable):
             card = self.cards.get(list_id)
             if card is not None:
                 count_text = _t("pricelist.override_count", count=new_count)
-                # Last label inside _PriceCard displays override count
-                labels = card.findChildren(QLabel)
-                if labels:
-                    labels[-1].setText(count_text)
+                card.overrides_label.setText(count_text)
         self._on_table_selection_changed()
 
     def _on_search_changed(self, text: str) -> None:

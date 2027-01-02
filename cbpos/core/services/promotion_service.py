@@ -40,23 +40,25 @@ def _daily_windows_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
 
 
 def _matches_daily_window(current_time: time, daily_start: time | None, daily_end: time | None) -> bool:
-    """True when ``current_time`` falls inside an optional intra-day or overnight daily window."""
+    """True when ``current_time`` falls inside an optional half-open [start, end) daily window."""
     if daily_start is None or daily_end is None:
         return True
     if daily_start <= daily_end:
-        return daily_start <= current_time <= daily_end
-    return current_time >= daily_start or current_time <= daily_end
+        return daily_start <= current_time < daily_end
+    return current_time >= daily_start or current_time < daily_end
 
 
 def _parse_days(days_of_week: str | None) -> set[int] | None:
-    """Parse comma-separated weekday indices (0=Mon..6=Sun), or None for all days."""
+    """Parse comma-separated ASCII weekday indices (0=Mon..6=Sun), or None for all days."""
     if not days_of_week:
         return None
     result: set[int] = set()
     for part in days_of_week.split(","):
         part = part.strip()
-        if part.isdigit():
-            result.add(int(part))
+        if part.isascii() and part.isdigit():
+            day_idx = int(part)
+            if 0 <= day_idx <= 6:
+                result.add(day_idx)
     return result
 
 
@@ -127,15 +129,6 @@ def _has_overlapping_occurrence(
             if max(occ_start, start) < min(occ_end, end):
                 return True
     return False
-
-
-def _days_overlap(days1: str | None, days2: str | None) -> bool:
-    """True if two days-of-week specifications have at least one common active day."""
-    if not days1 or not days2:
-        return True
-    set1 = set(days1.split(","))
-    set2 = set(days2.split(","))
-    return bool(set1 & set2)
 
 
 def _categories_overlap(cat1: int | None, cat2: int | None) -> bool:

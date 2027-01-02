@@ -542,11 +542,12 @@ class PriceBoardDialog(QDialog):
         if has_error:
             return
 
-        # Check if there are any actual changes in O(N) without rescanning items (OPT-31)
+        # Check if there are any actual changes in O(N) keyed by product_id (OPT-31)
+        items_by_id = {it.id: it for it in self.items}
         actual_changes = [
             up
-            for row, up in enumerate(updates)
-            if row < len(self.items) and self.items[row].current_price != up["new_price"]
+            for up in updates
+            if (it := items_by_id.get(up["product_id"])) is not None and it.current_price != up["new_price"]
         ]
         if not actual_changes:
             QMessageBox.information(self, _t("price_board.title"), _t("price_board.no_changes"))

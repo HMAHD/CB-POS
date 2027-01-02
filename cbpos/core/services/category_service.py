@@ -275,6 +275,13 @@ class CategoryService:
                 all_ids.add(current)
                 queue.extend(children_map.get(current, []))
 
+            # Lock the subtree rows in deterministic ascending ID order BEFORE checking products (W06)
+            cats = list(
+                session.scalars(
+                    select(Category).where(Category.id.in_(all_ids)).order_by(Category.id).with_for_update()
+                ).all()
+            )
+
             # Enforce the no-products rule across the entire subtree inside this transaction (W06)
             from sqlalchemy import func
 
@@ -287,7 +294,6 @@ class CategoryService:
                 raise ValueError(f"Cannot delete: {product_count} product(s) use this category or its subcategories.")
 
             # Delete deepest first (break corrupted parent_id cycles before delete)
-            cats = list(session.scalars(select(Category).where(Category.id.in_(all_ids)).with_for_update()).all())
             if has_cycle:
                 for cat in cats:
                     if cat.parent_id in all_ids:

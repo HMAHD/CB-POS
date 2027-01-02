@@ -1364,7 +1364,21 @@
     "empty_grn_items_subtitle": "Search or scan products above to add items to this GRN",
     "empty_history_subtitle": "Click '+ New GRN' above to record incoming inventory",
     "suppliers_subtitle": "Manage supplier contacts, payment terms, and active status.",
-    "grn_history_subtitle": "Review received stock notes, supplier invoices, and past GRNs."
+    "grn_history_subtitle": "Review received stock notes, supplier invoices, and past GRNs.",
+    "dup_banner_msg": "Invoice '{ref}' was already received ({count} receipt(s)). Review before committing.",
+    "dup_open_existing": "Open existing",
+    "dup_back_to_draft": "Back to draft",
+    "dup_record_another": "Record another delivery",
+    "dup_dialog_title": "Invoice Already Received",
+    "dup_dialog_intro": "Invoice '{ref}' for this supplier already has {count} completed receipt(s). Open an existing GRN to review it before deciding.",
+    "dup_split_reason_label": "Reason for another delivery (required):",
+    "dup_split_reason_placeholder": "e.g. Second truck / split delivery of the same invoice",
+    "dup_col_grn": "GRN #",
+    "dup_col_date": "Date",
+    "dup_col_items": "Items & Quantities",
+    "dup_col_total": "Total",
+    "grn_retry_locked_msg": "The database is busy right now. Your draft is safe — please retry in a moment.",
+    "grn_po_supplier_locked": "Supplier is locked to the linked purchase order."
   },
   "void_reason_dialog": {
     "reason": "Reason",

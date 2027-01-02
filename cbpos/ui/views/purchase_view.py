@@ -1,18 +1,20 @@
 """Purchases view: supplier management, GRN intake, purchase history, and payables."""
 
 import logging
+import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from PyQt6 import sip
-from PyQt6.QtCore import QAbstractTableModel, QDate, QRegularExpression, QStringListModel, Qt
+from PyQt6.QtCore import QAbstractTableModel, QDate, QRegularExpression, QStringListModel, Qt, QTimer
 from PyQt6.QtGui import QColor, QKeySequence, QRegularExpressionValidator, QShortcut, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QCompleter,
     QDateEdit,
+    QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -41,7 +43,7 @@ from cbpos.core.services.feature_flags import feature_visible
 from cbpos.core.services.inventory_service import InventoryService
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.purchase_order_service import PurchaseOrderService
-from cbpos.core.services.purchase_service import GrnLine, GrnRequest
+from cbpos.core.services.purchase_service import GrnLine, GrnRequest, invoice_key
 from cbpos.core.services.supplier_service import SupplierService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
@@ -74,6 +76,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.date_range_picker import configure_calendar_popup
+from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
 from cbpos.ui.widgets.flow_layout import FlowLayout
 from cbpos.ui.widgets.form_card import FormCard
@@ -92,6 +95,7 @@ from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 from cbpos.ui.workers import (
     PayableAdjustmentWorker,
     PayableDetailLoadWorker,
+    PurchaseDuplicateInvoiceCheckWorker,
     PurchaseGrnCommitWorker,
     PurchaseGrnDiscrepancyWorker,
     PurchaseHistoryLoadWorker,
@@ -453,6 +457,178 @@ def _mark_purchase_view_destroyed(flag: list[bool]) -> None:
     flag[0] = True
 
 
+class DuplicateReceiptConflictDialog(QDialog):
+    """Review matching completed GRNs before deciding to record another delivery (#1108)."""
+
+    ACTION_BACK_TO_DRAFT = 0
+    ACTION_RECORD_ANOTHER = 1
+
+    def __init__(self, payload: dict[str, Any], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.payload = payload
+        self.matches: list[dict[str, Any]] = list(payload.get("matches") or [])
+        self.reviewed_purchase_ids: list[int] = [int(pid) for pid in (payload.get("match_ids") or [])]
+        if not self.reviewed_purchase_ids and self.matches:
+            self.reviewed_purchase_ids = [int(m["id"]) for m in self.matches if m.get("id") is not None]
+        self.chosen_action: int = self.ACTION_BACK_TO_DRAFT
+
+        self.setWindowTitle(_t("purchase.dup_dialog_title"))
+        self.setMinimumSize(680, 420)
+        self.resize(760, 460)
+        self._build_ui()
+
+    @property
+    def split_reason(self) -> str:
+        """Return the trimmed reason entered for recording another delivery."""
+        return self.reason_input.text().strip()
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        intro = QLabel(
+            _t(
+                "purchase.dup_dialog_intro",
+                ref=self.payload.get("reference") or "",
+                count=len(self.matches),
+            )
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        self.matches_table = QTableWidget(0, 4)
+        self.matches_table.setObjectName("DuplicateMatchesTable")
+        self.matches_table.setHorizontalHeaderLabels(
+            [
+                _t("purchase.dup_col_grn"),
+                _t("purchase.dup_col_date"),
+                _t("purchase.dup_col_items"),
+                _t("purchase.dup_col_total"),
+            ]
+        )
+        configure_table_columns(
+            self.matches_table.horizontalHeader(),
+            {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.ResizeToContents,
+                2: QHeaderView.ResizeMode.Stretch,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+            },
+        )
+        align_numeric_headers(self.matches_table, (3,))
+        self.matches_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.matches_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.matches_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.matches_table.verticalHeader().setVisible(False)
+        self.matches_table.setAlternatingRowColors(True)
+
+        for match in self.matches:
+            row = self.matches_table.rowCount()
+            self.matches_table.insertRow(row)
+            grn_item = QTableWidgetItem(str(match.get("document_number") or ""))
+            grn_item.setData(Qt.ItemDataRole.UserRole, match.get("id"))
+            self.matches_table.setItem(row, 0, grn_item)
+
+            raw_date = match.get("date")
+            date_text = ""
+            if raw_date:
+                try:
+                    dt = datetime.fromisoformat(str(raw_date))
+                    date_text = format_datetime(dt)
+                except ValueError:
+                    date_text = str(raw_date)
+            self.matches_table.setItem(row, 1, QTableWidgetItem(date_text))
+
+            parts = []
+            for item in match.get("items") or []:
+                unit_str = f" {item['unit']}" if item.get("unit") else ""
+                parts.append(f"{item.get('product_name', '')} x {item.get('qty', '')}{unit_str}".strip())
+            self.matches_table.setItem(row, 2, QTableWidgetItem("; ".join(parts)))
+
+            total_val = Decimal(str(match.get("total_cost") or "0.00"))
+            total_item = QTableWidgetItem(format_currency(total_val))
+            total_item.setTextAlignment(NUMERIC_ALIGNMENT)
+            self.matches_table.setItem(row, 3, total_item)
+
+        if self.matches_table.rowCount() > 0:
+            self.matches_table.selectRow(0)
+        layout.addWidget(self.matches_table, 1)
+
+        # Separate explicit split-delivery section (never combined with Open existing / Back to draft)
+        split_frame = QFrame()
+        split_frame.setObjectName("DuplicateSplitSection")
+        split_layout = QVBoxLayout(split_frame)
+        split_layout.setContentsMargins(10, 8, 10, 8)
+        split_layout.setSpacing(6)
+
+        reason_label = QLabel(_t("purchase.dup_split_reason_label"))
+        reason_label.setWordWrap(True)
+        split_layout.addWidget(reason_label)
+
+        split_row = QHBoxLayout()
+        split_row.setSpacing(8)
+        self.reason_input = QLineEdit()
+        self.reason_input.setObjectName("DuplicateSplitReasonInput")
+        self.reason_input.setPlaceholderText(_t("purchase.dup_split_reason_placeholder"))
+        self.reason_input.textChanged.connect(self._update_split_enabled)
+        split_row.addWidget(self.reason_input, 1)
+
+        self.btn_record_another = QPushButton(_t("purchase.dup_record_another"))
+        self.btn_record_another.setObjectName("BtnRecordAnotherDelivery")
+        self.btn_record_another.setProperty("class", "secondary")
+        self.btn_record_another.setAutoDefault(False)
+        self.btn_record_another.setEnabled(False)
+        self.btn_record_another.clicked.connect(self._on_record_another)
+        split_row.addWidget(self.btn_record_another)
+        split_layout.addLayout(split_row)
+        layout.addWidget(split_frame)
+
+        # Footer: Open existing (default primary) and Back to draft (cancel)
+        footer_layout, self.btn_open_existing, self.btn_back_to_draft = make_dialog_footer(
+            primary_key="purchase.dup_open_existing",
+            on_primary=self._on_open_existing,
+            cancel_key="purchase.dup_back_to_draft",
+            on_cancel=self._on_back_to_draft,
+            primary_object_name="BtnOpenExistingGrn",
+            cancel_object_name="BtnBackToGrnDraft",
+        )
+        self.btn_open_existing.setEnabled(bool(self.matches))
+        layout.addLayout(footer_layout)
+
+    def _update_split_enabled(self, _text: str = "") -> None:
+        self.btn_record_another.setEnabled(bool(self.split_reason))
+
+    def _selected_purchase_id(self) -> int | None:
+        row = self.matches_table.currentRow()
+        if row < 0 and self.matches_table.rowCount() > 0:
+            row = 0
+        if row < 0:
+            return None
+        item = self.matches_table.item(row, 0)
+        if item is None:
+            return None
+        val = item.data(Qt.ItemDataRole.UserRole)
+        return int(val) if val is not None else None
+
+    def _on_open_existing(self) -> None:
+        purchase_id = self._selected_purchase_id()
+        if purchase_id is None:
+            return
+        dialog = GRNDetailDialog(purchase_id, self)
+        dialog.exec()
+
+    def _on_back_to_draft(self) -> None:
+        self.chosen_action = self.ACTION_BACK_TO_DRAFT
+        self.done(self.ACTION_BACK_TO_DRAFT)
+
+    def _on_record_another(self) -> None:
+        if not self.split_reason:
+            return
+        self.chosen_action = self.ACTION_RECORD_ANOTHER
+        self.done(self.ACTION_RECORD_ANOTHER)
+
+
 class PurchaseView(QWidget, Activatable):
     """Purchases view with Suppliers, Purchase Orders, Goods Received, and Payables tabs."""
 
@@ -487,6 +663,15 @@ class PurchaseView(QWidget, Activatable):
         self._grn_gen: int = 0
         self._grn_busy: bool = False
         self._pending_grn_commit: dict[str, Any] | None = None
+        self._grn_submission_id: str | None = None
+        self._grn_review_context: dict[str, Any] | None = None
+        self._dup_check_gen: int = 0
+        self._dup_matches: list[dict[str, Any]] = []
+        self._dup_matches_key: tuple[int, str] | None = None
+        self._dup_check_timer = QTimer(self)
+        self._dup_check_timer.setSingleShot(True)
+        self._dup_check_timer.setInterval(200)
+        self._dup_check_timer.timeout.connect(self._start_duplicate_invoice_lookup)
         self._payable_adjust_busy: bool = False
         self._destroyed_flag = [False]
 
@@ -893,6 +1078,26 @@ class PurchaseView(QWidget, Activatable):
         self._relayout_grn_header(1000, force=True)
         layout.addWidget(self.grn_header_card)
 
+        self.grn_duplicate_banner = QFrame()
+        self.grn_duplicate_banner.setObjectName("GrnDuplicateBanner")
+        dup_banner_layout = QHBoxLayout(self.grn_duplicate_banner)
+        dup_banner_layout.setContentsMargins(10, 6, 10, 6)
+        dup_banner_layout.setSpacing(8)
+        self.lbl_grn_dup_warning = QLabel()
+        self.lbl_grn_dup_warning.setObjectName("GrnDuplicateWarningLabel")
+        self.lbl_grn_dup_warning.setWordWrap(True)
+        dup_banner_layout.addWidget(self.lbl_grn_dup_warning, 1)
+        self.btn_grn_dup_open = QPushButton()
+        self.btn_grn_dup_open.setObjectName("BtnOpenDuplicateGrn")
+        self.btn_grn_dup_open.setProperty("class", "secondary")
+        self.btn_grn_dup_open.clicked.connect(self._open_first_duplicate_match)
+        dup_banner_layout.addWidget(self.btn_grn_dup_open)
+        self.grn_duplicate_banner.setVisible(False)
+        layout.addWidget(self.grn_duplicate_banner)
+
+        self.supplier_combo.currentIndexChanged.connect(self._schedule_duplicate_invoice_lookup)
+        self.invoice_input.textChanged.connect(self._schedule_duplicate_invoice_lookup)
+
         # Product Search + Remove row
         search_layout = QHBoxLayout()
         search_layout.setContentsMargins(0, 0, 0, 0)
@@ -1082,6 +1287,9 @@ class PurchaseView(QWidget, Activatable):
             self.open_po_combo.setEnabled(not self._grn_po_locked and not self._grn_busy)
         if hasattr(self, "btn_load_po"):
             self.btn_load_po.setEnabled(not self._grn_po_locked and not self._grn_busy)
+        if hasattr(self, "supplier_combo"):
+            self.supplier_combo.setEnabled(not self._grn_po_locked and not self._grn_busy)
+            self.supplier_combo.setToolTip(_t("purchase.grn_po_supplier_locked") if self._grn_po_locked else "")
         if hasattr(self, "lbl_grn_form_title"):
             if self._linked_po_doc_number:
                 self.lbl_grn_form_title.setText(
@@ -1245,6 +1453,16 @@ class PurchaseView(QWidget, Activatable):
             self.btn_unlink_po.setText(_t("purchase.btn_unlink_po"))
         if hasattr(self, "lbl_linked_po_value"):
             self.lbl_linked_po_value.setPlaceholderText(_t("purchase.select_open_order"))
+        if hasattr(self, "btn_grn_dup_open"):
+            self.btn_grn_dup_open.setText(_t("purchase.dup_open_existing"))
+            if self.grn_duplicate_banner.isVisible() and self._dup_matches:
+                self.lbl_grn_dup_warning.setText(
+                    _t(
+                        "purchase.dup_banner_msg",
+                        ref=self.invoice_input.text().strip(),
+                        count=len(self._dup_matches),
+                    )
+                )
         self.lbl_grn_supplier.setText(_t("purchase.form_supplier"))
         self.invoice_input.setPlaceholderText(_t("purchase.invoice_placeholder"))
         self.lbl_grn_ref.setText(_t("purchase.form_ref"))
@@ -1921,8 +2139,85 @@ class PurchaseView(QWidget, Activatable):
         self.goods_received_stack.setCurrentWidget(self.history_tab)
         self.refresh_history()
 
+    def _schedule_duplicate_invoice_lookup(self, *_args: Any) -> None:
+        """Debounce background lookup for existing completed GRNs matching (supplier, invoice)."""
+        if self._is_destroyed:
+            return
+        self._dup_check_gen += 1
+        self._dup_matches = []
+        self._dup_matches_key = None
+        if hasattr(self, "grn_duplicate_banner") and not sip.isdeleted(self.grn_duplicate_banner):
+            self.grn_duplicate_banner.setVisible(False)
+        supplier_id = self.supplier_combo.currentData() if hasattr(self, "supplier_combo") else None
+        key = invoice_key(self.invoice_input.text()) if hasattr(self, "invoice_input") else ""
+        if not supplier_id or not key:
+            self._dup_check_timer.stop()
+            return
+        self._dup_check_timer.start()
+
+    def _start_duplicate_invoice_lookup(self) -> None:
+        """Launch off-UI-thread duplicate invoice check for the current supplier and reference."""
+        if self._is_destroyed or not hasattr(self, "supplier_combo") or not hasattr(self, "invoice_input"):
+            return
+        supplier_id = self.supplier_combo.currentData()
+        ref = self.invoice_input.text()
+        if not supplier_id or not invoice_key(ref):
+            return
+        gen = self._dup_check_gen
+        worker = PurchaseDuplicateInvoiceCheckWorker(gen, int(supplier_id), ref)
+        worker.finished_result.connect(self._on_duplicate_check_finished)
+        start_background_job(worker)
+
+    def _on_duplicate_check_finished(
+        self,
+        generation: int,
+        supplier_id: int,
+        key: str,
+        matches: object,
+        error_message: str,
+    ) -> None:
+        """Show inline duplicate warning only if the response still matches current input."""
+        if self._is_destroyed or generation != self._dup_check_gen:
+            return
+        current_supplier_id = self.supplier_combo.currentData()
+        current_key = invoice_key(self.invoice_input.text())
+        if current_supplier_id != supplier_id or current_key != key:
+            return
+        if error_message:
+            logger.warning("Duplicate invoice lookup failed: %s", error_message)
+            return
+        match_list = list(matches) if isinstance(matches, (list, tuple)) else []
+        self._dup_matches = match_list
+        self._dup_matches_key = (supplier_id, key) if match_list else None
+        if match_list:
+            self.lbl_grn_dup_warning.setText(
+                _t("purchase.dup_banner_msg", ref=self.invoice_input.text().strip(), count=len(match_list))
+            )
+            self.grn_duplicate_banner.setVisible(True)
+        else:
+            self.grn_duplicate_banner.setVisible(False)
+
+    def _open_first_duplicate_match(self) -> None:
+        """Open the first matched GRN in the read-only detail dialog."""
+        if not self._dup_matches:
+            return
+        match_id = self._dup_matches[0].get("id")
+        if match_id is None:
+            return
+        dialog = GRNDetailDialog(int(match_id), self)
+        dialog.exec()
+
     def _reset_grn_form(self) -> None:
-        """Clear GRN inputs, rows, and linked-PO lock."""
+        """Clear GRN inputs, rows, submission ID, and linked-PO lock."""
+        if hasattr(self, "_dup_check_timer"):
+            self._dup_check_timer.stop()
+        self._dup_check_gen += 1
+        self._dup_matches = []
+        self._dup_matches_key = None
+        if hasattr(self, "grn_duplicate_banner") and not sip.isdeleted(self.grn_duplicate_banner):
+            self.grn_duplicate_banner.setVisible(False)
+        self._grn_submission_id = None
+        self._grn_review_context = None
         if hasattr(self, "grn_model"):
             self.grn_model.removeRows(0, self.grn_model.rowCount())
         self.grn_items = []
@@ -2409,7 +2704,6 @@ class PurchaseView(QWidget, Activatable):
             getattr(self, "btn_grn_cancel", None),
             getattr(self, "btn_grn_back", None),
             self.grn_table,
-            self.supplier_combo,
             self.product_search,
             self.btn_remove_line,
             self.invoice_input,
@@ -2418,6 +2712,8 @@ class PurchaseView(QWidget, Activatable):
         ):
             if widget is not None and not sip.isdeleted(widget):
                 widget.setEnabled(enabled)
+        if hasattr(self, "supplier_combo") and not sip.isdeleted(self.supplier_combo):
+            self.supplier_combo.setEnabled(enabled and not getattr(self, "_grn_po_locked", False))
         if hasattr(self, "open_po_combo") and not sip.isdeleted(self.open_po_combo):
             self.open_po_combo.setEnabled(enabled and not getattr(self, "_grn_po_locked", False))
         if hasattr(self, "btn_load_po") and not sip.isdeleted(self.btn_load_po):
@@ -2598,8 +2894,14 @@ class PurchaseView(QWidget, Activatable):
                     )
                 )
 
+            if self._grn_submission_id is None:
+                self._grn_submission_id = uuid.uuid4().hex
+            if hasattr(self, "_dup_check_timer"):
+                self._dup_check_timer.stop()
+
             self._grn_gen += 1
             gen = self._grn_gen
+            review_ctx = self._grn_review_context or {}
             self._pending_grn_commit = {
                 "gen": gen,
                 "supplier_id": supplier_id,
@@ -2610,6 +2912,10 @@ class PurchaseView(QWidget, Activatable):
                 "user_id": self.user.id,
                 "purchase_order_id": self.current_purchase_order_id,
                 "is_conv": is_conv,
+                "submission_id": self._grn_submission_id,
+                "reviewed_purchase_ids": review_ctx.get("reviewed_purchase_ids"),
+                "split_reason": review_ctx.get("split_reason"),
+                "approved_by_user_id": review_ctx.get("approved_by_user_id"),
             }
             self._set_grn_busy(True)
 
@@ -2689,19 +2995,71 @@ class PurchaseView(QWidget, Activatable):
             purchase_order_id=ctx["purchase_order_id"],
             approved_by=approver.id,
             expected_unit_conversion_on=ctx["is_conv"],
+            submission_id=ctx.get("submission_id"),
+            reviewed_purchase_ids=ctx.get("reviewed_purchase_ids"),
+            split_reason=ctx.get("split_reason"),
+            approved_by_user_id=ctx.get("approved_by_user_id"),
         )
         worker = PurchaseGrnCommitWorker(req)
         worker.finished_result.connect(self._on_grn_commit_finished)
+        worker.conflict_detected.connect(self._on_grn_duplicate_conflict)
+        worker.retryable_error.connect(self._on_grn_retryable_error)
         start_background_job(worker)
 
+    def _on_grn_duplicate_conflict(self, payload: object) -> None:
+        """Present duplicate receipt conflict dialog while keeping draft and submission ID."""
+        if self._is_destroyed:
+            return
+        self._pending_grn_commit = None
+        self._grn_review_context = None
+        self._set_grn_busy(False)
+        if not isinstance(payload, dict):
+            return
+        if self._grn_submission_id is None:
+            self._grn_submission_id = uuid.uuid4().hex
+
+        dialog = DuplicateReceiptConflictDialog(payload, self)
+        result = dialog.exec()
+        if result != DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER:
+            return
+        reason = dialog.split_reason
+        if not reason:
+            return
+        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
+        if not approver:
+            return
+        self._grn_review_context = {
+            "reviewed_purchase_ids": list(dialog.reviewed_purchase_ids),
+            "split_reason": reason,
+            "approved_by_user_id": approver.id,
+        }
+        self.commit_grn()
+
+    def _on_grn_retryable_error(self, submission_id: str, error_message: str) -> None:
+        """Keep operator draft and original submission ID when SQLite writer is locked."""
+        if self._is_destroyed:
+            return
+        self._pending_grn_commit = None
+        self._set_grn_busy(False)
+        if submission_id and not self._grn_submission_id:
+            self._grn_submission_id = submission_id
+        logger.warning("Retryable GRN commit error (submission_id=%s): %s", self._grn_submission_id, error_message)
+        QMessageBox.warning(
+            self,
+            _t("common.error"),
+            _t("purchase.grn_retry_locked_msg"),
+        )
+
     def _on_grn_commit_finished(self, ok: bool, purchase: object, error_message: str) -> None:
-        """Reset GRN form on commit success or preserve form items on error."""
+        """Reset GRN form on commit success or preserve form items and submission ID on error."""
         if self._is_destroyed:
             return
         self._pending_grn_commit = None
         self._set_grn_busy(False)
 
         if ok and purchase is not None:
+            self._grn_submission_id = None
+            self._grn_review_context = None
             QMessageBox.information(
                 self,
                 _t("common.success"),

@@ -23,9 +23,9 @@ from decimal import Decimal
 from typing import Any
 
 from PyQt6.QtCore import QThread, pyqtSignal
-from sqlalchemy import func
+from sqlalchemy import func, select, update
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import class_mapper
+from sqlalchemy.orm import class_mapper, selectinload
 
 from cbpos.core.database import Database
 from cbpos.core.models import (
@@ -38,6 +38,7 @@ from cbpos.core.models import (
     InventoryLog,
     LoyaltyLedgerEntry,
     Product,
+    ProductBatch,
     Purchase,
     Sale,
     Shift,
@@ -67,6 +68,7 @@ from cbpos.core.services.sync_protocol import (
     sync_json_dumps,
     sync_json_loads,
 )
+from cbpos.core.utils.money import round_qty
 
 logger = logging.getLogger(__name__)
 
@@ -137,15 +139,86 @@ _BALANCES: dict[str, _Balance] = {
 }
 
 
+_QUERY_CHUNK_SIZE = 500
+
+
+def _chunks(items: list[Any], size: int = _QUERY_CHUNK_SIZE):
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
+
+
+def _unpushed_by_owner(session: Any, balance: _Balance, owner_ids: set[int] | None = None) -> dict[int, Any]:
+    """Sum of this till's unpushed ledger rows grouped by owner id."""
+    ledger = balance.ledger
+    owner_col = getattr(ledger, balance.owner_column)
+    amount_col = getattr(ledger, balance.amount_column)
+    query = session.query(owner_col, func.coalesce(func.sum(amount_col), 0)).filter(ledger.synced.is_(False))
+    if owner_ids is not None:
+        if not owner_ids:
+            return {}
+        if len(owner_ids) <= _QUERY_CHUNK_SIZE:
+            query = query.filter(owner_col.in_(owner_ids))
+    rows = query.group_by(owner_col).all()
+    return {int(owner_id): balance.parse(total) for owner_id, total in rows if owner_id is not None}
+
+
+def _apply_balance_updates(session: Any, balance: _Balance, main_values: dict[int, Any]) -> None:
+    """Apply Main PC figures to multiple owners using one grouped ledger query."""
+    if not main_values:
+        return
+    owner_model = get_model_for_table(balance.owner_table)
+    if owner_model is None:
+        return
+    owner_ids = list(main_values.keys())
+    owners: dict[int, Any] = {}
+    for chunk in _chunks(owner_ids):
+        for owner in session.query(owner_model).filter(owner_model.id.in_(chunk)).all():
+            owners[int(owner.id)] = owner
+    unpushed = _unpushed_by_owner(session, balance, set(owner_ids))
+    zero = balance.parse(0)
+    for owner_id, main_value in main_values.items():
+        owner = owners.get(owner_id)
+        if owner is None:
+            continue
+        figure = balance.parse(main_value) + unpushed.get(owner_id, zero)
+        if balance.balance_column == "loyalty_points" and figure < 0:
+            figure = 0
+        setattr(owner, balance.balance_column, figure)
+
+
+def _unpushed_stock_deltas(session: Any, product_ids: set[int] | None = None) -> dict[int, Decimal]:
+    """Sum of unsynced StockMovement qty_change values grouped by product_id."""
+    query = session.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(StockMovement.qty_change), 0),
+    ).filter(StockMovement.synced.is_(False))
+    if product_ids is not None:
+        if not product_ids:
+            return {}
+        if len(product_ids) <= _QUERY_CHUNK_SIZE:
+            query = query.filter(StockMovement.product_id.in_(product_ids))
+    rows = query.group_by(StockMovement.product_id).all()
+    return {int(pid): round_qty(total) for pid, total in rows if pid is not None}
+
+
+def _unpushed_batch_deltas(session: Any, batch_ids: set[int] | None = None) -> dict[int, Decimal]:
+    """Sum of unsynced StockMovement qty_change values grouped by batch_id."""
+    query = session.query(
+        StockMovement.batch_id,
+        func.coalesce(func.sum(StockMovement.qty_change), 0),
+    ).filter(StockMovement.synced.is_(False), StockMovement.batch_id.isnot(None))
+    if batch_ids is not None:
+        if not batch_ids:
+            return {}
+        if len(batch_ids) <= _QUERY_CHUNK_SIZE:
+            query = query.filter(StockMovement.batch_id.in_(batch_ids))
+    rows = query.group_by(StockMovement.batch_id).all()
+    return {int(bid): round_qty(total) for bid, total in rows if bid is not None}
+
+
 def _unpushed(session: Any, balance: _Balance, owner_id: int) -> Any:
     """Sum of this till's ledger rows for ``owner_id`` that the Main PC doesn't have yet."""
-    ledger = balance.ledger
-    total = (
-        session.query(func.coalesce(func.sum(getattr(ledger, balance.amount_column)), 0))
-        .filter(getattr(ledger, balance.owner_column) == owner_id, ledger.synced.is_(False))
-        .scalar()
-    )
-    return balance.parse(total)
+    return _unpushed_by_owner(session, balance, {owner_id}).get(owner_id, balance.parse(0))
 
 
 def _set_local_balance(session: Any, balance: _Balance, owner_id: int, main_value: Any) -> None:
@@ -156,13 +229,7 @@ def _set_local_balance(session: Any, balance: _Balance, owner_id: int, main_valu
     sale or points earned since the last push aren't wiped out by a
     catalog pull.
     """
-    owner = session.get(get_model_for_table(balance.owner_table), owner_id)
-    if owner is None:
-        return
-    figure = balance.parse(main_value) + _unpushed(session, balance, owner_id)
-    if balance.balance_column == "loyalty_points" and figure < 0:
-        figure = 0
-    setattr(owner, balance.balance_column, figure)
+    _apply_balance_updates(session, balance, {owner_id: main_value})
 
 
 def _rejected_tables(errors: Any) -> set[str]:
@@ -569,7 +636,9 @@ class SyncClient(QThread):
         self._full_sync_requested = False
         pushed = self._push_transactions()
         pulled = self._pull_catalog(full_sync=full_sync)
-        self._pull_stock()
+        stock_pulled = self._pull_stock()
+        if stock_pulled < 0 and pulled >= 0:
+            pulled = -1
         if full_sync:
             if pulled >= 0:
                 self.catalog_reloaded.emit(True, "")
@@ -654,9 +723,9 @@ class SyncClient(QThread):
         self._set_state(self.STATE_SYNCING)
 
         pulled = self._pull_catalog(full_sync=True)
-        self._pull_stock()
+        stock_pulled = self._pull_stock()
 
-        if pulled >= 0:
+        if pulled >= 0 and stock_pulled >= 0:
             self._initial_sync_done = True
             self.initial_sync_completed.emit()
             logger.info("Initial sync complete: %d records pulled", pulled)
@@ -745,9 +814,16 @@ class SyncClient(QThread):
         with db.get_session() as session:
             # Customers created on this till first: sales and credit book
             # rows in this batch may point at them (#680).
-            new_customers = session.query(Customer).filter_by(synced=False).all()
+            new_customers = (
+                session.query(Customer).filter_by(synced=False).options(selectinload(Customer.contacts)).all()
+            )
             if new_customers:
-                payload["customers"] = [self._new_customer_row(session, c) for c in new_customers]
+                unpushed_loyalty = _unpushed_by_owner(
+                    session, _BALANCES["loyalty_points"], {c.id for c in new_customers}
+                )
+                payload["customers"] = [
+                    self._new_customer_row(session, c, unpushed_loyalty=unpushed_loyalty) for c in new_customers
+                ]
                 # Their contacts go with them (#717); the Main PC stores them
                 # under its own id for the customer.
                 contacts = [model_to_dict(contact) for c in new_customers for contact in c.contacts]
@@ -755,7 +831,12 @@ class SyncClient(QThread):
                     payload["customer_contacts"] = contacts
 
             # Find unsynced sales (with items and payments)
-            unsynced_sales = session.query(Sale).filter_by(synced=False).all()
+            unsynced_sales = (
+                session.query(Sale)
+                .filter_by(synced=False)
+                .options(selectinload(Sale.items), selectinload(Sale.payments))
+                .all()
+            )
 
             if unsynced_sales:
                 # Get parent Document data for each sale
@@ -778,7 +859,9 @@ class SyncClient(QThread):
                 payload["sale_payments"] = payments
 
             # Find unsynced purchases
-            unsynced_purchases = session.query(Purchase).filter_by(synced=False).all()
+            unsynced_purchases = (
+                session.query(Purchase).filter_by(synced=False).options(selectinload(Purchase.items)).all()
+            )
             if unsynced_purchases:
                 p_docs = []
                 purchases = []
@@ -794,7 +877,9 @@ class SyncClient(QThread):
                 payload["purchase_items"] = p_items
 
             # Find unsynced warranty claims (with events)
-            unsynced_claims = session.query(WarrantyClaim).filter_by(synced=False).all()
+            unsynced_claims = (
+                session.query(WarrantyClaim).filter_by(synced=False).options(selectinload(WarrantyClaim.events)).all()
+            )
             if unsynced_claims:
                 c_docs = []
                 claims = []
@@ -834,7 +919,11 @@ class SyncClient(QThread):
         return payload, fingerprints
 
     @staticmethod
-    def _new_customer_row(session: Any, customer: Customer) -> dict[str, Any]:
+    def _new_customer_row(
+        session: Any,
+        customer: Customer,
+        unpushed_loyalty: dict[int, int] | None = None,
+    ) -> dict[str, Any]:
         """A till-created customer as pushed.
 
         Its points go out as loyalty ledger rows (#716), so the row carries
@@ -842,8 +931,11 @@ class SyncClient(QThread):
         keeps that figure, and every ledger row then adds its own points once.
         """
         row = model_to_dict(customer)
-        loyalty = _BALANCES["loyalty_points"]
-        row["loyalty_points"] = (customer.loyalty_points or 0) - _unpushed(session, loyalty, customer.id)
+        if unpushed_loyalty is not None:
+            pending = unpushed_loyalty.get(customer.id, 0)
+        else:
+            pending = _unpushed(session, _BALANCES["loyalty_points"], customer.id)
+        row["loyalty_points"] = (customer.loyalty_points or 0) - pending
         return row
 
     def _document_row(self, doc: Document) -> dict[str, Any]:
@@ -868,18 +960,32 @@ class SyncClient(QThread):
         the push was in flight; it stays unsynced so that change goes out
         with the next push instead of being lost (#677).
         """
+        if not fingerprints:
+            return
+        by_table: dict[str, dict[int, str]] = {}
+        for (table_name, record_id), sent in fingerprints.items():
+            by_table.setdefault(table_name, {})[record_id] = sent
+
         db = Database()
         try:
             with db.get_session() as session:
-                for (table_name, record_id), sent in fingerprints.items():
+                for table_name, expected_by_id in by_table.items():
                     model_class = get_model_for_table(table_name)
-                    obj = session.get(model_class, record_id) if model_class else None
-                    if obj is None:
+                    if model_class is None:
                         continue
-                    if _fingerprint(obj) == sent:
-                        obj.synced = True
-                    else:
-                        logger.info("Sync: %s[%s] changed during push; will re-send", table_name, record_id)
+                    load_opts = [
+                        selectinload(getattr(model_class, rel)) for rel in _PUSHED_CHILDREN.get(model_class, ())
+                    ]
+                    for chunk in _chunks(list(expected_by_id.keys())):
+                        query = session.query(model_class)
+                        if load_opts:
+                            query = query.options(*load_opts)
+                        for obj in query.filter(model_class.id.in_(chunk)).all():
+                            sent = expected_by_id[obj.id]
+                            if _fingerprint(obj) == sent:
+                                obj.synced = True
+                            else:
+                                logger.info("Sync: %s[%s] changed during push; will re-send", table_name, obj.id)
         except Exception as e:
             logger.error("Error marking records as synced: %s", e)
 
@@ -911,8 +1017,8 @@ class SyncClient(QThread):
                     balance = _BALANCES.get(reply_key)
                     if balance is None or not isinstance(rows, dict):
                         continue
-                    for owner_id, main_value in rows.items():
-                        _set_local_balance(session, balance, int(owner_id), main_value)
+                    main_values = {int(owner_id): main_value for owner_id, main_value in rows.items()}
+                    _apply_balance_updates(session, balance, main_values)
         except Exception as e:
             logger.error("Error applying Main PC balances: %s", e)
 
@@ -951,7 +1057,7 @@ class SyncClient(QThread):
         # Apply catalog updates to local database
         db = Database()
         records_applied = 0
-        pulled_balances: list[tuple[_Balance, int, Any]] = []
+        pulled_balances: dict[_Balance, dict[int, Any]] = {}
         held_back = 0
         has_errors = False
         roles_modified = False
@@ -962,6 +1068,16 @@ class SyncClient(QThread):
                 bind = session.get_bind()
                 insp = sa_inspect(bind)
                 existing_tables = set(insp.get_table_names())
+                pending_product_deltas = (
+                    _unpushed_stock_deltas(session)
+                    if "stock_movements" in existing_tables and payload.get("products")
+                    else {}
+                )
+                pending_batch_deltas = (
+                    _unpushed_batch_deltas(session)
+                    if "stock_movements" in existing_tables and payload.get("product_batches")
+                    else {}
+                )
 
                 # 1. Process deletions or full replace before upserts to avoid unique constraint collisions
                 if requires_full_replace:
@@ -1070,6 +1186,23 @@ class SyncClient(QThread):
                         if version_key:
                             record_data.pop(version_key, None)
                         try:
+                            # Keep unsynced local StockMovement deltas on top of Main's stock snapshot (R04).
+                            if table_name == "products" and pending_product_deltas:
+                                pid = record_data.get("id")
+                                raw_qty = record_data.get("stock_qty")
+                                if pid is not None and raw_qty is not None:
+                                    delta = pending_product_deltas.get(int(pid))
+                                    if delta:
+                                        record_data = dict(record_data)
+                                        record_data["stock_qty"] = str(round_qty(Decimal(str(raw_qty)) + delta))
+                            elif table_name == "product_batches" and pending_batch_deltas:
+                                bid = record_data.get("id")
+                                raw_qty = record_data.get("qty_on_hand")
+                                if bid is not None and raw_qty is not None:
+                                    delta = pending_batch_deltas.get(int(bid))
+                                    if delta:
+                                        record_data = dict(record_data)
+                                        record_data["qty_on_hand"] = str(round_qty(Decimal(str(raw_qty)) + delta))
                             instance = dict_to_model(model_class, record_data)
                             merged = session.merge(instance)
                             if table_name == "roles" and perm_codes is not None:
@@ -1084,7 +1217,7 @@ class SyncClient(QThread):
                             for balance in _BALANCES.values():
                                 if balance.owner_table == table_name and balance.owner_table in existing_tables:
                                     main_value = getattr(merged, balance.balance_column)
-                                    pulled_balances.append((balance, merged.id, main_value))
+                                    pulled_balances.setdefault(balance, {})[int(merged.id)] = main_value
                             records_applied += 1
                         except Exception as e:
                             has_errors = True
@@ -1095,12 +1228,12 @@ class SyncClient(QThread):
                                 e,
                             )
 
-                for balance, owner_id, main_value in pulled_balances:
+                for balance, main_values in pulled_balances.items():
                     if (
                         balance.owner_table in existing_tables
                         and getattr(balance.ledger, "__tablename__", None) in existing_tables
                     ):
-                        _set_local_balance(session, balance, owner_id, main_value)
+                        _apply_balance_updates(session, balance, main_values)
 
                 if (
                     flags_modified
@@ -1145,6 +1278,7 @@ class SyncClient(QThread):
                 logger.warning("One or more catalog records failed to apply; watermark not advanced")
                 self._error_code = "catalog_apply_failed"
                 self._set_state(self.STATE_ERROR)
+                return -1
             if held_back:
                 logger.info("Held back %d pulled customer(s) until this till's new customers are pushed", held_back)
         else:
@@ -1176,35 +1310,144 @@ class SyncClient(QThread):
     def _pull_stock(self) -> int:
         """Pull current stock quantities from the Main PC.
 
-        Returns number of products updated, or -1 on error.
+        Fetches ``(id, qty, version_id)`` in chunks, preserves unsynced local
+        ``StockMovement`` deltas for both products and batches (R04), and only
+        updates rows whose effective target quantity differs using conditional
+        optimistic locking (OPT-23).
+
+        Returns number of rows updated, or -1 on error.
         """
+        error_before = self._error_code
         result = self._request("GET", EP_PULL_STOCK)
         if result is None:
+            if self._error_code != "cert_mismatch" and (not self._error_code or self._error_code == error_before):
+                self._error_code = "stock_pull_failed"
             return -1
 
         products = result.get("products", [])
-        if not products:
+        batches = result.get("batches", [])
+        incoming_products: dict[int, Decimal] = {}
+        for stock_data in products:
+            product_id = stock_data.get("id")
+            stock_qty = stock_data.get("stock_qty")
+            if product_id is None or stock_qty is None:
+                continue
+            incoming_products[int(product_id)] = round_qty(Decimal(str(stock_qty)))
+
+        incoming_batches: dict[int, Decimal] = {}
+        for batch_data in batches:
+            batch_id = batch_data.get("id")
+            qty_on_hand = batch_data.get("qty_on_hand")
+            if batch_id is None or qty_on_hand is None:
+                continue
+            incoming_batches[int(batch_id)] = round_qty(Decimal(str(qty_on_hand)))
+
+        if not incoming_products and not incoming_batches:
             return 0
 
         db = Database()
         updated = 0
         try:
             with db.get_session() as session:
-                for stock_data in products:
-                    product_id = stock_data.get("id")
-                    stock_qty = stock_data.get("stock_qty")
-                    if product_id is None or stock_qty is None:
-                        continue
+                if incoming_products:
+                    # Fetch (id, qty, version_id) chunks FIRST, then pending deltas, so a sale
+                    # committing between the two reads bumps version_id and triggers retry.
+                    product_rows: list[tuple[int, Decimal | None, int]] = []
+                    for chunk in _chunks(list(incoming_products.keys())):
+                        product_rows.extend(
+                            session.query(Product.id, Product.stock_qty, Product.version_id)
+                            .filter(Product.id.in_(chunk))
+                            .all()
+                        )
+                    pending_product_deltas = _unpushed_stock_deltas(session)
+                    for pid, current_qty, version_id in product_rows:
+                        target_qty = round_qty(
+                            incoming_products[pid] + pending_product_deltas.get(pid, Decimal("0.000"))
+                        )
+                        if current_qty is not None and round_qty(current_qty) == target_qty:
+                            continue
+                        if self._update_stock_row_optimistic(
+                            session,
+                            Product,
+                            Product.stock_qty,
+                            pid,
+                            version_id,
+                            incoming_products[pid],
+                            target_qty,
+                            _unpushed_stock_deltas,
+                        ):
+                            updated += 1
 
-                    product = session.get(Product, product_id)
-                    if product:
-                        product.stock_qty = Decimal(str(stock_qty))
-                        updated += 1
+                if incoming_batches:
+                    batch_rows: list[tuple[int, Decimal | None, int]] = []
+                    for chunk in _chunks(list(incoming_batches.keys())):
+                        batch_rows.extend(
+                            session.query(ProductBatch.id, ProductBatch.qty_on_hand, ProductBatch.version_id)
+                            .filter(ProductBatch.id.in_(chunk))
+                            .all()
+                        )
+                    pending_batch_deltas = _unpushed_batch_deltas(session)
+                    for bid, current_qty, version_id in batch_rows:
+                        target_qty = round_qty(incoming_batches[bid] + pending_batch_deltas.get(bid, Decimal("0.000")))
+                        if current_qty is not None and round_qty(current_qty) == target_qty:
+                            continue
+                        if self._update_stock_row_optimistic(
+                            session,
+                            ProductBatch,
+                            ProductBatch.qty_on_hand,
+                            bid,
+                            version_id,
+                            incoming_batches[bid],
+                            target_qty,
+                            _unpushed_batch_deltas,
+                        ):
+                            updated += 1
 
         except Exception as e:
             logger.error("Error applying stock update: %s", e)
+            self._error_code = "stock_apply_failed"
+            self._set_state(self.STATE_ERROR)
             return -1
 
         if updated > 0:
-            logger.debug("Updated stock for %d products", updated)
+            logger.debug("Updated stock for %d rows", updated)
         return updated
+
+    @staticmethod
+    def _update_stock_row_optimistic(
+        session: Any,
+        model_class: type,
+        qty_column: Any,
+        row_id: int,
+        version_id: int,
+        main_qty: Decimal,
+        target_qty: Decimal,
+        delta_loader: Callable[..., dict[int, Decimal]],
+        max_attempts: int = 3,
+    ) -> bool:
+        """Update a single stock quantity column using conditional optimistic locking."""
+        cur_version = version_id
+        cur_target = target_qty
+        col_name = qty_column.key
+        for attempt in range(1, max_attempts + 1):
+            res = session.execute(
+                update(model_class)
+                .where(model_class.id == row_id, model_class.version_id == cur_version)
+                .values({col_name: cur_target, "version_id": cur_version + 1})
+            )
+            if res.rowcount == 1:
+                return True
+            if attempt == max_attempts:
+                break
+            fresh = session.execute(select(qty_column, model_class.version_id).where(model_class.id == row_id)).first()
+            if fresh is None:
+                return False
+            fresh_qty, cur_version = fresh
+            fresh_delta = delta_loader(session, {row_id}).get(row_id, Decimal("0.000"))
+            cur_target = round_qty(main_qty + fresh_delta)
+            if fresh_qty is not None and round_qty(fresh_qty) == cur_target:
+                return False
+        logger.warning(
+            "Skipped stock update for %s[%s]: concurrent local modification", model_class.__tablename__, row_id
+        )
+        return False

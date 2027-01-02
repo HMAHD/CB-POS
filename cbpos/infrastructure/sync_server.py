@@ -47,6 +47,21 @@ from cbpos.core.services.sync_protocol import (
 
 logger = logging.getLogger(__name__)
 
+_DELETION_RETENTION_DAYS = 180
+_DELETION_PRUNE_INTERVAL_SECONDS = 24 * 60 * 60
+
+
+def prune_old_sync_deletions(now: datetime | None = None, db: Database | None = None) -> int:
+    """Delete SyncDeletion tombstones older than the retention window."""
+    cutoff = (now or datetime.now()) - timedelta(days=_DELETION_RETENTION_DAYS)
+    database = db or Database()
+    with database.get_session() as session:
+        deleted = session.query(SyncDeletion).filter(SyncDeletion.deleted_at < cutoff).delete()
+        session.commit()
+    if deleted:
+        logger.info("Pruned %d sync deletion tombstone(s) older than %d days", deleted, _DELETION_RETENTION_DAYS)
+    return deleted
+
 
 def get_or_create_main_instance_id() -> str:
     """Return this machine's persistent Main PC identity, generating one
@@ -382,7 +397,7 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
         # wall-clock agreement between machines (see SyncClient._pull_catalog,
         # which trusts this timestamp rather than its own clock).
         now = datetime.now()
-        prune_horizon = now - timedelta(days=180)
+        prune_horizon = now - timedelta(days=_DELETION_RETENTION_DAYS)
         requires_full_replace = full_replace_req or (since is not None and since < prune_horizon)
         query_since = None if requires_full_replace else since
 
@@ -390,10 +405,6 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
 
         db = Database()
         with db.get_session() as session:
-            # Prune deletion tombstones older than 180 days
-            session.query(SyncDeletion).filter(SyncDeletion.deleted_at < prune_horizon).delete()
-            session.commit()
-
             for table_name in CATALOG_TABLES:
                 model_class = get_model_for_table(table_name)
                 if model_class is None:
@@ -751,6 +762,8 @@ class SyncServer(QThread):
         self._port = port
         self._server: _ThreadedHTTPServer | None = None
         self._running = False
+        self._prune_stop = threading.Event()
+        self._prune_thread: threading.Thread | None = None
 
     @property
     def port(self) -> int:
@@ -794,6 +807,13 @@ class SyncServer(QThread):
             )
 
             self._running = True
+            self._prune_stop.clear()
+            try:
+                prune_old_sync_deletions()
+            except Exception as e:
+                logger.warning("Initial sync deletion cleanup failed: %s", e)
+            self._prune_thread = threading.Thread(target=self._prune_deletions_loop, daemon=True)
+            self._prune_thread.start()
 
             address = self.get_server_address()
             logger.info("Sync server listening on %s (TLS)", address)
@@ -811,6 +831,11 @@ class SyncServer(QThread):
             logger.error("Sync server error: %s", e, exc_info=True)
             self.error_signal.emit(str(e))
         finally:
+            self._prune_stop.set()
+            prune_thread = self._prune_thread
+            if prune_thread is not None:
+                prune_thread.join(timeout=2)
+                self._prune_thread = None
             if self._server:
                 self._server.server_close()
             self._running = False
@@ -818,10 +843,22 @@ class SyncServer(QThread):
             self.stopped_signal.emit()
             logger.info("Sync server stopped")
 
+    def _prune_deletions_loop(self) -> None:
+        """Periodically prune expired SyncDeletion tombstones outside catalog polls."""
+        while not self._prune_stop.wait(_DELETION_PRUNE_INTERVAL_SECONDS):
+            try:
+                prune_old_sync_deletions()
+            except Exception as e:
+                logger.warning("Periodic sync deletion cleanup failed: %s", e)
+
     def stop(self):
         """Stop the sync server gracefully."""
         self._running = False
+        self._prune_stop.set()
         if self._server:
             self._server.shutdown()
+        if self._prune_thread is not None:
+            self._prune_thread.join(timeout=2)
+            self._prune_thread = None
         self.quit()
         self.wait(5000)  # Wait up to 5 seconds for thread to finish

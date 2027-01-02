@@ -174,3 +174,88 @@ class TestTLSPinning:
         client._handle_cert_mismatch(Exception("CERTIFICATE_VERIFY_FAILED: certificate verify failed"))
         logs_again = db_session.query(AuditLog).filter_by(action="SYNC_CERT_MISMATCH", event_type="SECURITY").all()
         assert len(logs_again) == 1
+
+
+class TestSyncErrorPropagation:
+    """T06: partial catalog merge errors and stock pull errors propagate accurately."""
+
+    def test_issue_1119_partial_catalog_merge_error_returns_negative(self, client, db_session, monkeypatch):
+        """A catalog pull with 1 good row and 1 broken row must return -1 and keep watermark."""
+        initial_watermark = datetime(2026, 1, 1, 10, 0, 0)
+        client._last_catalog_sync = initial_watermark
+
+        monkeypatch.setattr(
+            client,
+            "_request",
+            lambda *a, **k: {
+                "status": "ok",
+                "timestamp": "2026-11-02T12:00:00",
+                "total_records": 2,
+                "payload": {
+                    "products": [
+                        {
+                            "id": 1001,
+                            "barcode": "GOOD-1001",
+                            "name_en": "Good Product",
+                            "price": "10.00",
+                            "stock_qty": "5.000",
+                        },
+                        {
+                            "id": 1002,
+                            "barcode": "BAD-1002",
+                            "name_en": "Broken Product",
+                            "price": "not-a-decimal",
+                        },
+                    ]
+                },
+            },
+        )
+
+        result = client._pull_catalog()
+
+        assert result == -1
+        assert client._last_catalog_sync == initial_watermark
+        assert client.state == SyncClient.STATE_ERROR
+        assert client.error_code == "catalog_apply_failed"
+
+    def test_issue_1119_sync_cycle_propagates_stock_pull_error(self, client, monkeypatch):
+        """If _pull_stock fails during _sync_cycle, the cycle must report failure."""
+        monkeypatch.setattr(client, "_push_transactions", lambda: 0)
+        monkeypatch.setattr(client, "_pull_catalog", lambda full_sync=False: 2)
+        monkeypatch.setattr(client, "_pull_stock", lambda: -1)
+
+        reloaded: list[tuple[bool, str]] = []
+        client.catalog_reloaded.connect(lambda ok, err: reloaded.append((ok, err)))
+        client.request_full_catalog_sync()
+
+        pushed, pulled = client._sync_cycle()
+
+        assert pushed == 0
+        assert pulled == -1
+        assert len(reloaded) == 1
+        assert reloaded[0][0] is False
+
+    def test_issue_1119_initial_sync_does_not_complete_on_stock_pull_error(self, client, monkeypatch):
+        """_initial_sync_done must remain False when _pull_stock fails."""
+        monkeypatch.setattr(client, "_pull_catalog", lambda full_sync=True: 2)
+        monkeypatch.setattr(client, "_pull_stock", lambda: -1)
+
+        completed: list[bool] = []
+        client.initial_sync_completed.connect(lambda: completed.append(True))
+
+        client._do_initial_sync()
+
+        assert client._initial_sync_done is False
+        assert completed == []
+
+    def test_issue_1119_pull_stock_replaces_stale_error_code_but_preserves_cert_mismatch(self, client, monkeypatch):
+        """When _request returns None without updating _error_code, replace stale codes with stock_pull_failed."""
+        client._error_code = "stale_unrelated_error"
+        monkeypatch.setattr(client, "_request", lambda *a, **k: None)
+
+        assert client._pull_stock() == -1
+        assert client.error_code == "stock_pull_failed"
+
+        client._error_code = "cert_mismatch"
+        assert client._pull_stock() == -1
+        assert client.error_code == "cert_mismatch"

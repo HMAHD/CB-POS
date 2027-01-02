@@ -1412,3 +1412,158 @@ def test_opt_48_bulk_active_serials_single_query(db_session, refund_user):
 
     assert res == {}
     assert len(stmts) == 1
+
+
+def test_d12_case_insensitive_tender_override_reconciliation(db_session, refund_user):
+    """D12/D13/R18: Prior tender_override='CASH' reconciles case-insensitively with original 'CASH' tender."""
+    cust = Customer(name="OverrideCaseCust", phone="0770002222", current_debt=Decimal("100.00"))
+    prod = _create_product(db_session, "CaseItem", price=100.0, stock=10.0)
+    db_session.add(cust)
+    db_session.flush()
+    sale = Sale(
+        document_number="INV-CASE-OVR",
+        date=datetime.now(),
+        total_amount=Decimal("200.00"),
+        tax_vat=Decimal("0.00"),
+        tax_sscl=Decimal("0.00"),
+        net_revenue=Decimal("200.00"),
+        payment_method="SPLIT",
+        status="COMPLETED",
+        user_id=refund_user.id,
+        customer_id=cust.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+    item = _create_sale_item(sale.id, prod.id, Decimal("2"), Decimal("100.00"), Decimal("200.00"))
+    db_session.add_all(
+        [
+            item,
+            SalePayment(
+                sale_id=sale.id,
+                payment_method="CASH",
+                method_kind=PaymentMethodKind.CASH,
+                amount=Decimal("100.00"),
+            ),
+            SalePayment(
+                sale_id=sale.id,
+                payment_method="Credit",
+                method_kind=PaymentMethodKind.CREDIT,
+                amount=Decimal("100.00"),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    # Return 1 uses tender_override="CASH" (writes "Cash" 100.00, exhausting original "CASH" capacity)
+    r1 = RefundService.refund(
+        sale.id,
+        [RefundLineRequest(item.id, Decimal("1"))],
+        "Ovr cash",
+        refund_user.id,
+        tender_override="CASH",
+        override_reason="Customer insisted on cash",
+    )
+    assert [(t.kind, t.amount) for t in r1.tenders] == [(PaymentMethodKind.CASH, Decimal("100.00"))]
+
+    # Return 2 must draw strictly from remaining "Credit" 100.00, never over-refunding cash
+    r2 = RefundService.refund(sale.id, [RefundLineRequest(item.id, Decimal("1"))], "Rest", refund_user.id)
+    assert [(t.kind, t.amount) for t in r2.tenders] == [(PaymentMethodKind.CREDIT, Decimal("100.00"))]
+    db_session.refresh(cust)
+    assert cust.current_debt == Decimal("0.00")
+
+
+def test_d11_reversed_orig_items_produce_identical_allocations(db_session, refund_user):
+    """D11: _allocate_sale_item_net_values sorts by SaleItem.id so MVCC order never changes tie-breaks."""
+    prods = [_create_product(db_session, f"Ord_{i}", price=0.01, stock=10.0) for i in range(5)]
+    sale = Sale(
+        document_number="INV-ORD-D11",
+        date=datetime.now(),
+        total_amount=Decimal("0.03"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=refund_user.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+    items = [_create_sale_item(sale.id, p.id, Decimal("1"), Decimal("0.01"), Decimal("0.01")) for p in prods]
+    db_session.add_all(items)
+    db_session.commit()
+
+    forward = RefundService._allocate_sale_item_net_values(sale, list(items))
+    backward = RefundService._allocate_sale_item_net_values(sale, list(reversed(items)))
+    assert forward == backward
+    assert sum(forward.values(), Decimal("0.00")) == Decimal("0.03")
+
+
+def test_d18_service_only_sale_flipped_to_stocked_invents_no_stock(db_session, refund_user):
+    """D18: Refunding a service-only sale after flipping the product to stocked never invents phantom stock."""
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.transaction_service import TransactionService
+
+    svc = _create_product(db_session, "SvcOnlyRF", price=50.0, stock=0.0, is_service=True)
+    db_session.commit()
+
+    with patch.object(AuthService, "get_current_user", return_value=refund_user):
+        cart = CartService()
+        cart.add_item(svc, qty=Decimal("2"))
+        sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+
+    db_session.get(Product, svc.id).is_service = False
+    db_session.commit()
+
+    item = sale.items[0]
+    RefundService.refund(sale.id, [RefundLineRequest(item.id, Decimal("2"))], "Refund svc", refund_user.id)
+    db_session.expire_all()
+    assert db_session.get(Product, svc.id).stock_qty == Decimal("0.000")
+    assert db_session.query(StockMovement).filter_by(product_id=svc.id, type="RETURN").count() == 0
+
+
+def test_d11_non_final_partial_tax_capped_at_remaining_sale_tax(db_session, refund_user):
+    """Non-final partial refund VAT/SSCL cannot exceed remaining unrefunded sale tax."""
+    prod = _create_product(db_session, "TaxCap", price=100.0, stock=10.0)
+    sale = Sale(
+        document_number="INV-TAX-CAP",
+        date=datetime.now(),
+        total_amount=Decimal("300.00"),
+        tax_vat=Decimal("10.00"),
+        tax_sscl=Decimal("1.00"),
+        net_revenue=Decimal("289.00"),
+        vat_rate=Decimal("18.00"),
+        sscl_rate=Decimal("2.50"),
+        sscl_turnover_pct=Decimal("50.00"),
+        vat_registered=True,
+        sscl_registered=True,
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=refund_user.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+    item = SaleItem(
+        sale_id=sale.id,
+        product_id=prod.id,
+        qty=Decimal("3"),
+        unit_price=Decimal("100.00"),
+        original_price=Decimal("100.00"),
+        subtotal=Decimal("300.00"),
+        vat_exempt=False,
+        sscl_exempt=False,
+    )
+    db_session.add_all(
+        [
+            item,
+            SalePayment(
+                sale_id=sale.id,
+                payment_method="Cash",
+                method_kind=PaymentMethodKind.CASH,
+                amount=Decimal("300.00"),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    prev = RefundService.preview(sale.id, [RefundLineRequest(item.id, Decimal("1"))])
+    assert prev.is_full_refund is False
+    assert prev.refund_vat <= sale.tax_vat
+    assert prev.refund_sscl <= sale.tax_sscl

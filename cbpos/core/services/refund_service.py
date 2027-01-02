@@ -124,6 +124,7 @@ class RefundPreview:
     taxable_amount: Decimal = Decimal("0.00")
     vat_exempt_amount: Decimal = Decimal("0.00")
     sscl_base: Decimal = Decimal("0.00")
+    prev_refund_totals: Decimal = Decimal("0.00")
 
 
 @dataclass
@@ -165,15 +166,17 @@ class RefundService:
         """Deterministically allocate sale net total cents across original lines once (D11)."""
         if not orig_items:
             return {}
-        subtotals = [it.subtotal for it in orig_items]
+        # Sort by SaleItem.id so PostgreSQL MVCC tuple order never alters tie-breaks
+        sorted_items = sorted(orig_items, key=lambda it: (it.id is None, it.id or 0))
+        subtotals = [it.subtotal for it in sorted_items]
         total_orig_subtotals = sum(subtotals, Decimal("0.00"))
         if total_orig_subtotals <= Decimal("0.00"):
-            return {it.id: Decimal("0.00") for it in orig_items}
+            return {it.id: Decimal("0.00") for it in sorted_items}
         if sale.total_amount <= total_orig_subtotals:
             net_values = TaxService.distribute_bill_discount(subtotals, total_orig_subtotals - sale.total_amount)
         else:
             net_values = TaxService.allocate_proportional(sale.total_amount, subtotals)
-        return {it.id: net_values[i] for i, it in enumerate(orig_items)}
+        return {it.id: net_values[i] for i, it in enumerate(sorted_items)}
 
     @staticmethod
     def get_active_serials_by_sale_item(
@@ -219,7 +222,7 @@ class RefundService:
         has_legacy_refund = session.query(Sale.id).filter(Sale.refund_of_sale_id == sale.id).first() is not None
 
         # Deterministic integer-cent net allocation per original line (D11)
-        orig_items = [it for it in sale.items if it.qty > 0]
+        orig_items = sorted((it for it in sale.items if it.qty > 0), key=lambda it: (it.id is None, it.id or 0))
         total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
         is_legacy_full_refund = has_legacy_refund and total_refunded_qty == Decimal("0.000")
         line_net_map = RefundService._allocate_sale_item_net_values(sale, orig_items)
@@ -337,7 +340,7 @@ class RefundService:
         # Deduplicate ORM rows when collection joinedloads multiply rows
         prev_refunds = list({r.id: r for r in prev_refunds}.values())
         prev_totals = sum((abs(r.total_amount) for r in prev_refunds), Decimal("0.00"))
-        orig_items = [it for it in sale.items if it.qty > 0]
+        orig_items = sorted((it for it in sale.items if it.qty > 0), key=lambda it: (it.id is None, it.id or 0))
         total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
         is_legacy_full_refund = bool(prev_refunds) and total_refunded_qty == Decimal("0.000")
         if is_legacy_full_refund:
@@ -490,26 +493,36 @@ class RefundService:
                         sscl_base_amt += base
                         sscl_acc += round_money(base * sscl_t * sscl_r)
 
+                prev_vat = sum((abs(r.tax_vat or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
+                prev_sscl = sum((abs(r.tax_sscl or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
+                rem_vat = max(Decimal("0.00"), (sale.tax_vat or Decimal("0.00")) - prev_vat)
+                rem_sscl = max(Decimal("0.00"), (sale.tax_sscl or Decimal("0.00")) - prev_sscl)
                 if is_final_refund:
-                    prev_vat = sum((abs(r.tax_vat or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
-                    prev_sscl = sum((abs(r.tax_sscl or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
-                    refund_vat = max(Decimal("0.00"), (sale.tax_vat or Decimal("0.00")) - prev_vat)
-                    refund_sscl = max(Decimal("0.00"), (sale.tax_sscl or Decimal("0.00")) - prev_sscl)
+                    refund_vat = rem_vat
+                    refund_sscl = rem_sscl
                 else:
-                    refund_vat = vat_acc
-                    refund_sscl = sscl_acc
+                    refund_vat = min(vat_acc, rem_vat)
+                    refund_sscl = min(sscl_acc, rem_sscl)
                 refund_net = total_value - refund_vat - refund_sscl
             else:
                 # Historical fallback: value-proportional
+                prev_vat = sum((abs(r.tax_vat or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
+                prev_sscl = sum((abs(r.tax_sscl or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
+                rem_vat = max(Decimal("0.00"), (sale.tax_vat or Decimal("0.00")) - prev_vat)
+                rem_sscl = max(Decimal("0.00"), (sale.tax_sscl or Decimal("0.00")) - prev_sscl)
                 if is_final_refund:
-                    prev_vat = sum((abs(r.tax_vat or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
-                    prev_sscl = sum((abs(r.tax_sscl or Decimal("0.00")) for r in prev_refunds), Decimal("0.00"))
-                    refund_vat = max(Decimal("0.00"), (sale.tax_vat or Decimal("0.00")) - prev_vat)
-                    refund_sscl = max(Decimal("0.00"), (sale.tax_sscl or Decimal("0.00")) - prev_sscl)
+                    refund_vat = rem_vat
+                    refund_sscl = rem_sscl
                     refund_net = total_value - refund_vat - refund_sscl
                 else:
-                    refund_vat = round_money((sale.tax_vat or Decimal("0.00")) * total_value / sale.total_amount)
-                    refund_sscl = round_money((sale.tax_sscl or Decimal("0.00")) * total_value / sale.total_amount)
+                    refund_vat = min(
+                        round_money((sale.tax_vat or Decimal("0.00")) * total_value / sale.total_amount),
+                        rem_vat,
+                    )
+                    refund_sscl = min(
+                        round_money((sale.tax_sscl or Decimal("0.00")) * total_value / sale.total_amount),
+                        rem_sscl,
+                    )
                     refund_net = total_value - refund_vat - refund_sscl
 
                 if sale.taxable_amount is not None:
@@ -553,7 +566,7 @@ class RefundService:
             sale, total_value, tender_override, override_reason, prev_refunds=prev_refunds
         )
 
-        preview = RefundPreview(
+        return RefundPreview(
             lines=preview_lines,
             total_refund_amount=total_value,
             refund_vat=refund_vat,
@@ -564,9 +577,8 @@ class RefundService:
             taxable_amount=round_money(taxable_amt),
             vat_exempt_amount=round_money(exempt_amt),
             sscl_base=round_money(sscl_base_amt),
+            prev_refund_totals=prev_totals,
         )
-        preview._prev_totals = prev_totals  # type: ignore[attr-defined]
-        return preview
 
     @staticmethod
     def _allocate_tenders(
@@ -620,21 +632,57 @@ class RefundService:
 
         def _normalize_key(method_name: str, kind: str) -> tuple[str, str]:
             if kind == PaymentMethodKind.OTHER or kind == "OTHER":
-                return (PaymentMethodType.CASH, PaymentMethodKind.CASH)
-            return (method_name, str(kind))
+                return (PaymentMethodType.CASH.casefold(), str(PaymentMethodKind.CASH))
+            return (str(method_name or "").strip().casefold(), str(kind))
+
+        def _canonical_display(method_name: str, kind: str) -> str:
+            if kind == PaymentMethodKind.OTHER or kind == "OTHER":
+                return PaymentMethodType.CASH
+            return method_name
 
         orig_totals: dict[tuple[str, str], Decimal] = {}
+        display_names: dict[tuple[str, str], str] = {}
         for method_name, kind, amt in orig_tenders:
             key = _normalize_key(method_name, kind)
             orig_totals[key] = orig_totals.get(key, Decimal("0.00")) + round_money(amt)
+            if key not in display_names:
+                display_names[key] = _canonical_display(method_name, kind)
 
+        # Deterministic sort prevents PostgreSQL MVCC tuple order from shifting cent tie-breaks
+        keys_list = sorted(orig_totals.keys(), key=lambda k: (k[1], k[0]))
         already_by_key: dict[tuple[str, str], Decimal] = {}
         for prev in prev_refunds or []:
             for p in prev.payments or []:
-                key = _normalize_key(p.payment_method, p.method_kind)
-                already_by_key[key] = already_by_key.get(key, Decimal("0.00")) + abs(round_money(p.amount))
+                p_key = _normalize_key(p.payment_method, p.method_kind)
+                p_amt = abs(round_money(p.amount))
+                if p_amt <= Decimal("0.00"):
+                    continue
+                if p_key in orig_totals:
+                    already_by_key[p_key] = already_by_key.get(p_key, Decimal("0.00")) + p_amt
+                    continue
+                # Reconcile prior tender overrides (e.g. "Cash"/"Credit") against matching kind
+                same_kind_keys = [k for k in keys_list if k[1] == p_key[1]]
+                if len(same_kind_keys) == 1:
+                    target_k = same_kind_keys[0]
+                    already_by_key[target_k] = already_by_key.get(target_k, Decimal("0.00")) + p_amt
+                elif len(same_kind_keys) > 1:
+                    rem_for_kind = [
+                        max(Decimal("0.00"), orig_totals[k] - already_by_key.get(k, Decimal("0.00")))
+                        for k in same_kind_keys
+                    ]
+                    orig_for_kind = [max(Decimal("0.00"), orig_totals[k]) for k in same_kind_keys]
+                    if sum(rem_for_kind, Decimal("0.00")) >= p_amt:
+                        spread = TaxService.allocate_cents(rem_for_kind, p_amt, weights=rem_for_kind)
+                    else:
+                        spread = list(rem_for_kind)
+                        leftover = p_amt - sum(spread, Decimal("0.00"))
+                        extra = TaxService.allocate_proportional(leftover, orig_for_kind)
+                        if sum(extra, Decimal("0.00")) < leftover and extra:
+                            extra[0] += leftover - sum(extra, Decimal("0.00"))
+                        spread = [a + e for a, e in zip(spread, extra, strict=True)]
+                    for k, part in zip(same_kind_keys, spread, strict=True):
+                        already_by_key[k] = already_by_key.get(k, Decimal("0.00")) + part
 
-        keys_list = list(orig_totals.keys())
         orig_amounts = [max(Decimal("0.00"), orig_totals[k]) for k in keys_list]
         remaining_caps = [
             max(Decimal("0.00"), orig_totals[k] - already_by_key.get(k, Decimal("0.00"))) for k in keys_list
@@ -652,7 +700,8 @@ class RefundService:
             alloc_amounts = [a + e for a, e in zip(alloc_amounts, extra_alloc, strict=True)]
 
         tenders: list[TenderRefundItem] = []
-        for (method_name, k), share_amt in zip(keys_list, alloc_amounts, strict=True):
+        for key, share_amt in zip(keys_list, alloc_amounts, strict=True):
+            _, k = key
             if share_amt > Decimal("0.00"):
                 note = None
                 if k == PaymentMethodKind.CASH:
@@ -665,7 +714,7 @@ class RefundService:
                     note = "Customer credit reduced"
                 tenders.append(
                     TenderRefundItem(
-                        payment_method=method_name,
+                        payment_method=display_names[key],
                         kind=k,
                         amount=share_amt,
                         note=note,
@@ -791,7 +840,8 @@ class RefundService:
             orig_items_map = {it.id: it for it in sale.items if it.qty > 0}
             product_ids = [orig_items_map[req.sale_item_id].product_id for req in lines]
             composite_map = TransactionService._fetch_composite_map(session, product_ids)
-            has_sale_movements, _, sold_movement_pids = TransactionService._fetch_sale_movement_keys(session, sale.id)
+            sale_movements = TransactionService._fetch_sale_movements(session, sale.id)
+            is_real_sale = TransactionService._is_persisted_real_sale(sale)
 
             for i, req in enumerate(lines):
                 orig_item = orig_items_map[req.sale_item_id]
@@ -822,8 +872,8 @@ class RefundService:
                     MovementType.RETURN,
                     refund_sale.id,
                     user_id,
-                    has_sale_movements=has_sale_movements,
-                    sold_movement_pids=sold_movement_pids,
+                    sale_movements=sale_movements,
+                    is_real_sale=is_real_sale,
                     batch_id=orig_item.batch_id,
                 )
 
@@ -846,7 +896,7 @@ class RefundService:
                     credit_reversed = -credit_entry.amount
 
             # 8. Loyalty adjustments (cumulative target less prior reversals: T25)
-            prev_totals = getattr(preview, "_prev_totals", Decimal("0.00"))
+            prev_totals = preview.prev_refund_totals
             cumulative_refunded = min(sale.total_amount, prev_totals + preview.total_refund_amount)
             if sale.customer_id:
                 earned_ledger = (
@@ -981,7 +1031,7 @@ class RefundService:
                 vat_amount=preview.refund_vat,
                 total_amount=preview.total_refund_amount,
                 user_id=user_id,
-                reason=reason,
+                reason=audit_reason,
             )
 
             # 11. Build voucher receipt before commit while relations loaded

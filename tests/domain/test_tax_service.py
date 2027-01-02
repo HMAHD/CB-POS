@@ -574,3 +574,11 @@ class TestAuditR19DistributeBillDiscount:
         lines = [Decimal("0.01"), Decimal("0.02")]
         net = TaxService.distribute_bill_discount(lines, Decimal("1.00"))
         assert net == [Decimal("0.00"), Decimal("0.00")]
+
+    def test_r19_zero_weight_positive_capacity_receives_residual(self):
+        result = TaxService.allocate_cents(
+            [Decimal("5.00"), Decimal("5.00")],
+            Decimal("8.00"),
+            weights=[Decimal("10"), Decimal("0")],
+        )
+        assert result == [Decimal("5.00"), Decimal("3.00")]

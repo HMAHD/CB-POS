@@ -996,3 +996,29 @@ def test_d18_void_after_product_converted_to_service_restores_stock(db_session, 
     assert TransactionService.void_sale(sale.id, test_user.id, "Void after conversion") is True
     db_session.expire_all()
     assert db_session.get(Product, prod.id).stock_qty == Decimal("100.000")
+
+
+def test_d18_void_service_only_sale_flipped_to_stocked_invents_no_stock(db_session, test_user):
+    """D18: Voiding a service-only sale after flipping the product to stocked never invents stock."""
+    prod = Product(
+        name_en="SvcOnlyVoid",
+        barcode="D18-SVC-VOID",
+        price=Decimal("50.00"),
+        cost=Decimal("0.00"),
+        stock_qty=Decimal("0.000"),
+        is_service=True,
+    )
+    db_session.add(prod)
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("2.000"))
+        sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+
+    db_session.get(Product, prod.id).is_service = False
+    db_session.commit()
+
+    assert TransactionService.void_sale(sale.id, test_user.id, "Void after flip to stocked") is True
+    db_session.expire_all()
+    assert db_session.get(Product, prod.id).stock_qty == Decimal("0.000")

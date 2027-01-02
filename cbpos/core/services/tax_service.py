@@ -224,6 +224,17 @@ class TaxService:
                     allocated[i] += 1
                 rem_target = 0
 
+        # If weighted slots saturated before allocating total, fill remaining capacity slots
+        if rem_target > 0:
+            for i in range(n):
+                if rem_target <= 0:
+                    break
+                room = cap_cents[i] - allocated[i]
+                if room > 0:
+                    take = min(room, rem_target)
+                    allocated[i] += take
+                    rem_target -= take
+
         return [Decimal(c) / Decimal("100") for c in allocated]
 
     @staticmethod

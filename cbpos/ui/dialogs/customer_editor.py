@@ -2,7 +2,7 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QLocale, QSize, Qt
 from PyQt6.QtGui import QDoubleValidator, QIcon, QIntValidator, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -32,7 +32,8 @@ from cbpos.core.services.tax_service import TaxService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_datetime
-from cbpos.core.utils.validators import is_valid_email
+from cbpos.core.utils.money import round_money
+from cbpos.core.utils.validators import is_valid_email, is_valid_phone_lk
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING
@@ -54,7 +55,7 @@ logger = logging.getLogger(__name__)
 
 COMMERCIAL_FIELD_MIN_WIDTH = 220
 
-_RE_PHONE_LK = re.compile(r"^(\+94|0)\d{9}$")
+_RE_CREDIT_LIMIT = re.compile(r"^(?:\d{1,3}(?:,\d{3})*|\d+)(?:\.\d{1,2})?$")
 
 
 def _set_button_icon(btn: QPushButton, icon_name: str, color: str, pad_right: int = 8, size: int = 14) -> None:
@@ -83,9 +84,12 @@ class CustomerEditor(QDialog):
             if refreshed:
                 self.customer = refreshed
         self._initial_is_active = bool(getattr(self.customer, "is_active", True)) if self.customer else True
-        self.price_list_service = (
-            PriceListService() if hasattr(self, "price_list_service") else None
-        )  # Mock if not exists
+        self._initial_contacts: list[dict[str, str]] = []
+        self._points_history_loaded = False
+        self._history_page = 0
+        self._history_page_size = 20
+        self._history_total = 0
+        self.price_list_service = PriceListService()
 
         self.setWindowTitle(_t("customer_editor.title_edit") if customer else _t("customer_editor.title_new"))
         self.setMinimumWidth(600)
@@ -193,7 +197,9 @@ class CustomerEditor(QDialog):
         self.limit_input = QLineEdit()
         self.limit_input.setMinimumWidth(COMMERCIAL_FIELD_MIN_WIDTH)
         self.limit_input.setPlaceholderText("0.00")
-        self.limit_input.setValidator(QDoubleValidator(0.0, 10000000.0, 2, self))
+        limit_validator = QDoubleValidator(0.0, 10000000.0, 2, self)
+        limit_validator.setLocale(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+        self.limit_input.setValidator(limit_validator)
 
         self.payment_terms_input = QLineEdit()
         self.payment_terms_input.setMinimumWidth(COMMERCIAL_FIELD_MIN_WIDTH)
@@ -202,8 +208,7 @@ class CustomerEditor(QDialog):
 
         self.price_list_combo = QComboBox()
         self.price_list_combo.setMinimumWidth(COMMERCIAL_FIELD_MIN_WIDTH)
-        self.price_list_combo.addItem(_t("customer_editor.price_list_default"), None)
-        # Price list loading deferred until PriceList management UI is complete
+        self._populate_price_lists()
 
         form.addRow(self._lbl_vat, self.vat_input)
         form.addRow(self._lbl_tin, self.tax_id_input)
@@ -375,7 +380,9 @@ class CustomerEditor(QDialog):
             pts = getattr(self.customer, "loyalty_points", 0) or 0
             if hasattr(self, "points_label"):
                 self.points_label.setText(str(pts))
+            self._points_history_loaded = False
             self.load_points_history()
+            self._points_history_loaded = True
 
     def load_points_history(self):
         """Load points history for this customer into the points history table."""
@@ -479,6 +486,15 @@ class CustomerEditor(QDialog):
         layout.addWidget(self.history_table)
 
         btn_layout = QHBoxLayout()
+        self.btn_history_prev = QPushButton(_t("common.previous"))
+        self.btn_history_prev.clicked.connect(self._prev_history_page)
+        self.lbl_history_page = QLabel("")
+        self.lbl_history_page.setProperty("class", "muted")
+        self.btn_history_next = QPushButton(_t("common.next"))
+        self.btn_history_next.clicked.connect(self._next_history_page)
+        btn_layout.addWidget(self.btn_history_prev)
+        btn_layout.addWidget(self.lbl_history_page)
+        btn_layout.addWidget(self.btn_history_next)
         btn_layout.addStretch()
         btn_warranties = QPushButton(_t("warranty.btn_lookup"))
         btn_warranties.setIcon(Icons.get(Icons.WARRANTY))
@@ -487,6 +503,19 @@ class CustomerEditor(QDialog):
         layout.addLayout(btn_layout)
 
         return widget
+
+    def _prev_history_page(self) -> None:
+        """Go to the previous purchase history page (Y21)."""
+        if self._history_page > 0:
+            self._history_page -= 1
+            self.load_history()
+
+    def _next_history_page(self) -> None:
+        """Go to the next purchase history page (Y21)."""
+        max_page = max(0, (self._history_total - 1) // self._history_page_size)
+        if self._history_page < max_page:
+            self._history_page += 1
+            self.load_history()
 
     def _open_customer_warranties(self) -> None:
         """Open WarrantyLookupDialog for this customer."""
@@ -497,19 +526,31 @@ class CustomerEditor(QDialog):
         dlg.exec()
 
     def on_tab_changed(self, index):
-        """Lazily load purchase history or points history when their tabs are opened."""
+        """Lazily load purchase history or points history on first visible visit (OPT-35)."""
         tab_text = self.tabs.tabText(index)
         if tab_text == _t("customer_editor.tab_history"):
             self.load_history()
         elif tab_text == _t("customer_editor.tab_loyalty"):
-            self.load_points_history()
+            if self.tabs.isTabVisible(index) and not self._points_history_loaded:
+                self.load_points_history()
+                self._points_history_loaded = True
 
     def load_history(self):
-        """Load the customer's purchase history into the history table."""
+        """Load the customer's purchase history page into the history table (Y20, Y21)."""
         if not self.customer:
             return
 
-        history = self.customer_service.get_purchase_history(self.customer.id)
+        total = self.customer_service.count_purchase_history(self.customer.id)
+        self._history_total = total
+        total_pages = max(1, (total + self._history_page_size - 1) // self._history_page_size)
+        if self._history_page >= total_pages:
+            self._history_page = total_pages - 1
+        offset = self._history_page * self._history_page_size
+        history = self.customer_service.get_purchase_history(
+            self.customer.id,
+            limit=self._history_page_size,
+            offset=offset,
+        )
         with batch_table_update(self.history_table):
             self.history_table.setRowCount(0)
 
@@ -528,7 +569,9 @@ class CustomerEditor(QDialog):
 
                 set_item(row, 0, RelTimeItem(sale.date))
 
-                set_item(row, 1, TableItem(str(sale.id)))
+                # Same fallback as sales_receipt_builder.py (Y20)
+                doc_num = getattr(sale, "document_number", None) or str(sale.id)
+                set_item(row, 1, TableItem(doc_num))
                 total_item = TableItem(f"{sale.total_amount:.2f}")
                 total_item.setTextAlignment(num_align)
                 set_item(row, 2, total_item)
@@ -545,6 +588,19 @@ class CustomerEditor(QDialog):
                 set_item(row, 3, status_item)
 
                 set_item(row, 4, TableItem(sale.payment_method))
+
+        if hasattr(self, "lbl_history_page"):
+            page_text = _t("common.page_of", page=self._history_page + 1, total=total_pages)
+            if total > 0:
+                start_idx = offset + 1
+                end_idx = offset + len(history)
+                self.lbl_history_page.setText(f"{page_text} ({start_idx}-{end_idx}/{total})")
+            else:
+                self.lbl_history_page.setText(page_text)
+        if hasattr(self, "btn_history_prev"):
+            self.btn_history_prev.setEnabled(self._history_page > 0)
+        if hasattr(self, "btn_history_next"):
+            self.btn_history_next.setEnabled((self._history_page + 1) < total_pages)
 
     def add_contact_row(self):
         """Append a blank editable row to the contacts table."""
@@ -617,80 +673,27 @@ class CustomerEditor(QDialog):
         self._update_contacts_tab_visibility()
         self._update_tax_fields_visibility()
 
-    def load_data(self):
-        """Populate all tabs' fields from the customer being edited."""
-        self.name_input.setText(self.customer.name)
-        self.phone_input.setText(self.customer.phone or "")
-        self.email_input.setText(self.customer.email or "")
-        self.address_input.setText(self.customer.address or "")
-        self.is_company_chk.setChecked(self.customer.is_company)
-        self.company_name_input.setText(self.customer.company_name or "")
-        self.company_name_input.setEnabled(self.customer.is_company)
-
-        self.vat_input.setText(self.customer.vat_number or "")
-        self.tax_id_input.setText(self.customer.tax_id or "")
-        self.limit_input.setText(format(Decimal(self.customer.credit_limit).quantize(Decimal("0.01")), "f"))
-        self.payment_terms_input.setText(str(self.customer.payment_terms))
-
-        if hasattr(self, "loyalty_code_input"):
-            self.loyalty_code_input.setText(self.customer.loyalty_card_code or "")
-        pts = getattr(self.customer, "loyalty_points", 0) or 0
-        if hasattr(self, "points_label"):
-            self.points_label.setText(str(pts))
-        if hasattr(self, "btn_adjust_points"):
-            has_id = bool(self.customer and getattr(self.customer, "id", None))
-            self.btn_adjust_points.setEnabled(has_id)
-            if not has_id:
-                self.btn_adjust_points.setToolTip("Save the customer first to adjust or view loyalty history.")
-            else:
-                self.btn_adjust_points.setToolTip("")
-        if hasattr(self, "points_history_table"):
-            self.load_points_history()
-
-        # Load Contacts
-        if hasattr(self.customer, "contacts"):
-            with batch_table_update(self.contact_table):
-                table = self.contact_table
-                insert_row = table.insertRow
-                set_item = table.setItem
-                TableItem = QTableWidgetItem
-                for contact in self.customer.contacts:
-                    row = table.rowCount()
-                    insert_row(row)
-                    set_item(row, 0, TableItem(contact.name))
-                    set_item(row, 1, TableItem(contact.role or ""))
-                    set_item(row, 2, TableItem(contact.phone or ""))
-                    set_item(row, 3, TableItem(contact.email or ""))
-
-        self._update_contacts_tab_visibility()
-        self._update_tax_fields_visibility()
-
-    @staticmethod
-    def _parse_credit_limit(text: str) -> Decimal:
-        """Safely parse the Credit Limit QLineEdit value to Decimal."""
-        cleaned = text.strip()
-        if not cleaned:
-            return Decimal("0")
+    def _populate_price_lists(self, selected_id: int | None = None) -> None:
+        """Populate price list combo with Default (None) and stored price lists (Y08)."""
+        self.price_list_combo.clear()
+        self.price_list_combo.addItem(_t("customer_editor.price_list_default"), None)
         try:
-            return Decimal(cleaned)
-        except InvalidOperation:
-            return Decimal("0")
+            lists = self.price_list_service.get_all_lists()
+        except Exception:
+            logger.exception("Failed to load price lists for customer editor")
+            lists = []
+        now_selected = 0
+        for pl in lists:
+            if not getattr(pl, "is_active", True) and pl.id != selected_id:
+                continue
+            self.price_list_combo.addItem(pl.name, pl.id)
+            if selected_id is not None and pl.id == selected_id:
+                now_selected = self.price_list_combo.count() - 1
+        self.price_list_combo.setCurrentIndex(now_selected)
 
-    @staticmethod
-    def _parse_payment_terms(text: str) -> int:
-        """Safely parse the Payment Terms QLineEdit value to int."""
-        cleaned = text.strip()
-        if not cleaned:
-            return 0
-        try:
-            return int(cleaned)
-        except ValueError:
-            return 0
-
-    def save(self):
-        """Validate all fields and create or update the customer via CustomerService."""
-        # Gather Contact Data
-        contacts_data = []
+    def _collect_contacts_from_table(self) -> list[dict[str, str | None]]:
+        """Read non-empty contact rows from the contacts table."""
+        contacts_data: list[dict[str, str | None]] = []
         for row in range(self.contact_table.rowCount()):
             name_item = self.contact_table.item(row, 0)
             if not name_item or not name_item.text().strip():
@@ -710,6 +713,108 @@ class CustomerEditor(QDialog):
                     ),
                 }
             )
+        return contacts_data
+
+    def load_data(self):
+        """Populate all tabs' fields from the customer being edited."""
+        self.name_input.setText(self.customer.name)
+        self.phone_input.setText(self.customer.phone or "")
+        self.email_input.setText(self.customer.email or "")
+        self.address_input.setText(self.customer.address or "")
+        self.is_company_chk.setChecked(self.customer.is_company)
+        self.company_name_input.setText(self.customer.company_name or "")
+        self.company_name_input.setEnabled(self.customer.is_company)
+
+        self.vat_input.setText(self.customer.vat_number or "")
+        self.tax_id_input.setText(self.customer.tax_id or "")
+        self.limit_input.setText(format(Decimal(self.customer.credit_limit).quantize(Decimal("0.01")), "f"))
+        self.payment_terms_input.setText(str(self.customer.payment_terms))
+        self._populate_price_lists(selected_id=getattr(self.customer, "price_list_id", None))
+
+        if hasattr(self, "loyalty_code_input"):
+            self.loyalty_code_input.setText(self.customer.loyalty_card_code or "")
+        pts = getattr(self.customer, "loyalty_points", 0) or 0
+        if hasattr(self, "points_label"):
+            self.points_label.setText(str(pts))
+        if hasattr(self, "btn_adjust_points"):
+            has_id = bool(self.customer and getattr(self.customer, "id", None))
+            self.btn_adjust_points.setEnabled(has_id)
+            if not has_id:
+                self.btn_adjust_points.setToolTip("Save the customer first to adjust or view loyalty history.")
+            else:
+                self.btn_adjust_points.setToolTip("")
+        # OPT-35: defer points history fetch until Loyalty tab is actually visible & visited.
+        self._points_history_loaded = False
+
+        # Load Contacts and snapshot initial state (Y11)
+        if hasattr(self.customer, "contacts"):
+            with batch_table_update(self.contact_table):
+                table = self.contact_table
+                insert_row = table.insertRow
+                set_item = table.setItem
+                TableItem = QTableWidgetItem
+                for contact in self.customer.contacts:
+                    row = table.rowCount()
+                    insert_row(row)
+                    set_item(row, 0, TableItem(contact.name))
+                    set_item(row, 1, TableItem(contact.role or ""))
+                    set_item(row, 2, TableItem(contact.phone or ""))
+                    set_item(row, 3, TableItem(contact.email or ""))
+        self._initial_contacts = self._collect_contacts_from_table()
+
+        self._update_contacts_tab_visibility()
+        self._update_tax_fields_visibility()
+
+    @staticmethod
+    def _parse_credit_limit_strict(text: str) -> Decimal:
+        """Parse grouped ('1,250'), ungrouped ('1250'), or blank credit limit strictly (Y09)."""
+        cleaned = text.strip()
+        if not cleaned:
+            return Decimal("0.00")
+        if not _RE_CREDIT_LIMIT.match(cleaned):
+            raise ValueError("Invalid credit limit")
+        try:
+            value = Decimal(cleaned.replace(",", ""))
+        except InvalidOperation as exc:
+            raise ValueError("Invalid credit limit") from exc
+        if value < Decimal("0"):
+            raise ValueError("Invalid credit limit")
+        return round_money(value)
+
+    @staticmethod
+    def _parse_credit_limit(text: str) -> Decimal:
+        """Safely parse the Credit Limit QLineEdit value to Decimal."""
+        try:
+            return CustomerEditor._parse_credit_limit_strict(text)
+        except ValueError:
+            return Decimal("0.00")
+
+    @staticmethod
+    def _parse_payment_terms(text: str) -> int:
+        """Safely parse the Payment Terms QLineEdit value to int."""
+        cleaned = text.strip()
+        if not cleaned:
+            return 0
+        try:
+            return int(cleaned)
+        except ValueError:
+            return 0
+
+    def save(self):
+        """Validate all fields and create or update the customer via CustomerService."""
+        try:
+            credit_limit = self._parse_credit_limit_strict(self.limit_input.text())
+        except ValueError:
+            QMessageBox.warning(self, _t("common.validation_error"), _t("cash_movement.invalid_amount"))
+            self.limit_input.setFocus()
+            self.limit_input.selectAll()
+            return
+
+        # Gather Contact Data
+        contacts_data = self._collect_contacts_from_table()
+        contacts_changed = CustomerService._normalize_contacts(contacts_data) != CustomerService._normalize_contacts(
+            self._initial_contacts
+        )
 
         is_company = self.is_company_chk.isChecked()
         data = {
@@ -721,15 +826,18 @@ class CustomerEditor(QDialog):
             "company_name": (self.company_name_input.text().strip() or None) if is_company else None,
             "vat_number": (self.vat_input.text().strip() or None) if is_company else None,
             "tax_id": (self.tax_id_input.text().strip() or None) if is_company else None,
-            "credit_limit": self._parse_credit_limit(self.limit_input.text()),
+            "credit_limit": credit_limit,
             "payment_terms": self._parse_payment_terms(self.payment_terms_input.text()),
+            "price_list_id": self.price_list_combo.currentData(),
             "loyalty_card_code": (
                 self.loyalty_code_input.text().strip() or None
                 if hasattr(self, "loyalty_code_input")
                 else (getattr(self.customer, "loyalty_card_code", None) if self.customer else None)
             ),
-            "contacts": contacts_data,
         }
+        # Y11: only send contacts when changed (or creating a new customer)
+        if not self.customer or contacts_changed:
+            data["contacts"] = contacts_data
 
         if not data["name"]:
             QMessageBox.warning(self, _t("common.error"), _t("customer_editor.name_required"))
@@ -741,12 +849,10 @@ class CustomerEditor(QDialog):
                 QMessageBox.warning(self, _t("common.error"), _t("customer_editor.invalid_email"))
                 return
 
-        # Validate phone format if provided (Sri Lanka: +94XXXXXXXXX or 0XXXXXXXXX)
-        if data.get("phone"):
-            phone = data["phone"].replace(" ", "").replace("-", "")
-            if not _RE_PHONE_LK.match(phone):
-                QMessageBox.warning(self, _t("common.error"), _t("customer_editor.invalid_phone"))
-                return
+        # Validate phone format if provided using shared validator (Y13)
+        if not is_valid_phone_lk(data.get("phone")):
+            QMessageBox.warning(self, _t("common.error"), _t("customer_editor.invalid_phone"))
+            return
 
         try:
             if self.customer:
@@ -773,7 +879,11 @@ class CustomerEditor(QDialog):
                         return
                     self._initial_is_active = current_is_active
 
-                updated = self.customer_service.update_customer(self.customer.id, data)
+                updated = self.customer_service.update_customer(
+                    self.customer.id,
+                    data,
+                    expected_contacts=self._initial_contacts if contacts_changed else None,
+                )
                 if updated is None:
                     QMessageBox.warning(
                         self,

@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.utils.error_messages import translate_error
+from cbpos.core.utils.validators import is_valid_phone_lk
 from cbpos.i18n import _t
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 
@@ -64,6 +65,13 @@ class CustomerQuickAddDialog(QDialog):
 
         if not data["name"]:
             QMessageBox.warning(self, _t("common.error"), _t("customer_quick_add.name_required"))
+            self.name_input.setFocus()
+            return
+
+        if not is_valid_phone_lk(data.get("phone")):
+            QMessageBox.warning(self, _t("common.error"), _t("customer_editor.invalid_phone"))
+            self.phone_input.setFocus()
+            self.phone_input.selectAll()
             return
 
         try:

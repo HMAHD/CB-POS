@@ -29,6 +29,10 @@ def _flag_on(flag: str) -> bool:
         return False
 
 
+CUSTOMER_EXPORT_COLUMNS = ["Name", "Company", "Phone", "Email", "Credit Limit", "Current Debt"]
+SALES_EXPORT_COLUMNS = ["Invoice", "Date", "Customer", "Total", "VAT", "Payment", "Status"]
+
+
 class DataExportService:
     """Builds DataFrames of business data for export."""
 
@@ -152,7 +156,7 @@ class DataExportService:
         db = Database()
         with db.get_session() as session:
             rows = list(_stream_rows(session))
-            return pd.DataFrame(rows)
+            return pd.DataFrame(rows, columns=CUSTOMER_EXPORT_COLUMNS)
 
     @staticmethod
     def get_sales_dataframe(
@@ -193,4 +197,4 @@ class DataExportService:
         db = Database()
         with db.get_session() as session:
             rows = list(_stream_rows(session))
-            return pd.DataFrame(rows)
+            return pd.DataFrame(rows, columns=SALES_EXPORT_COLUMNS)

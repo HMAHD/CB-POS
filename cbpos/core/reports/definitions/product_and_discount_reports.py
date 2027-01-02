@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import case, func, select
+from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from cbpos.core.constants.status import DocumentStatus
@@ -26,6 +26,7 @@ from cbpos.core.reports.base_report import (
 )
 from cbpos.core.reports.sale_filters import completed_sales, date_bounds
 from cbpos.core.reports.summary_helpers import currency_str, kpi_card, qty_str, sum_decimal_col, sum_int_col
+from cbpos.core.services.refund_service import RefundService
 from cbpos.core.utils.money import round_money, round_quantity
 from cbpos.i18n import _t
 
@@ -112,62 +113,73 @@ class SalesByProductReport(BaseReport):
         ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
-        """Aggregate net quantity sold, gross revenue, and share % per product."""
+        """Aggregate net quantity sold, gross revenue, and share % per product.
+
+        Allocates bill-level discounts across original sale lines using the same
+        ``RefundService._allocate_sale_item_net_values`` basis as refund lines so
+        full and partial returns reconcile to zero (X18).
+        """
         date_range = (filters or {}).get("date_range", {})
         start_dt, end_dt = date_bounds(date_range)
         category_id = (filters or {}).get("category_id")
 
         with get_db_session() as session:
-            qty_expr = func.sum(
-                case(
-                    (Sale.refund_of_sale_id.is_not(None), -func.abs(SaleItem.qty)),
-                    else_=SaleItem.qty,
-                )
-            ).label("qty_sold")
-            rev_expr = func.sum(
-                case(
-                    (Sale.refund_of_sale_id.is_not(None), -func.abs(SaleItem.subtotal)),
-                    else_=SaleItem.subtotal,
-                )
-            ).label("gross_revenue")
-
             stmt = (
-                select(
-                    Product.barcode.label("barcode"),
-                    Product.name_en.label("product_name"),
-                    Category.name.label("category_name"),
-                    qty_expr,
-                    rev_expr,
-                )
-                .select_from(SaleItem)
-                .join(Product, SaleItem.product_id == Product.id)
-                .outerjoin(Category, Product.category_id == Category.id)
-                .join(Sale, SaleItem.sale_id == Sale.id)
+                select(Sale)
                 .where(Sale.status == DocumentStatus.COMPLETED)
+                .options(
+                    joinedload(Sale.items).joinedload(SaleItem.product).joinedload(Product.category),
+                )
             )
             if start_dt:
                 stmt = stmt.where(Sale.date >= start_dt)
             if end_dt:
                 stmt = stmt.where(Sale.date < end_dt)
-            if category_id is not None:
-                stmt = stmt.where(Product.category_id == category_id)
 
-            stmt = stmt.group_by(Product.id, Product.barcode, Product.name_en, Category.name).order_by(rev_expr.desc())
-            results = session.execute(stmt).all()
+            sales = session.scalars(stmt).unique().all()
 
-            total_rev = sum((round_money(r.gross_revenue or 0) for r in results), Decimal("0.00"))
+            agg: dict[tuple[int, str, str, str], list[Decimal]] = {}
+            for sale in sales:
+                items = list(sale.items or [])
+                if not items:
+                    continue
+                is_refund = sale.refund_of_sale_id is not None
+                net_by_item = (
+                    {}
+                    if (is_refund or sale.total_amount is None)
+                    else RefundService._allocate_sale_item_net_values(sale, items)
+                )
+                for item in items:
+                    product = item.product
+                    if product is None:
+                        continue
+                    # Allocate bill discount across all lines before applying category filter
+                    if category_id is not None and product.category_id != category_id:
+                        continue
+                    cat_name = product.category.name if product.category else ""
+                    key = (product.id, product.barcode or "", product.name_en or "", cat_name)
+                    bucket = agg.setdefault(key, [Decimal("0.000"), Decimal("0.00")])
+                    if is_refund:
+                        bucket[0] += -abs(item.qty or Decimal("0"))
+                        bucket[1] += -abs(item.subtotal or Decimal("0"))
+                    else:
+                        bucket[0] += item.qty or Decimal("0")
+                        bucket[1] += net_by_item.get(item.id, item.subtotal or Decimal("0"))
+
+            sorted_rows = sorted(agg.items(), key=lambda entry: entry[1][1], reverse=True)
+            total_rev = sum((round_money(vals[1]) for _, vals in sorted_rows), Decimal("0.00"))
             data = []
-            for row in results:
-                rev = round_money(row.gross_revenue or 0)
-                qty = round_quantity(row.qty_sold or 0)
+            for (_pid, barcode, prod_name, cat_name), (raw_qty, raw_rev) in sorted_rows:
+                rev = round_money(raw_rev)
+                qty = round_quantity(raw_qty)
                 share = (
                     round_money((rev / total_rev) * Decimal("100")) if total_rev > Decimal("0.00") else Decimal("0.00")
                 )
                 data.append(
                     {
-                        "Barcode": row.barcode or "",
-                        "Product": row.product_name or "",
-                        "Category": row.category_name or _t("reports.uncategorized"),
+                        "Barcode": barcode,
+                        "Product": prod_name,
+                        "Category": cat_name or _t("reports.uncategorized"),
                         "Qty Sold": qty,
                         "Gross Revenue": rev,
                         "Share %": f"{share:.2f}%",

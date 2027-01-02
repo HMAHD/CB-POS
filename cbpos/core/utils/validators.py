@@ -5,6 +5,22 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 _RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_RE_PHONE_LK = re.compile(r"^(\+94|0)\d{9}$")
+
+
+def normalize_phone_lk(phone: str | None) -> str:
+    """Strip common formatting characters from a Sri Lankan phone number."""
+    if not phone:
+        return ""
+    return phone.strip().replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+
+
+def is_valid_phone_lk(phone: str | None) -> bool:
+    """Return True if phone is empty/None (optional) or matches +94XXXXXXXXX / 0XXXXXXXXX."""
+    normalized = normalize_phone_lk(phone)
+    if not normalized:
+        return True
+    return bool(_RE_PHONE_LK.match(normalized))
 
 
 def is_valid_email(email: str | None) -> bool:

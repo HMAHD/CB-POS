@@ -4,10 +4,10 @@ from decimal import Decimal
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import joinedload
 
-from cbpos.core.constants.status import DocumentStatus
+from cbpos.core.constants.status import DocumentStatus, PaymentMethodKind
 from cbpos.core.database import Database
 from cbpos.core.models import AuditLog, Sale
 from cbpos.core.reports.base_report import (
@@ -22,9 +22,49 @@ from cbpos.core.reports.base_report import (
 )
 from cbpos.core.reports.sale_filters import date_bounds, refund_documents, voided
 from cbpos.core.reports.summary_helpers import _to_decimal, currency_str, kpi_card, percent_str, sum_decimal_col
-from cbpos.core.services.refund_service import RefundService
+from cbpos.core.services.payment_service import classify_method_name
 from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
+
+_PAYMENT_KIND_LABELS: dict[str, str] = {
+    PaymentMethodKind.CASH: "Cash",
+    PaymentMethodKind.CARD: "Card",
+    PaymentMethodKind.CREDIT: "Credit",
+    PaymentMethodKind.QR: "QR Code",
+    PaymentMethodKind.TRANSFER: "Bank Transfer",
+    PaymentMethodKind.CHEQUE: "Cheque",
+    PaymentMethodKind.OTHER: "Other",
+}
+if hasattr(PaymentMethodKind, "REFUND_LEGACY"):
+    _PAYMENT_KIND_LABELS[PaymentMethodKind.REFUND_LEGACY] = "Refund"
+
+
+def _doc_token_pattern(doc_no: str) -> re.Pattern[str]:
+    """Build a boundary-aware regex matching ``doc_no`` as a whole token (Y25)."""
+    return re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(doc_no) + r"(?![A-Za-z0-9_-])")
+
+
+def _refund_document_scope(sale: Sale) -> str:
+    """Compute a refund document's own scope relative to its original sale (Y24)."""
+    orig = sale.refund_of_sale
+    if orig is None:
+        return _t("reports.scope_part")
+    orig_items = [it for it in (orig.items or []) if (it.qty or Decimal("0")) > 0]
+    rf_items = list(sale.items or [])
+    if orig_items and rf_items and any(it.refund_of_item_id is not None for it in rf_items):
+        returned_by_orig: dict[int, Decimal] = {}
+        for it in rf_items:
+            if it.refund_of_item_id is not None:
+                returned_by_orig[it.refund_of_item_id] = returned_by_orig.get(it.refund_of_item_id, Decimal("0")) + abs(
+                    it.qty or Decimal("0")
+                )
+        is_full = all(returned_by_orig.get(oit.id, Decimal("0")) >= (oit.qty or Decimal("0")) for oit in orig_items)
+        return _t("reports.scope_full") if is_full else _t("reports.scope_part")
+
+    orig_total = abs(orig.total_amount or Decimal("0"))
+    if orig_total > Decimal("0") and abs(sale.total_amount or Decimal("0")) >= orig_total:
+        return _t("reports.scope_full")
+    return _t("reports.scope_part")
 
 
 class VoidRefundReport(BaseReport):
@@ -125,7 +165,7 @@ class VoidRefundReport(BaseReport):
                 session.query(Sale)
                 .options(
                     joinedload(Sale.user),
-                    joinedload(Sale.refund_of_sale),
+                    joinedload(Sale.refund_of_sale).joinedload(Sale.items),
                     joinedload(Sale.void_reason),
                     joinedload(Sale.items),
                 )
@@ -156,10 +196,8 @@ class VoidRefundReport(BaseReport):
                     ]
                 )
 
-            orig_sale_ids = [s.refund_of_sale_id for s in sales if s.refund_of_sale_id]
-            refund_states = RefundService.refund_states(orig_sale_ids, session=session) if orig_sale_ids else {}
-
-            doc_numbers = [s.document_number for s in sales if s.document_number]
+            doc_numbers = list(dict.fromkeys(s.document_number for s in sales if s.document_number))
+            token_patterns = {doc_no: _doc_token_pattern(doc_no) for doc_no in doc_numbers}
             doc_audits: dict[str, list[AuditLog]] = {}
             if doc_numbers:
                 # Query in chunks of 100 to avoid SQLite expression tree limits
@@ -180,8 +218,8 @@ class VoidRefundReport(BaseReport):
 
                 for audit in audit_entries:
                     details = audit.details or ""
-                    for doc_no in doc_numbers:
-                        if doc_no in details:
+                    for doc_no, pat in token_patterns.items():
+                        if pat.search(details):
                             doc_audits.setdefault(doc_no, []).append(audit)
 
             data = []
@@ -193,12 +231,8 @@ class VoidRefundReport(BaseReport):
                 # 1. Type
                 doc_type = _t("reports.type_void") if is_void else _t("reports.type_refund")
 
-                # 2. Scope
-                if is_void:
-                    scope = "-"
-                else:
-                    rf_state = refund_states.get(sale.refund_of_sale_id, "NONE")
-                    scope = _t("reports.scope_full") if rf_state == "FULL" else _t("reports.scope_part")
+                # 2. Scope (per-document scope, independent of later refunds: Y24)
+                scope = "-" if is_void else _refund_document_scope(sale)
 
                 # 3. Original receipt
                 orig_receipt = (
@@ -322,11 +356,14 @@ class PaymentMethodSummaryReport(BaseReport):
                 kpi_card("non_cash_share", "reports.summary_non_cash_share", "0.00%", "fa5s.credit-card", "WARNING"),
             ]
         total = sum_decimal_col(df, "Total Amount")
-        cash = Decimal("0.00")
-        for _, row in df.iterrows():
-            method = str(row.get("Payment Method") or "").lower()
-            if "cash" in method:
-                cash += _to_decimal(row.get("Total Amount"))
+        if "cash_total" in df.attrs:
+            cash = round_money(df.attrs["cash_total"])
+        else:
+            cash_label = _PAYMENT_KIND_LABELS[PaymentMethodKind.CASH]
+            cash = Decimal("0.00")
+            for _, row in df.iterrows():
+                if str(row.get("Payment Method") or "") == cash_label:
+                    cash += _to_decimal(row.get("Total Amount"))
         if total > 0:
             cash_pct = round_money((cash / total) * Decimal("100"))
             non_cash_pct = Decimal("100.00") - cash_pct
@@ -348,45 +385,54 @@ class PaymentMethodSummaryReport(BaseReport):
         ]
 
     def generate(self, filters: dict[str, Any]) -> pd.DataFrame:
-        """Sum transaction count and total amount per payment method for completed sales."""
+        """Sum distinct sale count and total amount per posted method kind (Y22, Y23).
+
+        Legacy rows missing ``method_kind`` fall back to ``classify_method_name(payment_method)``.
+        """
         from cbpos.core.models import SalePayment
 
         date_range = filters.get("date_range", {})
-        start_date = date_range.get("start")
-        end_date = date_range.get("end")
+        start_dt, end_dt = date_bounds(date_range)
 
         with Database().get_session() as session:
-            # TODO(#844): use method_kind
             stmt = (
                 select(
-                    SalePayment.payment_method,  # TODO(#844): use method_kind
-                    func.count(SalePayment.id).label("count"),
-                    func.sum(SalePayment.amount).label("total"),
+                    SalePayment.method_kind,
+                    SalePayment.payment_method,
+                    SalePayment.sale_id,
+                    SalePayment.amount,
                 )
-                .join(Sale)
+                .join(Sale, SalePayment.sale_id == Sale.id)
                 .where(Sale.status == DocumentStatus.COMPLETED)
             )
 
-            if start_date:
-                stmt = stmt.where(func.date(Sale.date) >= start_date)
-            if end_date:
-                stmt = stmt.where(func.date(Sale.date) <= end_date)
+            if start_dt:
+                stmt = stmt.where(Sale.date >= start_dt)
+            if end_dt:
+                stmt = stmt.where(Sale.date < end_dt)
 
-            stmt = stmt.group_by(SalePayment.payment_method).order_by(func.sum(SalePayment.amount).desc())
+            rows = session.execute(stmt).all()
 
-            results = session.execute(stmt).all()
-
-            data = []
-            for row in results:
-                data.append(
-                    {
-                        "Payment Method": row.payment_method,
-                        "Transactions": row.count,
-                        "Total Amount": row.total if row.total is not None else Decimal(0),
-                    }
+            sale_ids_by_kind: dict[str, set[int]] = {}
+            totals_by_kind: dict[str, Decimal] = {}
+            for row in rows:
+                raw_kind = (row.method_kind or "").strip().upper()
+                kind = raw_kind if raw_kind in _PAYMENT_KIND_LABELS else classify_method_name(row.payment_method)
+                sale_ids_by_kind.setdefault(kind, set()).add(row.sale_id)
+                totals_by_kind[kind] = totals_by_kind.get(kind, Decimal("0.00")) + round_money(
+                    row.amount or Decimal("0.00")
                 )
 
-            df = pd.DataFrame(data)
-            if df.empty:
-                df = pd.DataFrame(columns=["Payment Method", "Transactions", "Total Amount"])
+            sorted_kinds = sorted(totals_by_kind.items(), key=lambda entry: entry[1], reverse=True)
+            data = [
+                {
+                    "Payment Method": _PAYMENT_KIND_LABELS.get(kind, str(kind)),
+                    "Transactions": len(sale_ids_by_kind.get(kind, set())),
+                    "Total Amount": total,
+                }
+                for kind, total in sorted_kinds
+            ]
+
+            df = pd.DataFrame(data, columns=["Payment Method", "Transactions", "Total Amount"])
+            df.attrs["cash_total"] = totals_by_kind.get(PaymentMethodKind.CASH, Decimal("0.00"))
             return df

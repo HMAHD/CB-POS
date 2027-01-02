@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload, lazyload, selectinload
 
 from cbpos.core.constants.status import DocumentStatus, MovementType, PaymentMethodType, ShiftStatus
 from cbpos.core.database import Database
@@ -43,6 +43,15 @@ from cbpos.core.services.stock_service import StockService
 from cbpos.core.utils.money import round_money, round_qty
 
 logger = logging.getLogger(__name__)
+
+# Product defines lazy="joined" on category, unit, and purchase_unit.
+# PostgreSQL rejects FOR UPDATE on the nullable side of an outer join, so
+# every Product row-lock query must override those joins with lazyload.
+_PRODUCT_LOCK_OPTIONS = (
+    lazyload(Product.category),
+    lazyload(Product.unit),
+    lazyload(Product.purchase_unit),
+)
 
 
 class CreditLimitExceededError(ValueError):
@@ -186,6 +195,7 @@ class TransactionService:
         sorted_pids = sorted(set(parent_ids) | set(child_ids))
         all_products = (
             session.query(Product)
+            .options(*_PRODUCT_LOCK_OPTIONS)
             .filter(Product.id.in_(sorted_pids))
             .order_by(Product.id.asc())
             .with_for_update()  # Lock rows for stock check in ascending order
@@ -444,7 +454,12 @@ class TransactionService:
             session.flush()
 
         for comp in sorted(components, key=lambda c: (c.child_product_id, c.id is None, c.id or 0)):
-            child_prod = session.get(Product, comp.child_product_id, with_for_update=is_sale_deduction)
+            child_prod = session.get(
+                Product,
+                comp.child_product_id,
+                with_for_update=is_sale_deduction,
+                options=list(_PRODUCT_LOCK_OPTIONS) if is_sale_deduction else None,
+            )
             if not child_prod:
                 raise ValueError(f"Component product {comp.child_product_id} missing.")
             if getattr(child_prod, "is_service", False):
@@ -556,7 +571,7 @@ class TransactionService:
         batch_id: int | None = None,
     ) -> None:
         """Restore stock for a previously recorded SALE movement even if product is now a service (D18)."""
-        product = session.get(Product, product_id, with_for_update=True)
+        product = session.get(Product, product_id, with_for_update=True, options=list(_PRODUCT_LOCK_OPTIONS))
         if not product:
             raise ValueError(f"Product {product_id} not found")
 

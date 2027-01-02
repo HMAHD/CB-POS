@@ -736,6 +736,89 @@ def test_sale_item_components_for_update_pg_sql_has_no_outer_join(db_session):
         assert "LEFT OUTER JOIN" not in sql, f"{lbl}: PG rejects FOR UPDATE on outer join: {sql}"
 
 
+@pytest.mark.domain
+def test_product_for_update_pg_sql_has_no_outer_join(db_session):
+    """Product row-locks in _check_stock, _move_stock, and _restore_single_stock compile PG-safe FOR UPDATE SQL."""
+    from cbpos.core.services.transaction_service import _PRODUCT_LOCK_OPTIONS
+
+    pg_dialect = postgresql.dialect()
+    direct_sql = str(
+        select(Product)
+        .where(Product.id.in_([1, 2]))
+        .options(*_PRODUCT_LOCK_OPTIONS)
+        .with_for_update()
+        .compile(dialect=pg_dialect)
+    )
+    assert "FOR UPDATE" in direct_sql
+    assert "LEFT OUTER JOIN" not in direct_sql
+
+    user = _ensure_cashier(db_session)
+    unit = Product(name_en="PgLockPart", price=Decimal("10.00"), stock_qty=Decimal("10.000"), barcode="r09-pglock")
+    db_session.add(unit)
+    db_session.flush()
+    bundle, _ = _make_bundle(db_session, "r09-pglock-b", "20.00", [(unit, "1.000")])
+
+    real_get = db_session.get
+    real_query = db_session.query
+    captured_stmts: list[tuple[str, str]] = []
+
+    def mock_get(entity, ident, **kwargs):
+        if entity is Product and kwargs.get("with_for_update") is True:
+            stmt = select(Product).where(Product.id == ident).with_for_update()
+            if kwargs.get("options"):
+                stmt = stmt.options(*kwargs["options"])
+            captured_stmts.append(("get", str(stmt.compile(dialect=pg_dialect))))
+        return real_get(entity, ident, **kwargs)
+
+    class _QueryProxy:
+        def __init__(self, q):
+            self._q = q
+
+        def __getattr__(self, name):
+            attr = getattr(self._q, name)
+            if not callable(attr):
+                return attr
+
+            def _wrapped(*args, **kwargs):
+                res = attr(*args, **kwargs)
+                if name == "with_for_update":
+                    captured_stmts.append(("query", str(res.statement.compile(dialect=pg_dialect))))
+                if hasattr(res, "statement"):
+                    return _QueryProxy(res)
+                return res
+
+            return _wrapped
+
+    def mock_query(*entities, **kwargs):
+        q = real_query(*entities, **kwargs)
+        if len(entities) == 1 and entities[0] is Product:
+            return _QueryProxy(q)
+        return q
+
+    with patch("cbpos.core.database.Database.get_session") as mock_db:
+        mock_db.return_value.__enter__.return_value = db_session
+        mock_db.return_value.__exit__.return_value = False
+        with (
+            patch.object(db_session, "get", side_effect=mock_get),
+            patch.object(db_session, "query", side_effect=mock_query),
+        ):
+            sold = _sell(user, [(bundle, 1)], Decimal("20.00"))
+            orig_item_id = real_query(SaleItem).filter_by(sale_id=sold.id).one().id
+            RefundService.refund(
+                sold.id,
+                [RefundLineRequest(sale_item_id=orig_item_id, qty=Decimal("1.000"))],
+                "PG lock check",
+                user.id,
+            )
+
+    sources = [src for src, _ in captured_stmts]
+    assert sources.count("query") >= 1
+    assert sources.count("get") >= 2
+    for src, sql in captured_stmts:
+        assert "FOR UPDATE" in sql, f"{src}: missing FOR UPDATE in {sql}"
+        assert "LEFT OUTER JOIN" not in sql, f"{src}: PG rejects FOR UPDATE on outer join: {sql}"
+
+
 @pytest.mark.postgres
 def test_sale_item_components_postgres_upgrade_and_bundle_refund(pg_engine):
     """Verify migration d8e9f0a1b2c3, R08 FEFO split, and R09 partial refund on live PostgreSQL."""

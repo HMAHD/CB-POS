@@ -17,15 +17,20 @@ import threading
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
+from urllib.parse import parse_qs, urlparse
 
 from PyQt6.QtCore import QThread, pyqtSignal
+from sqlalchemy import text
 from sqlalchemy.orm.exc import StaleDataError
 
 from cbpos.core.database import Database
 from cbpos.core.models import (
     Product,
+    ProductBatch,
     SyncDeletion,
+    SyncIdMap,
     SyncLog,
+    SyncTerminal,
 )
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.sync_apply_service import SyncApplyService
@@ -49,6 +54,74 @@ logger = logging.getLogger(__name__)
 
 _DELETION_RETENTION_DAYS = 180
 _DELETION_PRUNE_INTERVAL_SECONDS = 24 * 60 * 60
+_QUERY_CHUNK_SIZE = 500
+_PG_INT_MAX = 2_147_483_647
+
+
+def _parse_pending_movement_ids(params: dict[str, list[str]]) -> tuple[list[int], str | None]:
+    """Parse optional comma-separated positive ASCII 32-bit integer movement IDs.
+
+    Ignores malformed or out-of-range tokens; returns an error message when more
+    than ``_QUERY_CHUNK_SIZE`` distinct valid IDs are requested.
+    """
+    ids: set[int] = set()
+    for raw_value in params.get("pending_movement_ids", []):
+        for token in raw_value.split(","):
+            token = token.strip()
+            if not (token.isascii() and token.isdigit()):
+                continue
+            stripped = token.lstrip("0")
+            if not stripped or len(stripped) > 10:
+                continue
+            val = int(stripped)
+            if val <= _PG_INT_MAX:
+                ids.add(val)
+                if len(ids) > _QUERY_CHUNK_SIZE:
+                    return [], f"Too many pending_movement_ids (max {_QUERY_CHUNK_SIZE})"
+    return sorted(ids), None
+
+
+def _set_repeatable_read_if_postgres(session: Any) -> None:
+    """Use REPEATABLE READ on PostgreSQL so snapshot reads and SyncIdMap agree."""
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+
+
+def _query_accepted_movement_ids(
+    session: Any,
+    terminal_id: str | None,
+    db_instance_id: str | None,
+    pending_ids: list[int],
+) -> list[int]:
+    """Return pending movement IDs already recorded in SyncIdMap for this terminal/db instance.
+
+    Executes zero SELECTs when ``terminal_id`` or ``pending_ids`` is empty.
+    """
+    if not terminal_id or not pending_ids:
+        return []
+
+    if db_instance_id:
+        origin_db_instance_id = db_instance_id
+    else:
+        existing_terminal = session.query(SyncTerminal).filter_by(terminal_id=terminal_id).first()
+        origin_db_instance_id = existing_terminal.db_instance_id if existing_terminal else "legacy"
+
+    accepted: set[int] = set()
+    for i in range(0, len(pending_ids), _QUERY_CHUNK_SIZE):
+        chunk = pending_ids[i : i + _QUERY_CHUNK_SIZE]
+        rows = (
+            session.query(SyncIdMap.local_id)
+            .filter(
+                SyncIdMap.origin_terminal_id == terminal_id,
+                SyncIdMap.origin_db_instance_id == origin_db_instance_id,
+                SyncIdMap.table_name == "stock_movements",
+                SyncIdMap.local_id.in_(chunk),
+            )
+            .all()
+        )
+        accepted.update(int(local_id) for (local_id,) in rows)
+    return sorted(accepted)
 
 
 def prune_old_sync_deletions(now: datetime | None = None, db: Database | None = None) -> int:
@@ -369,12 +442,15 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
         Returns all catalog records modified after ``since``.
         If ``since`` is omitted, returns all records (full sync).
         """
-        from urllib.parse import parse_qs, urlparse
-
         parsed = urlparse(self.path)
         params = parse_qs(parsed.query)
         since_str = params.get("since", [None])[0]
         terminal_id = params.get("terminal_id", [None])[0]
+        db_instance_id = params.get("db_instance_id", [None])[0]
+        pending_movement_ids, pending_err = _parse_pending_movement_ids(params)
+        if pending_err:
+            self._send_json({"error": pending_err}, 400)
+            return
         full_replace_req = params.get("full_replace", [None])[0] in ("1", "true", "True")
 
         since = None
@@ -402,9 +478,12 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
         query_since = None if requires_full_replace else since
 
         deletions_data: list[dict[str, Any]] = []
+        accepted_movement_ids: list[int] = []
 
         db = Database()
         with db.get_session() as session:
+            if pending_movement_ids:
+                _set_repeatable_read_if_postgres(session)
             for table_name in CATALOG_TABLES:
                 model_class = get_model_for_table(table_name)
                 if model_class is None:
@@ -443,6 +522,10 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
                     for d in deletions
                 ]
 
+            accepted_movement_ids = _query_accepted_movement_ids(
+                session, terminal_id, db_instance_id, pending_movement_ids
+            )
+
         if terminal_id:
             _registry.update_catalog_sync(terminal_id)
 
@@ -464,13 +547,25 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
                 "payload": payload,
                 "deletions": deletions_data,
                 "requires_full_replace": requires_full_replace,
+                "accepted_movement_ids": accepted_movement_ids,
             }
         )
 
     def _handle_pull_stock(self):
-        """GET /sync/pull-stock — returns current stock quantities for all products."""
+        """GET /sync/pull-stock — returns current stock quantities for all products and batches."""
+        parsed = urlparse(self.path)
+        params = parse_qs(parsed.query)
+        terminal_id = params.get("terminal_id", [None])[0]
+        db_instance_id = params.get("db_instance_id", [None])[0]
+        pending_movement_ids, pending_err = _parse_pending_movement_ids(params)
+        if pending_err:
+            self._send_json({"error": pending_err}, 400)
+            return
+
         db = Database()
         with db.get_session() as session:
+            if pending_movement_ids:
+                _set_repeatable_read_if_postgres(session)
             products = session.query(Product.id, Product.stock_qty, Product.version_id).all()
             stock_data = [
                 {
@@ -480,12 +575,29 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
                 }
                 for p in products
             ]
+            batches = session.query(
+                ProductBatch.id, ProductBatch.product_id, ProductBatch.qty_on_hand, ProductBatch.version_id
+            ).all()
+            batch_data = [
+                {
+                    "id": b.id,
+                    "product_id": b.product_id,
+                    "qty_on_hand": str(b.qty_on_hand),
+                    "version_id": b.version_id,
+                }
+                for b in batches
+            ]
+            accepted_movement_ids = _query_accepted_movement_ids(
+                session, terminal_id, db_instance_id, pending_movement_ids
+            )
 
         self._send_json(
             {
                 "status": "ok",
                 "timestamp": datetime.now().isoformat(),
                 "products": stock_data,
+                "batches": batch_data,
+                "accepted_movement_ids": accepted_movement_ids,
             }
         )
 

@@ -1022,3 +1022,133 @@ def test_d18_void_service_only_sale_flipped_to_stocked_invents_no_stock(db_sessi
     assert TransactionService.void_sale(sale.id, test_user.id, "Void after flip to stocked") is True
     db_session.expire_all()
     assert db_session.get(Product, prod.id).stock_qty == Decimal("0.000")
+
+
+def test_y17_credit_sale_inactive_customer_fails_closed(db_session, test_user, test_product):
+    """Y17 (#1116): credit-only and split credit sales to an inactive customer fail closed."""
+    from cbpos.core.models import CustomerLedgerEntry
+
+    inactive = Customer(
+        name="Inactive Credit Buyer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("0.00"),
+        is_active=False,
+    )
+    db_session.add(inactive)
+    db_session.commit()
+    initial_stock = test_product.stock_qty
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        # Credit-only sale
+        cart = CartService()
+        cart.add_item(test_product, qty=Decimal("1.000"))
+        cart.set_customer(inactive)
+        with pytest.raises(ValueError, match="customer_inactive"):
+            TransactionService.process_sale(
+                cart,
+                [{"method": "Credit", "amount": Decimal("100.00")}],
+                customer_id=inactive.id,
+            )
+
+        # Mixed Cash + Credit sale
+        with pytest.raises(ValueError, match="customer_inactive"):
+            TransactionService.process_sale(
+                cart,
+                [
+                    {"method": "Cash", "amount": Decimal("40.00")},
+                    {"method": "Credit", "amount": Decimal("60.00")},
+                ],
+                customer_id=inactive.id,
+            )
+
+    db_session.expire_all()
+    assert db_session.query(Sale).count() == 0
+    assert db_session.query(CustomerLedgerEntry).count() == 0
+    assert db_session.get(Customer, inactive.id).current_debt == Decimal("0.00")
+    assert db_session.get(Product, test_product.id).stock_qty == initial_stock
+
+
+def test_y17_cash_sale_inactive_customer_allowed(db_session, test_user, test_product):
+    """Y17 only blocks credit charges (> 0) for inactive customers."""
+    inactive = Customer(
+        name="Inactive Cash Buyer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("0.00"),
+        is_active=False,
+    )
+    db_session.add(inactive)
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(test_product, qty=Decimal("1.000"))
+        cart.set_customer(inactive)
+        sale = TransactionService.process_sale(
+            cart,
+            [{"method": "Cash", "amount": Decimal("100.00")}],
+            customer_id=inactive.id,
+        )
+
+    assert sale is not None
+    assert sale.customer_id == inactive.id
+
+
+def test_r01_expected_sync_uid_mismatch_fails_closed(db_session, test_user, test_product):
+    """R01 (#1116): mismatched customer_sync_uid fails closed instead of charging customer_id."""
+    from cbpos.core.models import CustomerLedgerEntry
+
+    customer = Customer(
+        name="Wrong Customer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("0.00"),
+        is_active=True,
+    )
+    db_session.add(customer)
+    db_session.commit()
+    initial_stock = test_product.stock_qty
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(test_product, qty=Decimal("1.000"))
+        with pytest.raises(ValueError, match="stale_customer_selection"):
+            TransactionService.process_sale(
+                cart,
+                [{"method": "Credit", "amount": Decimal("100.00")}],
+                customer_id=customer.id,
+                customer_sync_uid="11111111-1111-4111-8111-111111111111",
+            )
+
+    db_session.expire_all()
+    assert db_session.query(Sale).count() == 0
+    assert db_session.query(CustomerLedgerEntry).count() == 0
+    assert db_session.get(Customer, customer.id).current_debt == Decimal("0.00")
+    assert db_session.get(Product, test_product.id).stock_qty == initial_stock
+
+
+def test_r01_legacy_caller_without_sync_uid_uses_customer_id(db_session, test_user, test_product):
+    """Legacy callers passing only customer_id (no sync_uid on cart or arg) still succeed."""
+    from cbpos.core.models import CustomerLedgerEntry
+
+    customer = Customer(
+        name="Legacy Credit Customer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("0.00"),
+        is_active=True,
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(test_product, qty=Decimal("1.000"))
+        sale = TransactionService.process_sale(
+            cart,
+            [{"method": "Credit", "amount": Decimal("100.00")}],
+            customer_id=customer.id,
+        )
+
+    assert sale is not None
+    assert sale.customer_id == customer.id
+    db_session.expire_all()
+    assert db_session.get(Customer, customer.id).current_debt == Decimal("100.00")
+    assert db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).count() == 1

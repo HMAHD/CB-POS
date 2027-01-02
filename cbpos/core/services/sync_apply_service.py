@@ -540,7 +540,7 @@ class SyncApplyService:
         if self._lookup("customers", local_id) is not None:
             return
 
-        for unique_column in ("phone", "loyalty_card_code"):
+        for unique_column in ("sync_uid", "phone", "loyalty_card_code"):
             value = values.get(unique_column)
             if not value:
                 continue

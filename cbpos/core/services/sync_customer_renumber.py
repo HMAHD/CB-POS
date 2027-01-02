@@ -12,6 +12,7 @@ agree on the customer's id, like any pulled customer.
 """
 
 import logging
+import uuid
 from typing import Any
 
 from sqlalchemy import Table, delete, func, insert, select, update
@@ -21,8 +22,9 @@ from cbpos.core.models import Customer
 
 logger = logging.getLogger(__name__)
 
-# Columns unique per customer: cleared on the copy while both rows exist.
-_UNIQUE_COLUMNS = ("phone", "loyalty_card_code")
+# Columns unique per customer: cleared (or given a temporary UUID when NOT NULL)
+# on the copy while both rows exist.
+_UNIQUE_COLUMNS = ("phone", "loyalty_card_code", "sync_uid")
 
 
 def _customer_references() -> list[tuple[Table, Any]]:
@@ -54,7 +56,7 @@ def _move(session: Any, old_id: int, new_id: int) -> None:
     copy["id"] = new_id
     uniques = {c: copy[c] for c in _UNIQUE_COLUMNS}
     for column in _UNIQUE_COLUMNS:
-        copy[column] = None
+        copy[column] = str(uuid.uuid4()) if column == "sync_uid" else None
     session.execute(insert(table).values(copy))
     _repoint(session, old_id, new_id)
     session.execute(delete(table).where(table.c.id == old_id))

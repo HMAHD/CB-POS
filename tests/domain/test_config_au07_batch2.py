@@ -110,6 +110,53 @@ def test_d23_backup_replace_failure_rolls_back_main_file(isolated_settings, monk
     assert json.loads(bak_path.read_text(encoding="utf-8"))["vat_registered"] is False
 
 
+def test_d23_snapshot_read_failure_fails_closed_without_overwriting_main_file(isolated_settings, monkeypatch):
+    """If capturing the raw-byte rollback snapshot fails, save() raises before overwriting settings.json."""
+    import builtins
+
+    original_bytes = b'{\r\n    "vat_registered": false,\r\n    "shop_name": "Keep Me"\r\n}\r\n'
+    isolated_settings.write_bytes(original_bytes)
+    ConfigService._settings = {**ConfigService.DEFAULTS, "vat_registered": True, "shop_name": "Overwrite Attempt"}
+
+    real_open = builtins.open
+
+    def fail_rb_open(path, mode="r", *args, **kwargs):
+        if str(path) == str(isolated_settings) and "b" in mode and "r" in mode:
+            raise OSError("Simulated snapshot read failure")
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", fail_rb_open)
+
+    with pytest.raises(OSError, match="Simulated snapshot read failure"):
+        ConfigService.save(raise_errors=True)
+
+    assert isolated_settings.read_bytes() == original_bytes
+
+
+def test_d23_backup_failure_restores_exact_crlf_bytes(isolated_settings, monkeypatch):
+    """Rollback writes raw bytes so CRLF line endings in the prior settings.json are preserved."""
+    original_bytes = b'{\r\n    "vat_registered": false,\r\n    "shop_name": "CRLF Shop"\r\n}\r\n'
+    isolated_settings.write_bytes(original_bytes)
+    ConfigService._settings = {**ConfigService.DEFAULTS, "vat_registered": False, "shop_name": "CRLF Shop"}
+
+    real_write = ConfigService._write_restricted
+
+    def fail_bak_only(path: str, content: str, encoding: str = "utf-8"):
+        if path.endswith(".bak"):
+            raise OSError("Simulated backup write failure")
+        return real_write(path, content, encoding)
+
+    monkeypatch.setattr(
+        ConfigService, "_write_restricted", classmethod(lambda _cls, p, c, e="utf-8": fail_bak_only(p, c, e))
+    )
+
+    with pytest.raises(OSError, match="Simulated backup write failure"):
+        ConfigService.update_all({"vat_registered": True}, raise_errors=True)
+
+    assert ConfigService.get("vat_registered") is False
+    assert isolated_settings.read_bytes() == original_bytes
+
+
 # ---------------------------------------------------------------------------
 # D24 — sscl_registered tracked in SettingsAuditService
 # ---------------------------------------------------------------------------
@@ -149,6 +196,27 @@ def test_d24_sscl_registered_toggle_audited_both_directions_and_unchanged_skippe
     rows = db_session.query(AuditLog).filter_by(action="TAX_RATE_CHANGE").order_by(AuditLog.id).all()
     assert len(rows) == 2
     assert json.loads(rows[1].details) == {"sscl_registered": {"old": True, "new": False}}
+
+
+def test_d24_legacy_config_without_sscl_registered_inherits_vat_registered(isolated_settings, db_session, admin_actor):
+    """When legacy settings lack sscl_registered, saving True with vat_registered=True skips audit; False audits True->False."""
+    legacy = dict(ConfigService.DEFAULTS)
+    legacy["vat_registered"] = True
+    legacy.pop("sscl_registered", None)
+    ConfigService._settings = legacy
+    ConfigService.save(raise_errors=True)
+
+    # Matching inherited value -> no spurious None->True audit row
+    wrote_same = SettingsAuditService.save_settings({"sscl_registered": True}, user_id=admin_actor.id)
+    assert wrote_same is False
+    assert db_session.query(AuditLog).filter_by(action="TAX_RATE_CHANGE").count() == 0
+
+    # Changing from inherited True to False -> audits True -> False
+    wrote_off = SettingsAuditService.save_settings({"sscl_registered": False}, user_id=admin_actor.id)
+    assert wrote_off is True
+    rows = db_session.query(AuditLog).filter_by(action="TAX_RATE_CHANGE").all()
+    assert len(rows) == 1
+    assert json.loads(rows[0].details) == {"sscl_registered": {"old": True, "new": False}}
 
 
 # ---------------------------------------------------------------------------
@@ -206,6 +274,36 @@ def test_d25_update_all_preserves_explicit_global_and_terminal_override(isolated
     assert saved_disk["T01.language"] == "si"
     assert ConfigService.get("language") == "si"
     assert ConfigService.get_all()["language"] == "si"
+
+
+def test_d25_update_all_get_all_roundtrip_routes_edit_to_active_terminal(isolated_settings):
+    """Editing only the unprefixed key on a dict from get_all() updates the active terminal, not the global fallback."""
+    raw = dict(ConfigService.DEFAULTS)
+    raw.update(
+        {
+            "db_mode": "network",
+            "terminal_id": "T01",
+            "language": "en",
+            "T01.language": "si",
+            "T02.language": "en",
+        }
+    )
+    isolated_settings.write_text(json.dumps(raw), encoding="utf-8")
+    ConfigService.reload()
+
+    cfg = ConfigService.get_all()
+    assert cfg["language"] == "si"
+    assert cfg["T01.language"] == "si"
+    cfg["language"] = "ta"
+    ConfigService.update_all(cfg, raise_errors=True)
+
+    saved_disk = json.loads(isolated_settings.read_text(encoding="utf-8"))
+    assert saved_disk["T01.language"] == "ta"
+    assert saved_disk["language"] == "en"
+    assert saved_disk["T02.language"] == "en"
+    ConfigService.reload()
+    assert ConfigService.get("language") == "ta"
+    assert ConfigService.get_all()["language"] == "ta"
 
 
 # ---------------------------------------------------------------------------

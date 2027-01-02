@@ -243,6 +243,27 @@ def test_x17_system_warranty_switch_respects_explicit_feature_flag(isolated_sett
         page.deleteLater()
 
 
+def test_x17_system_warranty_unavailable_locks_ui_shows_unavailable_hint_and_preserves_setting(monkeypatch):
+    """When feature flags cannot be read, UI fails closed without clobbering warranty_enabled in save()."""
+    from cbpos.core.services.feature_flags import FEATURE_FLAG_UNAVAILABLE
+
+    monkeypatch.setattr(
+        FeatureFlags, "get_explicit", classmethod(lambda _cls, _name, session=None: FEATURE_FLAG_UNAVAILABLE)
+    )
+
+    page = SystemPage()
+    try:
+        page.load({"warranty_enabled": True})
+        assert page.chk_warranty_enabled.isChecked() is False
+        assert page.chk_warranty_enabled.isEnabled() is False
+        assert not page.lbl_warranty_override_hint.isHidden()
+        assert page.lbl_warranty_override_hint.text() == _t("settings.system.warranty_unavailable_hint")
+        saved = page.save()
+        assert "warranty_enabled" not in saved
+    finally:
+        page.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # D23 (UI end-to-end) — SettingsView.save_all() on backup error agrees everywhere
 # ---------------------------------------------------------------------------

@@ -261,8 +261,8 @@ class ConfigService:
         cls._frozen = False
 
     @staticmethod
-    def _write_restricted(path: str, content: str, encoding: str = "utf-8") -> None:
-        """Write *content* to *path* with owner-only permissions (0600), atomically.
+    def _write_restricted_bytes(path: str, content: bytes) -> None:
+        """Write raw *content* bytes to *path* with owner-only permissions (0600), atomically.
 
         Writes to a temp file in the same directory first, flushes and fsyncs,
         then renames it onto *path* with ``os.replace()`` -- atomic on the same
@@ -280,7 +280,7 @@ class ConfigService:
         # filesystem as *path* so the final rename is atomic.
         fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=f".{os.path.basename(path)}.", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding=encoding) as f:
+            with os.fdopen(fd, "wb") as f:
                 f.write(content)
                 f.flush()
                 os.fsync(f.fileno())
@@ -300,6 +300,11 @@ class ConfigService:
             with contextlib.suppress(OSError):
                 os.remove(tmp_path)
             raise
+
+    @classmethod
+    def _write_restricted(cls, path: str, content: str, encoding: str = "utf-8") -> None:
+        """Write text *content* to *path* with owner-only permissions (0600), atomically."""
+        cls._write_restricted_bytes(path, content.encode(encoding))
 
     @classmethod
     def _derive_legacy_hostname_key(cls) -> bytes:
@@ -793,11 +798,12 @@ class ConfigService:
             bak_file = f"{cls.SETTINGS_FILE}.bak"
             write_bak = not cls._loaded_from_defaults_after_failure
             had_main = os.path.exists(cls.SETTINGS_FILE)
-            prev_main_content: str | None = None
+            prev_main_bytes: bytes | None = None
             if write_bak and had_main:
-                with contextlib.suppress(OSError, UnicodeError):
-                    with open(cls.SETTINGS_FILE, encoding="utf-8") as f_prev:
-                        prev_main_content = f_prev.read()
+                # Fail closed before overwriting settings.json if we cannot capture
+                # a raw-byte rollback snapshot (preserves exact bytes/CRLF on rollback).
+                with open(cls.SETTINGS_FILE, "rb") as f_prev:
+                    prev_main_bytes = f_prev.read()
 
             cls._write_restricted(
                 cls.SETTINGS_FILE,
@@ -809,9 +815,9 @@ class ConfigService:
                     cls._write_restricted(bak_file, encoded_content)
                 except BaseException:
                     # Roll back the main file so disk stays consistent with memory, backup, and audit.
-                    if prev_main_content is not None:
+                    if prev_main_bytes is not None:
                         try:
-                            cls._write_restricted(cls.SETTINGS_FILE, prev_main_content)
+                            cls._write_restricted_bytes(cls.SETTINGS_FILE, prev_main_bytes)
                         except OSError:
                             logger.exception("Failed to roll back %s after backup write error", cls.SETTINGS_FILE)
                     elif not had_main:
@@ -894,7 +900,11 @@ class ConfigService:
 
         In network mode, unprefixed per-terminal keys are redirected to the
         active terminal's prefixed key (e.g. ``TERM-01.language``) unless the
-        caller explicitly supplied that prefixed key in *data*.
+        caller explicitly supplied a different value for that prefixed key (or
+        no prior prefixed override existed). When a caller round-trips
+        ``get_all()`` and edits only the unprefixed key while leaving the
+        prefixed copy at its previously stored value, the edit is routed to the
+        active terminal without clobbering the global fallback.
 
         Args:
             data: Settings to change.
@@ -909,20 +919,36 @@ class ConfigService:
         effective_mode = data.get("db_mode", cls._settings.get("db_mode", "standalone"))
         effective_tid = data.get("terminal_id", cls._settings.get("terminal_id", "TERM-01"))
         resolved_data: dict[str, Any] = {}
+        redirected_prefixed: set[str] = set()
         for k, v in data.items():
-            target_key = k
             if effective_mode == "network" and k in cls._PER_TERMINAL_KEYS:
                 prefixed = f"{effective_tid}.{k}"
                 if prefixed not in data:
-                    target_key = prefixed
-            resolved_data[target_key] = v
+                    resolved_data[prefixed] = v
+                    redirected_prefixed.add(prefixed)
+                    continue
+                if (
+                    prefixed in previous
+                    and data[prefixed] == previous[prefixed]
+                    and v != previous[prefixed]
+                    and k in previous
+                    and v != previous[k]
+                ):
+                    # Round-tripped get_all() edit: route to active terminal without
+                    # clobbering the global fallback, and ignore the stale prefixed copy.
+                    resolved_data[prefixed] = v
+                    redirected_prefixed.add(prefixed)
+                    continue
+            if k in redirected_prefixed:
+                continue
+            resolved_data[k] = v
         cls._settings.update(resolved_data)
         for k, v in data.items():
             if k in cls._undecryptable_keys and v:
                 cls._undecryptable_keys.discard(k)
         try:
             cls.save(raise_errors=raise_errors)
-        except Exception:
+        except BaseException:
             cls._settings.clear()
             cls._settings.update(previous)
             cls._undecryptable_keys.clear()

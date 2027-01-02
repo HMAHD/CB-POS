@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.language_service import LanguageService
+from cbpos.core.services.theme_service import BASE_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE
 from cbpos.core.utils.formatters import DEFAULT_CURRENCY_SYMBOL
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.dialogs.guide_dialog import GuideDialog
@@ -28,9 +29,9 @@ class ShopInfoPage(SettingsPage):
     TAB_EMAIL = 2
     TAB_APPEARANCE = 3
 
-    MIN_FONT_SIZE = 8
-    MAX_FONT_SIZE = 24
-    DEFAULT_FONT_SIZE = 12
+    MIN_FONT_SIZE = MIN_FONT_SIZE
+    MAX_FONT_SIZE = MAX_FONT_SIZE
+    DEFAULT_FONT_SIZE = BASE_FONT_SIZE
     _BASE_SELECTOR_WIDTH = 200
 
     RESET_KEYS = (
@@ -165,7 +166,7 @@ class ShopInfoPage(SettingsPage):
         # (QSpinBox +/- buttons break under QSS), matching the pattern
         # already proven in product_editor.py's Stock group.
         self.spin_font_size = QLineEdit()
-        self.spin_font_size.setValidator(QIntValidator(8, 24))
+        self.spin_font_size.setValidator(QIntValidator(MIN_FONT_SIZE, MAX_FONT_SIZE))
         self.spin_font_size.setFixedWidth(200)
         self._lbl_font_size = QLabel()
         self._form_appear.addRow(self._lbl_font_size, self.spin_font_size)
@@ -277,7 +278,11 @@ class ShopInfoPage(SettingsPage):
     def changeEvent(self, event) -> None:
         """Refresh selector widths when font or style changes."""
         super().changeEvent(event)
-        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and hasattr(self, "combo_theme"):
+        if (
+            event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange)
+            and hasattr(self, "combo_theme")
+            and hasattr(self, "combo_language")
+        ):
             self._fit_appearance_selectors()
 
     def _toggle_auto_report_fields(self, enabled: bool) -> None:

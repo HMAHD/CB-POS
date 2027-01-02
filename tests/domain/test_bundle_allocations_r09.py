@@ -751,7 +751,7 @@ def test_sale_item_components_postgres_upgrade_and_bundle_refund(pg_engine):
     try:
         cfg = AlembicConfig(str(Config.BASE_DIR / "alembic.ini"))
         cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic"))
-        cfg.set_main_option("sqlalchemy.url", str(url))
+        cfg.set_main_option("sqlalchemy.url", url.render_as_string(hide_password=False).replace("%", "%%"))
         cfg.attributes["configure_logger"] = False
 
         Base.metadata.create_all(shop_engine)
@@ -794,34 +794,41 @@ def test_sale_item_components_postgres_upgrade_and_bundle_refund(pg_engine):
             s.add_all([lot1, lot2])
             s.flush()
             bundle, [recipe] = _make_bundle(s, "pg-r08-pack", "220.00", [(child, "2.000")])
+            user_id = user.id
+            lot1_id = lot1.id
+            lot2_id = lot2.id
+            recipe_id = recipe.id
             sold = _sell(user, [(bundle, 2)], Decimal("440.00"))
+            sold_id = sold.id
             s.expire_all()
-            assert s.get(ProductBatch, lot1.id).qty_on_hand == Decimal("0.000")
-            assert s.get(ProductBatch, lot2.id).qty_on_hand == Decimal("1.000")
+            assert s.get(ProductBatch, lot1_id).qty_on_hand == Decimal("0.000")
+            assert s.get(ProductBatch, lot2_id).qty_on_hand == Decimal("1.000")
 
-            s.get(CompositeItem, recipe.id).qty = Decimal("4.000")
+            s.get(CompositeItem, recipe_id).qty = Decimal("4.000")
             s.commit()
 
-            orig_item_id = s.query(SaleItem).filter_by(sale_id=sold.id).one().id
+            orig_item_id = s.query(SaleItem).filter_by(sale_id=sold_id).one().id
+            s.rollback()
             RefundService.refund(
-                sold.id,
+                sold_id,
                 [RefundLineRequest(sale_item_id=orig_item_id, qty=Decimal("1.000"))],
                 "PG partial 1",
-                user.id,
+                user_id,
             )
             s.expire_all()
-            assert s.get(ProductBatch, lot1.id).qty_on_hand == Decimal("2.000")
-            assert s.get(ProductBatch, lot2.id).qty_on_hand == Decimal("1.000")
+            assert s.get(ProductBatch, lot1_id).qty_on_hand == Decimal("2.000")
+            assert s.get(ProductBatch, lot2_id).qty_on_hand == Decimal("1.000")
+            s.rollback()
 
             RefundService.refund(
-                sold.id,
+                sold_id,
                 [RefundLineRequest(sale_item_id=orig_item_id, qty=Decimal("1.000"))],
                 "PG partial 2",
-                user.id,
+                user_id,
             )
             s.expire_all()
-            assert s.get(ProductBatch, lot1.id).qty_on_hand == Decimal("2.000")
-            assert s.get(ProductBatch, lot2.id).qty_on_hand == Decimal("3.000")
+            assert s.get(ProductBatch, lot1_id).qty_on_hand == Decimal("2.000")
+            assert s.get(ProductBatch, lot2_id).qty_on_hand == Decimal("3.000")
 
         command.downgrade(cfg, "-1")
         assert "sale_item_components" not in set(inspect(shop_engine).get_table_names())

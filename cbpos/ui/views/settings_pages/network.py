@@ -63,6 +63,22 @@ def _mark_destroyed(flag: list[bool]) -> None:
 class NetworkPage(SettingsPage):
     """Network database configuration for multi-terminal setup."""
 
+    RESET_KEYS = (
+        "db_mode",
+        "network_db_host",
+        "network_db_port",
+        "network_db_name",
+        "network_db_user",
+        "network_db_password",
+        "network_db_sslmode",
+        "terminal_mode",
+        "terminal_id",
+        "sync_server_port",
+        "main_pc_address",
+        "sync_interval_seconds",
+        "sync_shared_secret",
+    )
+
     def __init__(self):
         """Reset the connection-tested flag, then build the page UI."""
         self.connection_tested = False

@@ -44,6 +44,22 @@ class ReceiptPage(SettingsPage):
     Right panel: live receipt preview that auto-updates on every change.
     """
 
+    RESET_KEYS = (
+        "receipt_logo_path",
+        "receipt_header",
+        "receipt_footer",
+        "show_barcode",
+        "merge_items",
+        "show_tax_breakdown",
+        "show_qr_on_receipt",
+        "receipt_qr_content",
+        "show_cashier_on_receipt",
+        "show_terminal_on_receipt",
+        "show_warranty_on_receipt",
+        "warranty_card_mode",
+        "receipt_font_preset",
+    )
+
     def init_ui(self):
         """Build the split-pane layout: Content/Display settings tabs on the left, live preview on the right."""
         # --- Custom layout: split-pane instead of standard vertical ---

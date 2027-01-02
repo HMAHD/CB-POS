@@ -21,6 +21,25 @@ from cbpos.ui.widgets.help_icon_button import HelpIconButton
 class SalesTaxPage(SettingsPage):
     """Sales search mode + Tax configuration."""
 
+    RESET_KEYS = (
+        "default_search_mode",
+        "max_discount_percent",
+        "default_credit_limit",
+        "promotion_stack_with_price_lists",
+        "vat_registered",
+        "sscl_registered",
+        "tax_vat_rate",
+        "tax_sscl_rate",
+        "sscl_turnover_preset",
+        "tax_sscl_turnover_pct",
+        "item_tax_exemptions",
+        "enable_loyalty",
+        "loyalty_points_ratio",
+        "loyalty_point_value",
+        "loyalty_min_redeem_points",
+        "show_loyalty_on_receipt",
+    )
+
     def init_ui(self):
         """Build the Sales and Tax tabs."""
         _, self.tabs = self._create_page_layout("", "")

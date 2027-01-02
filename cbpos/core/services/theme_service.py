@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 BASE_FONT_SIZE = 12  # the size every fixed px font-size in the QSS was designed at
 MIN_FONT_SIZE = 8
+MAX_FONT_SIZE = 24
 _PX_FONT_SIZE_RE = re.compile(r"(font-size\s*:\s*)(\d+(?:\.\d+)?)px")
 _RE_PLACEHOLDER = re.compile(r"\{\{[^}]*\}\}")
 
@@ -53,8 +54,10 @@ class ThemeService:
 
         # Security: Validate font_size to prevent CSS injection
         try:
+            if isinstance(raw_size, bool):
+                raise ValueError("Font size cannot be boolean")
             font_size_int = int(str(raw_size))
-            if not (8 <= font_size_int <= 36):
+            if not (MIN_FONT_SIZE <= font_size_int <= MAX_FONT_SIZE):
                 raise ValueError("Font size out of bounds")
             font_size = f"{font_size_int}px"
         except (ValueError, TypeError):

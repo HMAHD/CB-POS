@@ -790,13 +790,34 @@ class ConfigService:
                 if save_data.get(key):
                     save_data[key] = cls._encode_sensitive(save_data[key])
             encoded_content = json.dumps(save_data, indent=4, ensure_ascii=False)
+            bak_file = f"{cls.SETTINGS_FILE}.bak"
+            write_bak = not cls._loaded_from_defaults_after_failure
+            had_main = os.path.exists(cls.SETTINGS_FILE)
+            prev_main_content: str | None = None
+            if write_bak and had_main:
+                with contextlib.suppress(OSError, UnicodeError):
+                    with open(cls.SETTINGS_FILE, encoding="utf-8") as f_prev:
+                        prev_main_content = f_prev.read()
+
             cls._write_restricted(
                 cls.SETTINGS_FILE,
                 encoded_content,
             )
             # Last-good copy: only if not running with defaults after corruption failure
-            if not cls._loaded_from_defaults_after_failure:
-                cls._write_restricted(f"{cls.SETTINGS_FILE}.bak", encoded_content)
+            if write_bak:
+                try:
+                    cls._write_restricted(bak_file, encoded_content)
+                except BaseException:
+                    # Roll back the main file so disk stays consistent with memory, backup, and audit.
+                    if prev_main_content is not None:
+                        try:
+                            cls._write_restricted(cls.SETTINGS_FILE, prev_main_content)
+                        except OSError:
+                            logger.exception("Failed to roll back %s after backup write error", cls.SETTINGS_FILE)
+                    elif not had_main:
+                        with contextlib.suppress(OSError):
+                            os.remove(cls.SETTINGS_FILE)
+                    raise
         except Exception as e:
             logger.error("Error saving settings: %s", e)
             if raise_errors:
@@ -855,14 +876,25 @@ class ConfigService:
 
     @classmethod
     def get_all(cls) -> dict[str, Any]:
-        """Get all settings."""
+        """Get all settings, resolving per-terminal overrides in network mode."""
         if not cls._settings:
             cls.load()
-        return cls._settings.copy()
+        result = cls._settings.copy()
+        if result.get("db_mode", "standalone") == "network":
+            tid = result.get("terminal_id", "TERM-01")
+            for key in cls._PER_TERMINAL_KEYS:
+                prefixed = f"{tid}.{key}"
+                if prefixed in result:
+                    result[key] = result[prefixed]
+        return result
 
     @classmethod
     def update_all(cls, data: dict[str, Any], *, raise_errors: bool = False):
         """Update multiple settings at once and save them.
+
+        In network mode, unprefixed per-terminal keys are redirected to the
+        active terminal's prefixed key (e.g. ``TERM-01.language``) unless the
+        caller explicitly supplied that prefixed key in *data*.
 
         Args:
             data: Settings to change.
@@ -873,7 +905,18 @@ class ConfigService:
         if not cls._settings:
             cls.load()
         previous = cls._settings.copy()
-        cls._settings.update(data)
+        previous_undecryptable = cls._undecryptable_keys.copy()
+        effective_mode = data.get("db_mode", cls._settings.get("db_mode", "standalone"))
+        effective_tid = data.get("terminal_id", cls._settings.get("terminal_id", "TERM-01"))
+        resolved_data: dict[str, Any] = {}
+        for k, v in data.items():
+            target_key = k
+            if effective_mode == "network" and k in cls._PER_TERMINAL_KEYS:
+                prefixed = f"{effective_tid}.{k}"
+                if prefixed not in data:
+                    target_key = prefixed
+            resolved_data[target_key] = v
+        cls._settings.update(resolved_data)
         for k, v in data.items():
             if k in cls._undecryptable_keys and v:
                 cls._undecryptable_keys.discard(k)
@@ -882,6 +925,8 @@ class ConfigService:
         except Exception:
             cls._settings.clear()
             cls._settings.update(previous)
+            cls._undecryptable_keys.clear()
+            cls._undecryptable_keys.update(previous_undecryptable)
             raise
 
     @classmethod

@@ -24,6 +24,23 @@ from cbpos.ui.views.settings_pages.base import SettingsPage
 class HardwarePage(SettingsPage):
     """Hardware + Paper Width."""
 
+    RESET_KEYS = (
+        "printer_type",
+        "printer_path",
+        "receipt_printer_name",
+        "a4_printer_name",
+        "paper_width",
+        "auto_print_receipt",
+        "receipt_copies",
+        "scale_barcode_prefix",
+        "scale_decimal_places",
+        "auto_cut_paper",
+        "cut_type",
+        "feed_lines_before_cut",
+        "drawer_on_cash_only",
+        "drawer_pin",
+    )
+
     def init_ui(self):
         """Build the Printers, Paper Cut & Drawer, and Weighing Scale tabs."""
         _, self.tabs = self._create_page_layout("", "")

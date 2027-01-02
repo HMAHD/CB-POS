@@ -15,7 +15,7 @@ from cbpos.core.models import AuditLog
 logger = logging.getLogger(__name__)
 
 # Settings whose changes go to the Activity Log
-TAX_AUDIT_KEYS = ("tax_vat_rate", "tax_sscl_rate", "tax_sscl_turnover_pct", "vat_registered")
+TAX_AUDIT_KEYS = ("tax_vat_rate", "tax_sscl_rate", "tax_sscl_turnover_pct", "vat_registered", "sscl_registered")
 
 
 def _comparable(value: Any) -> Any:
@@ -47,6 +47,9 @@ class SettingsAuditService:
             if key not in new_settings or new_settings[key] is None:
                 continue
             old, new = old_config.get(key), new_settings[key]
+            if key == "sscl_registered" and key not in old_config:
+                # Legacy configs without sscl_registered inherit vat_registered (matches _migrate_sscl_keys).
+                old = bool(old_config.get("vat_registered", False))
             if _comparable(old) != _comparable(new):
                 changes[key] = {"old": old, "new": new}
         return changes

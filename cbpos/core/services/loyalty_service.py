@@ -18,6 +18,10 @@ from cbpos.core.utils.money import round_money
 logger = logging.getLogger(__name__)
 
 
+class PointsChangedError(ValueError):
+    """Raised when a customer's loyalty points balance changed between review and save."""
+
+
 class LoyaltyService:
     """Service managing loyalty points earning, ledger recording, and reversals."""
 
@@ -474,7 +478,7 @@ class LoyaltyService:
 
             old_points = customer.loyalty_points or 0
             if expected_points is not None and old_points != expected_points:
-                raise ValueError(
+                raise PointsChangedError(
                     f"Loyalty points balance changed before saving (expected {expected_points}, current {old_points})."
                 )
 

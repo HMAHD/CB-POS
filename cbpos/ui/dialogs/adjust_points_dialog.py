@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.customer_service import CustomerService
-from cbpos.core.services.loyalty_service import LoyaltyService
+from cbpos.core.services.loyalty_service import LoyaltyService, PointsChangedError
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t
@@ -334,25 +334,22 @@ class AdjustPointsDialog(QDialog):
                 )
             self.customer.loyalty_points = entry.balance_after
             self.accept()
-        except ValueError as e:
-            if "changed before saving" in str(e):
-                old_points = self._original_points
-                latest = CustomerService().get_customer(self.customer.id)
-                if latest is None:
-                    QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
-                    return
-                self.customer.loyalty_points = latest.loyalty_points
-                self._original_points = int(latest.loyalty_points or 0)
-                self._update_points_label()
-                self._recalculate()
-                QMessageBox.warning(
-                    self,
-                    _t("common.error"),
-                    _t("adjust_points.points_changed", old=old_points, new=self._original_points),
-                )
+        except PointsChangedError:
+            old_points = self._original_points
+            latest = CustomerService().get_customer(self.customer.id)
+            if latest is None:
+                QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
                 return
-            logger.error("Failed to record points adjustment: %s", e)
-            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            self.customer.loyalty_points = latest.loyalty_points
+            self._original_points = int(latest.loyalty_points or 0)
+            self._update_points_label()
+            self._recalculate()
+            QMessageBox.warning(
+                self,
+                _t("common.error"),
+                _t("adjust_points.points_changed", old=old_points, new=self._original_points),
+            )
+            return
         except Exception as e:
             logger.error("Failed to record points adjustment: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

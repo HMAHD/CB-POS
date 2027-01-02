@@ -374,7 +374,9 @@ def test_issue_1116_y06_adjust_points_expected_and_target_conflict(db_session, t
     db_session.add(c)
     db_session.commit()
 
-    with pytest.raises(ValueError, match="changed"):
+    from cbpos.core.services.loyalty_service import PointsChangedError
+
+    with pytest.raises(PointsChangedError, match="changed"):
         LoyaltyService.adjust_points(
             customer_id=c.id,
             reason="Set points to 50",

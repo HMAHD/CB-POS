@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 CREDIT_REVERSAL_TYPES: tuple[str, ...] = ("VOID", "REFUND")
 
 
+class BalanceChangedError(ValueError):
+    """Raised when a customer's credit balance changed between review and save."""
+
+
 class CustomerCreditService:
     """Service for managing customer credit book: payments, ledger entries, overdue tracking."""
 
@@ -394,9 +398,10 @@ class CustomerCreditService:
         """
         if not note or not note.strip():
             raise ValueError("Adjustment note is required.")
+        clean_note = note.strip()
 
         db = Database()
-        with db.get_session(serializable=True) as session:
+        with db.get_session() as session:
             customer = session.get(Customer, customer_id, with_for_update=True)
             if not customer:
                 raise ValueError("Customer not found.")
@@ -405,7 +410,7 @@ class CustomerCreditService:
             if expected_balance is not None:
                 expected = round_money(Decimal(str(expected_balance)))
                 if current_debt != expected:
-                    raise ValueError(
+                    raise BalanceChangedError(
                         f"Customer balance changed before saving (expected {expected:.2f}, current {current_debt:.2f})."
                     )
 
@@ -427,7 +432,7 @@ class CustomerCreditService:
                 entry_type="ADJUSTMENT",
                 amount=delta,
                 balance_after=customer.current_debt,
-                note=note,
+                note=clean_note,
                 user_id=user_id,
             )
             session.add(entry)
@@ -437,7 +442,7 @@ class CustomerCreditService:
                 customer_id,
                 delta,
                 customer.current_debt,
-                note,
+                clean_note,
             )
 
             log = AuditLog(
@@ -446,7 +451,7 @@ class CustomerCreditService:
                 event_type="CREDIT",
                 details=(
                     f"Adjusted {customer.name}'s balance by {delta:.2f}. "
-                    f"New balance: {customer.current_debt:.2f}. Note: {note}"
+                    f"New balance: {customer.current_debt:.2f}. Note: {clean_note}"
                 ),
             )
             session.add(log)

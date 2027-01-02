@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.auth_service import AuthService
-from cbpos.core.services.customer_credit_service import CustomerCreditService
+from cbpos.core.services.customer_credit_service import BalanceChangedError, CustomerCreditService
 from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
@@ -148,7 +148,7 @@ class AdjustBalanceDialog(QDialog):
         self.amount_spin.setRange(0.01, 9999999.99)
         self.amount_spin.setDecimals(2)
         self.amount_spin.setPrefix(f"{get_currency_symbol()} ")
-        self.amount_spin.setValue(0.00)
+        self.amount_spin.setValue(0.01)
         self.amount_spin.setObjectName("AdjustAmountSpin")
         self.amount_spin.valueChanged.connect(self._recalculate)
         layout.addWidget(self.amount_spin)
@@ -324,29 +324,26 @@ class AdjustBalanceDialog(QDialog):
                 )
             self.customer.current_debt = self.calculate_new_balance()
             self.accept()
-        except ValueError as e:
-            if "changed before saving" in str(e):
-                old_balance = self._original_balance
-                latest = CustomerService().get_customer(self.customer.id)
-                if latest is None:
-                    QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
-                    return
-                self.customer.current_debt = latest.current_debt
-                self._original_balance = round_money(Decimal(str(latest.current_debt or "0.00")))
-                self._update_debt_label()
-                self._recalculate()
-                QMessageBox.warning(
-                    self,
-                    _t("common.error"),
-                    _t(
-                        "adjust_balance.balance_changed",
-                        old=format_currency(old_balance),
-                        new=format_currency(self._original_balance),
-                    ),
-                )
+        except BalanceChangedError:
+            old_balance = self._original_balance
+            latest = CustomerService().get_customer(self.customer.id)
+            if latest is None:
+                QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
                 return
-            logger.error("Failed to record balance adjustment: %s", e)
-            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            self.customer.current_debt = latest.current_debt
+            self._original_balance = round_money(Decimal(str(latest.current_debt or "0.00")))
+            self._update_debt_label()
+            self._recalculate()
+            QMessageBox.warning(
+                self,
+                _t("common.error"),
+                _t(
+                    "adjust_balance.balance_changed",
+                    old=format_currency(old_balance),
+                    new=format_currency(self._original_balance),
+                ),
+            )
+            return
         except Exception as e:
             logger.error("Failed to record balance adjustment: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

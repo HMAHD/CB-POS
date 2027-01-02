@@ -167,9 +167,84 @@ def test_opt_44_sale_history_defers_receipt_preview_until_requested(dialog):
         dialog.ensure_receipt_preview_built()
         m.assert_called_once_with(s2)
 
+        # Showing preview_scroll directly builds newly selected sale lazily
+        dialog.sales_table.setCurrentCell(0, 0)
+        assert m.call_count == 1
+        dialog.preview_scroll.show()
+        assert m.call_count == 2
+        m.assert_called_with(s1)
+
+
+def test_b08_sale_history_load_worker_excludes_voided_credit_note(db_session, dialog):
+    """SaleHistoryLoadWorker uses VOID-safe refund states so voided credit notes don't mark original FULL."""
+    from datetime import datetime
+    from decimal import Decimal
+
+    from cbpos.core.models import Product, Role, Sale, SaleItem, User
+    from cbpos.ui.workers import SaleHistoryLoadWorker
+
+    role = Role(name="B08WorkerRole", permissions=[])
+    user = User(username="b08_worker_user", pin_hash="hash", role=role)
+    prod = Product(name_en="B08 Worker Item", price=Decimal("100.00"), stock_qty=Decimal("10"), barcode="B08WRK")
+    db_session.add_all([role, user, prod])
+    db_session.flush()
+
+    now = datetime.now()
+    orig = Sale(
+        document_number="INV-B08-WRK",
+        date=now,
+        total_amount=Decimal("100.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=user.id,
+    )
+    db_session.add(orig)
+    db_session.flush()
+    db_session.add_all(
+        [
+            SaleItem(
+                sale_id=orig.id,
+                product_id=prod.id,
+                qty=Decimal("1.000"),
+                refunded_qty=Decimal("0.000"),
+                unit_price=Decimal("100.00"),
+                original_price=Decimal("100.00"),
+                subtotal=Decimal("100.00"),
+            ),
+            Sale(
+                document_number="CN-B08-WRK-VOID",
+                date=now,
+                total_amount=Decimal("-100.00"),
+                payment_method="REFUND",
+                status="VOID",
+                user_id=user.id,
+                refund_of_sale_id=orig.id,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    captured: list[tuple[int, list, dict, str]] = []
+    worker = SaleHistoryLoadWorker(generation=7, from_date=None, to_date=None, search_term="INV-B08-WRK", limit=50)
+    worker.finished_result.connect(lambda g, s, rs, e: captured.append((g, s, rs, e)))
+    worker.run()
+
+    assert len(captured) == 1
+    gen, sales, states, err = captured[0]
+    assert err == ""
+    assert states[orig.id] == "NONE"
+
+    dialog._load_gen = gen
+    dialog._on_sales_loaded(gen, sales, states, err)
+    assert dialog.sales_table.item(0, 4).text() == _t("sale_history.status_completed")
+    dialog.sales_table.setCurrentCell(0, 0)
+    assert dialog.btn_refund.isEnabled() is True
+
 
 def test_b10_sale_history_reprint_outcome_recorded(dialog):
-    """SaleHistoryDialog records REJECTED, FAILED, and COMPLETED print outcomes separately."""
+    """SaleHistoryDialog tracks overlapping reprints, survives early close, and logs outcomes off UI thread."""
+    import threading
+    import time
     from unittest.mock import MagicMock
 
     from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
@@ -178,51 +253,76 @@ def test_b10_sale_history_reprint_outcome_recorded(dialog):
     dialog._selected_sale = sale
     mock_user = MagicMock(id=5, username="cashier")
     job = MagicMock(commands=[{"type": "text", "val": "R"}])
+    main_thread = threading.current_thread()
+    recorded: list[tuple[dict, threading.Thread]] = []
+    lock = threading.Lock()
+
+    def _capture_outcome(**kwargs):
+        with lock:
+            recorded.append((kwargs, threading.current_thread()))
+
+    def _wait_count(n: int) -> None:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with lock:
+                if len(recorded) >= n:
+                    return
+            time.sleep(0.01)
+        raise AssertionError(f"Expected {n} outcome writes, got {len(recorded)}")
+
+    def _async_dispatch(fn):
+        t = threading.Thread(target=fn, name="reprint-audit-test", daemon=True)
+        t.start()
+        return t
 
     with (
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService._dispatch_outcome",
+            side_effect=_async_dispatch,
+        ),
         patch("cbpos.core.utils.permission_helper.check_permission_with_override", return_value=mock_user),
         patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=mock_user),
         patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.reprint", return_value=job),
-        patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome") as mock_outcome,
-        patch("cbpos.ui.dialogs.sale_history_dialog.QMessageBox.information"),
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome",
+            side_effect=_capture_outcome,
+        ),
+        patch("cbpos.ui.dialogs.sale_history_dialog.QMessageBox.information") as mock_info,
         patch("cbpos.ui.dialogs.sale_history_dialog.QMessageBox.critical") as mock_crit,
     ):
-        # Rejected by queue
+        # 1. Queue rejection -> off UI thread
         with patch.object(PrintWorker, "add_job", side_effect=RuntimeError("offline")):
             dialog._reprint_receipt()
         mock_crit.assert_called_once()
-        mock_outcome.assert_called_with(
-            sale_id=9,
-            document_number="INV-B10-SH",
-            outcome="REJECTED",
-            user_id=5,
-            error="offline",
-        )
+        _wait_count(1)
+        assert recorded[0][1] is not main_thread
+        assert recorded[0][0]["outcome"] == "REJECTED"
+        assert recorded[0][0]["error"] == "offline"
 
-        # Failed in worker
-        mock_outcome.reset_mock()
-        with patch.object(PrintWorker, "add_job", return_value="sh-fail"):
+        # 2. Overlapping reprints: BOTH notify & log outcomes and clear metadata
+        with patch.object(PrintWorker, "add_job", side_effect=["sh-fail", "sh-ok"]):
             dialog._reprint_receipt()
-            dialog._on_reprint_job_result("sh-fail", False, "no paper")
-        mock_outcome.assert_called_with(
-            sale_id=9,
-            document_number="INV-B10-SH",
-            outcome="FAILED",
-            user_id=5,
-            error="no paper",
-            job_id="sh-fail",
-        )
+            dialog._reprint_receipt()
+            PrintWorker.instance().job_result.emit("sh-fail", False, "no paper")
+            PrintWorker.instance().job_result.emit("sh-ok", True, "")
+        _wait_count(3)
+        assert dialog._reprint_job_meta == {}
+        assert dialog._reprint_job_id is None
+        assert mock_crit.call_count == 2
+        assert mock_info.call_count == 1
+        by_job = {entry[0]["job_id"]: entry for entry in recorded[1:]}
+        assert by_job["sh-fail"][1] is not main_thread
+        assert by_job["sh-fail"][0]["outcome"] == "FAILED"
+        assert by_job["sh-ok"][1] is not main_thread
+        assert by_job["sh-ok"][0]["outcome"] == "COMPLETED"
 
-        # Completed in worker
-        mock_outcome.reset_mock()
-        with patch.object(PrintWorker, "add_job", return_value="sh-ok"):
+        # 3. Early dialog close before completion still logs outcome
+        with patch.object(PrintWorker, "add_job", return_value="sh-closed"):
             dialog._reprint_receipt()
-            dialog._on_reprint_job_result("sh-ok", True, "")
-        mock_outcome.assert_called_with(
-            sale_id=9,
-            document_number="INV-B10-SH",
-            outcome="COMPLETED",
-            user_id=5,
-            error=None,
-            job_id="sh-ok",
-        )
+            dialog.done(0)
+            PrintWorker.instance().job_result.emit("sh-closed", True, "")
+        _wait_count(4)
+        closed_entry = recorded[3]
+        assert closed_entry[1] is not main_thread
+        assert closed_entry[0]["job_id"] == "sh-closed"
+        assert closed_entry[0]["outcome"] == "COMPLETED"

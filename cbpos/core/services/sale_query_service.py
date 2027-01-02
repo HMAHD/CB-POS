@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import joinedload, selectinload
@@ -174,7 +175,7 @@ class SaleQueryService:
                     Sale.id,
                     func.coalesce(item_summary.c.item_count, 0).label("item_count"),
                     func.coalesce(item_summary.c.fully_refunded_count, 0).label("fully_refunded_count"),
-                    func.coalesce(item_summary.c.total_refunded_qty, 0).label("total_refunded_qty"),
+                    func.coalesce(item_summary.c.total_refunded_qty, Decimal("0")).label("total_refunded_qty"),
                     func.coalesce(refund_docs.c.refund_count, 0).label("refund_count"),
                 )
                 .select_from(Sale)
@@ -188,7 +189,7 @@ class SaleQueryService:
                 if row.item_count > 0:
                     if row.fully_refunded_count == row.item_count:
                         results[row.id] = "FULL"
-                    elif row.total_refunded_qty > 0:
+                    elif row.total_refunded_qty > Decimal("0"):
                         results[row.id] = "PARTIAL"
                     elif row.refund_count > 0:
                         results[row.id] = "FULL"

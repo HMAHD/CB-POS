@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QCursor, QGuiApplication
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -394,7 +394,14 @@ class SaleHistoryDialog(QDialog):
 
         self.preview_scroll = QScrollArea()
         self.preview_scroll.setVisible(False)
+        self.preview_scroll.installEventFilter(self)
         self.receipt_preview = ReceiptPreviewWidget(self.preview_scroll)
+
+    def eventFilter(self, obj, event) -> bool:
+        """Build deferred receipt preview when preview_scroll becomes visible (OPT-44)."""
+        if obj is self.__dict__.get("preview_scroll") and event.type() == QEvent.Type.Show:
+            self.ensure_receipt_preview_built()
+        return super().eventFilter(obj, event)
 
     def retranslate_ui(self) -> None:
         """Apply all translatable text."""
@@ -605,7 +612,7 @@ class SaleHistoryDialog(QDialog):
                 # Status (colored & derived refund state #915, shared mapping AU14 B08)
                 rstate = self._refund_states.get(sale.id, "NONE")
                 label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
-                status_text = _t(label_key, default=label_key)
+                status_text = _t(label_key) if meaning != "neutral" else label_key
                 status_item = TableItem()
                 color_map = {
                     DANGER: dang_color,
@@ -668,7 +675,7 @@ class SaleHistoryDialog(QDialog):
         rstate = getattr(self, "_refund_states", {}).get(sale.id, "NONE")
         is_refund_doc = SaleQueryService.is_refund_document(sale)
         label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
-        status_text = _t(label_key, default=label_key)
+        status_text = _t(label_key) if meaning != "neutral" else label_key
 
         self.lbl_info_status.setText(status_text)
         self.lbl_info_status.setProperty("status", meaning)
@@ -925,18 +932,22 @@ class SaleHistoryDialog(QDialog):
                     raise RuntimeError("print_queue_rejected")
             except Exception as queue_err:
                 logger.error("Reprint queue rejected for %s: %s", doc_number, queue_err)
-                try:
-                    ReceiptReprintService.record_print_outcome(
-                        sale_id=sale.id,
-                        document_number=doc_number,
-                        outcome="REJECTED",
-                        user_id=auth_id or user_id,
-                        error=str(queue_err),
-                    )
-                except Exception as audit_err:
-                    logger.warning("Could not record reprint rejection audit: %s", audit_err)
+                ReceiptReprintService.record_print_outcome_async(
+                    sale_id=sale.id,
+                    document_number=doc_number,
+                    outcome="REJECTED",
+                    user_id=auth_id or user_id,
+                    error=str(queue_err),
+                )
                 QMessageBox.critical(self, _t("common.error"), _t("sale_history.reprint_failed"))
                 return
+            ReceiptReprintService.track_print_job(
+                job_id=job_id,
+                sale_id=sale.id,
+                document_number=doc_number,
+                user_id=auth_id or user_id,
+                worker=worker,
+            )
             self._reprint_job_id = job_id
             self._reprint_job_meta[job_id] = (sale.id, doc_number, auth_id or user_id)
         except ValueError as e:
@@ -949,26 +960,13 @@ class SaleHistoryDialog(QDialog):
             QMessageBox.critical(self, _t("common.error"), _t("sale_history.reprint_failed"))
 
     def _on_reprint_job_result(self, job_id: str, ok: bool, message: str) -> None:
-        """Handle print job completion for reprint and log outcome separately (AU14 B10)."""
-        if self._reprint_job_id is None or job_id != self._reprint_job_id:
-            return
-        self._reprint_job_id = None
+        """Handle print job completion for every tracked reprint job (AU14 B10)."""
         meta = self._reprint_job_meta.pop(job_id, None)
-        if meta is not None:
-            meta_sale_id, meta_doc, meta_user_id = meta
-            try:
-                from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
-
-                ReceiptReprintService.record_print_outcome(
-                    sale_id=meta_sale_id,
-                    document_number=meta_doc,
-                    outcome="COMPLETED" if ok else "FAILED",
-                    user_id=meta_user_id,
-                    error=None if ok else message,
-                    job_id=job_id,
-                )
-            except Exception as audit_err:
-                logger.warning("Could not record reprint outcome audit: %s", audit_err)
+        if meta is None:
+            if self._reprint_job_id is None or job_id != self._reprint_job_id:
+                return
+        if self._reprint_job_id == job_id:
+            self._reprint_job_id = next(iter(self._reprint_job_meta), None)
         if ok:
             self._on_reprint_finished()
         else:

@@ -1,6 +1,8 @@
 """Receipt reprint service — handles authorization, document truth, builder dispatch, and audit logging for receipt reprints (#911)."""
 
 import logging
+import threading
+import weakref
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +42,90 @@ VALID_REPRINT_OUTCOMES = frozenset({"COMPLETED", "FAILED", "REJECTED"})
 
 class ReceiptReprintService:
     """Service governing receipt reprints with permission checks and document truth (#911)."""
+
+    _outcome_lock = threading.Lock()
+    _pending_outcomes: dict[str, tuple[int | None, str, int | None]] = {}
+    _connected_worker_ref: weakref.ReferenceType | None = None
+
+    @classmethod
+    def _ensure_worker_listener(cls, worker: Any) -> None:
+        """Keep a non-dialog outcome listener attached to PrintWorker (AU14 B10)."""
+        current = cls._connected_worker_ref() if cls._connected_worker_ref is not None else None
+        if current is worker:
+            return
+        worker.job_result.connect(cls._on_worker_job_result)
+        cls._connected_worker_ref = weakref.ref(worker)
+
+    @classmethod
+    def track_print_job(
+        cls,
+        job_id: str,
+        sale_id: int | None,
+        document_number: str,
+        user_id: int | None = None,
+        worker: Any = None,
+    ) -> None:
+        """Track a queued reprint job outside the dialog so early close never drops the outcome."""
+        if not job_id:
+            return
+        if worker is None:
+            from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
+
+            worker = PrintWorker.instance()
+        with cls._outcome_lock:
+            cls._ensure_worker_listener(worker)
+            cls._pending_outcomes[job_id] = (sale_id, document_number, user_id)
+
+    @classmethod
+    def _on_worker_job_result(cls, job_id: str, ok: bool, message: str) -> None:
+        """Handle PrintWorker job_result independently of dialog lifetime and log off the UI thread."""
+        with cls._outcome_lock:
+            entry = cls._pending_outcomes.pop(job_id, None)
+        if entry is None:
+            return
+        sale_id, doc_number, user_id = entry
+        cls.record_print_outcome_async(
+            sale_id=sale_id,
+            document_number=doc_number,
+            outcome="COMPLETED" if ok else "FAILED",
+            user_id=user_id,
+            error=None if ok else message,
+            job_id=job_id,
+        )
+
+    @staticmethod
+    def _dispatch_outcome(fn: Any) -> threading.Thread | None:
+        """Run an audit-outcome write on a daemon thread (overridden inline in db_session tests)."""
+        thread = threading.Thread(target=fn, name="reprint-audit-outcome", daemon=True)
+        thread.start()
+        return thread
+
+    @classmethod
+    def record_print_outcome_async(
+        cls,
+        sale_id: int | None,
+        document_number: str,
+        outcome: str,
+        user_id: int | None = None,
+        error: str | None = None,
+        job_id: str | None = None,
+    ) -> threading.Thread | None:
+        """Record the print queue outcome off the Qt UI thread."""
+
+        def _write() -> None:
+            try:
+                cls.record_print_outcome(
+                    sale_id=sale_id,
+                    document_number=document_number,
+                    outcome=outcome,
+                    user_id=user_id,
+                    error=error,
+                    job_id=job_id,
+                )
+            except Exception as audit_err:
+                logger.warning("Could not record reprint outcome audit for %s: %s", document_number, audit_err)
+
+        return cls._dispatch_outcome(_write)
 
     @classmethod
     def get_part_refunded_note(cls, sale_id: int | None, session: Any = None) -> str | None:

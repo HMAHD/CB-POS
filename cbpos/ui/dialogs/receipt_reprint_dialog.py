@@ -527,7 +527,8 @@ class ReceiptReprintDialog(QDialog):
 
                 status_item = TableItem()
                 label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
-                set_status_pill(status_item, _t(label_key, default=label_key), meaning)
+                status_text = _t(label_key) if meaning != "neutral" else label_key
+                set_status_pill(status_item, status_text, meaning)
                 status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 set_item(row, 5, status_item)
 
@@ -603,16 +604,13 @@ class ReceiptReprintDialog(QDialog):
                     raise RuntimeError("print_queue_rejected")
             except Exception as queue_err:
                 logger.error("Reprint queue rejected for %s: %s", doc_number, queue_err)
-                try:
-                    ReceiptReprintService.record_print_outcome(
-                        sale_id=sale.id,
-                        document_number=doc_number,
-                        outcome="REJECTED",
-                        user_id=auth_id or user_id,
-                        error=str(queue_err),
-                    )
-                except Exception as audit_err:
-                    logger.warning("Could not record reprint rejection audit: %s", audit_err)
+                ReceiptReprintService.record_print_outcome_async(
+                    sale_id=sale.id,
+                    document_number=doc_number,
+                    outcome="REJECTED",
+                    user_id=auth_id or user_id,
+                    error=str(queue_err),
+                )
                 msg = (
                     _t("receipt_reprint.reprint_failed_doc", document=doc_number, error=translate_error(str(queue_err)))
                     if doc_number
@@ -620,6 +618,13 @@ class ReceiptReprintDialog(QDialog):
                 )
                 QMessageBox.critical(self, _t("common.error"), msg)
                 return
+            ReceiptReprintService.track_print_job(
+                job_id=job_id,
+                sale_id=sale.id,
+                document_number=doc_number,
+                user_id=auth_id or user_id,
+                worker=worker,
+            )
             self._pending_reprint_jobs[job_id] = ("receipt", doc_number)
             self._pending_reprint_meta[job_id] = (sale.id, auth_id or user_id)
             self._reprint_job_id = job_id
@@ -807,27 +812,12 @@ class ReceiptReprintDialog(QDialog):
                 )
             return
 
-        meta = self._pending_reprint_meta.pop(job_id, None)
+        self._pending_reprint_meta.pop(job_id, None)
         if self._reprint_job_id == job_id:
             self._reprint_job_id = next(
                 (jid for jid, (k, _) in self._pending_reprint_jobs.items() if k == "receipt"),
                 None,
             )
-        if meta is not None:
-            meta_sale_id, meta_user_id = meta
-            try:
-                from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
-
-                ReceiptReprintService.record_print_outcome(
-                    sale_id=meta_sale_id,
-                    document_number=doc_number,
-                    outcome="COMPLETED" if ok else "FAILED",
-                    user_id=meta_user_id,
-                    error=None if ok else message,
-                    job_id=job_id,
-                )
-            except Exception as audit_err:
-                logger.warning("Could not record reprint outcome audit: %s", audit_err)
         if ok:
             msg = (
                 _t("receipt_reprint.reprint_success_doc", document=doc_number)

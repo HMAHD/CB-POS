@@ -432,7 +432,10 @@ def test_b08_preview_skips_part_refunded_note_query_when_state_not_partial(dialo
 
 
 def test_b10_reprint_outcome_recorded_for_completed_failed_and_rejected(dialog):
-    """ReceiptReprintDialog records REJECTED on queue error and COMPLETED/FAILED on worker result."""
+    """ReceiptReprintDialog records outcomes off the UI thread, incl. queue rejection and early dialog close."""
+    import threading
+    import time
+
     sale = _make_sale(1, "INV-B10-UI")
     dialog.results = [sale]
     dialog._populate_table()
@@ -440,51 +443,72 @@ def test_b10_reprint_outcome_recorded_for_completed_failed_and_rejected(dialog):
 
     mock_user = MagicMock(id=7, username="cashier")
     job = MagicMock(commands=[{"type": "text", "val": "X"}])
+    main_thread = threading.current_thread()
+    recorded: list[tuple[dict, threading.Thread]] = []
+    lock = threading.Lock()
+
+    def _capture_outcome(**kwargs):
+        with lock:
+            recorded.append((kwargs, threading.current_thread()))
+
+    def _wait_count(n: int) -> None:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with lock:
+                if len(recorded) >= n:
+                    return
+            time.sleep(0.01)
+        raise AssertionError(f"Expected {n} outcome writes, got {len(recorded)}")
+
+    def _async_dispatch(fn):
+        t = threading.Thread(target=fn, name="reprint-audit-test", daemon=True)
+        t.start()
+        return t
 
     with (
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService._dispatch_outcome",
+            side_effect=_async_dispatch,
+        ),
         patch("cbpos.core.utils.permission_helper.check_permission_with_override", return_value=mock_user),
         patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=mock_user),
         patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.reprint", return_value=job),
-        patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome") as mock_outcome,
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome",
+            side_effect=_capture_outcome,
+        ),
         patch("cbpos.ui.dialogs.receipt_reprint_dialog.QMessageBox.information"),
         patch("cbpos.ui.dialogs.receipt_reprint_dialog.QMessageBox.critical") as mock_crit,
     ):
-        # 1. Queue rejection (add_job raises)
+        # 1. Queue rejection (add_job raises) -> off UI thread
         with patch.object(PrintWorker, "add_job", side_effect=RuntimeError("queue offline")):
             dialog.reprint_selected()
         mock_crit.assert_called_once()
-        mock_outcome.assert_called_with(
-            sale_id=1,
-            document_number="INV-B10-UI",
-            outcome="REJECTED",
-            user_id=7,
-            error="queue offline",
-        )
+        _wait_count(1)
+        assert recorded[0][1] is not main_thread
+        assert recorded[0][0] == {
+            "sale_id": 1,
+            "document_number": "INV-B10-UI",
+            "outcome": "REJECTED",
+            "user_id": 7,
+            "error": "queue offline",
+            "job_id": None,
+        }
 
-        # 2. Worker failure
-        mock_outcome.reset_mock()
-        with patch.object(PrintWorker, "add_job", return_value="job-b10-fail"):
+        # 2. Overlapping reprints (one fails, one succeeds after dialog closes early!)
+        with patch.object(PrintWorker, "add_job", side_effect=["job-b10-fail", "job-b10-ok"]):
             dialog.reprint_selected()
+            dialog.reprint_selected()
+            # Close dialog BEFORE worker finishes
+            dialog.done(0)
             PrintWorker.instance().job_result.emit("job-b10-fail", False, "paper jam")
-        mock_outcome.assert_called_with(
-            sale_id=1,
-            document_number="INV-B10-UI",
-            outcome="FAILED",
-            user_id=7,
-            error="paper jam",
-            job_id="job-b10-fail",
-        )
-
-        # 3. Worker success
-        mock_outcome.reset_mock()
-        with patch.object(PrintWorker, "add_job", return_value="job-b10-ok"):
-            dialog.reprint_selected()
             PrintWorker.instance().job_result.emit("job-b10-ok", True, "")
-        mock_outcome.assert_called_with(
-            sale_id=1,
-            document_number="INV-B10-UI",
-            outcome="COMPLETED",
-            user_id=7,
-            error=None,
-            job_id="job-b10-ok",
-        )
+        _wait_count(3)
+        by_job = {entry[0]["job_id"]: entry for entry in recorded[1:]}
+        assert set(by_job) == {"job-b10-fail", "job-b10-ok"}
+        assert by_job["job-b10-fail"][1] is not main_thread
+        assert by_job["job-b10-fail"][0]["outcome"] == "FAILED"
+        assert by_job["job-b10-fail"][0]["error"] == "paper jam"
+        assert by_job["job-b10-ok"][1] is not main_thread
+        assert by_job["job-b10-ok"][0]["outcome"] == "COMPLETED"
+        assert by_job["job-b10-ok"][0]["error"] is None

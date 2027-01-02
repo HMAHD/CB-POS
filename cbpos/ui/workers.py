@@ -2502,7 +2502,6 @@ class SaleHistoryLoadWorker(QThread):
 
     def run(self) -> None:
         """Fetch sales history and derived refund states off the UI thread."""
-        from cbpos.core.services.refund_service import RefundService
         from cbpos.core.services.sale_query_service import SaleQueryService
 
         try:
@@ -2512,7 +2511,7 @@ class SaleHistoryLoadWorker(QThread):
                 search_term=self.search_term,
                 limit=self.limit,
             )
-            states = RefundService.refund_states([s.id for s in sales]) if sales else {}
+            states = SaleQueryService.get_refund_states([s.id for s in sales]) if sales else {}
             self.finished_result.emit(self.generation, sales, states, "")
         except Exception as e:
             logger.exception("SaleHistoryLoadWorker failed: %s", e)

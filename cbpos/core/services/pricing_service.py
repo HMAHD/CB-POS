@@ -16,6 +16,7 @@ from cbpos.core.database import Database
 from cbpos.core.models import Customer, PriceList, PriceListItem, Product, Promotion
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.price_list_service import live_price_list_condition
+from cbpos.core.services.promotion_service import SUPPORTED_TYPES, is_promotion_applicable
 from cbpos.core.utils.money import round_money
 
 
@@ -48,9 +49,6 @@ class PricingService:
         if price_list_entry is not None:
             price_list_price, price_list_name = price_list_entry
 
-        current_day = str(now.weekday())  # 0=Mon, 6=Sun
-        current_time = now.time()
-
         # Determine base price for promotions
         promo_base_price = price_list_price if (stack_enabled and price_list_price is not None) else original_price
 
@@ -63,20 +61,9 @@ class PricingService:
             if promo.category_id is not None and promo.category_id != product_category_id:
                 continue
 
-            # Check days of week if specified
-            if promo.days_of_week and current_day not in promo.days_of_week:
+            # Shared schedule & supported-type evaluation (A08, A11, A12)
+            if not is_promotion_applicable(promo, now):
                 continue
-
-            # Check daily time window if specified
-            if promo.daily_start is not None and promo.daily_end is not None:
-                if promo.daily_start <= promo.daily_end:
-                    # Standard intra-day window (e.g. 14:00 - 18:00)
-                    if not (promo.daily_start <= current_time <= promo.daily_end):
-                        continue
-                else:
-                    # Overnight window (e.g. 22:00 - 04:00)
-                    if not (current_time >= promo.daily_start or current_time <= promo.daily_end):
-                        continue
 
             # Calculate potential new price
             temp_price = promo_base_price
@@ -85,6 +72,8 @@ class PricingService:
                 temp_price = round_money(promo_base_price - discount)
             elif promo.type == "FIXED_AMOUNT":
                 temp_price = round_money(promo_base_price - Decimal(str(promo.value)))
+            else:
+                continue
 
             # Ensure we don't go negative
             if temp_price < 0:
@@ -187,8 +176,9 @@ class PricingService:
                 session.query(Promotion)
                 .filter(
                     Promotion.is_active.is_(True),
+                    Promotion.type.in_(SUPPORTED_TYPES),
                     Promotion.start_time <= now,
-                    Promotion.end_time >= now,
+                    Promotion.end_time > now,
                     category_filter,
                 )
                 .all()
@@ -251,8 +241,9 @@ class PricingService:
                 session.query(Promotion)
                 .filter(
                     Promotion.is_active.is_(True),
+                    Promotion.type.in_(SUPPORTED_TYPES),
                     Promotion.start_time <= now,
-                    Promotion.end_time >= now,
+                    Promotion.end_time > now,
                     category_filter,
                 )
                 .all()

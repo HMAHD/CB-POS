@@ -1,6 +1,7 @@
 """Price list view for managing named price lists and per-item price overrides."""
 
 import logging
+from datetime import time, timedelta
 from decimal import Decimal
 
 from PyQt6.QtCore import QSize, Qt
@@ -60,7 +61,15 @@ BATCH_SIZE = 50
 
 def _validity(price_list) -> str:
     start = format_date(price_list.start_date) if price_list.start_date else _t("common.na")
-    end = format_date(price_list.end_date) if price_list.end_date else _t("common.na")
+    if price_list.end_date:
+        end_day = (
+            price_list.end_date.date() - timedelta(days=1)
+            if price_list.end_date.time() == time.min
+            else price_list.end_date.date()
+        )
+        end = format_date(end_day)
+    else:
+        end = _t("common.na")
     return _t("pricelist.valid_range", start=start, end=end)
 
 
@@ -85,12 +94,12 @@ class _PriceCard(QPushButton):
         dates = QLabel(_validity(price_list))
         dates.setObjectName("PriceListDates")
         dates.setWordWrap(True)
-        overrides = QLabel(_t("pricelist.override_count", count=count))
-        self.setAccessibleDescription(", ".join([status.text(), dates.text(), overrides.text()]))
+        self.overrides_label = QLabel(_t("pricelist.override_count", count=count))
+        self.setAccessibleDescription(", ".join([status.text(), dates.text(), self.overrides_label.text()]))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(5)
-        for label in (self.title, status, dates, overrides):
+        for label in (self.title, status, dates, self.overrides_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             layout.addWidget(label)
 
@@ -524,15 +533,44 @@ class PriceListView(QWidget, Activatable):
     # ------------------------------------------------------------------
 
     def load_items(self):
-        """Populate the product table with base prices and any list-price overrides."""
+        """Populate the product table with base prices and any list-price overrides (OPT-38)."""
         if not self.current_list:
             return
 
         self._all_products = self.product_service.get_all_products()
-        list_items = self.price_list_service.get_items(self.current_list.id)
-        self._price_map = {item.product_id: item.price for item in list_items}
+        self._price_map = self.price_list_service.get_override_prices(self.current_list.id)
 
         self._apply_filter_and_reset_table()
+
+    def _refresh_item_row(self, row: int, product_id: int, new_price: Decimal | None) -> None:
+        """Refresh a single override row, cached map, and list override count in place (OPT-41)."""
+        if new_price is None:
+            self._price_map.pop(product_id, None)
+        else:
+            self._price_map[product_id] = new_price
+
+        price_item = self.table.item(row, 3)
+        if price_item is not None:
+            if new_price is not None:
+                price_item.setText(format_number(new_price, 2))
+                price_item.setData(PRICE_ROLE, new_price)
+                price_item.setForeground(status_color(SUCCESS))
+            else:
+                price_item.setText(NO_VALUE)
+                price_item.setData(PRICE_ROLE, None)
+                price_item.setData(Qt.ItemDataRole.ForegroundRole, None)
+
+        if self.current_list is not None:
+            list_id = self.current_list.id
+            new_count = len(self._price_map)
+            self._counts[list_id] = new_count
+            self._lists[list_id] = self.current_list
+            self._update_header()
+            card = self.cards.get(list_id)
+            if card is not None:
+                count_text = _t("pricelist.override_count", count=new_count)
+                card.overrides_label.setText(count_text)
+        self._on_table_selection_changed()
 
     def _on_search_changed(self, text: str) -> None:
         self._search_query = text.strip()
@@ -788,7 +826,7 @@ class PriceListView(QWidget, Activatable):
 
         try:
             self.price_list_service.delete_item_price(self.current_list.id, product_id)
-            self.load_lists()
+            self._refresh_item_row(row, product_id, None)
         except Exception as e:
             logger.exception("Failed to delete item price: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
@@ -812,7 +850,7 @@ class PriceListView(QWidget, Activatable):
             new_price = dialog.get_price()
             try:
                 self.price_list_service.set_item_price(self.current_list.id, product_id, new_price)
-                self.load_lists()
+                self._refresh_item_row(row, product_id, new_price)
             except Exception as e:
                 logger.exception("Failed to set item price: %s", e)
                 QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

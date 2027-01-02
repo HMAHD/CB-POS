@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMessageBox,
+    QPushButton,
     QRadioButton,
     QTableWidget,
     QTableWidgetItem,
@@ -83,6 +84,8 @@ class BulkPriceAdjustDialog(QDialog):
 
         self.current_preview_items: list[BulkPreviewItem] = []
         self.below_cost_count: int = 0
+        self.zero_price_count: int = 0
+        self._preview_error: str | None = None
         self._categories: list = []
 
         self.init_ui()
@@ -185,7 +188,7 @@ class BulkPriceAdjustDialog(QDialog):
         self.spin_value = QDoubleSpinBox()
         self.spin_value.setObjectName("SpinRuleValue")
         self.spin_value.setDecimals(2)
-        self.spin_value.setRange(0.01, 999999.00)
+        self.spin_value.setRange(0.01, 100.00)
         self.spin_value.setValue(10.00)
         self.spin_value.setSuffix(" %")
         self.spin_value.valueChanged.connect(self._on_value_changed)
@@ -210,6 +213,23 @@ class BulkPriceAdjustDialog(QDialog):
         self.banner_below_cost.setObjectName("BulkBelowCostBanner")
         self.banner_below_cost.setVisible(False)
         main_layout.addWidget(self.banner_below_cost)
+
+        # ── Preview Error Banner (A07) ──
+        error_row = QHBoxLayout()
+        error_row.setContentsMargins(0, 0, 0, 0)
+        error_row.setSpacing(8)
+        self.banner_preview_error = QLabel()
+        self.banner_preview_error.setObjectName("BulkPreviewErrorBanner")
+        self.banner_preview_error.setWordWrap(True)
+        self.banner_preview_error.setVisible(False)
+        error_row.addWidget(self.banner_preview_error, 1)
+        self.btn_retry_preview = QPushButton(_t("common.retry"))
+        self.btn_retry_preview.setObjectName("BtnRetryBulkPreview")
+        self.btn_retry_preview.setProperty("class", "secondary")
+        self.btn_retry_preview.clicked.connect(self.refresh_preview)
+        self.btn_retry_preview.setVisible(False)
+        error_row.addWidget(self.btn_retry_preview)
+        main_layout.addLayout(error_row)
 
         # ── Preview Table ──
         self.lbl_preview_header = QLabel()
@@ -320,11 +340,13 @@ class BulkPriceAdjustDialog(QDialog):
 
     def _get_total_product_count(self) -> int:
         try:
-            return len(self.product_service.get_all_products())
+            return self.product_service.get_active_product_count()
         except Exception:
             return 0
 
-    def _on_scope_changed(self) -> None:
+    def _on_scope_changed(self, checked: bool = True) -> None:
+        if not checked:
+            return
         self.combo_category.setEnabled(bool(self._categories) and self.radio_category.isChecked())
         self.refresh_preview()
 
@@ -334,7 +356,11 @@ class BulkPriceAdjustDialog(QDialog):
 
     def _on_rule_type_changed(self) -> None:
         rule_type = self.combo_rule_type.currentData()
-        if rule_type in (RULE_PERCENTAGE_OFF, RULE_MARGIN_OVER_COST):
+        if rule_type == RULE_PERCENTAGE_OFF:
+            self.spin_value.setPrefix("")
+            self.spin_value.setSuffix(" %")
+            self.spin_value.setRange(0.01, 100.00)
+        elif rule_type == RULE_MARGIN_OVER_COST:
             self.spin_value.setPrefix("")
             self.spin_value.setSuffix(" %")
             self.spin_value.setRange(0.01, 1000.00)
@@ -383,10 +409,33 @@ class BulkPriceAdjustDialog(QDialog):
         rule = self.get_current_rule()
         try:
             self.current_preview_items = self.price_list_service.calculate_preview(self.price_list_id, rule)
-        except Exception:
+            self._preview_error = None
+        except Exception as exc:
             self.current_preview_items = []
+            self._preview_error = translate_error(str(exc)) or _t("common.error")
 
-        self.below_cost_count = sum(1 for item in self.current_preview_items if item.is_below_cost)
+        if self._preview_error is not None:
+            self.below_cost_count = 0
+            self.zero_price_count = 0
+            self.banner_below_cost.setVisible(False)
+            self.banner_preview_error.setText(f"{_t('common.error')}: {self._preview_error}")
+            self.banner_preview_error.setVisible(True)
+            self.btn_retry_preview.setText(_t("common.retry"))
+            self.btn_retry_preview.setVisible(True)
+            self.table_preview.setRowCount(0)
+            self.lbl_preview_header.setText(_t("pricelist.preview_title", count=0))
+            self.lbl_summary_stats.setText("")
+            self.btn_apply.setEnabled(False)
+            return
+
+        self.banner_preview_error.setVisible(False)
+        self.btn_retry_preview.setVisible(False)
+
+        self.zero_price_count = sum(1 for item in self.current_preview_items if item.new_list_price <= Decimal("0.00"))
+        # Treat zero outcomes explicitly even when cost is unknown (A03)
+        self.below_cost_count = sum(
+            1 for item in self.current_preview_items if item.is_below_cost or item.new_list_price <= Decimal("0.00")
+        )
 
         # Update warning banner
         if self.below_cost_count > 0:
@@ -394,6 +443,12 @@ class BulkPriceAdjustDialog(QDialog):
             self.banner_below_cost.setVisible(True)
         else:
             self.banner_below_cost.setVisible(False)
+
+        skipped = getattr(self.price_list_service, "last_skipped_count", 0)
+        if skipped > 0:
+            self.lbl_summary_stats.setText(f"{_t('pricelist.cost_not_set')}: {skipped}")
+        else:
+            self.lbl_summary_stats.setText("")
 
         # Populate table
         with batch_table_update(self.table_preview):
@@ -439,7 +494,7 @@ class BulkPriceAdjustDialog(QDialog):
                 # 5: New Price
                 new_item = TableItem(fmt_num(item.new_list_price, 2))
                 new_item.setTextAlignment(num_align)
-                if item.is_below_cost:
+                if item.is_below_cost or item.new_list_price <= Decimal("0.00"):
                     new_item.setForeground(dang_color)
                 else:
                     new_item.setForeground(succ_color)

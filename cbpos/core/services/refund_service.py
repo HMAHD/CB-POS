@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Literal
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, lazyload
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import (
@@ -47,6 +47,7 @@ from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_credit_service import CustomerCreditService
 from cbpos.core.services.loyalty_service import LoyaltyService
 from cbpos.core.services.payment_service import classify_method_name
+from cbpos.core.services.tax_service import TaxService
 from cbpos.core.services.transaction_service import TransactionService
 from cbpos.core.utils.formatters import format_currency
 from cbpos.core.utils.money import round_money, round_qty
@@ -160,6 +161,55 @@ class RefundService:
             return RefundService._get_refundable_lines(s, sale_id)
 
     @staticmethod
+    def _allocate_sale_item_net_values(sale: Sale, orig_items: list[SaleItem]) -> dict[int, Decimal]:
+        """Deterministically allocate sale net total cents across original lines once (D11)."""
+        if not orig_items:
+            return {}
+        subtotals = [it.subtotal for it in orig_items]
+        total_orig_subtotals = sum(subtotals, Decimal("0.00"))
+        if total_orig_subtotals <= Decimal("0.00"):
+            return {it.id: Decimal("0.00") for it in orig_items}
+        if sale.total_amount <= total_orig_subtotals:
+            net_values = TaxService.distribute_bill_discount(subtotals, total_orig_subtotals - sale.total_amount)
+        else:
+            net_values = TaxService.allocate_proportional(sale.total_amount, subtotals)
+        return {it.id: net_values[i] for i, it in enumerate(orig_items)}
+
+    @staticmethod
+    def get_active_serials_by_sale_item(
+        sale_item_ids: list[int], session: Session | None = None
+    ) -> dict[int, list[str]]:
+        """Bulk-fetch active warranty serial numbers grouped by sale_item_id (OPT-48)."""
+        unique_ids = [int(i) for i in dict.fromkeys(sale_item_ids) if i is not None]
+        if not unique_ids:
+            return {}
+
+        from cbpos.core.models import Warranty
+
+        def _fetch(s: Session) -> dict[int, list[str]]:
+            stmt = (
+                select(Warranty.sale_item_id, Warranty.serial_number)
+                .where(
+                    Warranty.sale_item_id.in_(unique_ids),
+                    Warranty.status == "ACTIVE",
+                    Warranty.serial_number.is_not(None),
+                )
+                .order_by(Warranty.sale_item_id.asc(), Warranty.unit_index.asc())
+            )
+            grouped: dict[int, list[str]] = {}
+            for sale_item_id, serial in s.execute(stmt).all():
+                clean = str(serial).strip().upper() if serial else ""
+                if clean:
+                    grouped.setdefault(sale_item_id, []).append(clean)
+            return grouped
+
+        if session is not None:
+            return _fetch(session)
+        db = Database()
+        with db.get_session() as s:
+            return _fetch(s)
+
+    @staticmethod
     def _get_refundable_lines(session: Session, sale_id: int) -> list[RefundableLine]:
         sale = session.get(Sale, sale_id, options=[joinedload(Sale.items).joinedload(SaleItem.product)])
         if not sale or sale.status == DocumentStatus.VOID or sale.payment_method == "REFUND" or sale.refund_of_sale_id:
@@ -168,14 +218,11 @@ class RefundService:
         # Check if sale has legacy full refund where items had refunded_qty == 0
         has_legacy_refund = session.query(Sale.id).filter(Sale.refund_of_sale_id == sale.id).first() is not None
 
-        # Allocation factor for bill-level discounts
+        # Deterministic integer-cent net allocation per original line (D11)
         orig_items = [it for it in sale.items if it.qty > 0]
         total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
         is_legacy_full_refund = has_legacy_refund and total_refunded_qty == Decimal("0.000")
-        total_orig_subtotals = sum((it.subtotal for it in orig_items), Decimal("0.00"))
-        alloc_factor = (
-            (sale.total_amount / total_orig_subtotals) if total_orig_subtotals > Decimal("0.00") else Decimal("0.00")
-        )
+        line_net_map = RefundService._allocate_sale_item_net_values(sale, orig_items)
 
         lines: list[RefundableLine] = []
         for item in orig_items:
@@ -189,7 +236,7 @@ class RefundService:
             is_weighed = bool(getattr(product, "is_weighted", False)) if product else False
             is_plan = bool(getattr(product, "is_warranty_plan", False)) if product else False
 
-            line_net = item.subtotal * alloc_factor
+            line_net = line_net_map.get(item.id, Decimal("0.00"))
             unit_refund = (line_net / item.qty) if item.qty > Decimal("0") else Decimal("0.00")
             item_ref_qty = item.refunded_qty or Decimal("0.000")
             if is_legacy_full_refund:
@@ -242,8 +289,11 @@ class RefundService:
             sale_id,
             options=[
                 joinedload(Sale.items).joinedload(SaleItem.product),
+                joinedload(Sale.items).lazyload(SaleItem.warranties),
                 joinedload(Sale.payments),
+                lazyload(Sale.warranties),
             ],
+            populate_existing=True,
         )
         if not sale:
             raise ValueError("sale_not_found")
@@ -273,20 +323,35 @@ class RefundService:
                 )
             raise ValueError("no_lines")
 
-        # Previous refunds of this sale
-        prev_refunds = session.query(Sale).filter(Sale.refund_of_sale_id == sale.id).all()
+        # Previous refunds of this sale — single query with payments & items (OPT-11, D11-D13, R18)
+        prev_refunds = (
+            session.query(Sale)
+            .filter(Sale.refund_of_sale_id == sale.id)
+            .options(
+                joinedload(Sale.payments),
+                joinedload(Sale.items).lazyload(SaleItem.warranties),
+                lazyload(Sale.warranties),
+            )
+            .all()
+        )
+        # Deduplicate ORM rows when collection joinedloads multiply rows
+        prev_refunds = list({r.id: r for r in prev_refunds}.values())
         prev_totals = sum((abs(r.total_amount) for r in prev_refunds), Decimal("0.00"))
         orig_items = [it for it in sale.items if it.qty > 0]
         total_refunded_qty = sum((it.refunded_qty or Decimal("0.000")) for it in orig_items)
         is_legacy_full_refund = bool(prev_refunds) and total_refunded_qty == Decimal("0.000")
-        if is_legacy_full_refund or (sale.total_amount > Decimal("0.00") and prev_totals >= sale.total_amount):
+        if is_legacy_full_refund:
             raise ValueError("qty_exceeds_remaining")
 
         items_map = {it.id: it for it in orig_items}
-        total_orig_subtotals = sum((it.subtotal for it in orig_items), Decimal("0.00"))
-        alloc_factor = (
-            (sale.total_amount / total_orig_subtotals) if total_orig_subtotals > Decimal("0.00") else Decimal("0.00")
-        )
+        line_net_map = RefundService._allocate_sale_item_net_values(sale, orig_items)
+        prev_line_refunded: dict[int, Decimal] = {}
+        for prev in prev_refunds:
+            for prev_item in prev.items or []:
+                if prev_item.refund_of_item_id is not None:
+                    prev_line_refunded[prev_item.refund_of_item_id] = prev_line_refunded.get(
+                        prev_item.refund_of_item_id, Decimal("0.00")
+                    ) + abs(prev_item.subtotal or Decimal("0.00"))
 
         req_qtys: dict[int, Decimal] = {}
         for req in lines:
@@ -309,28 +374,60 @@ class RefundService:
             for it in orig_items
         )
 
-        # Previous refunds of this sale
-        prev_refunds = session.query(Sale).filter(Sale.refund_of_sale_id == sale.id).all()
-        prev_totals = sum((abs(r.total_amount) for r in prev_refunds), Decimal("0.00"))
-
-        # Calculate line refund values
+        # Calculate line refund values cumulatively within each line's allocated net value (D11)
         preview_lines: list[RefundPreviewLine] = []
         raw_values: list[Decimal] = []
+        running_qty_by_item: dict[int, Decimal] = {it.id: (it.refunded_qty or Decimal("0.000")) for it in orig_items}
+        running_val_by_item: dict[int, Decimal] = dict(prev_line_refunded)
+
         for req in lines:
             orig = items_map[req.sale_item_id]
-            line_net = orig.subtotal * alloc_factor
-            unit_refund = (line_net / orig.qty) if orig.qty > Decimal("0") else Decimal("0.00")
-            line_val = round_money(unit_refund * req.qty)
+            line_net_total = line_net_map.get(orig.id, Decimal("0.00"))
+            already_val = running_val_by_item.get(orig.id, Decimal("0.00"))
+            new_qty = running_qty_by_item[orig.id] + req.qty
+            remaining_line_val = max(Decimal("0.00"), line_net_total - already_val)
+
+            if orig.qty <= Decimal("0") or remaining_line_val <= Decimal("0.00"):
+                line_val = Decimal("0.00")
+            elif new_qty >= orig.qty:
+                line_val = remaining_line_val
+            else:
+                cum_target = round_money(line_net_total * new_qty / orig.qty)
+                line_val = max(Decimal("0.00"), min(cum_target - already_val, remaining_line_val))
+
+            running_qty_by_item[orig.id] = new_qty
+            running_val_by_item[orig.id] = already_val + line_val
             raw_values.append(line_val)
 
-        # Apply remainder rule on total refund value
+        # Bound total refund strictly by remaining unrefunded sale money (D11, G05)
+        remaining_sale_money = max(Decimal("0.00"), sale.total_amount - prev_totals)
         if is_final_refund:
-            total_value = max(Decimal("0.00"), sale.total_amount - prev_totals)
+            total_value = remaining_sale_money
             delta = total_value - sum(raw_values, Decimal("0.00"))
-            if raw_values:
-                raw_values[-1] += delta
+            if raw_values and delta != Decimal("0.00"):
+                if delta > Decimal("0.00"):
+                    raw_values[-1] += delta
+                else:
+                    to_trim = -delta
+                    for idx in range(len(raw_values) - 1, -1, -1):
+                        if to_trim <= Decimal("0.00"):
+                            break
+                        cut = min(raw_values[idx], to_trim)
+                        raw_values[idx] -= cut
+                        to_trim -= cut
         else:
-            total_value = sum(raw_values, Decimal("0.00"))
+            raw_total = sum(raw_values, Decimal("0.00"))
+            if raw_total > remaining_sale_money:
+                to_trim = raw_total - remaining_sale_money
+                for idx in range(len(raw_values) - 1, -1, -1):
+                    if to_trim <= Decimal("0.00"):
+                        break
+                    cut = min(raw_values[idx], to_trim)
+                    raw_values[idx] -= cut
+                    to_trim -= cut
+                total_value = remaining_sale_money
+            else:
+                total_value = raw_total
 
         for i, req in enumerate(lines):
             orig = items_map[req.sale_item_id]
@@ -451,10 +548,12 @@ class RefundService:
             refund_sscl = Decimal("0.00")
         refund_net = total_value - refund_vat - refund_sscl
 
-        # Tender allocation
-        tenders = RefundService._allocate_tenders(sale, total_value, tender_override, override_reason)
+        # Tender allocation (cumulative per original payment method identity: D12, D13, R18)
+        tenders = RefundService._allocate_tenders(
+            sale, total_value, tender_override, override_reason, prev_refunds=prev_refunds
+        )
 
-        return RefundPreview(
+        preview = RefundPreview(
             lines=preview_lines,
             total_refund_amount=total_value,
             refund_vat=refund_vat,
@@ -466,6 +565,8 @@ class RefundService:
             vat_exempt_amount=round_money(exempt_amt),
             sscl_base=round_money(sscl_base_amt),
         )
+        preview._prev_totals = prev_totals  # type: ignore[attr-defined]
+        return preview
 
     @staticmethod
     def _allocate_tenders(
@@ -473,8 +574,10 @@ class RefundService:
         total_value: Decimal,
         tender_override: str | None = None,
         override_reason: str | None = None,
+        prev_refunds: list[Sale] | None = None,
     ) -> list[TenderRefundItem]:
-        """Allocate refund amount to tenders (proportional or override)."""
+        """Allocate refund amount across original payment methods within remaining capacity (D12, D13, R18)."""
+        total_value = round_money(total_value)
         if total_value <= Decimal("0.00"):
             return []
 
@@ -507,7 +610,7 @@ class RefundService:
             else:
                 raise ValueError(f"invalid_tender_override: {tender_override}")
 
-        # Proportional tender allocation
+        # Group original payments by (payment_method, kind) to preserve distinct method identity (D13)
         payments = sale.payments
         if not payments:
             kind = classify_method_name(sale.payment_method)
@@ -515,49 +618,59 @@ class RefundService:
         else:
             orig_tenders = [(p.payment_method, p.method_kind, p.amount) for p in payments]
 
-        mapped_tenders: list[tuple[str, str, Decimal]] = []
-        for method_name, kind, amt in orig_tenders:
+        def _normalize_key(method_name: str, kind: str) -> tuple[str, str]:
             if kind == PaymentMethodKind.OTHER or kind == "OTHER":
-                mapped_tenders.append((PaymentMethodType.CASH, PaymentMethodKind.CASH, amt))
-            else:
-                mapped_tenders.append((method_name, kind, amt))
+                return (PaymentMethodType.CASH, PaymentMethodKind.CASH)
+            return (method_name, str(kind))
 
-        kind_totals: dict[str, Decimal] = {}
-        kind_names: dict[str, str] = {}
-        for method_name, kind, amt in mapped_tenders:
-            kind_totals[kind] = kind_totals.get(kind, Decimal("0.00")) + amt
-            if kind not in kind_names:
-                kind_names[kind] = method_name
+        orig_totals: dict[tuple[str, str], Decimal] = {}
+        for method_name, kind, amt in orig_tenders:
+            key = _normalize_key(method_name, kind)
+            orig_totals[key] = orig_totals.get(key, Decimal("0.00")) + round_money(amt)
+
+        already_by_key: dict[tuple[str, str], Decimal] = {}
+        for prev in prev_refunds or []:
+            for p in prev.payments or []:
+                key = _normalize_key(p.payment_method, p.method_kind)
+                already_by_key[key] = already_by_key.get(key, Decimal("0.00")) + abs(round_money(p.amount))
+
+        keys_list = list(orig_totals.keys())
+        orig_amounts = [max(Decimal("0.00"), orig_totals[k]) for k in keys_list]
+        remaining_caps = [
+            max(Decimal("0.00"), orig_totals[k] - already_by_key.get(k, Decimal("0.00"))) for k in keys_list
+        ]
+
+        total_rem_cap = sum(remaining_caps, Decimal("0.00"))
+        if total_value <= total_rem_cap:
+            alloc_amounts = TaxService.allocate_cents(remaining_caps, total_value, weights=remaining_caps)
+        else:
+            alloc_amounts = list(remaining_caps)
+            excess = total_value - total_rem_cap
+            extra_alloc = TaxService.allocate_proportional(excess, orig_amounts)
+            if sum(extra_alloc, Decimal("0.00")) < excess and extra_alloc:
+                extra_alloc[0] += excess - sum(extra_alloc, Decimal("0.00"))
+            alloc_amounts = [a + e for a, e in zip(alloc_amounts, extra_alloc, strict=True)]
 
         tenders: list[TenderRefundItem] = []
-        if sale.total_amount > Decimal("0.00"):
-            kinds_list = list(kind_totals.keys())
-            allocated_sum = Decimal("0.00")
-            for i, k in enumerate(kinds_list):
-                if i == len(kinds_list) - 1:
-                    share_amt = total_value - allocated_sum
-                else:
-                    share = kind_totals[k] / sale.total_amount
-                    share_amt = round_money(total_value * share)
-                    allocated_sum += share_amt
-                if share_amt > Decimal("0.00"):
-                    note = None
-                    if k == PaymentMethodKind.CASH:
-                        note = "Cash handed back from drawer"
-                    elif k in (PaymentMethodKind.CARD, "CARD"):
-                        note = f"Reverse {format_currency(share_amt)} on card machine"
-                    elif k in (PaymentMethodKind.QR, "QR"):
-                        note = f"Reverse {format_currency(share_amt)} on QR terminal"
-                    elif k in (PaymentMethodKind.CREDIT, "CREDIT"):
-                        note = "Customer credit reduced"
-                    tenders.append(
-                        TenderRefundItem(
-                            payment_method=kind_names[k],
-                            kind=k,
-                            amount=share_amt,
-                            note=note,
-                        )
+        for (method_name, k), share_amt in zip(keys_list, alloc_amounts, strict=True):
+            if share_amt > Decimal("0.00"):
+                note = None
+                if k == PaymentMethodKind.CASH:
+                    note = "Cash handed back from drawer"
+                elif k in (PaymentMethodKind.CARD, "CARD"):
+                    note = f"Reverse {format_currency(share_amt)} on card machine"
+                elif k in (PaymentMethodKind.QR, "QR"):
+                    note = f"Reverse {format_currency(share_amt)} on QR terminal"
+                elif k in (PaymentMethodKind.CREDIT, "CREDIT"):
+                    note = "Customer credit reduced"
+                tenders.append(
+                    TenderRefundItem(
+                        payment_method=method_name,
+                        kind=k,
+                        amount=share_amt,
+                        note=note,
                     )
+                )
         return tenders
 
     @staticmethod
@@ -573,6 +686,8 @@ class RefundService:
         peripherals: TransactionPeripherals | None = None,
         selected_serials: dict[int, list[str]] | None = None,
         claim_id: int | None = None,
+        expected_total: Decimal | None = None,
+        expected_tenders: list[tuple[str, str, Decimal]] | None = None,
         session: Session | None = None,
     ) -> RefundResult:
         """Execute a refund transaction atomically."""
@@ -622,10 +737,17 @@ class RefundService:
             if sale.payment_method == "REFUND" or sale.refund_of_sale_id is not None:
                 raise ValueError("is_refund_document")
 
-            # 3. Calculate preview allocations
+            # 3. Calculate preview allocations under lock and verify caller expectations (D10)
             preview = RefundService._compute_preview(
                 session, sale_id, lines, tender_override=tender_override, override_reason=override_reason
             )
+            if expected_total is not None and preview.total_refund_amount != round_money(expected_total):
+                raise ValueError("refund_preview_changed")
+            if expected_tenders is not None:
+                actual_sig = [(t.payment_method, str(t.kind), t.amount) for t in preview.tenders]
+                expected_sig = [(m, str(k), round_money(a)) for m, k, a in expected_tenders]
+                if actual_sig != expected_sig:
+                    raise ValueError("refund_preview_changed")
 
             # 4. Open shift identification
             terminal_id = ConfigService.get("terminal_id") or "TERM-01"
@@ -665,10 +787,11 @@ class RefundService:
             TransactionService._insert_numbered(session, refund_sale, "RETURN")
             refund_receipt_no = refund_sale.document_number
 
-            # 6. Create refund SaleItem rows, update original refunded_qty, and reverse stock
+            # 6. Create refund SaleItem rows, update original refunded_qty, and reverse stock (D18)
             orig_items_map = {it.id: it for it in sale.items if it.qty > 0}
             product_ids = [orig_items_map[req.sale_item_id].product_id for req in lines]
             composite_map = TransactionService._fetch_composite_map(session, product_ids)
+            has_sale_movements, _, sold_movement_pids = TransactionService._fetch_sale_movement_keys(session, sale.id)
 
             for i, req in enumerate(lines):
                 orig_item = orig_items_map[req.sale_item_id]
@@ -690,8 +813,8 @@ class RefundService:
                 session.add(refund_item)
                 orig_item.refunded_qty = (orig_item.refunded_qty or Decimal("0.000")) + req.qty
 
-                # Reverse stock via StockService
-                TransactionService._move_stock(
+                # Reverse stock based on original sale's recorded StockMovements (D18)
+                TransactionService._restore_stock_for_sale(
                     session,
                     composite_map,
                     orig_item.product_id,
@@ -699,25 +822,32 @@ class RefundService:
                     MovementType.RETURN,
                     refund_sale.id,
                     user_id,
+                    has_sale_movements=has_sale_movements,
+                    sold_movement_pids=sold_movement_pids,
                     batch_id=orig_item.batch_id,
                 )
 
-            # 7. Customer credit reversal if CREDIT tender allocated
-            credit_tender = next((t for t in preview.tenders if t.kind == PaymentMethodKind.CREDIT), None)
+            # 7. Customer credit reversal if CREDIT tender(s) allocated
+            credit_amount = sum(
+                (t.amount for t in preview.tenders if t.kind == PaymentMethodKind.CREDIT),
+                Decimal("0.00"),
+            )
             credit_reversed = Decimal("0.00")
-            if credit_tender and credit_tender.amount > Decimal("0.00") and sale.customer_id:
+            if credit_amount > Decimal("0.00") and sale.customer_id:
                 credit_entry = CustomerCreditService.reverse_credit_sale_in_session(
                     session,
                     sale,
                     "REFUND",
                     user_id,
                     reference_doc=refund_receipt_no,
-                    amount=credit_tender.amount,
+                    amount=credit_amount,
                 )
                 if credit_entry:
                     credit_reversed = -credit_entry.amount
 
-            # 8. Loyalty adjustments
+            # 8. Loyalty adjustments (cumulative target less prior reversals: T25)
+            prev_totals = getattr(preview, "_prev_totals", Decimal("0.00"))
+            cumulative_refunded = min(sale.total_amount, prev_totals + preview.total_refund_amount)
             if sale.customer_id:
                 earned_ledger = (
                     session.query(func.coalesce(func.sum(LoyaltyLedgerEntry.points), 0))
@@ -741,11 +871,12 @@ class RefundService:
                 )
 
                 if preview.is_full_refund:
-                    pts_to_reverse = max(0, int(earned_pts) - int(already_rev_pts))
+                    target_rev = int(earned_pts)
                 elif sale.total_amount > Decimal("0.00"):
-                    pts_to_reverse = math.floor(Decimal(earned_pts) * preview.total_refund_amount / sale.total_amount)
+                    target_rev = math.floor(Decimal(earned_pts) * cumulative_refunded / sale.total_amount)
                 else:
-                    pts_to_reverse = 0
+                    target_rev = 0
+                pts_to_reverse = max(0, target_rev - int(already_rev_pts))
 
                 if pts_to_reverse > 0:
                     LoyaltyService.reverse_sale_points(session, sale, reason="REFUND", points=pts_to_reverse)
@@ -763,18 +894,17 @@ class RefundService:
                         .scalar()
                     )
                     if preview.is_full_refund:
-                        pts_to_return = max(0, redeemed_pts - int(already_ret_pts))
+                        target_ret = redeemed_pts
                     elif sale.total_amount > Decimal("0.00"):
-                        pts_to_return = math.floor(
-                            Decimal(redeemed_pts) * preview.total_refund_amount / sale.total_amount
-                        )
+                        target_ret = math.floor(Decimal(redeemed_pts) * cumulative_refunded / sale.total_amount)
                     else:
-                        pts_to_return = 0
+                        target_ret = 0
+                    pts_to_return = max(0, target_ret - int(already_ret_pts))
 
                     if pts_to_return > 0:
                         LoyaltyService.return_redeemed_points(session, sale, reason="REFUND", points=pts_to_return)
 
-            # 9. SalePayment rows on refund sale
+            # 9. SalePayment rows on refund sale (no phantom row on zero-value returns: G05)
             if preview.tenders:
                 for t in preview.tenders:
                     sp = SalePayment(
@@ -784,7 +914,7 @@ class RefundService:
                         amount=-t.amount,
                     )
                     session.add(sp)
-            else:
+            elif preview.total_refund_amount > Decimal("0.00"):
                 sp = SalePayment(
                     sale_id=refund_sale.id,
                     payment_method="REFUND",
@@ -810,7 +940,11 @@ class RefundService:
                 claim_id=claim_id,
             )
 
-            # 10. Audit log entries
+            # 10. Audit log entries (D08: derive reason from selected lines if blank)
+            line_reasons = list(
+                dict.fromkeys((req.reason or "").strip() for req in lines if req.reason and req.reason.strip())
+            )
+            audit_reason = reason.strip() if reason and reason.strip() else ", ".join(line_reasons)
             session.add(
                 AuditLog(
                     user_id=user_id,
@@ -818,7 +952,7 @@ class RefundService:
                     event_type="TRANSACTION",
                     details=(
                         f"Refunded sale {sale.document_number} as {refund_receipt_no}. "
-                        f"Total: {preview.total_refund_amount}. Reason: {reason}"
+                        f"Total: {preview.total_refund_amount}. Reason: {audit_reason}"
                     ),
                 )
             )

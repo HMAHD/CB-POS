@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from cbpos.core.constants.status import DocumentStatus, MovementType, PaymentMethodType, ShiftStatus
 from cbpos.core.database import Database
@@ -1262,7 +1262,7 @@ class TransactionService:
         db = Database()
         try:
             with db.get_session() as session:
-                sale = session.get(Sale, sale_id, with_for_update=True, options=[joinedload(Sale.items)])
+                sale = session.get(Sale, sale_id, with_for_update=True, options=[selectinload(Sale.items)])
                 if not sale:
                     return False
 

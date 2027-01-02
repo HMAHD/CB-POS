@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from decimal import Decimal
 
@@ -12,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 from cbpos.config import Config
-from cbpos.core.models import Purchase
+from cbpos.core.models import Base, Purchase
 
 PREV_HEAD = "f7a8b9c0d1e2"
 
@@ -53,16 +54,17 @@ def _seed_historical_purchases(engine):
         )
         conn.execute(
             text(
-                "INSERT INTO users (id, username, pin_hash, role_id, is_active, last_modified) VALUES (1, 'owner', 'h', 1, 1, :now)"
+                "INSERT INTO users (id, username, pin_hash, role_id, is_active, last_modified) "
+                "VALUES (1, 'owner', 'h', 1, :t, :now)"
             ),
-            {"now": now},
+            {"t": True, "now": now},
         )
         conn.execute(
             text(
                 "INSERT INTO suppliers (id, company_name, current_payable, payment_terms, is_active, last_modified) "
-                "VALUES (1, 'Alpha Foods', 450.00, 30, 1, :now), (2, 'Beta Foods', 200.00, 15, 1, :now)"
+                "VALUES (1, 'Alpha Foods', 450.00, 30, :t, :now), (2, 'Beta Foods', 200.00, 15, :t, :now)"
             ),
-            {"now": now},
+            {"t": True, "now": now},
         )
         conn.execute(
             text(
@@ -70,9 +72,10 @@ def _seed_historical_purchases(engine):
                 "is_composite, is_service, purchase_factor, tracks_batches, price_change_allowed, price_changes_often, "
                 "is_age_restricted, reorder_point, preferred_qty, warranty_override, serial_mode, is_warranty_plan, "
                 "version_id, last_modified) "
-                "VALUES (1, 'Mango', 'M-1', 60.00, 40.00, 15.000, 0, 1, 0, 0, 1.000, 0, 0, 0, 0, 0, 0, 'INHERIT', 'OFF', 0, 1, :now)"
+                "VALUES (1, 'Mango', 'M-1', 60.00, 40.00, 15.000, :f, :t, :f, :f, 1.000, :f, :f, :f, :f, "
+                "0, 0, 'INHERIT', 'OFF', :f, 1, :now)"
             ),
-            {"now": now},
+            {"t": True, "f": False, "now": now},
         )
 
         docs = [
@@ -89,9 +92,9 @@ def _seed_historical_purchases(engine):
             conn.execute(
                 text(
                     "INSERT INTO documents (id, document_number, type, date, user_id, status, reference_external, synced) "
-                    "VALUES (:id, :doc_no, 'purchase', :now, 1, :status, :ref, 0)"
+                    "VALUES (:id, :doc_no, 'purchase', :now, 1, :status, :ref, :f)"
                 ),
-                {"id": doc_id, "doc_no": doc_no, "now": now, "status": status, "ref": ref},
+                {"id": doc_id, "doc_no": doc_no, "now": now, "status": status, "ref": ref, "f": False},
             )
             conn.execute(
                 text(
@@ -104,11 +107,11 @@ def _seed_historical_purchases(engine):
             text(
                 "INSERT INTO supplier_ledger (id, supplier_id, entry_type, amount, balance_after, reference_id, "
                 "reference_doc, user_id, timestamp, synced) "
-                "VALUES (1, 1, 'PURCHASE', 100.00, 100.00, 10, 'GRN-2026-0001', 1, :now, 0), "
-                "(2, 1, 'PURCHASE', 150.00, 250.00, 11, 'GRN-2026-0002', 1, :now, 0), "
-                "(3, 2, 'PURCHASE', 200.00, 200.00, 13, 'GRN-2026-0004', 1, :now, 0)"
+                "VALUES (1, 1, 'PURCHASE', 100.00, 100.00, 10, 'GRN-2026-0001', 1, :now, :f), "
+                "(2, 1, 'PURCHASE', 150.00, 250.00, 11, 'GRN-2026-0002', 1, :now, :f), "
+                "(3, 2, 'PURCHASE', 200.00, 200.00, 13, 'GRN-2026-0004', 1, :now, :f)"
             ),
-            {"now": now},
+            {"now": now, "f": False},
         )
 
 
@@ -198,8 +201,9 @@ def test_receipt_identity_migration_backfills_without_altering_balances(alembic_
                 conn.execute(
                     text(
                         "INSERT INTO documents (id, document_number, type, date, user_id, status, reference_external, synced) "
-                        "VALUES (99, 'GRN-DUP', 'purchase', '2026-06-15 10:00:00', 1, 'COMPLETED', 'D-100', 0)"
-                    )
+                        "VALUES (99, 'GRN-DUP', 'purchase', :now, 1, 'COMPLETED', 'D-100', :f)"
+                    ),
+                    {"now": datetime(2026, 6, 15, 10, 0, 0), "f": False},
                 )
                 conn.execute(
                     text(
@@ -257,3 +261,115 @@ def test_receipt_identity_migration_rolls_back_on_error(alembic_env):
         assert "submission_id" not in cols_after
     finally:
         engine.dispose()
+
+
+@pytest.mark.postgres
+@pytest.mark.integration
+def test_receipt_identity_migration_postgres(pg_engine, monkeypatch):
+    """Populated upgrade f7a8b9c0d1e2 -> head on PostgreSQL preserves balances and enforces constraints."""
+    pg_url = os.environ.get("CBPOS_TEST_PG_URL")
+    assert pg_url
+
+    monkeypatch.setattr(Config, "DB_URI", pg_url)
+    with pg_engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
+
+    Base.metadata.create_all(pg_engine)
+
+    cfg = AlembicConfig(str(Config.BASE_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", pg_url.replace("%", "%%"))
+    cfg.attributes["configure_logger"] = False
+
+    command.stamp(cfg, "head")
+    command.downgrade(cfg, PREV_HEAD)
+
+    cols_before = {c["name"] for c in inspect(pg_engine).get_columns("purchases")}
+    assert "invoice_key" not in cols_before
+    assert "delivery_ordinal" not in cols_before
+    assert "submission_id" not in cols_before
+
+    _seed_historical_purchases(pg_engine)
+    before = _snapshot_totals(pg_engine)
+
+    # Upgrade twice: second run must be an idempotent no-op at head.
+    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")
+
+    after = _snapshot_totals(pg_engine)
+    assert after == before
+
+    p_cols = {c["name"] for c in inspect(pg_engine).get_columns("purchases")}
+    assert {"invoice_key", "delivery_ordinal", "submission_id"}.issubset(p_cols)
+
+    with pg_engine.connect() as conn:
+        rows = {
+            row.id: (row.supplier_id, row.invoice_key, row.delivery_ordinal, row.submission_id)
+            for row in conn.execute(
+                text("SELECT id, supplier_id, invoice_key, delivery_ordinal, submission_id FROM purchases ORDER BY id")
+            ).fetchall()
+        }
+
+    assert rows[10] == (1, "d-100", 1, None)
+    assert rows[11] == (1, "d-100", 2, None)
+    assert rows[12] == (1, None, None, None)
+    assert rows[13] == (2, "d-100", 1, None)
+    assert rows[14] == (1, "00-ab/01", 1, None)
+    assert rows[15] == (1, "00ab01", 1, None)
+    assert rows[16] == (1, None, None, None)
+    assert rows[17] == (1, None, None, None)
+
+    now = datetime(2026, 6, 15, 10, 0, 0)
+    # Unique constraint on (supplier_id, invoice_key, delivery_ordinal)
+    with pytest.raises(IntegrityError):
+        with pg_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO documents (id, document_number, type, date, user_id, status, reference_external, synced) "
+                    "VALUES (99, 'GRN-PG-DUP-ORD', 'purchase', :now, 1, 'COMPLETED', 'D-100', :f)"
+                ),
+                {"now": now, "f": False},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO purchases (id, supplier_id, total_cost, input_vat, invoice_key, delivery_ordinal) "
+                    "VALUES (99, 1, 10.00, 0.00, 'd-100', 1)"
+                )
+            )
+
+    # Unique constraint on submission_id
+    with pg_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO documents (id, document_number, type, date, user_id, status, reference_external, synced) "
+                "VALUES (100, 'GRN-PG-SUB-1', 'purchase', :now, 1, 'COMPLETED', 'S-1', :f)"
+            ),
+            {"now": now, "f": False},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO purchases (id, supplier_id, total_cost, input_vat, invoice_key, delivery_ordinal, submission_id) "
+                "VALUES (100, 1, 10.00, 0.00, 's-1', 1, 'pg-sub-001')"
+            )
+        )
+    with pytest.raises(IntegrityError):
+        with pg_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO documents (id, document_number, type, date, user_id, status, reference_external, synced) "
+                    "VALUES (101, 'GRN-PG-SUB-2', 'purchase', :now, 1, 'COMPLETED', 'S-2', :f)"
+                ),
+                {"now": now, "f": False},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO purchases (id, supplier_id, total_cost, input_vat, invoice_key, delivery_ordinal, submission_id) "
+                    "VALUES (101, 1, 10.00, 0.00, 's-2', 1, 'pg-sub-001')"
+                )
+            )
+
+    # Downgrade and re-upgrade round-trip cleanly on PostgreSQL
+    command.downgrade(cfg, PREV_HEAD)
+    assert "invoice_key" not in {c["name"] for c in inspect(pg_engine).get_columns("purchases")}
+    command.upgrade(cfg, "head")
+    assert "invoice_key" in {c["name"] for c in inspect(pg_engine).get_columns("purchases")}

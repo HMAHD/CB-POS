@@ -337,13 +337,39 @@ def _validate_purchase_order_for_receipt(
     return order, PurchaseOrderService.group_order_items_by_product(list(order.items))
 
 
+def _validate_grn_actors(
+    session: Session,
+    operator_user_id: int | None,
+    approver_user_id: int | None = None,
+) -> tuple[User, User]:
+    """Re-read and validate active operator and active GRN-authorized approver inside the posting transaction."""
+    if operator_user_id is None:
+        raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+
+    load_opts = [joinedload(User.role).joinedload(Role.permissions)]
+    operator = session.get(User, operator_user_id, options=load_opts, populate_existing=True)
+    if operator is None or operator.is_active is not True:
+        raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+
+    if approver_user_id is None or approver_user_id == operator_user_id:
+        approver = operator
+    else:
+        approver = session.get(User, approver_user_id, options=load_opts, populate_existing=True)
+        if approver is None or approver.is_active is not True:
+            raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+
+    if not PermissionService.user_has_permission(approver, Permissions.PURCHASE_CREATE_GRN):
+        raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+    return operator, approver
+
+
 def _resolve_ordinal_and_split_approval(
     session: Session,
     *,
     supplier_id: int,
     reference: str,
     key: str,
-    operator_user_id: int,
+    operator_user_id: int | None,
     reviewed_purchase_ids: tuple[int, ...] | list[int] | None,
     split_reason: str | None,
     approved_by_user_id: int | None,
@@ -372,14 +398,12 @@ def _resolve_ordinal_and_split_approval(
         if approved_by_user_id is not None
         else (fallback_approver_id if fallback_approver_id is not None else operator_user_id)
     )
-    approver = session.get(User, approver_id, options=[joinedload(User.role).joinedload(Role.permissions)])
-    if not approver or not PermissionService.user_has_permission(approver, Permissions.PURCHASE_CREATE_GRN):
-        raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+    operator, approver = _validate_grn_actors(session, operator_user_id, approver_id)
 
     next_ordinal = max((m.delivery_ordinal or 0) for m in matches) + 1
     split_meta = {
-        "operator_user_id": operator_user_id,
-        "approver_user_id": approver_id,
+        "operator_user_id": operator.id,
+        "approver_user_id": approver.id,
         "split_reason": clean_reason,
         "supplier_id": supplier_id,
         "invoice_key": key,
@@ -630,14 +654,7 @@ class PurchaseService:
             with db.get_session() as session:
                 acquire_sqlite_write_lock(session)
 
-                effective_user_id = request.approved_by if request.approved_by is not None else request.user_id
-                if effective_user_id is None:
-                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
-                user = session.get(
-                    User, effective_user_id, options=[joinedload(User.role).joinedload(Role.permissions)]
-                )
-                if not user or not PermissionService.user_has_permission(user, Permissions.PURCHASE_CREATE_GRN):
-                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+                operator, approver = _validate_grn_actors(session, request.user_id, request.approved_by)
 
                 if not key:
                     raise ValueError("grn_invoice_required: Supplier invoice reference is required")
@@ -810,13 +827,15 @@ class PurchaseService:
                         )
                     )
 
+                effective_approver_id = split_meta["approver_user_id"] if split_meta is not None else approver.id
                 log = AuditLog(
                     user_id=purchase.user_id,
                     action="COMMIT_PURCHASE",
                     event_type="PURCHASE",
                     details=(
                         f"Committed GRN {purchase.document_number} "
-                        f"({len(request.lines)} item(s), total cost {total_purchase_cost:.2f})."
+                        f"({len(request.lines)} item(s), total cost {total_purchase_cost:.2f}, "
+                        f"operator_user_id={operator.id}, approver_user_id={effective_approver_id})."
                     ),
                 )
                 session.add(log)
@@ -932,16 +951,7 @@ class PurchaseService:
                 if purchase.status == DocumentStatus.COMPLETED:
                     raise ValueError("Purchase already committed")
 
-                effective_user_id = approved_by_user_id if approved_by_user_id is not None else purchase.user_id
-                if effective_user_id is None:
-                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
-                acting_user = session.get(
-                    User, effective_user_id, options=[joinedload(User.role).joinedload(Role.permissions)]
-                )
-                if not acting_user or not PermissionService.user_has_permission(
-                    acting_user, Permissions.PURCHASE_CREATE_GRN
-                ):
-                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+                operator, acting_user = _validate_grn_actors(session, purchase.user_id, approved_by_user_id)
 
                 supplier_id_ref = purchase.supplier_id
                 ref_display = (
@@ -1161,13 +1171,15 @@ class PurchaseService:
                         )
                     )
 
+                effective_approver_id = split_meta["approver_user_id"] if split_meta is not None else acting_user.id
                 log = AuditLog(
                     user_id=purchase.user_id,
                     action="COMMIT_PURCHASE",
                     event_type="PURCHASE",
                     details=(
                         f"Committed GRN {purchase.document_number} "
-                        f"({len(items_data)} item(s), total cost {total_purchase_cost:.2f})."
+                        f"({len(items_data)} item(s), total cost {total_purchase_cost:.2f}, "
+                        f"operator_user_id={operator.id}, approver_user_id={effective_approver_id})."
                     ),
                 )
                 session.add(log)

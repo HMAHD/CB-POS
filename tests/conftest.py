@@ -134,6 +134,15 @@ def _restore_config_service_settings():
             pass
 
 
+@pytest.fixture(autouse=True)
+def _reset_sync_restore_gate():
+    """Ensure SyncServer's process-wide restore gate never leaks across tests (#1115)."""
+    yield
+    sync_server = sys.modules.get("cbpos.infrastructure.sync_server")
+    if sync_server is not None:
+        sync_server.reset_restore_gate()
+
+
 @pytest.fixture(scope="session")
 def test_engine():
     """

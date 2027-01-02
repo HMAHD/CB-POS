@@ -780,10 +780,11 @@ def test_issue_1100_receive_payment_completer_empty_state_and_null_limit(qtbot, 
     assert "N/A" not in dlg.lbl_balance_placeholder.text()
 
     # 2. Selecting via QCompleter immediately updates balance labels
-    debtor_idx = dlg.cmb_customer.findData(c_debt.id)
-    assert debtor_idx >= 0
-    debtor_text = dlg.cmb_customer.itemText(debtor_idx)
-    dlg.cmb_customer.completer().activated[str].emit(debtor_text)
+    qtbot.keyClicks(dlg.cmb_customer.lineEdit(), "Kamal")
+    popup = dlg.cmb_customer.completer().popup()
+    qtbot.waitUntil(popup.isVisible)
+    qtbot.keyClick(popup, Qt.Key.Key_Down)
+    qtbot.keyClick(popup, Qt.Key.Key_Return)
     assert dlg.selected_customer_id == c_debt.id
     assert dlg.lbl_balance_placeholder.isHidden() is True
     assert dlg.lbl_outstanding.isHidden() is False

@@ -6,7 +6,6 @@ from PyQt6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTex
 
 _PURE_MODIFIER_KEYS = frozenset(
     {
-        Qt.Key.Key_Shift.value,
         Qt.Key.Key_Control.value,
         Qt.Key.Key_Meta.value,
         Qt.Key.Key_Alt.value,
@@ -128,21 +127,24 @@ class BarcodeScanner(QObject):
         if not obj.isWidgetType():
             return super().eventFilter(obj, event)
 
+        if ev_type not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) or not self._is_target_widget(obj):
+            return super().eventFilter(obj, event)
+
+        key = event.key()
+        is_enter = key in (Qt.Key.Key_Return.value, Qt.Key.Key_Enter.value)
+        # A shortcut may consume the press before Qt delivers KeyPress.
+        modifiers = event.modifiers()
+        if modifiers & _MODIFIER_CHORD_MASK or (is_enter and modifiers & Qt.KeyboardModifier.ShiftModifier):
+            self.clear_buffer()
+            return super().eventFilter(obj, event)
+
         # A scan's Enter must not fire an Enter shortcut on the focused
         # widget (Stock Take History's Enter-to-open, #548/#594): Qt offers
         # a key to shortcuts before delivering it, so claim the override
         # and let the KeyPress below route the scan. Non-scan modals keep
         # their own Enter shortcut; scan-capable modals allow routing.
         if ev_type == QEvent.Type.ShortcutOverride:
-            if not self._is_target_widget(obj):
-                return super().eventFilter(obj, event)
-            if event.modifiers() & _MODIFIER_CHORD_MASK:
-                return super().eventFilter(obj, event)
-            if (
-                event.key() in (Qt.Key.Key_Return.value, Qt.Key.Key_Enter.value)
-                and self._modal_allows_scan()
-                and self._completes_scan(obj)
-            ):
+            if is_enter and self._modal_allows_scan() and self._completes_scan(obj):
                 event.accept()
                 return True
 
@@ -150,14 +152,10 @@ class BarcodeScanner(QObject):
         # widget (#841). Accept only the initial target widget and guard
         # against duplicate physical events without retaining strong widget refs.
         if ev_type == QEvent.Type.KeyPress:
-            if not self._is_target_widget(obj):
-                return super().eventFilter(obj, event)
-
             if event.isAutoRepeat():
                 return super().eventFilter(obj, event)
 
-            key = event.key()
-            if (event.modifiers() & _MODIFIER_CHORD_MASK) or key in _PURE_MODIFIER_KEYS:
+            if key in _PURE_MODIFIER_KEYS:
                 self.clear_buffer()
                 return super().eventFilter(obj, event)
 
@@ -170,9 +168,8 @@ class BarcodeScanner(QObject):
                 self._last_event_target_ref = None
 
             ts = event.timestamp()
-            if ts > 0 and self._last_event_ts == ts and self._last_event_key == key:
-                return super().eventFilter(obj, event)
-
+            # A scanner can send repeated digits in one millisecond. Only a
+            # matching key propagating to an ancestor is a duplicate (#1123).
             if (
                 last_target is not None
                 and obj is not last_target
@@ -185,6 +182,11 @@ class BarcodeScanner(QObject):
             if last_target is not None and obj is not last_target:
                 self.clear_buffer()
 
+            # Shift prepares the next printable character. Leave the original
+            # burst timeout running and pass Shift through to Qt.
+            if key == Qt.Key.Key_Shift.value:
+                return super().eventFilter(obj, event)
+
             self._last_event_ts = ts if ts > 0 else None
             self._last_event_key = key
             try:
@@ -192,7 +194,7 @@ class BarcodeScanner(QObject):
             except TypeError:
                 self._last_event_target_ref = None
 
-            if key in (Qt.Key.Key_Return.value, Qt.Key.Key_Enter.value):
+            if is_enter:
                 barcode = self.buffer.strip()
                 is_scan = self._completes_scan(obj) and self._modal_allows_scan()
                 self.clear_buffer()

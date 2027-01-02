@@ -1,7 +1,9 @@
 """Tests for BackupService encrypted backup creation, restore, listing, and cleanup."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -23,6 +25,34 @@ class TestBackupService:
         config_dir.mkdir()
         isolate_config_service(monkeypatch, config_dir)
         ConfigService.set_backup_password("shop-pass-1")
+
+    def test_overlapping_checks_serialize_alembic_migrations(self, tmp_path, monkeypatch):
+        from cbpos.core.services.local_identity_service import LocalIdentityService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        first_entered, release_first, second_entered = Event(), Event(), Event()
+
+        def migrate(uri):
+            if Path(uri.database).name == "first.db":
+                first_entered.set()
+                assert release_first.wait(5)
+            else:
+                second_entered.set()
+
+        monkeypatch.setattr(SchemaMigrationService, "migrate_to_head", migrate)
+        monkeypatch.setattr(LocalIdentityService, "regenerate", lambda db_uri: None)
+        monkeypatch.setattr(BackupService, "_validate_database", lambda path: None)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(BackupService._prepare_database, tmp_path / "first.db")
+            assert first_entered.wait(5)
+            second = pool.submit(BackupService._prepare_database, tmp_path / "second.db")
+            try:
+                assert not second_entered.wait(0.2)
+            finally:
+                release_first.set()
+            first.result()
+            second.result()
+            assert second_entered.is_set()
 
     def test_create_backup_encrypted(self, tmp_path):
         """Test that backup creates an AES-encrypted zip file."""

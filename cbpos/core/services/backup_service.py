@@ -19,6 +19,7 @@ import zipfile
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 
 import pyzipper
 
@@ -26,6 +27,9 @@ from cbpos.config import Config
 from cbpos.core.utils.formatters import format_bytes
 
 logger = logging.getLogger(__name__)
+
+# Alembic shares its context across threads, even for separate staged databases.
+_MIGRATION_LOCK = Lock()
 
 # Cache only successful status checks, never plaintext passwords or restore decisions.
 _STATUS_KEY = os.urandom(32)
@@ -210,7 +214,7 @@ class BackupService:
             src.close()
 
     @staticmethod
-    def run_auto_backup(backup_dir: str, keep_count: int) -> str | None:
+    def run_auto_backup(backup_dir: str, keep_count: int, *, defer_cleanup: bool = False) -> str | None:
         """
         Make the automatic (on close) backup with the shop backup password.
 
@@ -220,6 +224,7 @@ class BackupService:
         Args:
             backup_dir: Directory for the backup.
             keep_count: How many auto-backups to keep.
+            defer_cleanup: At exit only use cached verification and queue a next-run check.
 
         Returns:
             The backup path, or None if skipped because no shop backup
@@ -235,8 +240,18 @@ class BackupService:
             logger.warning("Auto-backup skipped: no shop backup password set")
             return None
         path = BackupService.create_backup(backup_dir, password, kind=KIND_AUTO)
-        BackupService.cleanup_old_backups(backup_dir, keep_count, kinds=(KIND_AUTO,))
+        BackupService.cleanup_old_backups(backup_dir, keep_count, kinds=(KIND_AUTO,), cached_only=defer_cleanup)
         return path
+
+    @staticmethod
+    def resume_auto_cleanup(backup_dir: str, keep_count: int) -> int:
+        """Complete automatic retention deferred after a successful backup on exit."""
+        pending = Path(backup_dir) / ".cbpos-auto-cleanup"
+        if not pending.is_file():
+            return 0
+        deleted = BackupService.cleanup_old_backups(backup_dir, keep_count, kinds=(KIND_AUTO,))
+        pending.unlink(missing_ok=True)
+        return deleted
 
     @staticmethod
     def restore_backup(backup_path: str, password: str, snapshot_dir: str = None) -> bool:
@@ -329,7 +344,8 @@ class BackupService:
 
         db_uri = URL.create("sqlite", database=str(extracted_db))
         try:
-            SchemaMigrationService.migrate_to_head(db_uri)
+            with _MIGRATION_LOCK:
+                SchemaMigrationService.migrate_to_head(db_uri)
             LocalIdentityService.regenerate(db_uri=db_uri)
             BackupService._validate_database(extracted_db)
         except Exception as e:
@@ -340,9 +356,13 @@ class BackupService:
         """Reject malformed settings before normal loading could quarantine the live file."""
         if settings.exists():
             try:
-                if not isinstance(json.loads(settings.read_text(encoding="utf-8")), dict):
+                from cbpos.core.services.config_service import ConfigService
+
+                candidate = json.loads(settings.read_text(encoding="utf-8"))
+                if not isinstance(candidate, dict):
                     raise ValueError("settings must be an object")
-            except (OSError, ValueError) as e:
+                ConfigService.migrate_settings(candidate)
+            except (OSError, ValueError, AttributeError, TypeError) as e:
                 raise BackupError("corrupt", str(e)) from e
 
     @staticmethod
@@ -608,7 +628,7 @@ class BackupService:
         return {"date": newest["date"], "restorable": restorable}
 
     @staticmethod
-    def _verified(path: Path, password: str | None) -> bool:
+    def _verified(path: Path, password: str | None, *, cached_only: bool = False) -> bool:
         """Reuse a deep check only for an unchanged archive and the same credentials."""
         if not password or not BackupService.is_supported():
             return False
@@ -629,6 +649,8 @@ class BackupService:
             key = identity()
             if key in _VERIFIED:
                 return True
+            if cached_only:
+                return False
             if BackupService.verify_backup(str(path), password)["valid"] and key == identity():
                 _VERIFIED.append(key)
                 return True
@@ -641,6 +663,8 @@ class BackupService:
         backup_dir: str,
         keep_count: int = 5,
         kinds: tuple[str, ...] = (KIND_MANUAL, KIND_AUTO, KIND_SNAPSHOT),
+        *,
+        cached_only: bool = False,
     ) -> int:
         """
         Delete oldest backups beyond the retention limit.
@@ -656,6 +680,7 @@ class BackupService:
             keep_count: Number of most recent backups to keep, per kind.
             kinds: Which kinds to clean up (auto-backup on close only
                 cleans its own).
+            cached_only: Do not run a new deep verification during shutdown.
 
         Returns:
             Number of backups deleted.
@@ -678,8 +703,13 @@ class BackupService:
                 reverse=True,
             )
             # A damaged new archive must never displace the last usable one.
-            if len(of_kind) > keep_count and any(BackupService._verified(f, password) for f in of_kind[:keep_count]):
+            if len(of_kind) <= keep_count:
+                continue
+            if any(BackupService._verified(f, password, cached_only=cached_only) for f in of_kind[:keep_count]):
                 to_delete.extend(of_kind[keep_count:])
+            elif cached_only and kind == KIND_AUTO:
+                # Only a successful auto-backup can queue next-session retention.
+                (backup_path / ".cbpos-auto-cleanup").touch()
 
         deleted = 0
         for old_backup in to_delete:

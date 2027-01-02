@@ -193,6 +193,32 @@ class BackupWorker(QThread):
             self.error.emit(str(e))
 
 
+class BackupCleanupWorker(QThread):
+    """Verify keepers and remove old archives without blocking the event loop."""
+
+    result = pyqtSignal(int)
+    error = pyqtSignal(str)
+
+    def __init__(self, backup_dir: str, keep: int, *, deferred_auto: bool = False) -> None:
+        """Select manual cleanup or a pending automatic retention check."""
+        super().__init__()
+        self.finished.connect(self.deleteLater)
+        self.backup_dir = backup_dir
+        self.keep = keep
+        self.deferred_auto = deferred_auto
+
+    def run(self) -> None:
+        """Emit the number removed or a failure message."""
+        from cbpos.core.services.backup_service import BackupService
+
+        try:
+            cleanup = BackupService.resume_auto_cleanup if self.deferred_auto else BackupService.cleanup_old_backups
+            self.result.emit(cleanup(self.backup_dir, self.keep))
+        except Exception as exc:
+            logger.exception("Backup cleanup failed")
+            self.error.emit(str(exc))
+
+
 class BackupListWorker(QThread):
     """Scans the backup directory in a background thread.
 

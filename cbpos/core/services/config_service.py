@@ -587,6 +587,18 @@ class ConfigService:
         logger.info("Shop backup password updated")
 
     @classmethod
+    def migrate_settings(cls, settings: dict[str, Any]) -> bool:
+        """Run load-time migrations in place without reading or saving live settings."""
+        changed = cls._migrate_receipt_printer(settings)
+        changed = cls._clear_demo_bank_details(settings) or changed
+        changed = cls._migrate_loyalty_keys(settings) or changed
+        changed = cls._migrate_sscl_keys(settings) or changed
+        if "setup_completed" not in settings:
+            settings["setup_completed"] = True
+            changed = True
+        return changed
+
+    @classmethod
     def load(cls, *, for_restore: bool = False):
         """Load settings from file, or create with defaults if not exists."""
         cls._undecryptable_keys.clear()
@@ -602,13 +614,7 @@ class ConfigService:
                 for key in cls._SENSITIVE_KEYS:
                     if cls._settings.get(key):
                         cls._settings[key] = cls._decode_sensitive(cls._settings[key], key_name=key)
-                changed = cls._migrate_receipt_printer(cls._settings)
-                changed = cls._clear_demo_bank_details(cls._settings) or changed
-                changed = cls._migrate_loyalty_keys(cls._settings) or changed
-                changed = cls._migrate_sscl_keys(cls._settings) or changed
-                if "setup_completed" not in cls._settings:
-                    cls._settings["setup_completed"] = True
-                    changed = True
+                changed = cls.migrate_settings(cls._settings)
                 if changed and not for_restore:
                     cls.save()
                 return
@@ -638,12 +644,7 @@ class ConfigService:
                         for key in cls._SENSITIVE_KEYS:
                             if cls._settings.get(key):
                                 cls._settings[key] = cls._decode_sensitive(cls._settings[key], key_name=key)
-                        cls._migrate_receipt_printer(cls._settings)
-                        cls._clear_demo_bank_details(cls._settings)
-                        cls._migrate_loyalty_keys(cls._settings)
-                        cls._migrate_sscl_keys(cls._settings)
-                        if "setup_completed" not in cls._settings:
-                            cls._settings["setup_completed"] = True
+                        cls.migrate_settings(cls._settings)
                         cls._recovery_reason = "restored_from_backup"
                         logger.warning("Corrupt settings quarantined as %s. Restored from %s.", corrupt_name, bak_file)
                         cls.save()

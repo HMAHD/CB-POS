@@ -40,6 +40,7 @@ def restore_language():
 def started(monkeypatch):
     """Every data-safety worker the view starts, in order, never really run."""
     seen: list = []
+    monkeypatch.setattr(workers, "start_background_job", seen.append)
     for cls in WORKER_CLASSES:
         monkeypatch.setattr(cls, "start", lambda self: seen.append(self))
     return seen
@@ -152,11 +153,18 @@ class TestBackupTab:
         assert started == []
 
     def test_clean_old_keeps_the_retention_count(self, view, boxes, monkeypatch, config):
+        queued = []
+        monkeypatch.setattr(workers, "start_background_job", queued.append)
         cleanup = MagicMock(return_value=2)
         monkeypatch.setattr("cbpos.core.services.backup_service.BackupService.cleanup_old_backups", cleanup)
 
         view.backup_tab.btn_clean_old.click()
 
+        cleanup.assert_not_called()
+        assert not view.backup_tab.btn_clean_old.isEnabled()
+        (worker,) = queued
+        worker.run()
+        assert view.backup_tab.btn_clean_old.isEnabled()
         cleanup.assert_called_once_with(config["backup_dir"], 3)
         assert len(boxes["information"]) == 1
 

@@ -145,3 +145,17 @@ class TestDialogs:
                 if "install_wheel_guard(self)" not in source:
                     missing.append(path.name)
         assert missing == []
+
+
+def test_shared_guard_recreates_after_sip_delete(qtbot):
+    from PyQt6 import sip
+
+    import cbpos.ui.widgets.wheel_guard as wg
+
+    first = wg._shared_guard()
+    sip.delete(first)
+    assert sip.isdeleted(first)
+
+    recreated = wg._shared_guard()
+    assert not sip.isdeleted(recreated)
+    assert recreated is not first

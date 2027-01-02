@@ -4,6 +4,7 @@ A guarded field ignores wheel events until it has keyboard focus, so the wheel s
 page instead; once clicked or tabbed into, the wheel changes it as usual.
 """
 
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox, QWidget
 
@@ -34,7 +35,7 @@ _guard: _WheelGuard | None = None
 
 def _shared_guard() -> _WheelGuard:
     global _guard
-    if _guard is None:
+    if _guard is None or sip.isdeleted(_guard):
         _guard = _WheelGuard()
     return _guard
 

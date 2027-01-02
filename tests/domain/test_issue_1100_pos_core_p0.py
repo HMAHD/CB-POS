@@ -769,7 +769,7 @@ def test_issue_1100_proforma_double_convert_and_void_guard(db_session):
     p = Proforma(
         document_number=f"PRO-{_next_seq()}",
         total_amount=Decimal("100.00"),
-        status=DocumentStatus.DRAFT,
+        status=DocumentStatus.QUOTE,
         user_id=mgr.id,
     )
     db_session.add_all([s1, s2, s3, p])

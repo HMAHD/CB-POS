@@ -1430,6 +1430,8 @@
     "no_user_msg": "කිසිම පරිශීලකයෙක් ලොග් වෙලා නැහැ.",
     "convert_title": "විකුණුමකට හරවන්න",
     "convert_question": "කෝටේෂන් <b>{doc_number}</b> විකුණුමකට හරවන්නද?<br><br>අයිතම චෙක්අවුට් එකට POS කාට් එකට එක් වේවි.",
+    "convert_price_diff_question": "කෝටේෂන් <b>{doc_number}</b> හැදුවාට පස්සේ මිල ගණන් වෙනස් වෙලා:<br><br>{diffs}<br><br>කෝටේෂන් මිලම තියාගන්න <b>ඔව්</b>, දැන් මිල ගන්න <b>නැහැ</b>, නැවැත්වීමට <b>අවලංගු කරන්න</b> ක්ලික් කරන්න.",
+    "convert_expired_tooltip": "මේ කෝටේෂන් එක කල් ඉකුත් වෙලා, හරවන්න බැහැ.",
     "convert_failed": "කෝටේෂන් එක හරවන්න සූදානම් කරන්න බැරි උනා.",
     "confirm_void_title": "අවලංගු කිරීම තහවුරු කරන්න",
     "void_question": "ලේඛනය {doc_number} අවලංගු කරන්නද?",
@@ -3207,7 +3209,15 @@
     "product_not_found": "අයිතමය හම්බ වුනේ නැහැ.",
     "not_found": "හම්බ වුනේ නැහැ",
     "create_success": "කෝටේෂන් <b>{doc_number}</b> හැදුවා.",
-    "create_failed": "කෝටේෂන් එක හදන්න බැරි උනා."
+    "create_failed": "කෝටේෂන් එක හදන්න බැරි උනා.",
+    "select_product_title": "අයිතමය තෝරන්න",
+    "select_product_prompt": "අයිතම කීපයක් ගැලපෙනවා. එකක් තෝරන්න:",
+    "invalid_validity_title": "වලංගු කාලය වැරදියි",
+    "invalid_validity_msg": "දින 1 ත් 365 ත් අතර වලංගු කාලයක් දාන්න.",
+    "invalid_qty_title": "ප්‍රමාණය වැරදියි",
+    "invalid_qty_whole": "{name} සඳහා ප්‍රමාණය පූර්ණ සංඛ්‍යාවක් වෙන්න ඕනේ.",
+    "invalid_qty_precision": "{name} සඳහා ප්‍රමාණයට දශම ස්ථාන {decimals} ක් විතරයි පුළුවන්.",
+    "invalid_qty_positive": "ප්‍රමාණය බිංදුවට වඩා වැඩි වෙන්න ඕනේ."
   },
   "receipt_preview": {
     "title": "රිසිට් පෙරදසුන",

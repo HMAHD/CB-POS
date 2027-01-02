@@ -1467,6 +1467,8 @@
     "no_user_msg": "No user logged in.",
     "convert_title": "Convert to Sale",
     "convert_question": "Convert quotation <b>{doc_number}</b> to a sale?<br><br>The items will be loaded into the POS cart for checkout.",
+    "convert_price_diff_question": "Prices have changed since quotation <b>{doc_number}</b> was created:<br><br>{diffs}<br><br>Click <b>Yes</b> to keep the quoted terms, <b>No</b> to use current prices, or <b>Cancel</b> to stop.",
+    "convert_expired_tooltip": "This quotation has expired and cannot be converted.",
     "convert_failed": "Failed to prepare proforma for conversion.",
     "confirm_void_title": "Confirm Void",
     "void_question": "Void document {doc_number}?",
@@ -3244,7 +3246,15 @@
     "product_not_found": "Product not found.",
     "not_found": "Not Found",
     "create_success": "Proforma <b>{doc_number}</b> created successfully.",
-    "create_failed": "Failed to create proforma invoice."
+    "create_failed": "Failed to create proforma invoice.",
+    "select_product_title": "Select Product",
+    "select_product_prompt": "Multiple products match. Please choose one:",
+    "invalid_validity_title": "Invalid Validity",
+    "invalid_validity_msg": "Please enter a validity between 1 and 365 days.",
+    "invalid_qty_title": "Invalid Quantity",
+    "invalid_qty_whole": "Quantity for {name} must be a whole number.",
+    "invalid_qty_precision": "Quantity for {name} supports at most {decimals} decimal places.",
+    "invalid_qty_positive": "Quantity must be a positive number."
   },
   "receipt_preview": {
     "title": "Receipt Preview",

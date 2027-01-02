@@ -856,7 +856,13 @@ class DocumentBrowserView(QWidget, Activatable):
         else:
             self.refund_btn.setToolTip("")
 
-        self.convert_btn.setEnabled(doc_type == "proforma" and status == DocumentStatus.QUOTE)
+        expiry_date = doc.get("expiry_date")
+        is_expired = doc_type == "proforma" and expiry_date is not None and expiry_date < date.today()
+        self.convert_btn.setEnabled(doc_type == "proforma" and status == DocumentStatus.QUOTE and not is_expired)
+        if is_expired:
+            self.convert_btn.setToolTip(_t("document_browser.convert_expired_tooltip"))
+        else:
+            self.convert_btn.setToolTip("")
 
         can_void = (
             status
@@ -1012,6 +1018,30 @@ class DocumentBrowserView(QWidget, Activatable):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.load_documents()
 
+    @staticmethod
+    def _extract_user_id(user) -> int | None:
+        """Safely extract user ID without triggering detached ORM refresh."""
+        if not user:
+            return None
+        try:
+            val = getattr(user, "__dict__", {}).get("id")
+            if val is not None:
+                return val
+        except Exception:
+            pass
+        try:
+            from sqlalchemy import inspect
+
+            insp = inspect(user)
+            if insp and insp.identity:
+                return insp.identity[0]
+        except Exception:
+            pass
+        try:
+            return user.id
+        except Exception:
+            return None
+
     def convert_proforma(self) -> None:
         """Convert selected proforma to a sale via SalesView."""
         if not self.current_doc or self.current_doc.get("type") != "proforma":
@@ -1022,6 +1052,44 @@ class DocumentBrowserView(QWidget, Activatable):
 
         user = check_permission_with_override(Permissions.DOCUMENTS_CONVERT_PROFORMA, self)
         if not user:
+            return
+
+        authorized_user_id = self._extract_user_id(user)
+        cart_data = ProformaService.convert_to_sale(
+            self.current_doc["id"],
+            acting_user_id=authorized_user_id,
+        )
+        if not cart_data:
+            QMessageBox.critical(
+                self,
+                _t("common.error"),
+                _t("document_browser.convert_failed"),
+            )
+            return
+
+        price_diffs = cart_data.get("price_differences") or []
+        if price_diffs:
+            diff_lines = "<br>".join(
+                f"{html.escape(str(d.get('product_name', '')))}: "
+                f"{format_currency(d['quoted_unit_price'])} → {format_currency(d['current_unit_price'])} "
+                f"({d['price_difference']:+.2f})"
+                for d in price_diffs
+            )
+            reply = QMessageBox.question(
+                self,
+                _t("document_browser.convert_title"),
+                _t(
+                    "document_browser.convert_price_diff_question",
+                    doc_number=self.current_doc["document_number"],
+                    diffs=diff_lines,
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if reply == QMessageBox.StandardButton.Cancel:
+                return
+            cart_data["preserve_quoted_terms"] = reply == QMessageBox.StandardButton.Yes
+            self.convert_to_sale_requested.emit(cart_data)
             return
 
         reply = QMessageBox.question(
@@ -1036,27 +1104,21 @@ class DocumentBrowserView(QWidget, Activatable):
         )
 
         if reply == QMessageBox.StandardButton.Yes:
-            cart_data = ProformaService.convert_to_sale(self.current_doc["id"])
-            if cart_data:
-                self.convert_to_sale_requested.emit(cart_data)
-            else:
-                QMessageBox.critical(
-                    self,
-                    _t("common.error"),
-                    _t("document_browser.convert_failed"),
-                )
+            self.convert_to_sale_requested.emit(cart_data)
 
     def void_document(self) -> None:
         """Void the selected document."""
         from cbpos.core.constants.permissions import Permissions
         from cbpos.core.utils.permission_helper import check_permission_with_override
 
-        if not check_permission_with_override(Permissions.DOCUMENTS_VOID, self):
+        authorized_user = check_permission_with_override(Permissions.DOCUMENTS_VOID, self)
+        if not authorized_user:
             return
 
         if not self.current_doc:
             return
 
+        authorized_user_id = self._extract_user_id(authorized_user)
         doc_type = self.current_doc.get("type", "")
         doc_number = self.current_doc.get("document_number", "")
 
@@ -1071,7 +1133,11 @@ class DocumentBrowserView(QWidget, Activatable):
 
         try:
             if doc_type == "proforma":
-                success = ProformaService.void_proforma(self.current_doc["id"], dialog.reason_id)
+                success = ProformaService.void_proforma(
+                    self.current_doc["id"],
+                    dialog.reason_id,
+                    acting_user_id=authorized_user_id,
+                )
             elif doc_type == "sale":
                 current_user = AuthService.get_current_user()
                 if not current_user:

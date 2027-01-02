@@ -795,7 +795,8 @@
     "batch": "Batch / Lot",
     "no_batch_selected": "All / Unspecified",
     "select_batch": "-- Select Batch --",
-    "batch_required": "Please select a batch for batch-tracked products."
+    "batch_required": "Please select a batch for batch-tracked products.",
+    "stock_changed_refresh": "Stock changed since this dialog opened. The projected balance has been refreshed — please review and save again."
   },
   "stock_adjustment": {
     "title": "Adjust Stock: {product_name}",
@@ -3373,7 +3374,9 @@
     "type_return": "Return",
     "type_void": "Void",
     "type_warranty": "Warranty",
-    "system": "System"
+    "system": "System",
+    "page_empty": "0 of 0",
+    "page_range": "{start}-{end} of {total}"
   },
   "supplier_payment": {
     "title": "Make Supplier Payment",
@@ -3744,9 +3747,12 @@
     "context_resume": "Resume Count",
     "context_discard_draft": "Discard Draft",
     "hist_btn_open": "Open",
+    "hist_btn_review": "Review",
     "hist_btn_resume": "Resume",
     "hist_btn_discard": "Discard",
     "resume_failed": "This draft could not be loaded — it may have already been finalized or voided.",
+    "review_failed": "This finalized count could not be loaded — it may have already been approved or voided.",
+    "select_batch_prompt": "Select the batch/lot scanned for '{name}':",
     "confirm_discard_title": "Discard Draft",
     "confirm_discard_message": "Discard this draft stock count? It will be marked void and cannot be resumed.",
     "tracking_changed": "Batch tracking changed during this count. Void the count and start again with the current batches.",

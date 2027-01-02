@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDateEdit,
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -64,6 +65,7 @@ from cbpos.ui.dialogs.stock_count_report_dialog import StockCountReportDialog
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, status_color
 from cbpos.ui.utils.style_helpers import refresh_style
+from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.empty_state_widget import EmptyStateWidget
 from cbpos.ui.widgets.page_header import PageHeader
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
@@ -98,11 +100,15 @@ class StockCountItemModel(QAbstractTableModel):
     # barcode, so a scan typed into the cell can't pass as a quantity (#547).
     MAX_COUNTED = Decimal("999999.999")
 
-    def __init__(self, items=None):
+    def __init__(self, items=None, editable: bool = True):
         """Initialize the model with the given stock count items."""
         super().__init__()
         self.items = items or []
+        self._editable = editable
         self.override_parent = None
+        self._row_index: dict[tuple[int, int | None], int] = {}
+        self._id_index: dict[int, int] = {}
+        self._rebuild_index()
         self._headers = [
             _t("stock_take.col_barcode"),
             _t("stock_take.col_product"),
@@ -111,6 +117,49 @@ class StockCountItemModel(QAbstractTableModel):
             _t("stock_take.col_variance"),
             _t("stock_take.col_value"),
         ]
+
+    def _rebuild_index(self) -> None:
+        """Index items by ``(product_id, batch_id)`` and ``id`` for O(1) scan lookups (OPT-26)."""
+        self._row_index = {
+            (item.product_id, getattr(item, "batch_id", None)): r
+            for r, item in enumerate(self.items)
+            if getattr(item, "product_id", None) is not None
+        }
+        self._id_index = {item.id: r for r, item in enumerate(self.items) if getattr(item, "id", None) is not None}
+
+    def find_row(self, product_id: int, batch_id: int | None = None) -> int | None:
+        """Return the row index for ``(product_id, batch_id)`` in O(1), or None."""
+        return self._row_index.get((product_id, batch_id))
+
+    def find_row_by_id(self, item_id: int) -> int | None:
+        """Return the row index for a ``StockCountItem.id`` in O(1), or None."""
+        return self._id_index.get(item_id)
+
+    def update_row(self, row: int, updated_item) -> None:
+        """Update a single row in place and emit ``dataChanged`` only for that row (OPT-26)."""
+        if not (0 <= row < len(self.items)):
+            return
+        item = self.items[row]
+        item.expected_qty = updated_item.expected_qty
+        item.counted_qty = updated_item.counted_qty
+        item.variance_qty = updated_item.variance_qty
+        item.variance_value = updated_item.variance_value
+        self.dataChanged.emit(
+            self.index(row, 0),
+            self.index(row, self.columnCount() - 1),
+        )
+
+    def append_item(self, item) -> int:
+        """Append a single stock count item without resetting the whole model."""
+        row = len(self.items)
+        self.beginInsertRows(QModelIndex(), row, row)
+        self.items.append(item)
+        if getattr(item, "product_id", None) is not None:
+            self._row_index[(item.product_id, getattr(item, "batch_id", None))] = row
+        if getattr(item, "id", None) is not None:
+            self._id_index[item.id] = row
+        self.endInsertRows()
+        return row
 
     def update_headers(self, headers: list[str]) -> None:
         """Update column headers and refresh the header view."""
@@ -220,9 +269,9 @@ class StockCountItemModel(QAbstractTableModel):
             return False
 
     def flags(self, index):
-        """Mark the Counted column as editable."""
+        """Mark the Counted column as editable only while the count is editable (DRAFT)."""
         flags = super().flags(index)
-        if index.column() == self.COL_COUNTED:
+        if self._editable and index.column() == self.COL_COUNTED:
             flags |= Qt.ItemFlag.ItemIsEditable
         return flags
 
@@ -619,6 +668,11 @@ class StockTakeView(QWidget, Activatable):
         self.btn_hist_open.setAutoDefault(False)
         self.btn_hist_open.clicked.connect(self.open_selected_history)
         actions_row.addWidget(self.btn_hist_open)
+        self.btn_hist_review = QPushButton(_t("stock_take.hist_btn_review"))
+        self.btn_hist_review.setProperty("class", "primary")
+        self.btn_hist_review.setAutoDefault(False)
+        self.btn_hist_review.clicked.connect(self.review_selected_history)
+        actions_row.addWidget(self.btn_hist_review)
         self.btn_hist_resume = QPushButton(_t("stock_take.hist_btn_resume"))
         self.btn_hist_resume.setProperty("class", "primary")
         self.btn_hist_resume.setAutoDefault(False)
@@ -695,6 +749,7 @@ class StockTakeView(QWidget, Activatable):
         self.hist_to_label.setText(_t("common.to"))
         self.hist_refresh_btn.setText(_t("common.refresh"))
         self.btn_hist_open.setText(_t("stock_take.hist_btn_open"))
+        self.btn_hist_review.setText(_t("stock_take.hist_btn_review"))
         self.btn_hist_resume.setText(_t("stock_take.hist_btn_resume"))
         self.btn_hist_discard.setText(_t("stock_take.hist_btn_discard"))
 
@@ -798,15 +853,64 @@ class StockTakeView(QWidget, Activatable):
         self.tabs.setCurrentIndex(0)
         self._count_product(barcode)
 
+    def _choose_batch_for_count(self, product, batches) -> int | None:
+        """Prompt operator to choose an active lot when scanning a multi-batch product (G03)."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(_t("batch_picker.title", default="Select Batch / Lot"))
+        dialog.setMinimumSize(460, 280)
+        layout = QVBoxLayout(dialog)
+        prompt = QLabel(_t("stock_take.select_batch_prompt", name=product.display_name))
+        prompt.setWordWrap(True)
+        layout.addWidget(prompt)
+
+        table = QTableWidget(len(batches), 3, dialog)
+        table.setHorizontalHeaderLabels(
+            [
+                _t("batch_picker.col_batch_no", default="Batch No"),
+                _t("batch_picker.col_expiry", default="Expiry"),
+                _t("batch_picker.col_qty", default="Available Qty"),
+            ]
+        )
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+
+        for r, b in enumerate(batches):
+            no_item = QTableWidgetItem(b.batch_no or "-")
+            no_item.setData(Qt.ItemDataRole.UserRole, b.id)
+            table.setItem(r, 0, no_item)
+            exp_text = b.expiry_date.strftime("%Y-%m-%d") if b.expiry_date else "-"
+            table.setItem(r, 1, QTableWidgetItem(exp_text))
+            qty_item = QTableWidgetItem(format_quantity(b.qty_on_hand or Decimal("0"), _count_decimals(product)))
+            qty_item.setTextAlignment(NUMERIC_ALIGNMENT)
+            table.setItem(r, 2, qty_item)
+        table.selectRow(0)
+        table.itemDoubleClicked.connect(lambda _item: dialog.accept())
+        layout.addWidget(table)
+
+        footer, _btn_ok, _btn_cancel = make_dialog_footer(
+            primary_key="common.ok",
+            on_primary=dialog.accept,
+            cancel_key="common.cancel",
+            on_cancel=dialog.reject,
+        )
+        layout.addLayout(footer)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        sel = table.currentRow()
+        if sel < 0:
+            return None
+        return table.item(sel, 0).data(Qt.ItemDataRole.UserRole)
+
     def _count_product(self, query: str) -> bool:
         """Count one unit of the product matching ``query`` and jump to its row.
 
-        Adds the product to the count first if needed (starting a count if
-        none is open). A product already in the count is counted up rather
-        than rejected (#615). Weighed or measured items (kg, L, m) get their
-        Counted editor opened instead, since one scan isn't one unit of
-        weight. The row is selected and scrolled to, and a short note says
-        what was counted (#548).
+        Prompts for a specific lot when scanning a batch-tracked product with
+        multiple active batches (G03). Updates only the affected row using the
+        ``(product_id, batch_id)`` index without reloading the entire table (OPT-26).
 
         Returns:
             True if the product was found and added/counted.
@@ -820,25 +924,59 @@ class StockTakeView(QWidget, Activatable):
             QMessageBox.warning(self, _t("stock_take.not_found_title"), _t("stock_take.product_not_found"))
             return False
 
+        selected_batch = None
+        selected_batch_id: int | None = None
+        if getattr(product, "tracks_batches", False):
+            from cbpos.core.services.batch_service import BatchService
+
+            batches = BatchService.get_batches_for_product(product.id, include_zero_stock=True)
+            if len(batches) > 1:
+                selected_batch_id = self._choose_batch_for_count(product, batches)
+                if selected_batch_id is None:
+                    return False
+                selected_batch = next((b for b in batches if b.id == selected_batch_id), None)
+            elif len(batches) == 1:
+                selected_batch = batches[0]
+                selected_batch_id = selected_batch.id
+
         measured = _is_measured(product)
-        item_id = next((i.id for i in self.item_model.items if i.product_id == product.id), None)
+        row = self.item_model.find_row(product.id, selected_batch_id)
+        item_id = self.item_model.items[row].id if row is not None else None
+        added_item = None
+        updated_item = None
+        needs_reload = False
         try:
             with StockCountService.authorize_draft(self) as authorization:
                 if not authorization:
                     return False
                 self._ensure_draft(authorization)
                 if item_id is None:
-                    item_id = StockCountService.add_single_item(
-                        self.current_stock_count.id, product.id, authorization=authorization
-                    ).id
+                    added_item = StockCountService.add_single_item(
+                        self.current_stock_count.id,
+                        product.id,
+                        batch_id=selected_batch_id,
+                        authorization=authorization,
+                    )
+                    item_id = added_item.id
+                    if getattr(product, "tracks_batches", False) and selected_batch_id is None:
+                        needs_reload = True
                 if not measured:
-                    StockCountService.increment_count(item_id, Decimal("1"), authorization=authorization)
+                    updated_item = StockCountService.increment_count(item_id, Decimal("1"), authorization=authorization)
         except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
             return False
 
-        self._reload_items()
-        row = next((r for r, i in enumerate(self.item_model.items) if i.id == item_id), None)
+        if needs_reload:
+            self._reload_items()
+            row = self.item_model.find_row_by_id(item_id)
+        else:
+            if added_item is not None and row is None:
+                added_item.product = product
+                added_item.batch = selected_batch
+                row = self.item_model.append_item(added_item)
+            if updated_item is not None and row is not None:
+                self.item_model.update_row(row, updated_item)
+
         if row is not None:
             index = self.item_model.index(row, StockCountItemModel.COL_COUNTED)
             self.item_table.setCurrentIndex(index)
@@ -867,7 +1005,7 @@ class StockTakeView(QWidget, Activatable):
         sc = StockCountService.get_stock_count(self.current_stock_count.id)
         if sc:
             self.current_stock_count = sc
-            self._set_item_model(StockCountItemModel(list(sc.items)))
+            self._set_item_model(StockCountItemModel(list(sc.items), editable=(sc.status == DocumentStatus.DRAFT)))
             self._update_stats()
 
     def _set_item_model(self, model: StockCountItemModel) -> None:
@@ -882,7 +1020,9 @@ class StockTakeView(QWidget, Activatable):
         model.dataChanged.connect(self._update_stats)
         model.edit_refused.connect(self._show_scan_feedback)
         model.rowsInserted.connect(self._update_empty_state)
+        model.rowsInserted.connect(self._update_stats)
         model.rowsRemoved.connect(self._update_empty_state)
+        model.rowsRemoved.connect(self._update_stats)
         model.modelReset.connect(self._update_empty_state)
         self._update_empty_state()
 
@@ -1178,10 +1318,15 @@ class StockTakeView(QWidget, Activatable):
         return status_item.data(Qt.ItemDataRole.UserRole) or status_item.text()
 
     def _update_history_actions(self) -> None:
-        """Enable Open for any selected count; Resume and Discard only for a DRAFT."""
+        """Enable Open for any count; Review for COUNTED (managers); Resume/Discard only for a DRAFT."""
         row = self._selected_history_row()
-        is_draft = row is not None and self._history_row_status(row) == DocumentStatus.DRAFT
+        status = self._history_row_status(row) if row is not None else None
+        is_draft = status == DocumentStatus.DRAFT
+        is_counted = status == DocumentStatus.COUNTED
         self.btn_hist_open.setEnabled(row is not None)
+        self.btn_hist_review.setEnabled(
+            is_counted and self._can_request(Permissions.STOCK_TAKE_APPROVE, self.btn_hist_review)
+        )
         self.btn_hist_resume.setEnabled(is_draft)
         self.btn_hist_discard.setEnabled(
             is_draft and self._can_request(Permissions.STOCK_TAKE_APPROVE, self.btn_hist_discard)
@@ -1197,6 +1342,27 @@ class StockTakeView(QWidget, Activatable):
         row = self._selected_history_row()
         if row is not None:
             self.open_history_report(self._history_ids[row])
+
+    def review_selected_history(self) -> None:
+        """Reopen the selected COUNTED stock count for manager review/approve/void (G02)."""
+        row = self._selected_history_row()
+        if row is not None and self._history_row_status(row) == DocumentStatus.COUNTED:
+            self.review_counted_count(self._history_ids[row])
+
+    def review_counted_count(self, stock_count_id: int) -> None:
+        """Reload a finalized COUNTED count as read-only for manager approval or void (G02)."""
+        if not self._can_request(Permissions.STOCK_TAKE_APPROVE):
+            QMessageBox.warning(self, _t("common.error"), _t("errors.permission_denied"))
+            return
+        sc = StockCountService.get_stock_count(stock_count_id)
+        if not sc or sc.status != DocumentStatus.COUNTED:
+            QMessageBox.warning(self, _t("common.error"), _t("stock_take.review_failed"))
+            return
+
+        self.current_stock_count = sc
+        self._set_item_model(StockCountItemModel(list(sc.items), editable=False))
+        self._update_stats()
+        self.tabs.setCurrentIndex(0)
 
     def resume_selected_history(self) -> None:
         """Resume the selected DRAFT count in New Count."""
@@ -1231,13 +1397,22 @@ class StockTakeView(QWidget, Activatable):
         self.history_table.selectRow(row)
         stock_count_id = self._history_ids[row]
 
-        is_draft = self._history_row_status(row) == DocumentStatus.DRAFT
+        status = self._history_row_status(row)
+        is_draft = status == DocumentStatus.DRAFT
+        is_counted = status == DocumentStatus.COUNTED
         menu = build_menu(
             [
                 MenuAction(
                     label=_t("stock_take.hist_btn_open"),
                     icon=Icons.DOCUMENTS,
                     callback=lambda: self.open_history_report(stock_count_id),
+                ),
+                MenuAction(
+                    label=_t("stock_take.hist_btn_review"),
+                    icon=Icons.SUCCESS,
+                    visible=is_counted,
+                    enabled=self._can_request(Permissions.STOCK_TAKE_APPROVE),
+                    callback=lambda: self.review_counted_count(stock_count_id),
                 ),
                 MenuAction(
                     label=_t("stock_take.context_resume"),

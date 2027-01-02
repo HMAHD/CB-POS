@@ -3,18 +3,18 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, contains_eager, joinedload
 from sqlalchemy.orm.exc import StaleDataError
 
 from cbpos.core.constants.audit import WARRANTY_EVENT
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import MovementType
 from cbpos.core.database import Database
-from cbpos.core.models import AuditLog, CompositeItem, InventoryLog, Product, Role, StockMovement, User
+from cbpos.core.models import AuditLog, CompositeItem, InventoryLog, Product, ProductBatch, Role, StockMovement, User
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.logging_service import LoggingService, diff_changes
 from cbpos.core.services.permission_service import PermissionService
@@ -23,6 +23,11 @@ from cbpos.core.utils.money import round_quantity
 from cbpos.core.utils.terminal_guard import require_catalog_writable
 
 logger = logging.getLogger(__name__)
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcard characters using backslash."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class StaleProductError(ValueError):
@@ -104,6 +109,99 @@ class InventoryService:
         with self.db.get_session() as s:
             return self._create_product_in_session(s, data, user_id, auto_commit=True)
 
+    @staticmethod
+    def _has_composite_cycle(session: Session, parent_id: int, child_ids: list[int]) -> bool:
+        """Return True if adding ``parent_id -> child_ids`` creates a cycle in ``composite_items``."""
+        visited: set[int] = set()
+        stack = list(child_ids)
+        while stack:
+            current = stack.pop()
+            if current == parent_id:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            next_children = session.scalars(
+                select(CompositeItem.child_product_id).where(CompositeItem.parent_product_id == current)
+            ).all()
+            stack.extend(next_children)
+        return False
+
+    @staticmethod
+    def _validate_and_normalize_components(
+        session: Session,
+        parent_id: int | None,
+        components_data: list[dict[str, Any]],
+    ) -> list[tuple[int, Decimal]]:
+        """Validate component quantities, existence, nesting, and cycles before any writes."""
+        normalized: list[tuple[int, Decimal]] = []
+        seen_child_ids: set[int] = set()
+        for comp_data in components_data:
+            child_id = comp_data.get("child_product_id")
+            if isinstance(child_id, bool) or not child_id:
+                raise ValueError("Component product is required.")
+            try:
+                child_id_int = int(child_id)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Component product ID must be a valid integer.") from exc
+            if child_id_int in seen_child_ids:
+                raise ValueError(f"Duplicate component product {child_id_int} is not allowed.")
+            seen_child_ids.add(child_id_int)
+
+            raw_qty = comp_data.get("qty")
+            if raw_qty is None or (isinstance(raw_qty, str) and not raw_qty.strip()):
+                raise ValueError("Component quantity must be greater than zero.")
+            try:
+                parsed_qty = Decimal(str(raw_qty))
+            except (InvalidOperation, TypeError, ValueError) as exc:
+                raise ValueError("Component quantity must be a valid positive number.") from exc
+            if not parsed_qty.is_finite() or parsed_qty <= Decimal("0"):
+                raise ValueError("Component quantity must be greater than zero.")
+            rounded_qty = round_quantity(parsed_qty)
+            if rounded_qty <= Decimal("0"):
+                raise ValueError("Component quantity must be greater than zero.")
+
+            if parent_id is not None and child_id_int == parent_id:
+                raise ValueError("A bundle cannot contain itself (cycle detected).")
+
+            child = session.get(Product, child_id_int)
+            if not child:
+                raise ValueError(f"Component product {child_id_int} not found.")
+
+            child_has_recipe = (
+                session.scalar(select(CompositeItem.id).where(CompositeItem.parent_product_id == child_id_int).limit(1))
+                is not None
+            )
+            if child.is_composite or child_has_recipe:
+                raise ValueError(f"Nested bundles are not allowed: '{child.name_en}' is already a bundle.")
+
+            normalized.append((child_id_int, rounded_qty))
+
+        if parent_id is not None and normalized:
+            parent_is_child = (
+                session.scalar(select(CompositeItem.id).where(CompositeItem.child_product_id == parent_id).limit(1))
+                is not None
+            )
+            if parent_is_child:
+                raise ValueError("Cannot convert a product that is already a component of another bundle.")
+            if InventoryService._has_composite_cycle(session, parent_id, [cid for cid, _ in normalized]):
+                raise ValueError("Bundle relationship would create a cycle.")
+
+        return sorted(normalized)
+
+    def get_services_with_nonzero_stock(self) -> list[Product]:
+        """Return service items that still carry a non-zero stock balance for reconciliation (D19)."""
+        with self.db.get_session() as session:
+            stmt = (
+                select(Product)
+                .where(Product.is_service.is_(True), Product.stock_qty != 0)
+                .order_by(Product.name_en, Product.id)
+            )
+            items = list(session.scalars(stmt).all())
+            for item in items:
+                session.expunge(item)
+            return items
+
     def _create_product_in_session(
         self,
         session: Session,
@@ -111,8 +209,10 @@ class InventoryService:
         user_id: int | None,
         auto_commit: bool,
     ) -> Product:
-        # Extract composite items data if present
+        # Extract and validate composite items before creating product or opening stock
         components_data = data.pop("components", [])
+        normalized_components = self._validate_and_normalize_components(session, None, components_data)
+        data["is_composite"] = bool(normalized_components)
 
         # Extract opening stock if present (#862)
         opening_stock = Decimal(str(data.pop("stock_qty", 0) or 0))
@@ -201,12 +301,8 @@ class InventoryService:
             )
 
         # Handle composite items
-        for comp_data in components_data:
-            child_id = comp_data.get("child_product_id")
-            qty = comp_data.get("qty")
-            if child_id and qty:
-                composite = CompositeItem(parent_product_id=product.id, child_product_id=child_id, qty=qty)
-                session.add(composite)
+        for child_id, qty in normalized_components:
+            session.add(CompositeItem(parent_product_id=product.id, child_product_id=child_id, qty=qty))
 
         if auto_commit:
             session.commit()
@@ -285,12 +381,41 @@ class InventoryService:
                 category_id=effective_category_id,
             )
 
+        # D19: Require explicit stock settlement before converting a stocked product into a service
+        if data.get("is_service") is True and not product.is_service:
+            current_stock = Decimal(str(product.stock_qty or 0))
+            if current_stock != Decimal("0"):
+                raise ValueError(
+                    f"Cannot convert '{product.name_en}' to a service while stock balance is {current_stock}. "
+                    "Settle or adjust stock to zero first."
+                )
+            nonzero_batch = session.scalar(
+                select(ProductBatch.id)
+                .where(ProductBatch.product_id == product.id, ProductBatch.qty_on_hand != 0)
+                .limit(1)
+            )
+            if nonzero_batch is not None:
+                raise ValueError(
+                    f"Cannot convert '{product.name_en}' to a service while batch stock balance is non-zero. "
+                    "Settle or adjust all batches to zero first."
+                )
+
+        # Extract and validate composite items BEFORE logging, mutating the product, or deleting rows (Z06/Z07/Z08/OPT-50)
+        components_data = data.pop("components", None)
+        normalized_components: list[tuple[int, Decimal]] | None = None
+        if components_data is not None:
+            normalized_components = self._validate_and_normalize_components(session, product.id, components_data)
+            data["is_composite"] = bool(normalized_components)
+        elif "is_composite" in data:
+            has_recipe = (
+                session.scalar(select(CompositeItem.id).where(CompositeItem.parent_product_id == product.id).limit(1))
+                is not None
+            )
+            data["is_composite"] = has_recipe
+
         if data.get("price") is not None:
             price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
             LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
-
-        # Extract composite items data if present
-        components_data = data.pop("components", None)
 
         tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
 
@@ -303,20 +428,17 @@ class InventoryService:
 
             BatchService.create_synthetic_opening_batch(product, session=session)
 
-        if components_data is not None:
-            # Clear existing components
-            session.query(CompositeItem).filter(CompositeItem.parent_product_id == product.id).delete()
-            # Add new components
-            for comp_data in components_data:
-                child_id = comp_data.get("child_product_id")
-                qty = comp_data.get("qty")
-                if child_id and qty:
-                    composite = CompositeItem(
-                        parent_product_id=product.id,
-                        child_product_id=child_id,
-                        qty=qty,
-                    )
-                    session.add(composite)
+        if normalized_components is not None:
+            existing_rows = session.execute(
+                select(CompositeItem.child_product_id, CompositeItem.qty).where(
+                    CompositeItem.parent_product_id == product.id
+                )
+            ).all()
+            existing_pairs = sorted((int(cid), round_quantity(Decimal(str(q)))) for cid, q in existing_rows)
+            if normalized_components != existing_pairs:
+                session.query(CompositeItem).filter(CompositeItem.parent_product_id == product.id).delete()
+                for child_id, qty in normalized_components:
+                    session.add(CompositeItem(parent_product_id=product.id, child_product_id=child_id, qty=qty))
 
         if warr_actor_id is not None:
             audit = AuditLog(
@@ -494,24 +616,26 @@ class InventoryService:
                 session.rollback()
                 raise ValueError("This product's stock was modified by another user. Please reload and try again.")
 
+            session.refresh(movement)
             return movement
 
     def get_composite_items(self, product_id: int) -> list[dict[str, Any]]:
-        """Get composite (bundle) child items for a product."""
+        """Get composite (bundle) child items for a product in a single outer-joined query."""
         with self.db.get_session() as session:
-            stmt = select(CompositeItem).where(CompositeItem.parent_product_id == product_id)
-            components = session.scalars(stmt).all()
-            result = []
-            for comp in components:
-                child = session.get(Product, comp.child_product_id)
-                result.append(
-                    {
-                        "child_product_id": comp.child_product_id,
-                        "child_name": child.name_en if child else "Unknown",
-                        "qty": comp.qty,
-                    }
-                )
-            return result
+            stmt = (
+                select(CompositeItem.child_product_id, Product.name_en, CompositeItem.qty)
+                .outerjoin(Product, Product.id == CompositeItem.child_product_id)
+                .where(CompositeItem.parent_product_id == product_id)
+                .order_by(CompositeItem.id.asc())
+            )
+            return [
+                {
+                    "child_product_id": child_id,
+                    "child_name": child_name if child_name is not None else "Unknown",
+                    "qty": qty,
+                }
+                for child_id, child_name, qty in session.execute(stmt).all()
+            ]
 
     def get_all_products(self, limit: int = 1000, offset: int = 0) -> list[Product]:
         """Get active products with categories, with pagination support."""
@@ -609,38 +733,47 @@ class InventoryService:
         limit: int = 200,
     ) -> list[StockAdjustmentRow]:
         """List recent manual stock adjustment records for Stock Control -> Adjustments (#971)."""
-        needle = (search or "").strip().lower()
+        needle = (search or "").strip()
         reason_filter = (reason or "").strip().upper() or None
 
         with self.db.get_session() as session:
             stmt = (
                 select(InventoryLog)
+                .outerjoin(Product, InventoryLog.product_id == Product.id)
                 .options(
-                    joinedload(InventoryLog.product),
+                    contains_eager(InventoryLog.product),
                     joinedload(InventoryLog.user),
                     joinedload(InventoryLog.batch),
                 )
-                .order_by(InventoryLog.timestamp.desc(), InventoryLog.id.desc())
             )
-            if not needle and not reason_filter:
-                stmt = stmt.limit(limit)
+            if reason_filter:
+                escaped_reason = _escape_like(reason_filter)
+                stmt = stmt.where(
+                    or_(
+                        func.upper(func.trim(InventoryLog.reason)) == reason_filter,
+                        func.upper(func.trim(InventoryLog.reason)).like(f"{escaped_reason}:%", escape="\\"),
+                    )
+                )
+            if needle:
+                pattern = f"%{_escape_like(needle)}%"
+                stmt = stmt.where(
+                    or_(
+                        InventoryLog.reason.ilike(pattern, escape="\\"),
+                        Product.name_en.ilike(pattern, escape="\\"),
+                        Product.barcode.ilike(pattern, escape="\\"),
+                        Product.name_si.ilike(pattern, escape="\\"),
+                        Product.name_ta.ilike(pattern, escape="\\"),
+                    )
+                )
+            stmt = stmt.order_by(InventoryLog.timestamp.desc(), InventoryLog.id.desc()).limit(limit)
             logs = list(session.scalars(stmt).all())
 
             rows: list[StockAdjustmentRow] = []
             for entry in logs:
                 raw_reason = entry.reason or ""
-                if reason_filter:
-                    upper_reason = raw_reason.strip().upper()
-                    if upper_reason != reason_filter and not upper_reason.startswith(f"{reason_filter}:"):
-                        continue
-
                 prod = entry.product
                 prod_name = prod.name_en if prod is not None else f"#{entry.product_id}"
                 barcode = prod.barcode if prod is not None and prod.barcode else ""
-                if needle:
-                    haystack = f"{prod_name} {barcode} {raw_reason}".lower()
-                    if needle not in haystack:
-                        continue
 
                 batch_label = ""
                 if entry.batch is not None:
@@ -665,8 +798,6 @@ class InventoryService:
                         username=entry.user.username if entry.user is not None else "",
                     )
                 )
-                if len(rows) >= limit:
-                    break
             return rows
 
     def update_reorder_levels(

@@ -1,5 +1,6 @@
 from PyQt6.QtWidgets import (
     QDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
@@ -28,11 +29,16 @@ from cbpos.ui.widgets.table_helpers import (
 class StockHistoryDialog(QDialog):
     """Dialog listing a product's stock movement history (audit trail of every quantity change)."""
 
-    def __init__(self, product: Product, parent=None):
+    DEFAULT_PAGE_SIZE = 50
+
+    def __init__(self, product: Product, parent=None, page_size: int = DEFAULT_PAGE_SIZE):
         """Build the dialog and load the stock movement history for `product`."""
         super().__init__(parent)
         self.product = product
         self.stock_service = StockService()
+        self.page_size = max(1, int(page_size))
+        self.page_offset = 0
+        self.total_count = 0
         self.setWindowTitle(_t("stock_history.title", name=product.name_en))
         self.setMinimumWidth(800)
         self.setMinimumHeight(500)
@@ -79,6 +85,22 @@ class StockHistoryDialog(QDialog):
         attach_table_empty_state(self.table, Icons.INVENTORY, "common.no_items")
         layout.addWidget(self.table)
 
+        # Pagination bar (W11)
+        pager_layout = QHBoxLayout()
+        self.btn_prev = QPushButton(_t("common.previous", default="Previous"))
+        self.btn_prev.setProperty("class", "secondary")
+        self.btn_prev.clicked.connect(self._prev_page)
+        self.lbl_range = QLabel(_t("stock_history.page_empty"))
+        self.btn_next = QPushButton(_t("common.next", default="Next"))
+        self.btn_next.setProperty("class", "secondary")
+        self.btn_next.clicked.connect(self._next_page)
+        pager_layout.addWidget(self.btn_prev)
+        pager_layout.addStretch()
+        pager_layout.addWidget(self.lbl_range)
+        pager_layout.addStretch()
+        pager_layout.addWidget(self.btn_next)
+        layout.addLayout(pager_layout)
+
         # Close Button
         btn_close = QPushButton(_t("common.close"))
         btn_close.setObjectName("BtnCancel")
@@ -86,9 +108,39 @@ class StockHistoryDialog(QDialog):
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close)
 
+    def _prev_page(self) -> None:
+        if self.page_offset > 0:
+            self.page_offset = max(0, self.page_offset - self.page_size)
+            self.load_data()
+
+    def _next_page(self) -> None:
+        if self.page_offset + self.page_size < self.total_count:
+            self.page_offset += self.page_size
+            self.load_data()
+
     def load_data(self):
-        """Fetch the product's stock movement history and populate the table, color-coding the change column."""
-        history = self.stock_service.get_history(self.product.id)
+        """Fetch a deterministic page of stock movement history and populate the table."""
+        history, total = self.stock_service.get_history_page(
+            self.product.id,
+            limit=self.page_size,
+            offset=self.page_offset,
+        )
+        if total > 0 and self.page_offset >= total:
+            self.page_offset = ((total - 1) // self.page_size) * self.page_size
+            history, total = self.stock_service.get_history_page(
+                self.product.id,
+                limit=self.page_size,
+                offset=self.page_offset,
+            )
+        self.total_count = total
+        if total == 0:
+            self.lbl_range.setText(_t("stock_history.page_empty"))
+        else:
+            start = self.page_offset + 1
+            end = self.page_offset + len(history)
+            self.lbl_range.setText(_t("stock_history.page_range", start=start, end=end, total=total))
+        self.btn_prev.setEnabled(self.page_offset > 0)
+        self.btn_next.setEnabled(self.page_offset + len(history) < total)
         with batch_table_update(self.table):
             self.table.setRowCount(0)
             type_labels = {

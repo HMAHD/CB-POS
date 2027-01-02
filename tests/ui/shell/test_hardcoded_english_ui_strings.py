@@ -143,13 +143,17 @@ def test_stock_take_duplicate_product_message_localized(db_session, monkeypatch)
         view.current_stock_count.id = 1
         view.item_model = MagicMock()
         view.item_model.items = []
+        view.item_model.find_row.return_value = None
 
         # Product already in count triggers localized message
         with patch(
             "cbpos.core.services.stock_count_service.StockCountService.add_single_item",
             side_effect=ValueError("Product already in this stock count."),
         ):
-            with patch("cbpos.core.services.product_service.ProductService.get_by_barcode", return_value=MagicMock()):
+            with patch(
+                "cbpos.core.services.product_service.ProductService.get_by_barcode",
+                return_value=MagicMock(id=1, tracks_batches=False),
+            ):
                 view._count_product("123456")
 
         assert len(warnings) == 1

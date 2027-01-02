@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from cbpos.core.constants.status import MovementType
@@ -134,8 +134,7 @@ class StockService:
         if qty_change < 0 and enforce_non_negative:
             from cbpos.core.services.config_service import ConfigService
 
-            config = ConfigService.get_all()
-            allow_negative = config.get("allow_negative_stock", False)
+            allow_negative = bool(ConfigService.get("allow_negative_stock"))
 
             new_balance = product.stock_qty + qty_change
             if not allow_negative and new_balance < 0:
@@ -182,29 +181,58 @@ class StockService:
         return movement
 
     @staticmethod
-    def get_history(product_id: int, limit: int = 500) -> list[StockMovement]:
-        """Get stock movement history for a product, newest first.
+    def get_history(product_id: int, limit: int = 500, offset: int = 0) -> list[StockMovement]:
+        """Get stock movement history for a product, newest first by ``(timestamp, id)``.
 
         Args:
             product_id: Product whose movements to fetch.
             limit: Maximum number of rows to return.
+            offset: Number of leading rows to skip.
 
         Returns:
             Detached movements with ``user`` and ``document`` eager-loaded.
         """
+        rows, _total = StockService.get_history_page(product_id, limit=limit, offset=offset)
+        return rows
+
+    @staticmethod
+    def get_history_page(
+        product_id: int,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[StockMovement], int]:
+        """Get a deterministic page of stock movements ordered by ``(timestamp DESC, id DESC)``.
+
+        Args:
+            product_id: Product whose movements to fetch.
+            limit: Page size (must be >= 1).
+            offset: Zero-based row offset.
+
+        Returns:
+            Tuple of ``(detached_movements, total_count)``.
+        """
+        safe_limit = max(1, int(limit))
+        safe_offset = max(0, int(offset))
         db = Database()
         with db.get_session() as session:
+            total = (
+                session.scalar(
+                    select(func.count()).select_from(StockMovement).where(StockMovement.product_id == product_id)
+                )
+                or 0
+            )
             stmt = (
                 select(StockMovement)
                 .where(StockMovement.product_id == product_id)
                 .options(joinedload(StockMovement.user), joinedload(StockMovement.document))
-                .order_by(StockMovement.timestamp.desc())
-                .limit(limit)
+                .order_by(StockMovement.timestamp.desc(), StockMovement.id.desc())
+                .offset(safe_offset)
+                .limit(safe_limit)
             )
             results = list(session.scalars(stmt).all())
             for r in results:
                 session.expunge(r)
-            return results
+            return results, int(total)
 
     @staticmethod
     def get_reorder_rows() -> list[ReorderRow]:

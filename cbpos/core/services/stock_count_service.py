@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
-from cbpos.core.models import AuditLog, Product, ProductBatch, Role, StockCount, StockCountItem, User
+from cbpos.core.models import AuditLog, Document, Product, ProductBatch, Role, StockCount, StockCountItem, User
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.document_service import DocumentService
 from cbpos.core.services.permission_service import PermissionService
@@ -615,6 +615,17 @@ class StockCountService:
                 raise ValueError("Stock count must be in COUNTED status to approve.")
 
             StockCountService._validate_count_lines(stock_count.items)
+            # Atomic status claim guarantees a COUNTED stock count is applied exactly once.
+            claimed = session.execute(
+                update(Document)
+                .where(Document.id == stock_count_id, Document.status == DocumentStatus.COUNTED)
+                .values(status=DocumentStatus.COMPLETED)
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            if claimed != 1:
+                session.rollback()
+                raise ValueError("Stock count must be in COUNTED status to approve.")
+
             for item in stock_count.items:
                 if item.variance_qty and item.variance_qty != 0:
                     StockService.record_movement(
@@ -665,6 +676,19 @@ class StockCountService:
                 DocumentStatus.DRAFT,
                 DocumentStatus.COUNTED,
             ):
+                raise ValueError("Only DRAFT or COUNTED counts can be voided.")
+
+            claimed = session.execute(
+                update(Document)
+                .where(
+                    Document.id == stock_count_id,
+                    Document.status.in_((DocumentStatus.DRAFT, DocumentStatus.COUNTED)),
+                )
+                .values(status=DocumentStatus.VOID)
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            if claimed != 1:
+                session.rollback()
                 raise ValueError("Only DRAFT or COUNTED counts can be voided.")
 
             stock_count.status = DocumentStatus.VOID

@@ -120,7 +120,11 @@ class StockCountItemModel(QAbstractTableModel):
 
     def _rebuild_index(self) -> None:
         """Index items by ``(product_id, batch_id)`` and ``id`` for O(1) scan lookups (OPT-26)."""
-        self._row_index = {(item.product_id, getattr(item, "batch_id", None)): r for r, item in enumerate(self.items)}
+        self._row_index = {
+            (item.product_id, getattr(item, "batch_id", None)): r
+            for r, item in enumerate(self.items)
+            if getattr(item, "product_id", None) is not None
+        }
         self._id_index = {item.id: r for r, item in enumerate(self.items) if getattr(item, "id", None) is not None}
 
     def find_row(self, product_id: int, batch_id: int | None = None) -> int | None:
@@ -150,7 +154,8 @@ class StockCountItemModel(QAbstractTableModel):
         row = len(self.items)
         self.beginInsertRows(QModelIndex(), row, row)
         self.items.append(item)
-        self._row_index[(item.product_id, getattr(item, "batch_id", None))] = row
+        if getattr(item, "product_id", None) is not None:
+            self._row_index[(item.product_id, getattr(item, "batch_id", None))] = row
         if getattr(item, "id", None) is not None:
             self._id_index[item.id] = row
         self.endInsertRows()

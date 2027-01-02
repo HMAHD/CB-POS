@@ -238,7 +238,10 @@ class TestViewIntegrations:
         mock_move.qty_change = -1.0
         mock_move.balance_after = 9.0
 
-        with patch("cbpos.core.services.stock_service.StockService.get_history", return_value=[mock_move]):
+        with patch(
+            "cbpos.core.services.stock_service.StockService.get_history_page",
+            return_value=([mock_move], 1),
+        ):
             dialog = StockHistoryDialog(product)
             item = dialog.table.item(0, 0)
             assert "hour" in item.text().lower()

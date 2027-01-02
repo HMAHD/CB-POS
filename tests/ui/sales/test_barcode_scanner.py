@@ -378,3 +378,63 @@ class TestBarcodeScannerLifecycleAndModifiers:
         QApplication.processEvents()
         assert scanner.buffer == ""
         assert scans == []
+
+
+def test_issue_1123_shift_inside_mixed_case_scan_preserves_prefix(scanner_and_field):
+    """Z03: keyboard-wedge scanners send a separate Shift press for uppercase letters."""
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QKeyEvent
+
+    _, field, scans, _ = scanner_and_field
+    field.setReadOnly(True)
+    QTest.keyClicks(field, "123")
+    QTest.keyPress(field, Qt.Key.Key_Shift)
+    QApplication.sendEvent(field, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.ShiftModifier, "A"))
+    QTest.keyRelease(field, Qt.Key.Key_Shift)
+    QTest.keyClicks(field, "b456")
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert scans == ["123Ab456"]
+
+
+def test_issue_1123_ctrl_shortcut_interrupts_scan(scanner_and_field):
+    _, field, scans, _ = scanner_and_field
+    field.setReadOnly(True)
+    QTest.keyClicks(field, "123")
+    QTest.keyClick(field, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert scans == []
+
+
+def test_issue_1123_repeated_digits_in_same_millisecond_are_distinct(scanner_and_field):
+    """Z04: two separate presses may have identical nonzero device timestamps."""
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QKeyEvent
+
+    class SameTickPress(QKeyEvent):
+        def timestamp(self):
+            return 101
+
+    _, field, scans, _ = scanner_and_field
+    field.setReadOnly(True)
+    for digit in "12234":
+        QApplication.sendEvent(
+            field, SameTickPress(QEvent.Type.KeyPress, ord(digit), Qt.KeyboardModifier.NoModifier, digit)
+        )
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert scans == ["12234"]
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter])
+def test_issue_1123_shift_enter_shortcut_interrupts_scan(scanner_and_field, table_with_enter_shortcut, key):
+    scanner, _, scans, _ = scanner_and_field
+    table, _ = table_with_enter_shortcut
+    fired = []
+    shortcut = QShortcut(QKeySequence(Qt.KeyboardModifier.ShiftModifier | key), table)
+    shortcut.activated.connect(lambda: fired.append(True))
+
+    QTest.keyClicks(table, "123")
+    QTest.keyClick(table, key, Qt.KeyboardModifier.ShiftModifier)
+
+    assert fired == [True]
+    assert scans == []
+    assert scanner.buffer == ""

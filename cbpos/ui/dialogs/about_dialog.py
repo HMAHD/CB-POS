@@ -78,7 +78,6 @@ class AboutDialog(QDialog):
         scroll_area.setObjectName("AboutScrollArea")
         scroll_area.setWidgetResizable(True)
         scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         container = QWidget()
         container.setObjectName("AboutContainer")
@@ -250,7 +249,10 @@ class AboutDialog(QDialog):
     def _fit_width_to_content(self) -> None:
         """Ensure dialog width accommodates localized 2-column button rows after polish."""
         content_w = self._container.sizeHint().width()
-        target_w = max(520, min(content_w + 24, 760))
+        # Allow wider translated button pairs while leaving room for window
+        # borders on a 1024px till. Larger content can still scroll.
+        scrollbar_w = self._scroll_area.verticalScrollBar().sizeHint().width()
+        target_w = max(520, min(content_w + scrollbar_w, 1024 - 32))
         if self.width() < target_w:
             self.resize(target_w, self.height() if self.height() >= 560 else 680)
 

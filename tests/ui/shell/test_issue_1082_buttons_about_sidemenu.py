@@ -221,3 +221,17 @@ def test_issue_1082_side_menu_has_no_help_button(qtbot):
     for lang in ("en", "si", "ta"):
         data = json.loads((I18N_DIR / f"{lang}.json").read_text(encoding="utf-8"))
         assert "help_about" in data.get("side_menu", {}), f"{lang}.json missing side_menu.help_about"
+
+
+def test_issue_1082_about_fits_wide_localized_action_row(qtbot):
+    """Simulate wide fallback font metrics independently of the host's Tamil fonts."""
+    dialog = AboutDialog()
+    qtbot.addWidget(dialog)
+    for button in (dialog.btn_report_problem, dialog.btn_suggest_feature):
+        button.setMinimumWidth(372)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+
+    assert dialog._container.sizeHint().width() >= 802
+    assert dialog._container.sizeHint().width() <= dialog._scroll_area.viewport().width()
+    assert dialog.width() <= 1024

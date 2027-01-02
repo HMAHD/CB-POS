@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from cbpos.core.constants.status import MovementType
-from cbpos.core.models import Product, User
+from cbpos.core.models import Category, Product, ProductBatch, StockCountItem, StockMovement, User
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.core.services.stock_service import StockService
 
@@ -147,3 +147,123 @@ class TestStockCountIssue861:
         assert updated.expected_qty == Decimal("6.000")
         assert updated.counted_qty == Decimal("1.000")
         assert updated.variance_qty == Decimal("-5.000")
+
+
+def test_category_then_all_applies_each_lot_once(count_setup, db_session):
+    user, product = count_setup
+    product.tracks_batches = True
+    product.category = Category(name="Counted items")
+    lot = ProductBatch(product_id=product.id, batch_no="B1", qty_on_hand=Decimal(10))
+    db_session.add(lot)
+    db_session.commit()
+    count = StockCountService.create_stock_count(user.id)
+    assert StockCountService.add_all_products(count.id, product.category_id) == 1
+    row = db_session.query(StockCountItem).filter_by(stock_count_id=count.id).one()
+    StockCountService.update_count(row.id, Decimal(9))
+    assert StockCountService.add_all_products(count.id) == 0
+    StockCountService.finalize_count(count.id)
+    StockCountService.approve_and_apply(count.id, user.id)
+    db_session.expire_all()
+    assert product.stock_qty == lot.qty_on_hand == Decimal(9)
+    assert db_session.query(StockMovement).filter_by(document_id=count.id).one().qty_change == -1
+
+
+def test_load_adds_only_missing_lots(count_setup, db_session):
+    user, product = count_setup
+    product.tracks_batches = True
+    lots = [ProductBatch(product_id=product.id, batch_no=str(i), qty_on_hand=Decimal(5)) for i in range(2)]
+    db_session.add_all(lots)
+    db_session.commit()
+    count = StockCountService.create_stock_count(user.id)
+    StockCountService.add_single_item(count.id, product.id, lots[0].id)
+    assert StockCountService.add_all_products(count.id) == 1
+    assert StockCountService.add_all_products(count.id) == 0
+    assert sorted(i.batch_id for i in StockCountService.get_stock_count(count.id).items) == sorted(
+        lot.id for lot in lots
+    )
+
+
+@pytest.mark.parametrize("counted", [False, True])
+@pytest.mark.parametrize("tracked", [False, True])
+def test_legacy_duplicate_blocks_posting(count_setup, db_session, counted, tracked):
+    user, product = count_setup
+    product.tracks_batches = tracked
+    if tracked:
+        db_session.add(ProductBatch(product_id=product.id, batch_no="L", qty_on_hand=Decimal(10)))
+    db_session.commit()
+    count = StockCountService.create_stock_count(user.id)
+    item = StockCountService.add_single_item(count.id, product.id)
+    StockCountService.update_count(item.id, Decimal(9))
+    if counted:
+        StockCountService.finalize_count(count.id)
+    db_session.add(
+        StockCountItem(
+            stock_count_id=count.id,
+            product_id=product.id,
+            batch_id=item.batch_id,
+            expected_qty=10,
+            counted_qty=9,
+            variance_qty=-1,
+        )
+    )
+    db_session.commit()
+    db_session.expire_all()
+    with pytest.raises(ValueError, match="already in this stock count"):
+        if counted:
+            StockCountService.approve_and_apply(count.id, user.id)
+        else:
+            StockCountService.finalize_count(count.id)
+    db_session.expire_all()
+    assert product.stock_qty == 10
+    assert not db_session.query(StockMovement).filter_by(document_id=count.id).count()
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_product_line_cannot_overlap_a_lot(count_setup, db_session, explicit):
+    user, product = count_setup
+    count = StockCountService.create_stock_count(user.id)
+    item = StockCountService.add_single_item(count.id, product.id)
+    StockCountService.update_count(item.id, Decimal(9))
+    product.tracks_batches = True
+    lot = ProductBatch(product_id=product.id, batch_no="B1", qty_on_hand=Decimal(10))
+    db_session.add(lot)
+    db_session.commit()
+    assert StockCountService.add_all_products(count.id) == 0
+    with pytest.raises(ValueError, match="already in this stock count"):
+        StockCountService.add_single_item(count.id, product.id, lot.id if explicit else None)
+    assert len(StockCountService.get_stock_count(count.id).items) == 1
+    with pytest.raises(ValueError, match="stock_count_tracking_changed"):
+        StockCountService.finalize_count(count.id)
+    assert StockCountService.get_stock_count(count.id).status == "DRAFT"
+
+
+@pytest.mark.parametrize(("size", "queries"), [(12, 1), (501, 2)])
+def test_bulk_load_fetches_active_lots_together(count_setup, db_session, size, queries):
+    from sqlalchemy import event
+
+    user, _ = count_setup
+    for index in range(size):
+        product = Product(
+            barcode=f"LOT-{index}",
+            name_en=f"Tracked {index}",
+            tracks_batches=True,
+            price=Decimal(1),
+            stock_qty=Decimal(1),
+        )
+        product.batches = [ProductBatch(batch_no="L", qty_on_hand=Decimal(1))]
+        db_session.add(product)
+    db_session.commit()
+    count = StockCountService.create_stock_count(user.id)
+    reads = []
+
+    def record_reads(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT") and "FROM product_batches" in statement:
+            reads.append(statement)
+
+    bind = db_session.get_bind()
+    event.listen(bind, "before_cursor_execute", record_reads)
+    try:
+        assert StockCountService.add_all_products(count.id) == size + 1
+    finally:
+        event.remove(bind, "before_cursor_execute", record_reads)
+    assert len(reads) == queries

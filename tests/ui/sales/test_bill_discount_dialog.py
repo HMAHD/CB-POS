@@ -25,6 +25,7 @@ def _make_mock_product(pid=1, price="500.00"):
     p.price = Decimal(price)
     p.stock_qty = Decimal("10")
     p.unit = None
+    p.category_id = None
     return p
 
 

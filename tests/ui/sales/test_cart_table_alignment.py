@@ -43,6 +43,7 @@ def _make_product(price="200.00", unit=None):
     product.price = Decimal(price)
     product.stock_qty = Decimal("10")
     product.unit = unit
+    product.category_id = None
     return product
 
 

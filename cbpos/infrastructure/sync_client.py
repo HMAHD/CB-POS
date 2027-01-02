@@ -15,8 +15,9 @@ Features:
 import logging
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -341,6 +342,10 @@ class SyncClient(QThread):
         self._consecutive_failures = 0
         self._max_retries = 3
         self._full_sync_requested = False
+        self._last_request_status: int | None = None
+        # Maps uncertain pushed StockMovement id -> (product_id, batch_id) when
+        # a push may have reached Main without an acknowledgement (R04 / #1152).
+        self._uncertain_push_movement_ids: dict[int, tuple[int | None, int | None]] = {}
 
         # Sync is always over TLS — normalize to https:// regardless of
         # what was typed in (bare "host:port", or an old "http://" value
@@ -444,6 +449,7 @@ class SyncClient(QThread):
             self._set_state(self.STATE_UNPAIRED)
             return None
 
+        self._last_request_status = None
         url = f"{self._server_address}{endpoint}"
         try:
             headers = {"X-Sync-Token": self._shared_secret}
@@ -455,10 +461,12 @@ class SyncClient(QThread):
                 req = urllib.request.Request(url, method=method, headers=headers)
 
             with urllib.request.urlopen(req, timeout=timeout, context=self._ssl_context) as resp:
+                self._last_request_status = getattr(resp, "status", 200)
                 raw = resp.read().decode("utf-8")
                 return sync_json_loads(raw)
 
         except urllib.error.HTTPError as e:
+            self._last_request_status = e.code
             try:
                 raw = e.read().decode("utf-8")
                 err_data = sync_json_loads(raw)
@@ -756,6 +764,16 @@ class SyncClient(QThread):
         if not payload:
             return 0  # Nothing to push
 
+        # Track StockMovements included in this push so a dropped response can be
+        # reconciled against Main's SyncIdMap on the next pull (R04 / #1152).
+        pushed_movements: dict[int, tuple[int | None, int | None]] = {}
+        for row in payload.get("stock_movements", []):
+            mid = row.get("id")
+            if mid is not None:
+                pid = int(row["product_id"]) if row.get("product_id") is not None else None
+                bid = int(row["batch_id"]) if row.get("batch_id") is not None else None
+                pushed_movements[int(mid)] = (pid, bid)
+
         # Send to server
         self._push_sequence += 1
         envelope = make_envelope(
@@ -767,6 +785,14 @@ class SyncClient(QThread):
 
         result = self._request("POST", EP_PUSH_TRANSACTIONS, envelope)
         if result is None:
+            if pushed_movements:
+                status_code = self._last_request_status
+                if status_code is not None and 400 <= status_code < 500:
+                    # Explicit client-side rejection from server: never applied.
+                    self._clear_uncertain_movements(pushed_movements.keys())
+                else:
+                    # Transport failure / dropped response / 5xx: server may have applied it.
+                    self._uncertain_push_movement_ids.update(pushed_movements)
             self._push_error = self._error_code or "500"
             self._set_state(self.STATE_ERROR)
             self._record_error(self._push_error)
@@ -776,6 +802,8 @@ class SyncClient(QThread):
         status = result.get("status")
         if status in ("ok", "partial", "duplicate"):
             self._push_error = None
+            if pushed_movements:
+                self._clear_uncertain_movements(pushed_movements.keys())
             server_errors = result.get("errors") or []
             for err in server_errors:
                 self._record_error(err)
@@ -1022,6 +1050,97 @@ class SyncClient(QThread):
         except Exception as e:
             logger.error("Error applying Main PC balances: %s", e)
 
+    # --- Lost-Ack Reconciliation Helpers (R04 / #1152) ---
+
+    def _clear_uncertain_movements(self, movement_ids: Iterable[int]) -> None:
+        for mid in movement_ids:
+            self._uncertain_push_movement_ids.pop(int(mid), None)
+
+    def _pending_movement_query_params(self) -> tuple[str, list[int], list[int]]:
+        """Build pull query parameters and optional pending_movement_ids chunk.
+
+        Returns ``(query_string, sent_ids, unsent_ids)``. Sends zero pending IDs
+        (and performs zero local DB queries) when no push is uncertain.
+        """
+        parts = [f"terminal_id={urllib.parse.quote(self._terminal_id, safe='')}"]
+        sent_ids: list[int] = []
+        unsent_ids: list[int] = []
+        if self._uncertain_push_movement_ids:
+            try:
+                from cbpos.core.services.local_identity_service import LocalIdentityService
+
+                db_instance_id = LocalIdentityService.get()
+            except Exception:
+                db_instance_id = ""
+            if db_instance_id:
+                parts.append(f"db_instance_id={urllib.parse.quote(db_instance_id, safe='')}")
+
+            all_ids = sorted(self._uncertain_push_movement_ids.keys())
+            max_param_len = 4000
+            cur_len = 0
+            for mid in all_ids:
+                tok = str(mid)
+                extra = len(tok) + (1 if sent_ids else 0)
+                if len(sent_ids) >= _QUERY_CHUNK_SIZE or cur_len + extra > max_param_len:
+                    unsent_ids.append(mid)
+                else:
+                    sent_ids.append(mid)
+                    cur_len += extra
+            if sent_ids:
+                parts.append(f"pending_movement_ids={','.join(str(mid) for mid in sent_ids)}")
+        return "&".join(parts), sent_ids, unsent_ids
+
+    def _resolve_accepted_response(
+        self,
+        result: dict[str, Any],
+        sent_ids: list[int],
+        unsent_ids: list[int],
+    ) -> tuple[set[int], bool, set[int], set[int]]:
+        """Interpret server ``accepted_movement_ids`` and compute deferred products/batches.
+
+        When the server omits ``accepted_movement_ids`` (older server), uncertain
+        movements remain unresolved and their products/batches are deferred rather
+        than overwritten or double-subtracted.
+        """
+        has_accepted_key = "accepted_movement_ids" in result
+        if has_accepted_key:
+            sent_set = set(sent_ids)
+            accepted_ids = {
+                int(mid)
+                for mid in (result.get("accepted_movement_ids") or [])
+                if str(mid).isdigit() and int(mid) in sent_set
+            }
+            unresolved_ids = set(unsent_ids)
+        else:
+            accepted_ids = set()
+            unresolved_ids = set(sent_ids) | set(unsent_ids)
+
+        deferred_product_ids: set[int] = set()
+        deferred_batch_ids: set[int] = set()
+        for mid in unresolved_ids:
+            meta = self._uncertain_push_movement_ids.get(mid)
+            if meta is None:
+                continue
+            pid, bid = meta
+            if pid is not None:
+                deferred_product_ids.add(pid)
+            if bid is not None:
+                deferred_batch_ids.add(bid)
+
+        return accepted_ids, has_accepted_key, deferred_product_ids, deferred_batch_ids
+
+    @staticmethod
+    def _mark_accepted_movements_synced(session: Any, accepted_ids: set[int]) -> None:
+        """Mark server-accepted StockMovements synced inside the caller's transaction."""
+        if not accepted_ids:
+            return
+        for chunk in _chunks(sorted(accepted_ids)):
+            session.query(StockMovement).filter(
+                StockMovement.id.in_(chunk),
+                StockMovement.synced.is_(False),
+            ).update({StockMovement.synced: True}, synchronize_session=False)
+        session.flush()
+
     # --- Pull Catalog ---
 
     def _pull_catalog(self, full_sync: bool = False) -> int:
@@ -1034,7 +1153,8 @@ class SyncClient(QThread):
         Returns:
             Number of records pulled, or -1 on error.
         """
-        endpoint = EP_PULL_CATALOG + f"?terminal_id={self._terminal_id}"
+        query_params, sent_pending_ids, unsent_pending_ids = self._pending_movement_query_params()
+        endpoint = f"{EP_PULL_CATALOG}?{query_params}"
         if full_sync:
             endpoint += "&full_replace=1"
         elif self._last_catalog_sync:
@@ -1049,8 +1169,24 @@ class SyncClient(QThread):
         deletions = result.get("deletions", [])
         requires_full_replace = result.get("requires_full_replace", False) or full_sync
         server_timestamp = self._parse_server_timestamp(result)
+        accepted_ids, has_accepted_key, deferred_product_ids, deferred_batch_ids = self._resolve_accepted_response(
+            result, sent_pending_ids, unsent_pending_ids
+        )
 
         if total_records == 0 and not deletions and not requires_full_replace:
+            if accepted_ids:
+                try:
+                    db = Database()
+                    with db.get_session() as session:
+                        if "stock_movements" in set(sa_inspect(session.get_bind()).get_table_names()):
+                            self._mark_accepted_movements_synced(session, accepted_ids)
+                except Exception as e:
+                    logger.error("Error marking accepted movements synced: %s", e)
+                    self._error_code = "catalog_apply_failed"
+                    self._set_state(self.STATE_ERROR)
+                    return -1
+            if has_accepted_key and sent_pending_ids:
+                self._clear_uncertain_movements(sent_pending_ids)
             self._last_catalog_sync = server_timestamp
             return 0
 
@@ -1068,6 +1204,8 @@ class SyncClient(QThread):
                 bind = session.get_bind()
                 insp = sa_inspect(bind)
                 existing_tables = set(insp.get_table_names())
+                if accepted_ids and "stock_movements" in existing_tables:
+                    self._mark_accepted_movements_synced(session, accepted_ids)
                 pending_product_deltas = (
                     _unpushed_stock_deltas(session)
                     if "stock_movements" in existing_tables and payload.get("products")
@@ -1187,18 +1325,28 @@ class SyncClient(QThread):
                             record_data.pop(version_key, None)
                         try:
                             # Keep unsynced local StockMovement deltas on top of Main's stock snapshot (R04).
-                            if table_name == "products" and pending_product_deltas:
+                            if table_name == "products":
                                 pid = record_data.get("id")
                                 raw_qty = record_data.get("stock_qty")
-                                if pid is not None and raw_qty is not None:
+                                if pid is not None and int(pid) in deferred_product_ids:
+                                    local_p = session.get(Product, int(pid))
+                                    if local_p is not None:
+                                        record_data = dict(record_data)
+                                        record_data["stock_qty"] = str(local_p.stock_qty)
+                                elif pending_product_deltas and pid is not None and raw_qty is not None:
                                     delta = pending_product_deltas.get(int(pid))
                                     if delta:
                                         record_data = dict(record_data)
                                         record_data["stock_qty"] = str(round_qty(Decimal(str(raw_qty)) + delta))
-                            elif table_name == "product_batches" and pending_batch_deltas:
+                            elif table_name == "product_batches":
                                 bid = record_data.get("id")
                                 raw_qty = record_data.get("qty_on_hand")
-                                if bid is not None and raw_qty is not None:
+                                if bid is not None and int(bid) in deferred_batch_ids:
+                                    local_b = session.get(ProductBatch, int(bid))
+                                    if local_b is not None:
+                                        record_data = dict(record_data)
+                                        record_data["qty_on_hand"] = str(local_b.qty_on_hand)
+                                elif pending_batch_deltas and bid is not None and raw_qty is not None:
                                     delta = pending_batch_deltas.get(int(bid))
                                     if delta:
                                         record_data = dict(record_data)
@@ -1257,8 +1405,11 @@ class SyncClient(QThread):
             self._set_state(self.STATE_ERROR)
             return -1
 
-        # Transaction committed! Invalidate feature flags and emit roles_changed
-        # regardless of errors on individual records or held-back items (P1 Defect 3).
+        # Transaction committed! Clear resolved uncertain movements and
+        # invalidate feature flags / emit roles_changed regardless of errors on
+        # individual records or held-back items (P1 Defect 3).
+        if has_accepted_key and sent_pending_ids:
+            self._clear_uncertain_movements(sent_pending_ids)
         if flags_modified:
             try:
                 from cbpos.core.services.feature_flags import FeatureFlags
@@ -1318,12 +1469,17 @@ class SyncClient(QThread):
         Returns number of rows updated, or -1 on error.
         """
         error_before = self._error_code
-        result = self._request("GET", EP_PULL_STOCK)
+        query_params, sent_pending_ids, unsent_pending_ids = self._pending_movement_query_params()
+        endpoint = f"{EP_PULL_STOCK}?{query_params}"
+        result = self._request("GET", endpoint)
         if result is None:
             if self._error_code != "cert_mismatch" and (not self._error_code or self._error_code == error_before):
                 self._error_code = "stock_pull_failed"
             return -1
 
+        accepted_ids, has_accepted_key, deferred_product_ids, deferred_batch_ids = self._resolve_accepted_response(
+            result, sent_pending_ids, unsent_pending_ids
+        )
         products = result.get("products", [])
         batches = result.get("batches", [])
         incoming_products: dict[int, Decimal] = {}
@@ -1342,25 +1498,52 @@ class SyncClient(QThread):
                 continue
             incoming_batches[int(batch_id)] = round_qty(Decimal(str(qty_on_hand)))
 
+        db = Database()
         if not incoming_products and not incoming_batches:
+            if accepted_ids:
+                try:
+                    with db.get_session() as session:
+                        self._mark_accepted_movements_synced(session, accepted_ids)
+                except Exception as e:
+                    logger.error("Error marking accepted movements synced: %s", e)
+                    self._error_code = "stock_apply_failed"
+                    self._set_state(self.STATE_ERROR)
+                    return -1
+            if has_accepted_key and sent_pending_ids:
+                self._clear_uncertain_movements(sent_pending_ids)
             return 0
 
-        db = Database()
         updated = 0
         try:
             with db.get_session() as session:
+                # Fetch (id, qty, version_id) chunks FIRST, then mark accepted
+                # movements and read pending deltas, so a sale committing
+                # between reads bumps version_id and triggers retry.
+                product_rows: list[tuple[int, Decimal | None, int]] = []
                 if incoming_products:
-                    # Fetch (id, qty, version_id) chunks FIRST, then pending deltas, so a sale
-                    # committing between the two reads bumps version_id and triggers retry.
-                    product_rows: list[tuple[int, Decimal | None, int]] = []
                     for chunk in _chunks(list(incoming_products.keys())):
                         product_rows.extend(
                             session.query(Product.id, Product.stock_qty, Product.version_id)
                             .filter(Product.id.in_(chunk))
                             .all()
                         )
+                batch_rows: list[tuple[int, Decimal | None, int]] = []
+                if incoming_batches:
+                    for chunk in _chunks(list(incoming_batches.keys())):
+                        batch_rows.extend(
+                            session.query(ProductBatch.id, ProductBatch.qty_on_hand, ProductBatch.version_id)
+                            .filter(ProductBatch.id.in_(chunk))
+                            .all()
+                        )
+
+                if accepted_ids:
+                    self._mark_accepted_movements_synced(session, accepted_ids)
+
+                if incoming_products:
                     pending_product_deltas = _unpushed_stock_deltas(session)
                     for pid, current_qty, version_id in product_rows:
+                        if pid in deferred_product_ids:
+                            continue
                         target_qty = round_qty(
                             incoming_products[pid] + pending_product_deltas.get(pid, Decimal("0.000"))
                         )
@@ -1379,15 +1562,10 @@ class SyncClient(QThread):
                             updated += 1
 
                 if incoming_batches:
-                    batch_rows: list[tuple[int, Decimal | None, int]] = []
-                    for chunk in _chunks(list(incoming_batches.keys())):
-                        batch_rows.extend(
-                            session.query(ProductBatch.id, ProductBatch.qty_on_hand, ProductBatch.version_id)
-                            .filter(ProductBatch.id.in_(chunk))
-                            .all()
-                        )
                     pending_batch_deltas = _unpushed_batch_deltas(session)
                     for bid, current_qty, version_id in batch_rows:
+                        if bid in deferred_batch_ids:
+                            continue
                         target_qty = round_qty(incoming_batches[bid] + pending_batch_deltas.get(bid, Decimal("0.000")))
                         if current_qty is not None and round_qty(current_qty) == target_qty:
                             continue
@@ -1409,6 +1587,8 @@ class SyncClient(QThread):
             self._set_state(self.STATE_ERROR)
             return -1
 
+        if has_accepted_key and sent_pending_ids:
+            self._clear_uncertain_movements(sent_pending_ids)
         if updated > 0:
             logger.debug("Updated stock for %d rows", updated)
         return updated

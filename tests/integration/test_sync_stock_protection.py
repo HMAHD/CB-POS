@@ -315,6 +315,272 @@ class TestR04StockDeltaProtection:
         with shop.session(TILL) as s:
             assert s.get(Product, cat["product"]).stock_qty == Decimal("49.000")
 
+    def test_issue_1152_pull_stock_lost_ack_no_double_subtraction(self, shop):
+        """Lost ack after Main accepted push: _pull_stock() must converge both sides to 49.000."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.on(TILL):
+            shop.client(TILL)._pull_stock()
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+        with shop.session(TILL) as s:
+            assert s.query(StockMovement).filter_by(synced=False).count() == 0
+
+    def test_issue_1152_pull_catalog_lost_ack_no_double_subtraction(self, shop):
+        """Lost ack after Main accepted push: _pull_catalog() must converge both sides to 49.000."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.session("main") as s:
+            p = s.get(Product, pid)
+            p.price = Decimal("125.00")
+            p.last_modified = datetime.now() + timedelta(seconds=1)
+
+        shop.pull(TILL)
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+        with shop.session(TILL) as s:
+            assert s.get(Product, pid).price == Decimal("125.00")
+            assert s.query(StockMovement).filter_by(synced=False).count() == 0
+
+    def test_issue_1152_lost_ack_batch_tracked_product(self, shop):
+        """Lost ack for a batch-tracked product reconciles both Product and ProductBatch without double subtraction."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        with shop.session("main") as s:
+            p = s.get(Product, pid)
+            p.tracks_batches = True
+            p.stock_qty = Decimal("20.000")
+            b = ProductBatch(product_id=pid, batch_no="B-1152", qty_on_hand=Decimal("20.000"))
+            s.add(b)
+            s.flush()
+            batch_id = b.id
+
+        shop.pull(TILL, full=True)
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-3.000"), batch_id=batch_id)
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.on(TILL):
+            shop.client(TILL)._pull_stock()
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("17.000"), machine
+                assert s.get(ProductBatch, batch_id).qty_on_hand == Decimal("17.000"), machine
+
+        # Also verify _pull_catalog path for batch-tracked product after lost ack
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-2.000"), batch_id=batch_id)
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.session("main") as s:
+            p = s.get(Product, pid)
+            p.price = Decimal("135.00")
+            p.last_modified = datetime.now() + timedelta(seconds=2)
+            b = s.get(ProductBatch, batch_id)
+            b.mrp = Decimal("145.00")
+            b.last_modified = datetime.now() + timedelta(seconds=2)
+
+        shop.pull(TILL)
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("15.000"), machine
+                assert s.get(ProductBatch, batch_id).qty_on_hand == Decimal("15.000"), machine
+
+    def test_issue_1152_rejected_push_keeps_pending_delta(self, shop, monkeypatch):
+        """Rejected push (Main never accepted): pending delta stays subtracted on till."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        client = shop.client(TILL)
+        orig_request = client._request
+
+        def reject_push(method, endpoint, data=None, timeout=10):
+            if method == "POST" and endpoint.startswith("/sync/push-transactions"):
+                return None
+            return orig_request(method, endpoint, data, timeout)
+
+        monkeypatch.setattr(client, "_request", reject_push)
+        assert shop.push(TILL) == -1
+
+        with shop.on(TILL):
+            client._pull_stock()
+
+        with shop.session("main") as s:
+            assert s.get(Product, pid).stock_qty == Decimal("50.000")
+        with shop.session(TILL) as s:
+            assert s.get(Product, pid).stock_qty == Decimal("49.000")
+            assert s.query(StockMovement).filter_by(synced=False).count() == 1
+
+    def test_issue_1152_lost_ack_new_sale_during_pull_preserved(self, shop, monkeypatch):
+        """Lost ack plus a second sale between pull snapshot request and local apply yields 48.000."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        client = shop.client(TILL)
+        orig_request = client._request
+
+        def pull_then_sell(method, endpoint, data=None, timeout=10):
+            resp = orig_request(method, endpoint, data, timeout)
+            if endpoint.startswith("/sync/pull-stock"):
+                _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+            return resp
+
+        monkeypatch.setattr(client, "_request", pull_then_sell)
+        with shop.on(TILL):
+            client._pull_stock()
+
+        with shop.session("main") as s:
+            assert s.get(Product, pid).stock_qty == Decimal("49.000")
+        with shop.session(TILL) as s:
+            assert s.get(Product, pid).stock_qty == Decimal("48.000")
+            assert s.query(StockMovement).filter_by(synced=False).count() == 1
+
+    def test_issue_1152_retry_push_after_lost_ack_pull_is_idempotent(self, shop):
+        """Retrying push after lost-ack pull must not duplicate StockMovement or double-subtract."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.on(TILL):
+            shop.client(TILL)._pull_stock()
+
+        # Retry push after reconciliation
+        assert shop.push(TILL) == 0
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+        with shop.session("main") as s:
+            assert s.query(StockMovement).filter_by(product_id=pid).count() == 1
+
+    def test_issue_1152_legacy_server_omitting_accepted_ids_defers_uncertain_stock(self, shop, monkeypatch):
+        """If server omits accepted_movement_ids after an uncertain push, defer stock overwrite for that product/batch."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        with shop.session("main") as s:
+            p = s.get(Product, pid)
+            p.tracks_batches = True
+            p.stock_qty = Decimal("50.000")
+            b = ProductBatch(product_id=pid, batch_no="B-LEG", qty_on_hand=Decimal("50.000"))
+            s.add(b)
+            s.flush()
+            batch_id = b.id
+
+        shop.pull(TILL, full=True)
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"), batch_id=batch_id)
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        client = shop.client(TILL)
+        orig_request = client._request
+
+        def strip_accepted(method, endpoint, data=None, timeout=10):
+            resp = orig_request(method, endpoint, data, timeout)
+            if resp is not None and endpoint.startswith(("/sync/pull-stock", "/sync/pull-catalog")):
+                resp = dict(resp)
+                resp.pop("accepted_movement_ids", None)
+            return resp
+
+        monkeypatch.setattr(client, "_request", strip_accepted)
+        with shop.on(TILL):
+            client._pull_stock()
+            client._pull_catalog(full_sync=True)
+
+        with shop.session(TILL) as s:
+            assert s.get(Product, pid).stock_qty == Decimal("49.000")
+            assert s.get(ProductBatch, batch_id).qty_on_hand == Decimal("49.000")
+            assert s.query(StockMovement).filter_by(synced=False).count() == 1
+
+        # Once retry push succeeds against Main, both sides stay 49.000 and movement is synced
+        monkeypatch.setattr(client, "_request", orig_request)
+        assert shop.push(TILL) >= 1
+        with shop.on(TILL):
+            client._pull_stock()
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+                assert s.get(ProductBatch, batch_id).qty_on_hand == Decimal("49.000"), machine
+
+    def test_issue_1152_malformed_pending_ids_and_terminal_isolation(self, shop):
+        """Server ignores malformed tokens and scopes accepted_movement_ids to origin terminal & db instance."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        mv_id = _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        with shop.on(TILL):
+            from cbpos.core.services.local_identity_service import LocalIdentityService
+
+            db_id = LocalIdentityService.get()
+            resp = shop.client(TILL)._request(
+                "GET",
+                f"/sync/pull-stock?terminal_id={TILL}&db_instance_id={db_id}&pending_movement_ids=abc,-5,0,{mv_id},99999",
+            )
+            other_resp = shop.client(TILL)._request(
+                "GET",
+                f"/sync/pull-stock?terminal_id=TERM-OTHER&db_instance_id={db_id}&pending_movement_ids={mv_id}",
+            )
+            wrong_instance_resp = shop.client(TILL)._request(
+                "GET",
+                f"/sync/pull-stock?terminal_id={TILL}&db_instance_id=wrong-instance&pending_movement_ids={mv_id}",
+            )
+
+        assert resp["accepted_movement_ids"] == [mv_id]
+        assert other_resp["accepted_movement_ids"] == []
+        assert wrong_instance_resp["accepted_movement_ids"] == []
+
+    def test_issue_1152_pull_catalog_empty_delta_still_acks_accepted_movements(self, shop):
+        """When _pull_catalog returns 0 records/deletions, accepted_movement_ids are still marked synced."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        shop.pull(TILL)
+
+        with shop.session(TILL) as s:
+            assert s.query(StockMovement).filter_by(synced=False).count() == 0
+            assert s.get(Product, pid).stock_qty == Decimal("49.000")
+
 
 class TestR14GrnAvcoSync:
     def test_issue_1119_grn_push_applies_avco_once_on_main(self, shop):

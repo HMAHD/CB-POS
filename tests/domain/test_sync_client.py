@@ -259,3 +259,73 @@ class TestSyncErrorPropagation:
         client._error_code = "cert_mismatch"
         assert client._pull_stock() == -1
         assert client.error_code == "cert_mismatch"
+
+
+class TestLostAckReconciliation:
+    """Unit tests for #1152 uncertain-movement tracking, chunking, and 4xx/5xx classification."""
+
+    def test_issue_1152_pending_movement_query_params_chunks_large_backlog(self, client):
+        client._uncertain_push_movement_ids = {i: (i % 10 + 1, i % 3 + 1) for i in range(1, 551)}
+
+        query, sent_ids, unsent_ids = client._pending_movement_query_params()
+
+        assert "pending_movement_ids=" in query
+        assert len(sent_ids) == 500
+        assert len(unsent_ids) == 50
+        assert set(sent_ids).isdisjoint(unsent_ids)
+
+        accepted, has_key, deferred_pids, deferred_bids = client._resolve_accepted_response(
+            {"accepted_movement_ids": sent_ids[:2]}, sent_ids, unsent_ids
+        )
+        assert has_key is True
+        assert accepted == set(sent_ids[:2])
+        assert deferred_pids == {i % 10 + 1 for i in unsent_ids}
+        assert deferred_bids == {i % 3 + 1 for i in unsent_ids}
+
+    def test_issue_1152_push_status_classification_for_uncertain_movements(self, client, monkeypatch):
+        sample_payload = {"stock_movements": [{"id": 42, "product_id": 7, "batch_id": 3, "qty_change": "-1.000"}]}
+        monkeypatch.setattr(client, "_collect_unsynced", lambda: (sample_payload, {}))
+
+        # 1. Transport drop (_last_request_status is None) -> uncertain
+        def drop_req(method, endpoint, data=None, timeout=10):
+            client._last_request_status = None
+            return None
+
+        monkeypatch.setattr(client, "_request", drop_req)
+        assert client._push_transactions() == -1
+        assert client._uncertain_push_movement_ids == {42: (7, 3)}
+
+        # 2. Explicit 4xx rejection -> cleared
+        def reject_409(method, endpoint, data=None, timeout=10):
+            client._last_request_status = 409
+            return None
+
+        monkeypatch.setattr(client, "_request", reject_409)
+        assert client._push_transactions() == -1
+        assert client._uncertain_push_movement_ids == {}
+
+        # 3. Ambiguous 500 error -> uncertain again
+        def error_500(method, endpoint, data=None, timeout=10):
+            client._last_request_status = 500
+            return None
+
+        monkeypatch.setattr(client, "_request", error_500)
+        assert client._push_transactions() == -1
+        assert client._uncertain_push_movement_ids == {42: (7, 3)}
+
+        # 4. Acknowledgement -> cleared
+        monkeypatch.setattr(client, "_request", lambda *a, **k: {"status": "ok", "errors": []})
+        assert client._push_transactions() == 1
+        assert client._uncertain_push_movement_ids == {}
+
+    def test_issue_1152_legacy_response_omitting_accepted_ids_defers_all_sent(self, client):
+        client._uncertain_push_movement_ids = {10: (5, 2)}
+
+        accepted, has_key, deferred_pids, deferred_bids = client._resolve_accepted_response(
+            {"status": "ok", "products": []}, [10], []
+        )
+
+        assert has_key is False
+        assert accepted == set()
+        assert deferred_pids == {5}
+        assert deferred_bids == {2}

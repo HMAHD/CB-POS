@@ -3744,6 +3744,7 @@
     "context_resume": "Resume Count",
     "context_discard_draft": "Discard Draft",
     "hist_btn_open": "Open",
+    "hist_btn_review": "Review",
     "hist_btn_resume": "Resume",
     "hist_btn_discard": "Discard",
     "resume_failed": "This draft could not be loaded — it may have already been finalized or voided.",

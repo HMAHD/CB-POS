@@ -3744,6 +3744,7 @@
     "context_resume": "ගණන් කිරීම දිගටම කරගෙන යන්න",
     "context_discard_draft": "කටු සටහන ඉවත් කරන්න",
     "hist_btn_open": "අරින්න",
+    "hist_btn_review": "පරීක්ෂා කරන්න",
     "hist_btn_resume": "දිගටම කරන්න",
     "hist_btn_discard": "ඉවත් කරන්න",
     "resume_failed": "මේ කටු සටහන ලෝඩ් කරන්න බැරි උනා — ඒක දැනටමත් අවසන් කරලා නැත්නම් අවලංගු කරලා ඇති.",

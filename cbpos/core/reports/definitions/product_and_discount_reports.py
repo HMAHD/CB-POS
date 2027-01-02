@@ -295,32 +295,45 @@ class DiscountsOverridesReport(BaseReport):
                 manual_overrides = 0
 
                 for item in sale.items:
-                    qty = item.qty or Decimal("0.000")
-                    unit_price = item.unit_price or Decimal("0.00")
-                    orig_price = item.original_price
-                    line_subtotal_sum += round_money(item.subtotal or (unit_price * qty))
-                    if orig_price is not None and orig_price > unit_price:
-                        line_disc += round_money((orig_price - unit_price) * qty)
-                    elif orig_price is None and item.discount_value:
-                        d_val = Decimal(str(item.discount_value))
-                        if (item.discount_type or "").upper() in ("PERCENTAGE", "PERCENT"):
-                            base_line = round_money(unit_price * qty)
-                            denom = Decimal("1") - (d_val / Decimal("100"))
-                            if denom > 0:
-                                orig_line = round_money(base_line / denom)
-                                line_disc += max(Decimal("0.00"), round_money(orig_line - base_line))
-                        else:
-                            line_disc += max(Decimal("0.00"), round_money(d_val))
-                    if getattr(item, "is_manual_price", False):
+                    qty = Decimal(str(item.qty)) if item.qty is not None else Decimal("0.000")
+                    unit_price = Decimal(str(item.unit_price)) if item.unit_price is not None else Decimal("0.00")
+                    orig_price = Decimal(str(item.original_price)) if item.original_price is not None else None
+                    is_manual = bool(getattr(item, "is_manual_price", False))
+
+                    gross_line = round_money(unit_price * qty)
+                    if item.subtotal is not None:
+                        stored_subtotal = round_money(Decimal(str(item.subtotal)))
+                        explicit_disc = max(Decimal("0.00"), round_money(gross_line - stored_subtotal))
+                    else:
+                        stored_subtotal = gross_line
+                        explicit_disc = Decimal("0.00")
+                        d_type = (item.discount_type or "").upper()
+                        if item.discount_value and d_type not in ("", "NONE"):
+                            d_val = Decimal(str(item.discount_value))
+                            if d_type in ("PERCENTAGE", "PERCENT"):
+                                explicit_disc = round_money(gross_line * (d_val / Decimal("100")))
+                            else:
+                                explicit_disc = round_money(d_val)
+                            explicit_disc = max(Decimal("0.00"), min(explicit_disc, gross_line))
+
+                    line_subtotal_sum += stored_subtotal
+                    line_disc += explicit_disc
+
+                    # Distinguish promotional/price-list pricing from explicit discounts:
+                    # only count (original_price - unit_price) * qty when the line is a manual override.
+                    if is_manual:
                         manual_overrides += 1
+                        if orig_price is not None and orig_price > unit_price:
+                            line_disc += round_money((orig_price - unit_price) * qty)
 
                 line_disc = round_money(line_disc)
 
                 bill_disc = Decimal("0.00")
                 add_val = sale.additional_discount_value
-                if add_val:
+                add_type = (sale.additional_discount_type or "").upper()
+                if add_val and add_type not in ("", "NONE"):
                     d_val = Decimal(str(add_val))
-                    if (sale.additional_discount_type or "").upper() in ("PERCENTAGE", "PERCENT"):
+                    if add_type in ("PERCENTAGE", "PERCENT"):
                         bill_disc = round_money(line_subtotal_sum * (d_val / Decimal("100")))
                     else:
                         bill_disc = round_money(d_val)

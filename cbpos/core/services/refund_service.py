@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Literal
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session, joinedload, lazyload
+from sqlalchemy.orm import Session, joinedload, lazyload, selectinload
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import (
@@ -775,8 +775,8 @@ class RefundService:
                 sale_id,
                 with_for_update=True,
                 options=[
-                    joinedload(Sale.items).joinedload(SaleItem.product),
-                    joinedload(Sale.payments),
+                    selectinload(Sale.items).selectinload(SaleItem.product),
+                    selectinload(Sale.payments),
                 ],
             )
             if not sale:

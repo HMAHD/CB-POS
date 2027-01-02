@@ -10,12 +10,12 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFormLayout,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QTimeEdit,
     QVBoxLayout,
@@ -34,6 +34,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.decimal_line_edit import DecimalLineEdit
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
+from cbpos.ui.widgets.flow_layout import FlowLayout
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
 _DAY_KEYS = [
@@ -176,8 +177,19 @@ class PromotionDialog(QDialog):
 
     def init_ui(self):
         """Build the name, type, value, scope, schedule, and days-of-week form."""
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(16, 12, 16, 12)
+        outer_layout.setSpacing(10)
+
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setObjectName("PromotionScrollArea")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        scroll_content = QWidget()
+        layout = QVBoxLayout(scroll_content)
+        layout.setContentsMargins(0, 0, 4, 0)
         layout.setSpacing(10)
 
         form = QFormLayout()
@@ -232,24 +244,27 @@ class PromotionDialog(QDialog):
 
         # Daily time window (optional) — 2-row layout prevents checkbox/time collisions
         self.daily_box = QWidget()
-        self.daily_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.daily_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         daily_layout = QVBoxLayout(self.daily_box)
         daily_layout.setContentsMargins(0, 0, 0, 0)
         daily_layout.setSpacing(6)
 
         self.chk_daily_window = QCheckBox(_t("promotion.enable_daily_window"))
-        self.chk_daily_window.setMinimumHeight(24)
+        self.chk_daily_window.setMinimumHeight(max(24, self.chk_daily_window.fontMetrics().height() + 8))
         self.chk_daily_window.toggled.connect(self._toggle_daily_window)
 
-        daily_time_row = QHBoxLayout()
+        daily_time_host = QWidget()
+        daily_time_row = FlowLayout(daily_time_host, spacing=8)
         daily_time_row.setContentsMargins(0, 0, 0, 0)
-        daily_time_row.setSpacing(8)
 
         self.daily_start_time = QTimeEdit()
         self.daily_start_time.setDisplayFormat("HH:mm")
-        self.daily_start_time.setMinimumWidth(116)
-        self.daily_start_time.setMinimumHeight(34)
-        self.daily_start_time.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        fm = self.daily_start_time.fontMetrics()
+        time_min_w = max(116, fm.horizontalAdvance("00:00") + 48)
+        time_min_h = max(34, fm.height() + 14)
+        self.daily_start_time.setMinimumWidth(time_min_w)
+        self.daily_start_time.setMinimumHeight(time_min_h)
+        self.daily_start_time.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.daily_start_time.setTime(QTime(14, 0))
 
         self.lbl_time_to = QLabel(_t("promotion.time_to"))
@@ -257,70 +272,67 @@ class PromotionDialog(QDialog):
 
         self.daily_end_time = QTimeEdit()
         self.daily_end_time.setDisplayFormat("HH:mm")
-        self.daily_end_time.setMinimumWidth(116)
-        self.daily_end_time.setMinimumHeight(34)
-        self.daily_end_time.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.daily_end_time.setMinimumWidth(time_min_w)
+        self.daily_end_time.setMinimumHeight(time_min_h)
+        self.daily_end_time.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.daily_end_time.setTime(QTime(18, 0))
 
         daily_time_row.addWidget(self.daily_start_time)
         daily_time_row.addWidget(self.lbl_time_to)
         daily_time_row.addWidget(self.daily_end_time)
-        daily_time_row.addStretch()
 
         daily_layout.addWidget(self.chk_daily_window)
-        daily_layout.addLayout(daily_time_row)
+        daily_layout.addWidget(daily_time_host)
 
         days_box = QWidget()
-        days_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        days_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         days_box_layout = QVBoxLayout(days_box)
         days_box_layout.setContentsMargins(0, 0, 0, 0)
         days_box_layout.setSpacing(8)
 
-        # Quick select buttons (All / Weekdays / Weekend)
-        quick_layout = QHBoxLayout()
-        quick_layout.setSpacing(6)
+        # Quick select buttons (All / Weekdays / Weekend) in wrapping FlowLayout
+        quick_widget = QWidget()
+        quick_layout = FlowLayout(quick_widget, spacing=6)
+        quick_layout.setContentsMargins(0, 0, 0, 0)
 
         self.btn_all_days = QPushButton(_t("promotion.quick_all"))
         self.btn_all_days.setObjectName("PromoQuickDayBtn")
         self.btn_all_days.setProperty("class", "secondary")
         self.btn_all_days.setAutoDefault(False)
-        self.btn_all_days.setMinimumHeight(30)
+        self.btn_all_days.setMinimumHeight(max(30, self.btn_all_days.fontMetrics().height() + 12))
         self.btn_all_days.clicked.connect(lambda: self._set_days_checked(range(7)))
 
         self.btn_weekdays = QPushButton(_t("promotion.quick_weekdays"))
         self.btn_weekdays.setObjectName("PromoQuickDayBtn")
         self.btn_weekdays.setProperty("class", "secondary")
         self.btn_weekdays.setAutoDefault(False)
-        self.btn_weekdays.setMinimumHeight(30)
+        self.btn_weekdays.setMinimumHeight(max(30, self.btn_weekdays.fontMetrics().height() + 12))
         self.btn_weekdays.clicked.connect(lambda: self._set_days_checked(range(5)))
 
         self.btn_weekend = QPushButton(_t("promotion.quick_weekend"))
         self.btn_weekend.setObjectName("PromoQuickDayBtn")
         self.btn_weekend.setProperty("class", "secondary")
         self.btn_weekend.setAutoDefault(False)
-        self.btn_weekend.setMinimumHeight(30)
+        self.btn_weekend.setMinimumHeight(max(30, self.btn_weekend.fontMetrics().height() + 12))
         self.btn_weekend.clicked.connect(lambda: self._set_days_checked([5, 6]))
 
         quick_layout.addWidget(self.btn_all_days)
         quick_layout.addWidget(self.btn_weekdays)
         quick_layout.addWidget(self.btn_weekend)
-        quick_layout.addStretch()
-        days_box_layout.addLayout(quick_layout)
+        days_box_layout.addWidget(quick_widget)
 
-        # 4+3 Grid layout for day checkboxes so they fit comfortably in en/si/ta
-        grid_days = QGridLayout()
-        grid_days.setHorizontalSpacing(12)
-        grid_days.setVerticalSpacing(4)
+        # Wrapping flow layout for day checkboxes so en/si/ta labels never clip
+        days_grid_widget = QWidget()
+        days_flow = FlowLayout(days_grid_widget, spacing=10)
+        days_flow.setContentsMargins(0, 0, 0, 0)
         self.day_checkboxes = []
-        for i, key in enumerate(_DAY_KEYS):
+        for key in _DAY_KEYS:
             checkbox = QCheckBox(_t(key))
             checkbox.setChecked(True)
-            row = 0 if i < 4 else 1
-            col = i if i < 4 else i - 4
-            grid_days.addWidget(checkbox, row, col)
+            days_flow.addWidget(checkbox)
             self.day_checkboxes.append(checkbox)
 
-        days_box_layout.addLayout(grid_days)
+        days_box_layout.addWidget(days_grid_widget)
 
         form.addRow(_t("promotion.name_label"), self.name_input)
         form.addRow(_t("promotion.type_label"), self.type_combo)
@@ -361,13 +373,17 @@ class PromotionDialog(QDialog):
         overlap_layout.addWidget(self.banner_overlap, 1)
         self.banner_overlap_frame.setVisible(False)
         layout.addWidget(self.banner_overlap_frame)
+        layout.addStretch()
+
+        self.scroll_area.setWidget(scroll_content)
+        outer_layout.addWidget(self.scroll_area, 1)
 
         footer_layout, self.btn_save, self.btn_cancel = make_dialog_footer(
             primary_key="common.save",
             on_primary=self.validate_and_accept,
             on_cancel=self.reject,
         )
-        layout.addLayout(footer_layout)
+        outer_layout.addLayout(footer_layout)
 
     def check_overlap(self) -> list:
         """Check for active promotions that overlap with the current form values."""

@@ -91,3 +91,35 @@ class TestDayCheckboxSerialization:
 
         data = dialog.get_data()
         assert data["days_of_week"] == "0,1,2,3,4"
+
+
+class TestPromotionDialogResponsiveLayout:
+    def test_u11_weekday_presets_wrap_time_scales_and_content_scrollable(self, db_session):
+        from PyQt6.QtWidgets import QScrollArea, QSizePolicy
+
+        from cbpos.ui.widgets.flow_layout import FlowLayout
+
+        dialog = PromotionDialog()
+
+        # Content lives inside a QScrollArea with Save/Cancel footer pinned outside
+        scroll_areas = dialog.findChildren(QScrollArea)
+        assert len(scroll_areas) >= 1
+        assert not scroll_areas[0].isAncestorOf(dialog.btn_save)
+        assert not scroll_areas[0].isAncestorOf(dialog.btn_cancel)
+
+        # Quick weekday preset buttons are placed inside a wrapping FlowLayout
+        quick_parent = dialog.btn_all_days.parentWidget()
+        assert isinstance(quick_parent.layout(), FlowLayout) or any(
+            isinstance(lay, FlowLayout) for lay in dialog.findChildren(FlowLayout)
+        )
+        assert isinstance(dialog.btn_all_days.parentWidget().layout(), FlowLayout)
+
+        # Time inputs follow font height rather than being stuck at fixed 34px
+        font = dialog.daily_start_time.font()
+        font.setPointSize(20)
+        dialog.daily_start_time.setFont(font)
+        dialog.daily_end_time.setFont(font)
+        dialog.daily_start_time.ensurePolished()
+        assert dialog.daily_start_time.sizePolicy().verticalPolicy() != QSizePolicy.Policy.Fixed
+        assert dialog.daily_end_time.sizePolicy().verticalPolicy() != QSizePolicy.Policy.Fixed
+        assert dialog.daily_start_time.sizeHint().height() > dialog.daily_start_time.fontMetrics().height()

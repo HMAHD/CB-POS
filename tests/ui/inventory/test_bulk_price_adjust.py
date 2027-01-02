@@ -480,3 +480,52 @@ class TestBulkPriceAdjustDialogUI:
             mock_dlg.exec.return_value = False
             view.open_bulk_adjust_dialog()
             mock_dlg_cls.assert_called_once()
+
+    def test_v03_category_scope_disabled_when_no_categories(self, db_session, qapp):
+        assert db_session.query(Category).count() == 0
+        p1 = Product(barcode="UI-V03", name_en="Uncategorized Item", price=Decimal("100.00"), cost=Decimal("60.00"))
+        db_session.add(p1)
+        db_session.commit()
+
+        pl = PriceListService().create_price_list("No Category List")
+        from cbpos.ui.dialogs.bulk_price_adjust_dialog import BulkPriceAdjustDialog
+
+        dialog = BulkPriceAdjustDialog(price_list_id=pl.id, price_list_name=pl.name)
+        assert not dialog.radio_category.isEnabled()
+        assert not dialog.combo_category.isEnabled()
+        assert dialog.radio_all.isChecked()
+
+    def test_v04_dialog_handles_stale_preview_and_refreshes(self, db_session, qapp):
+        from unittest.mock import patch
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        p1 = Product(barcode="UI-V04", name_en="Volatile Tea", price=Decimal("200.00"), cost=Decimal("120.00"))
+        db_session.add(p1)
+        db_session.commit()
+
+        service = PriceListService()
+        pl = service.create_price_list("Stale Preview List")
+        from cbpos.ui.dialogs.bulk_price_adjust_dialog import BulkPriceAdjustDialog
+
+        dialog = BulkPriceAdjustDialog(
+            price_list_id=pl.id,
+            price_list_name=pl.name,
+            selected_product_ids=[p1.id],
+        )
+        assert dialog.current_preview_items[0].base_price == Decimal("200.00")
+
+        # Concurrent price change before user clicks Apply (re-fetch because get_all_products expunges)
+        fresh_p1 = db_session.get(Product, p1.id)
+        fresh_p1.price = Decimal("250.00")
+        db_session.commit()
+
+        with patch.object(QMessageBox, "critical") as mock_critical:
+            with patch.object(dialog, "accept") as mock_accept:
+                dialog.apply_and_accept()
+                mock_accept.assert_not_called()
+                mock_critical.assert_called_once()
+
+        # Dialog must have refreshed preview automatically to show new price
+        assert dialog.current_preview_items[0].base_price == Decimal("250.00")
+        assert service.get_items(pl.id) == []

@@ -25,6 +25,7 @@ from cbpos.core.services.price_list_service import (
     BulkAdjustmentRule,
     BulkPreviewItem,
     PriceListService,
+    StalePreviewError,
 )
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.theme_service import ThemeService
@@ -260,6 +261,14 @@ class BulkPriceAdjustDialog(QDialog):
         self.combo_category.clear()
         for cat in self._categories:
             self.combo_category.addItem(cat.name, cat.id)
+        has_categories = bool(self._categories)
+        self.radio_category.setEnabled(has_categories)
+        if not has_categories and self.radio_category.isChecked():
+            if self.radio_selected.isEnabled():
+                self.radio_selected.setChecked(True)
+            else:
+                self.radio_all.setChecked(True)
+        self.combo_category.setEnabled(has_categories and self.radio_category.isChecked())
 
     def retranslate_ui(self) -> None:
         """Update localized text for all labels, radio buttons, and table headers."""
@@ -316,7 +325,7 @@ class BulkPriceAdjustDialog(QDialog):
             return 0
 
     def _on_scope_changed(self) -> None:
-        self.combo_category.setEnabled(self.radio_category.isChecked())
+        self.combo_category.setEnabled(bool(self._categories) and self.radio_category.isChecked())
         self.refresh_preview()
 
     def _on_category_changed(self) -> None:
@@ -478,5 +487,8 @@ class BulkPriceAdjustDialog(QDialog):
         try:
             self.price_list_service.apply_bulk_adjust(self.price_list_id, self.current_preview_items, summary)
             self.accept()
+        except StalePreviewError as e:
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
+            self.refresh_preview()
         except Exception as e:
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

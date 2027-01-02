@@ -216,6 +216,11 @@ class BatchPickerModal(QDialog):
         self._selected_batch = None
         self.btn_ok.setEnabled(False)
 
+    def reject(self) -> None:
+        """Clear any highlighted selection when the dialog is cancelled."""
+        self._selected_batch = None
+        super().reject()
+
     def get_selected_batch(self) -> ProductBatch | None:
         """Return the confirmed selected ProductBatch, or None if cancelled."""
         return self._selected_batch

@@ -128,6 +128,14 @@ def test_issue_1118_z01_return_matches_ok_after_filter_clear_retype_and_zero_mat
     assert dlg2.result() == 0
     assert dlg2.get_selected_batch() is None
 
+    # Cancelling via Esc clears any previously highlighted selection
+    dlg3 = BatchPickerModal(prod)
+    qtbot.addWidget(dlg3)
+    assert dlg3.get_selected_batch() is not None
+    qtbot.keyClick(dlg3, Qt.Key.Key_Escape)
+    assert dlg3.result() == QDialog.DialogCode.Rejected
+    assert dlg3.get_selected_batch() is None
+
 
 def test_issue_1118_z02_filter_matches_inherited_explicit_and_zero_prices(qtbot, db_session):
     """Display and search share effective price calculation for inherited, explicit, and zero prices."""
@@ -256,6 +264,7 @@ def test_issue_1118_w12_clearance_routes_through_authorized_opener_with_operator
                 "cbpos.ui.dialogs.price_board_dialog.PriceBoardDialog",
                 return_value=mock_instance,
             ) as mock_pb,
+            patch.object(dlg, "_load_data") as mock_reload,
         ):
             dlg._on_clearance()
             mock_auth.assert_called_once_with(Permissions.PRICING_MANAGE, dlg)
@@ -265,6 +274,7 @@ def test_issue_1118_w12_clearance_routes_through_authorized_opener_with_operator
                 initial_query="BAR-W12-MILK",
             )
             mock_instance.exec.assert_called_once()
+            mock_reload.assert_called_once()
 
     # PriceBoardDialog filters to initial_query and focuses the matching visible row
     items = [

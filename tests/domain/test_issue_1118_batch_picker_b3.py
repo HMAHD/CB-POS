@@ -221,3 +221,32 @@ def test_issue_1118_d27_blocks_opening_batch_going_negative(db_session, stock_ad
     opening = db_session.query(ProductBatch).filter_by(product_id=prod.id, batch_no="OPENING").one()
     assert opening.qty_on_hand == Decimal("1.000")
     assert db_session.get(Product, prod.id).tracks_batches is False
+
+
+def test_issue_1118_d27_blocks_enable_tracking_with_negative_stock_and_no_batches(db_session):
+    """Negative stock_qty with zero batches must fail closed without creating a negative OPENING lot."""
+    prod = Product(
+        barcode="D27-NEG-EMPTY",
+        name_en="D27 Negative No Batches",
+        price=Decimal("100.00"),
+        cost=Decimal("50.00"),
+        stock_qty=Decimal("-2.000"),
+        tracks_batches=False,
+    )
+    db_session.add(prod)
+    db_session.commit()
+
+    inv = InventoryService()
+    with pytest.raises(ValueError, match=r"negative"):
+        inv.update_product(prod.id, {"tracks_batches": True})
+
+    db_session.expire_all()
+    prod_after = db_session.get(Product, prod.id)
+    assert prod_after.tracks_batches is False
+    assert db_session.query(ProductBatch).filter_by(product_id=prod.id).count() == 0
+
+    # Direct call to create_synthetic_opening_batch must also fail closed
+    prod_after.tracks_batches = True
+    with pytest.raises(ValueError, match=r"negative"):
+        BatchService.create_synthetic_opening_batch(prod_after, session=db_session)
+    assert db_session.query(ProductBatch).filter_by(product_id=prod.id).count() == 0

@@ -246,3 +246,4 @@ class ExpiringBatchesDialog(QDialog):
             initial_query=initial_query,
         )
         dlg.exec()
+        self._load_data()

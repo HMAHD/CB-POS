@@ -391,6 +391,13 @@ class BatchService:
         Raises ``ValueError`` if any existing lot is negative or if a negative
         discrepancy cannot be absorbed by an ``OPENING`` lot without going negative.
         """
+        target_qty = Decimal(str(product.stock_qty or 0))
+        if target_qty < Decimal("0.000"):
+            raise ValueError(
+                f"Cannot enable batch tracking for '{product.name_en}': product stock "
+                f"({target_qty:.3f}) is negative. Reconcile stock to non-negative first."
+            )
+
         negative_lot = next(
             (b for b in existing_batches if Decimal(str(b.qty_on_hand or 0)) < Decimal("0.000")),
             None,
@@ -403,7 +410,6 @@ class BatchService:
             )
 
         total_batch_qty = sum((Decimal(str(b.qty_on_hand or 0)) for b in existing_batches), Decimal("0.000"))
-        target_qty = Decimal(str(product.stock_qty or 0))
         discrepancy = target_qty - total_batch_qty
         opening_batch = next((b for b in existing_batches if b.batch_no == "OPENING"), None)
 
@@ -423,9 +429,13 @@ class BatchService:
         session: Session,
     ) -> None:
         """Fail closed before enabling ``tracks_batches`` if reconciliation would create negative lots (D27)."""
-        existing_batches = session.query(ProductBatch).filter(ProductBatch.product_id == product.id).all()
-        if existing_batches:
-            BatchService._check_reconciliation_no_negative(product, existing_batches)
+        existing_batches = (
+            session.query(ProductBatch)
+            .filter(ProductBatch.product_id == product.id)
+            .order_by(ProductBatch.id.asc())
+            .all()
+        )
+        BatchService._check_reconciliation_no_negative(product, existing_batches)
 
     @staticmethod
     def create_synthetic_opening_batch(
@@ -435,13 +445,19 @@ class BatchService:
         """Generate or reconcile a synthetic opening batch when tracking is enabled.
 
         Preserves invariant: sum(batch.qty_on_hand) == product.stock_qty, and
-        refuses to create negative RECONCILE lots or drive OPENING negative (D27).
+        refuses to create negative OPENING/RECONCILE lots or drive OPENING negative (D27).
         """
         if not product.tracks_batches:
             return None
 
-        # Check existing batches
-        existing_batches = session.query(ProductBatch).filter(ProductBatch.product_id == product.id).all()
+        # Check existing batches deterministically by ID
+        existing_batches = (
+            session.query(ProductBatch)
+            .filter(ProductBatch.product_id == product.id)
+            .order_by(ProductBatch.id.asc())
+            .all()
+        )
+        discrepancy, opening_batch = BatchService._check_reconciliation_no_negative(product, existing_batches)
         if not existing_batches:
             opening = ProductBatch(
                 product_id=product.id,
@@ -455,8 +471,6 @@ class BatchService:
             session.add(opening)
             session.flush()
             return opening
-
-        discrepancy, opening_batch = BatchService._check_reconciliation_no_negative(product, existing_batches)
         if discrepancy != Decimal("0.000"):
             if opening_batch is not None:
                 opening_batch.qty_on_hand = Decimal(str(opening_batch.qty_on_hand or 0)) + discrepancy

@@ -55,3 +55,20 @@ def test_logout_resets_side_menu_to_guest(menu: SideMenu) -> None:
     assert menu.lbl_username.text() == _t("side_menu.guest")
     set_language("si")
     assert menu.lbl_username.text() == _t("side_menu.guest")
+
+
+def test_logout_clears_loaded_settings_view_user(menu: SideMenu) -> None:
+    settings_view = MagicMock()
+    window = SimpleNamespace(
+        user=_cashier(),
+        watchdog=MagicMock(),
+        stack=MagicMock(),
+        login_view=object(),
+        sales_view=SimpleNamespace(side_menu=menu),
+        _settings_view=settings_view,
+    )
+
+    MainWindow.logout(window)
+
+    settings_view.set_user.assert_called_once_with(None)
+    assert menu.lbl_username.text() == _t("side_menu.guest")

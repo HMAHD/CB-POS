@@ -155,6 +155,7 @@ class UserDialog(QDialog):
                     pin,
                     role_id,
                     acting_user_id=effective_actor_id,
+                    is_active=is_active,
                 )
             self.accept()
         except ValueError as e:

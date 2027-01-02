@@ -4,6 +4,7 @@ from decimal import Decimal
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
+from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.shift_service import ShiftService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t
@@ -27,6 +28,7 @@ class StartShiftDialog(QDialog):
         self.user_id = user_id
         self.starting_cash = Decimal(0)
         self.shift_service = ShiftService()
+        self._force_closing = False
 
         self.setWindowTitle(_t("start_shift.title"))
         self.setMinimumSize(600, 550)
@@ -58,7 +60,16 @@ class StartShiftDialog(QDialog):
     def _update_starting_cash(self, total: Decimal):
         self.starting_cash = total
 
+    def force_close_for_session_end(self) -> None:
+        """Close the modal immediately when the user's session ends or times out."""
+        self._force_closing = True
+        super().reject()
+
     def _start_shift(self):
+        current_user = AuthService.get_current_user()
+        if self._force_closing or current_user is None or current_user.id != self.user_id:
+            self.force_close_for_session_end()
+            return
         try:
             self.shift_service.start_shift(self.user_id, self.starting_cash)
             self.accept()
@@ -68,9 +79,15 @@ class StartShiftDialog(QDialog):
             self.accept()
 
     def closeEvent(self, event):
-        """Ignore the window-close attempt -- starting a shift cannot be skipped."""
+        """Ignore manual close attempts; allow forced close when the session ends."""
+        if self._force_closing:
+            event.accept()
+            return
         event.ignore()
 
     def reject(self):
-        """Ignore Escape/Alt+F4 -- starting a shift cannot be skipped."""
+        """Ignore Escape/Alt+F4; allow forced close when the session ends."""
+        if self._force_closing:
+            super().reject()
+            return
         return

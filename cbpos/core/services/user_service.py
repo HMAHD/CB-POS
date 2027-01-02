@@ -79,6 +79,57 @@ class UserService:
             return False
 
     @staticmethod
+    def _apply_activity_filters(
+        query,
+        user_id: int | None = None,
+        event_type: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        terminal_id: str | None = None,
+    ):
+        """Apply shared activity-log filter predicates to an AuditLog query."""
+        if user_id is not None:
+            query = query.filter(AuditLog.user_id == user_id)
+
+        if event_type is not None:
+            query = query.filter(AuditLog.event_type == event_type)
+
+        start_dt, end_dt = range_for(date_from, date_to)
+        if start_dt is not None:
+            query = query.filter(AuditLog.timestamp >= start_dt)
+        if end_dt is not None:
+            query = query.filter(AuditLog.timestamp < end_dt)
+
+        if terminal_id is not None:
+            query = query.filter(AuditLog.terminal_id == terminal_id)
+
+        return query
+
+    @staticmethod
+    def count_activity(
+        user_id: int | None = None,
+        event_type: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        terminal_id: str | None = None,
+    ) -> int:
+        """Count audit log rows matching the given filters."""
+        try:
+            with Database().get_session() as session:
+                query = UserService._apply_activity_filters(
+                    session.query(func.count(AuditLog.id)),
+                    user_id=user_id,
+                    event_type=event_type,
+                    date_from=date_from,
+                    date_to=date_to,
+                    terminal_id=terminal_id,
+                )
+                return int(query.scalar() or 0)
+        except Exception as e:
+            logging.error("Failed to count activity: %s", e)
+            return 0
+
+    @staticmethod
     def get_recent_activity(
         user_id: int | None = None,
         limit: int = 200,
@@ -86,30 +137,29 @@ class UserService:
         date_from: datetime | None = None,
         date_to: datetime | None = None,
         terminal_id: str | None = None,
+        offset: int = 0,
     ) -> list:
-        """Retrieve recent audit logs, optionally narrowed by user, event type,
-        timestamp range, or terminal.
+        """Retrieve recent audit logs with stable pagination order, optionally
+        narrowed by user, event type, timestamp range, or terminal.
         """
         try:
             with Database().get_session() as session:
-                query = session.query(AuditLog)
+                query = UserService._apply_activity_filters(
+                    session.query(AuditLog),
+                    user_id=user_id,
+                    event_type=event_type,
+                    date_from=date_from,
+                    date_to=date_to,
+                    terminal_id=terminal_id,
+                )
 
-                if user_id is not None:
-                    query = query.filter(AuditLog.user_id == user_id)
-
-                if event_type is not None:
-                    query = query.filter(AuditLog.event_type == event_type)
-
-                start_dt, end_dt = range_for(date_from, date_to)
-                if start_dt is not None:
-                    query = query.filter(AuditLog.timestamp >= start_dt)
-                if end_dt is not None:
-                    query = query.filter(AuditLog.timestamp < end_dt)
-
-                if terminal_id is not None:
-                    query = query.filter(AuditLog.terminal_id == terminal_id)
-
-                logs = query.options(joinedload(AuditLog.user)).order_by(AuditLog.timestamp.desc()).limit(limit).all()
+                logs = (
+                    query.options(joinedload(AuditLog.user))
+                    .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+                    .offset(max(offset, 0))
+                    .limit(limit)
+                    .all()
+                )
                 # Detach objects for UI use
                 for log in logs:
                     session.expunge(log)
@@ -165,7 +215,13 @@ class UserService:
             return []
 
     @staticmethod
-    def create_user(username: str, pin: str, role_id: int, acting_user_id: int | None = None) -> bool:
+    def create_user(
+        username: str,
+        pin: str,
+        role_id: int,
+        acting_user_id: int | None = None,
+        is_active: bool = True,
+    ) -> bool:
         """Create a new user."""
         require_catalog_writable()
         try:
@@ -196,7 +252,7 @@ class UserService:
 
                 pin_hash = AuthService.hash_pin(pin)
 
-                user = User(username=username, pin_hash=pin_hash, role_id=role_id, is_active=True)
+                user = User(username=username, pin_hash=pin_hash, role_id=role_id, is_active=bool(is_active))
                 session.add(user)
                 session.flush()
 
@@ -207,7 +263,7 @@ class UserService:
                     user_id=logger_id,
                     action="CREATE_USER",
                     event_type="SECURITY",
-                    details=f"Created user {username}",
+                    details=f"Created user {username} (is_active={bool(is_active)})",
                 )
                 session.add(log)
                 return True

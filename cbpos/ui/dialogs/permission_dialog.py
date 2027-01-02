@@ -154,6 +154,7 @@ class PermissionDialog(QDialog):
         # though every group was genuinely there (#298).
         self.resize(850, 780)
         self.setMinimumSize(650, 550)
+        self._initial_role_perm_ids: dict[int, set[int]] | None = None
         self.init_ui()
 
     def init_ui(self):
@@ -200,6 +201,11 @@ class PermissionDialog(QDialog):
         for perm in self.permissions:
             grouped_perms.setdefault(perm.group or None, []).append(perm)
 
+        # Snapshot each role's granted permission IDs (never compare ORM object identity
+        # across separate sessions, which silently clears every role on save).
+        role_perm_ids = {role.id: {p.id for p in (role.permissions or [])} for role in self.roles}
+        self._initial_role_perm_ids = {rid: set(pids) for rid, pids in role_perm_ids.items()}
+
         # Identify acting user and non-admin constraints
         current_user = AuthService.get_current_user()
         is_non_admin = bool(current_user and current_user.role and current_user.role.name != ADMIN_ROLE_NAME)
@@ -227,7 +233,7 @@ class PermissionDialog(QDialog):
                 for i, role in enumerate(self.roles):
                     col_index = i + 1
                     checkbox = Qt.CheckState.Unchecked
-                    if perm in role.permissions:
+                    if perm.id in role_perm_ids[role.id]:
                         checkbox = Qt.CheckState.Checked
 
                     perm_item.setCheckState(col_index, checkbox)
@@ -286,6 +292,8 @@ class PermissionDialog(QDialog):
 
         try:
             role_permission_map = self.collect_role_permission_map(self.tree, self.roles)
+            initial_map = self.__dict__.get("_initial_role_perm_ids")
+            updates: dict[int, list[int]] = {}
             for role in self.roles:
                 if is_non_admin:
                     if role.name == ADMIN_ROLE_NAME:
@@ -294,14 +302,18 @@ class PermissionDialog(QDialog):
                         continue
 
                 new_ids = role_permission_map.get(role.id, [])
+                if initial_map is not None and set(new_ids) == initial_map.get(role.id):
+                    continue
+                updates[role.id] = new_ids
+
+            if updates:
                 if effective_actor_id is not None:
-                    PermissionService.update_role_permissions(
-                        role.id,
-                        new_ids,
+                    PermissionService.update_roles_permissions(
+                        updates,
                         acting_user_id=effective_actor_id,
                     )
                 else:
-                    PermissionService.update_role_permissions(role.id, new_ids)
+                    PermissionService.update_roles_permissions(updates)
 
             QMessageBox.information(self, _t("common.success"), _t("permission.save_success"))
             self.accept()

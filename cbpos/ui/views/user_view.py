@@ -35,6 +35,7 @@ from cbpos.ui.resources.icons import Icons
 from cbpos.ui.resources.status_colors import DANGER, INFO, SUCCESS, WARNING, is_light_theme, status_color
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.page_header import PageHeader
+from cbpos.ui.widgets.pagination_widget import PaginationWidget
 from cbpos.ui.widgets.read_only_banner import ReadOnlyBanner
 from cbpos.ui.widgets.status_pill_delegate import StatusPillDelegate, set_status_pill
 from cbpos.ui.widgets.table_helpers import (
@@ -48,6 +49,8 @@ from cbpos.ui.widgets.table_helpers import (
 
 class UserView(QWidget, Activatable):
     """User management screen with tabs for the user list and the activity log."""
+
+    LOG_PAGE_SIZE = 200
 
     def __init__(self):
         """Build the UI and register the translation callback with a weakref-safe unregister on destroy."""
@@ -240,6 +243,10 @@ class UserView(QWidget, Activatable):
 
         layout.addWidget(self.log_table)
 
+        self.log_pagination = PaginationWidget(page_size=self.LOG_PAGE_SIZE)
+        self.log_pagination.page_changed.connect(self._on_log_page_changed)
+        layout.addWidget(self.log_pagination)
+
     def _update_read_only_state(self) -> None:
         """Update action buttons and tooltip based on terminal catalog read-only state."""
         is_ro = self.read_only_banner.refresh_visibility()
@@ -377,9 +384,12 @@ class UserView(QWidget, Activatable):
             return status_color(colors)
         return QColor(colors[1] if is_light_theme() else colors[0])
 
+    def _on_log_page_changed(self, _page: int) -> None:
+        self.load_logs(reset_page=False)
+
     def apply_log_filter(self):
         """Reload the activity log using the current filter settings."""
-        self.load_logs()
+        self.load_logs(reset_page=True)
 
     def clear_log_filter(self):
         """Reset the event-type, terminal, and date-range filters to their defaults and reload the log."""
@@ -387,9 +397,9 @@ class UserView(QWidget, Activatable):
         self.log_terminal_filter.setCurrentIndex(0)
         self.log_date_from.setDate(QDate.currentDate().addMonths(-1))
         self.log_date_to.setDate(QDate.currentDate())
-        self.load_logs()
+        self.load_logs(reset_page=True)
 
-    def load_logs(self):
+    def load_logs(self, reset_page: bool = False):
         """Fetch activity log entries matching the current filters and populate the log table."""
         # Refresh terminal choices if new terminals have logged activity
         current_terminal = self.log_terminal_filter.currentData()
@@ -409,12 +419,24 @@ class UserView(QWidget, Activatable):
             self.log_date_from.date().toPyDate(),
             self.log_date_to.date().toPyDate(),
         )
+        event_type = self.log_event_filter.currentData()
+        terminal_id = self.log_terminal_filter.currentData()
 
-        logs = UserService.get_recent_activity(
-            event_type=self.log_event_filter.currentData(),
+        total = UserService.count_activity(
+            event_type=event_type,
             date_from=date_from,
             date_to=date_to,
-            terminal_id=self.log_terminal_filter.currentData(),
+            terminal_id=terminal_id,
+        )
+        self.log_pagination.set_total(total, reset_page=reset_page)
+
+        logs = UserService.get_recent_activity(
+            event_type=event_type,
+            date_from=date_from,
+            date_to=date_to,
+            terminal_id=terminal_id,
+            limit=self.log_pagination.page_size,
+            offset=self.log_pagination.start_index,
         )
         with batch_table_update(self.log_table):
             self.log_table.setRowCount(len(logs))

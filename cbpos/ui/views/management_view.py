@@ -327,11 +327,12 @@ class ManagementView(QWidget):
         self.inventory_view.open_product_by_id(product_id)
 
     def _handle_reorder_navigation(self, items: list, purchase_order_id: int) -> None:
-        """Switch to the Purchase tab and pre-fill a new GRN from the Purchase Order just created."""
+        """Check purchasing access (when a user is set), pre-fill a new GRN, and switch via switch_tab(2)."""
+        if self.user is not None and "purchasing" not in PermissionService.management_tabs(self.user):
+            return
         purchase_view = self._get_or_create_view(2)
         purchase_view.prefill_grn_items(items, purchase_order_id=purchase_order_id)
-        self.stack.setCurrentWidget(purchase_view)
-        self.sidebar.highlight(2)
+        self.switch_tab(2)
 
     def _get_or_create_view(self, index: int):
         if index not in self._view_widgets:
@@ -362,8 +363,19 @@ class ManagementView(QWidget):
             button.setVisible(tab in visible)
 
         nav = self.sidebar.nav_buttons
-        current_hidden = 0 <= self._current_tab_index < len(nav) and nav[self._current_tab_index].isHidden()
+        current_widget = self.stack.currentWidget()
+        actual_index = next(
+            (idx for idx, widget in self._view_widgets.items() if widget is current_widget),
+            self._current_tab_index,
+        )
+        if actual_index != self._current_tab_index:
+            self._current_tab_index = actual_index
+            self._update_header_title()
+
+        current_hidden = 0 <= actual_index < len(nav) and nav[actual_index].isHidden()
         if not current_hidden:
+            if 0 <= actual_index < len(nav):
+                self.sidebar.highlight(actual_index)
             return False
         for i, button in enumerate(nav):
             if not button.isHidden():

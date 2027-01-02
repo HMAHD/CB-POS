@@ -7,8 +7,9 @@ from sqlalchemy import case, desc, extract, func, select
 
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
-from cbpos.core.models import Product, Sale, SaleItem, SalePayment
+from cbpos.core.models import Category, Product, Sale, SaleItem, SalePayment
 from cbpos.core.utils.date_ranges import day_range
+from cbpos.i18n import _t
 
 if TYPE_CHECKING:
     from cbpos.core.reports.base_report import BaseReport
@@ -152,22 +153,8 @@ class ReportService:
             }
         """
         with self.db.get_session() as session:
-            from decimal import Decimal
-
-            from cbpos.core.models import Category
-
-            # Calculate total stock value
-            total_cost = session.scalar(
-                select(func.sum(Product.cost * Product.stock_qty)).where(Product.is_active == True)  # noqa: E712
-            ) or Decimal("0.00")
-
-            total_retail = session.scalar(
-                select(func.sum(Product.price * Product.stock_qty)).where(Product.is_active == True)  # noqa: E712
-            ) or Decimal("0.00")
-
-            potential_profit = total_retail - total_cost
-
-            # Category breakdown
+            # Start from products so the uncategorized group participates in both
+            # the table and the totals, even during concurrent stock changes.
             category_results = session.execute(
                 select(
                     Category.name,
@@ -175,15 +162,16 @@ class ReportService:
                     func.sum(Product.price * Product.stock_qty).label("retail_value"),
                     func.count(Product.id).label("product_count"),
                 )
-                .join(Product, Product.category_id == Category.id)
-                .where(Product.is_active == True)  # noqa: E712
-                .group_by(Category.id)
+                .select_from(Product)
+                .outerjoin(Category, Product.category_id == Category.id)
+                .where(Product.is_active.is_(True))
+                .group_by(Category.id, Category.name)
                 .order_by(desc("retail_value"))
             ).all()
 
             category_breakdown = [
                 {
-                    "category": name,
+                    "category": name if name is not None else _t("reports.uncategorized"),
                     "cost_value": cost_val or Decimal("0.00"),
                     "retail_value": retail_val or Decimal("0.00"),
                     "product_count": count,
@@ -192,10 +180,12 @@ class ReportService:
                 for name, cost_val, retail_val, count in category_results
             ]
 
+            total_cost = sum((row["cost_value"] for row in category_breakdown), Decimal("0.00"))
+            total_retail = sum((row["retail_value"] for row in category_breakdown), Decimal("0.00"))
             return {
                 "total_cost_value": total_cost,
                 "total_retail_value": total_retail,
-                "potential_profit": potential_profit,
+                "potential_profit": total_retail - total_cost,
                 "category_breakdown": category_breakdown,
             }
 

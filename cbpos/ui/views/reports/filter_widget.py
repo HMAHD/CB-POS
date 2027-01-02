@@ -149,6 +149,11 @@ class FilterWidget(QWidget):
             else:
                 combo.addItem(str(opt), opt)
 
+        if "default" in definition:
+            default_idx = combo.findData(definition["default"])
+            if default_idx >= 0:
+                combo.setCurrentIndex(default_idx)
+
         controls_row.addWidget(combo)
         layout.addWidget(lbl)
         layout.addLayout(controls_row)

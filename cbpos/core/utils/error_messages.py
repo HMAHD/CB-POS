@@ -16,6 +16,7 @@ _ERROR_MAP = [
     ("not found", "errors.not_found"),
     ("Cannot delete", "errors.cannot_delete_in_use"),
     ("was modified by another user", "errors.concurrent_modification"),
+    ("were modified by another user", "errors.concurrent_modification"),
     ("cannot be its own parent", "errors.circular_reference"),
     ("category_too_deep", "errors.category_too_deep"),
     ("sale_has_refund", "errors.sale_has_refund"),

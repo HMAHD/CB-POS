@@ -767,11 +767,11 @@ class ClaimsByProductSupplierReport(BaseReport):
             sales_res = session.execute(sales_stmt).all()
             sold_map: dict[int, Decimal] = {r.product_id: Decimal(str(r.sold_qty or 0)) for r in sales_res}
 
-            # Refunds per product
+            # Refunds per product (normalize each line's sign before summing: X19)
             refunds_stmt = (
                 select(
                     SaleItem.product_id,
-                    func.sum(SaleItem.qty).label("ref_qty"),
+                    func.sum(func.abs(SaleItem.qty)).label("ref_qty"),
                 )
                 .join(Sale, SaleItem.sale_id == Sale.id)
                 .where(refund_documents())

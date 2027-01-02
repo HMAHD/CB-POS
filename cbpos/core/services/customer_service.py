@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from cbpos.core.database import Database
@@ -93,9 +93,36 @@ class CustomerService:
             session.expunge(customer)
             return customer
 
-    def update_customer(self, customer_id: int, data: dict[str, Any]) -> Customer | None:
+    @staticmethod
+    def _normalize_contacts(contacts: list[Any]) -> list[tuple[str, str, str, str]]:
+        """Normalize contact dicts or ORM objects into comparable tuples (Y11)."""
+        normalized: list[tuple[str, str, str, str]] = []
+        for c in contacts:
+            if isinstance(c, dict):
+                name = (c.get("name") or "").strip()
+                role = (c.get("role") or "").strip()
+                phone = (c.get("phone") or "").strip()
+                email = (c.get("email") or "").strip()
+            else:
+                name = (getattr(c, "name", None) or "").strip()
+                role = (getattr(c, "role", None) or "").strip()
+                phone = (getattr(c, "phone", None) or "").strip()
+                email = (getattr(c, "email", None) or "").strip()
+            normalized.append((name, role, phone, email))
+        return sorted(normalized)
+
+    def update_customer(
+        self,
+        customer_id: int,
+        data: dict[str, Any],
+        *,
+        expected_contacts: list[dict[str, Any]] | None = None,
+    ) -> Customer | None:
         """Update a customer's fields and, if "contacts" is present in `data`, replace its
         contacts wholesale (existing contacts are cleared, not diffed against the new list).
+
+        When ``expected_contacts`` is provided alongside ``"contacts"``, raises ValueError if
+        another session modified the customer's contacts since the caller loaded them (Y11).
 
         Returns None if no customer with `customer_id` exists.
         """
@@ -106,13 +133,18 @@ class CustomerService:
             if not customer:
                 return None
 
+            if contacts_data is not None and expected_contacts is not None:
+                current_norm = self._normalize_contacts(list(customer.contacts or []))
+                expected_norm = self._normalize_contacts(expected_contacts)
+                if current_norm != expected_norm:
+                    raise ValueError("Contacts were modified by another user.")
+
             for key, value in data.items():
                 if hasattr(customer, key):
                     setattr(customer, key, value)
 
             if contacts_data is not None:
                 # Clear existing contacts and add new ones (simple replacement strategy)
-                # Alternatively, could implement smarter diffing if needed
                 customer.contacts.clear()
                 for contact_data in contacts_data:
                     # Ensure we don't try to set ID if it's 0 or None for new contacts
@@ -240,14 +272,67 @@ class CustomerService:
                 session.expunge(customer)
             return customers
 
-    def get_purchase_history(self, customer_id: int, limit: int = 20) -> list[Sale]:
-        """Return the customer's most recent sales, newest first."""
+    def search_customers_lightweight(
+        self, query: str = "", *, include_inactive_with_debt: bool = False
+    ) -> list[dict[str, Any]]:
+        """Return lightweight identity/display dicts without eager-loading contacts (OPT-34)."""
         with self.db.get_session() as session:
-            stmt = select(Sale).where(Sale.customer_id == customer_id).order_by(desc(Sale.date)).limit(limit)
+            status_filter = (
+                or_(Customer.is_active.is_(True), Customer.current_debt > 0)
+                if include_inactive_with_debt
+                else Customer.is_active.is_(True)
+            )
+            stmt = select(
+                Customer.id,
+                Customer.name,
+                Customer.phone,
+                Customer.company_name,
+                Customer.is_active,
+            ).where(status_filter)
+
+            if query:
+                safe_query = escape_like(query)
+                stmt = stmt.where(
+                    or_(
+                        Customer.name.ilike(f"%{safe_query}%", escape="\\"),
+                        Customer.phone.ilike(f"%{safe_query}%", escape="\\"),
+                        Customer.company_name.ilike(f"%{safe_query}%", escape="\\"),
+                        Customer.loyalty_card_code == query,
+                    )
+                )
+
+            rows = session.execute(stmt.order_by(Customer.name.asc(), Customer.id.asc())).all()
+            return [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "phone": r.phone,
+                    "company_name": r.company_name,
+                    "is_active": r.is_active,
+                }
+                for r in rows
+            ]
+
+    def get_purchase_history(self, customer_id: int, limit: int = 20, offset: int = 0) -> list[Sale]:
+        """Return the customer's sales ordered deterministically by (date DESC, id DESC) (Y21)."""
+        with self.db.get_session() as session:
+            stmt = (
+                select(Sale)
+                .where(Sale.customer_id == customer_id)
+                .order_by(desc(Sale.date), desc(Sale.id))
+                .offset(max(0, offset))
+                .limit(limit)
+            )
             sales = list(session.scalars(stmt).all())
             for sale in sales:
                 session.expunge(sale)
             return sales
+
+    def count_purchase_history(self, customer_id: int) -> int:
+        """Return total number of sales recorded for a customer (Y21)."""
+        with self.db.get_session() as session:
+            count = session.scalar(select(func.count(Sale.id)).where(Sale.customer_id == customer_id))
+            return int(count or 0)
 
     def get_outstanding_balance(self, customer_id: int) -> Decimal:
         """Return the customer's outstanding credit balance (their `current_debt`).

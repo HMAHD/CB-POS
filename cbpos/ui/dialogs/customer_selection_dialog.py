@@ -1,4 +1,4 @@
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDialog,
@@ -33,6 +33,11 @@ class CustomerSelectionDialog(QDialog):
         self.setMinimumHeight(400)
         self.customer_service = CustomerService()
         self.selected_customer = None
+        self._filter_pending = False
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(150)
+        self._search_timer.timeout.connect(self._apply_pending_filter)
 
         # Disable parent Enter shortcuts while this dialog is open so they do not collide
         self._disabled_shortcuts: list[QShortcut] = []
@@ -89,7 +94,7 @@ class CustomerSelectionDialog(QDialog):
         # Search
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(_t("customer_selection.search_placeholder"))
-        self.search_input.textChanged.connect(self.filter_customers)
+        self.search_input.textChanged.connect(self._on_search_text_changed)
         self.search_input.returnPressed.connect(self.select_customer)
         self.search_input.installEventFilter(self)
         layout.addWidget(self.search_input)
@@ -147,20 +152,35 @@ class CustomerSelectionDialog(QDialog):
         QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self.select_customer)
 
     def load_customers(self):
-        """Load all customers into the results table."""
-        customers = self.customer_service.get_all_customers()
+        """Load active customers using lightweight identity/display fields (OPT-34)."""
+        self._filter_pending = False
+        self._search_timer.stop()
+        customers = self.customer_service.search_customers_lightweight("")
         self.populate_table(customers)
 
+    def _on_search_text_changed(self, _text: str) -> None:
+        """Invalidate selection immediately and debounce search queries (OPT-34)."""
+        self._filter_pending = True
+        self.selected_customer = None
+        self.table.clearSelection()
+        self.table.setCurrentCell(-1, -1)
+        self._search_timer.start()
+
+    def _apply_pending_filter(self) -> None:
+        """Execute the debounced search query for the current search text."""
+        self._search_timer.stop()
+        self._filter_pending = False
+        self.filter_customers(self.search_input.text())
+
     def filter_customers(self, text):
-        """Filter the results table by the search text, or reload all customers if empty."""
-        if not text:
-            self.load_customers()
-            return
-        customers = self.customer_service.search_customers(text)
+        """Filter the results table by the search text using lightweight projection (OPT-34)."""
+        self._filter_pending = False
+        self._search_timer.stop()
+        customers = self.customer_service.search_customers_lightweight(text or "")
         self.populate_table(customers)
 
     def populate_table(self, customers):
-        """Fill the results table with the given list of customers."""
+        """Fill the results table with lightweight dicts or Customer objects."""
         with batch_table_update(self.table):
             self.table.setRowCount(0)
             TableItem = QTableWidgetItem
@@ -170,24 +190,32 @@ class CustomerSelectionDialog(QDialog):
             insert_row = self.table.insertRow
 
             for customer in customers:
+                is_dict = isinstance(customer, dict)
+                cust_id = customer["id"] if is_dict else customer.id
+                cust_name = customer["name"] if is_dict else customer.name
+                cust_phone = (customer.get("phone") if is_dict else customer.phone) or ""
+                cust_company = (
+                    customer.get("company_name") if is_dict else getattr(customer, "company_name", None)
+                ) or ""
+
                 row = self.table.rowCount()
                 insert_row(row)
-                set_item(row, 0, TableItem(str(customer.id)))
+                set_item(row, 0, TableItem(str(cust_id)))
 
-                name_item = TableItem(customer.name)
-                name_item.setData(user_role, customer.id)
+                name_item = TableItem(cust_name)
+                name_item.setData(user_role, cust_id)
                 name_item.setTextAlignment(align_left)
                 set_item(row, 1, name_item)
 
-                phone_item = TableItem(customer.phone or "")
+                phone_item = TableItem(cust_phone)
                 phone_item.setTextAlignment(align_left)
                 set_item(row, 2, phone_item)
 
-                company_item = TableItem(getattr(customer, "company_name", None) or "")
+                company_item = TableItem(cust_company)
                 company_item.setTextAlignment(align_left)
                 set_item(row, 3, company_item)
 
-                ref_item = TableItem(f"#CUST-{customer.id:04d}" if isinstance(customer.id, int) else str(customer.id))
+                ref_item = TableItem(f"#CUST-{cust_id:04d}" if isinstance(cust_id, int) else str(cust_id))
                 ref_item.setTextAlignment(align_left)
                 set_item(row, 4, ref_item)
 
@@ -195,7 +223,14 @@ class CustomerSelectionDialog(QDialog):
             self.table.selectRow(0)
 
     def select_customer(self):
-        """Set the selected customer from the current row and accept the dialog."""
+        """Set the selected customer from the current row and accept the dialog.
+
+        If a debounced search is still pending, flushes it immediately and refuses to
+        accept a stale row (OPT-34).
+        """
+        if self._filter_pending or self._search_timer.isActive():
+            self._apply_pending_filter()
+            return
         row = self.table.currentRow()
         if row < 0 and self.table.rowCount() > 0:
             row = 0

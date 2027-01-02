@@ -43,8 +43,9 @@ class TestCustomerSelectionKeyboardWorkflow:
         assert dialog.table.rowCount() >= 2
         assert dialog.table.currentRow() == 0
 
-        # When filtered
+        # When filtered (wait past OPT-34 debounce)
         dialog.search_input.setText("Perera")
+        QTest.qWait(220)
         assert dialog.table.rowCount() == 1
         assert dialog.table.currentRow() == 0
         dialog.close()
@@ -76,8 +77,9 @@ class TestCustomerSelectionKeyboardWorkflow:
         dialog.show()
         QTest.qWaitForWindowExposed(dialog)
 
-        # Type to filter to Kasun
+        # Type to filter to Kasun (wait past OPT-34 debounce)
         dialog.search_input.setText("Kasun")
+        QTest.qWait(220)
         assert dialog.table.rowCount() == 1
         assert dialog.table.currentRow() == 0
 

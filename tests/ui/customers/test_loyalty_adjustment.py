@@ -290,6 +290,9 @@ def test_customer_editor_loyalty_tab_and_points_history(qapp, db_session, test_u
     assert hasattr(editor, "btn_adjust_points")
     assert editor.btn_adjust_points.isEnabled()
 
+    # Switch to Loyalty tab (OPT-35 lazy load on first visible visit)
+    editor.tabs.setCurrentWidget(editor.tab_loyalty)
+
     # Check points history table
     assert hasattr(editor, "points_history_table")
     assert editor.points_history_table.rowCount() == 2

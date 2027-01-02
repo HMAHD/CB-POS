@@ -959,6 +959,8 @@ class RefundDialog(QDialog):
             tender_override=self._tender_override,
             override_reason=self._override_reason,
             override_approver_id=self._override_approver_id,
+            expected_total=preview.total_refund_amount,
+            expected_tenders=[(t.payment_method, str(t.kind), t.amount) for t in preview.tenders],
         )
         worker.finished_result.connect(self._on_refund_done)
         start_background_job(worker)

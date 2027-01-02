@@ -141,7 +141,7 @@ def test_issue_1057_start_empty_runs_pin_and_init_off_ui_thread(network_page, qt
         observed_threads.append(("auth", threading.current_thread()))
         entered.set()
         assert release.wait(timeout=5)
-        return SimpleNamespace(id=7), SimpleNamespace(access_level=10, name="Admin")
+        return SimpleNamespace(id=7, role=SimpleNamespace(access_level=10, name="Admin"))
 
     @classmethod
     def fake_init_empty(cls, db_uri, owner_host):
@@ -189,7 +189,7 @@ def test_issue_1057_start_empty_auth_failure_re_enables_controls(network_page, q
 
     monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
     monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "0000")
-    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: (None, None)))
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: None))
     warn_mock = MagicMock()
     monkeypatch.setattr("cbpos.ui.views.settings_pages.network.QMessageBox.warning", warn_mock)
 
@@ -218,7 +218,7 @@ def test_issue_1057_make_main_update_runs_pin_and_upgrade_off_ui_thread(network_
     @staticmethod
     def fake_auth_pin(pin):
         observed_threads.append(("auth", threading.current_thread()))
-        return SimpleNamespace(id=3), SimpleNamespace(access_level=9, name="Admin")
+        return SimpleNamespace(id=3, role=SimpleNamespace(access_level=9, name="Admin"))
 
     @classmethod
     def fake_upgrade(cls, db_uri, owner_host, user_id=None):

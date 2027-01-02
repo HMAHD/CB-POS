@@ -129,12 +129,13 @@ def test_issue_800_sync_pairing_dialog_pairing(qapp, tmp_path, db_session, monke
     assert canonical_fp in logs[0].details
 
 
-def test_issue_1115_r21_sync_pairing_re_pair_handles_failed_and_non_admin_pin(qapp, tmp_path, monkeypatch):
+def test_issue_1115_r21_sync_pairing_re_pair_handles_failed_and_non_admin_pin(qapp, qtbot, tmp_path, monkeypatch):
     """re_pair handles None PIN and non-admin User without raising TypeError or saving cert."""
     from types import SimpleNamespace
 
     from cbpos.core.services.auth_service import AuthService
     from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+    from cbpos.ui.workers import wait_for_background_jobs
 
     monkeypatch.setattr(ConfigService, "SETTINGS_FILE", os.path.join(tmp_path, "settings.json"))
     monkeypatch.setattr(ConfigService, "_settings", {})
@@ -154,6 +155,8 @@ def test_issue_1115_r21_sync_pairing_re_pair_handles_failed_and_non_admin_pin(qa
     # 1. Failed PIN -> authenticate_pin returns None
     monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: None))
     dlg._on_pair_clicked()
+    qtbot.waitUntil(lambda: not dlg._pin_worker_running, timeout=3000)
+    wait_for_background_jobs(3000)
     assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
     assert len(warnings) == 1
 
@@ -161,5 +164,130 @@ def test_issue_1115_r21_sync_pairing_re_pair_handles_failed_and_non_admin_pin(qa
     cashier = SimpleNamespace(id=3, role=SimpleNamespace(name="Cashier", access_level=1))
     monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: cashier))
     dlg._on_pair_clicked()
+    qtbot.waitUntil(lambda: not dlg._pin_worker_running, timeout=3000)
+    wait_for_background_jobs(3000)
     assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
     assert len(warnings) == 2
+
+
+def test_issue_1153_sync_pairing_re_pair_runs_pin_off_ui_thread_and_blocks_double_submit(
+    qapp, qtbot, tmp_path, monkeypatch
+):
+    """re_pair runs AdminPinVerifyWorker off UI thread, prevents double submits, and re-enables btn_pair."""
+    import threading
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+    from cbpos.ui.workers import wait_for_background_jobs
+
+    monkeypatch.setattr(ConfigService, "SETTINGS_FILE", os.path.join(tmp_path, "settings.json"))
+    monkeypatch.setattr(ConfigService, "_settings", {})
+    ConfigService.load()
+
+    monkeypatch.setattr(SyncPairingDialog, "_start_fetch", lambda self: None)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "9999")
+
+    entered = threading.Event()
+    release = threading.Event()
+    threads = []
+
+    def fake_verify(pin):
+        threads.append(threading.current_thread())
+        entered.set()
+        assert release.wait(timeout=5)
+        return None
+
+    monkeypatch.setattr(AuthService, "verify_admin_pin", staticmethod(fake_verify))
+    warnings = []
+    monkeypatch.setattr("cbpos.ui.dialogs.sync_pairing_dialog.QMessageBox.warning", lambda *a, **k: warnings.append(a))
+
+    dlg = SyncPairingDialog(host="127.0.0.1", port=5555, re_pair=True)
+    dlg._presented_pem = "FAKE-PEM"
+    dlg._presented_fp = "AA:BB"
+    dlg.btn_pair.setEnabled(True)
+
+    dlg._on_pair_clicked()
+    assert entered.wait(timeout=5)
+    assert dlg._pin_worker_running is True
+    assert not dlg.btn_pair.isEnabled()
+
+    # Double submit while worker is running must not spawn a second worker
+    dlg._on_pair_clicked()
+    release.set()
+    qtbot.waitUntil(lambda: not dlg._pin_worker_running, timeout=3000)
+    wait_for_background_jobs(3000)
+
+    assert len(threads) == 1
+    assert threads[0] is not threading.main_thread()
+    assert len(warnings) == 1
+    assert dlg.btn_pair.isEnabled() is True
+    assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
+
+
+def test_issue_1153_sync_pairing_ignores_stale_pin_result_after_close_and_session_change(
+    qapp, qtbot, tmp_path, monkeypatch
+):
+    """Closing dialog or switching logged-in user discards stale AdminPinVerifyWorker result."""
+    import threading
+    from types import SimpleNamespace
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+    from cbpos.ui.workers import wait_for_background_jobs
+
+    monkeypatch.setattr(ConfigService, "SETTINGS_FILE", os.path.join(tmp_path, "settings.json"))
+    monkeypatch.setattr(ConfigService, "_settings", {})
+    ConfigService.load()
+
+    admin = SimpleNamespace(id=1, role=SimpleNamespace(name="Admin", access_level=10))
+    monkeypatch.setattr(SyncPairingDialog, "_start_fetch", lambda self: None)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "1234")
+    info_mock = MagicMock()
+    monkeypatch.setattr("cbpos.ui.dialogs.sync_pairing_dialog.QMessageBox.information", info_mock)
+
+    # Case 1: Dialog closed (rejected) while verification is in flight
+    entered = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(
+        AuthService,
+        "verify_admin_pin",
+        staticmethod(lambda pin: (entered.set(), release.wait(timeout=5), admin)[2]),
+    )
+    dlg = SyncPairingDialog(host="127.0.0.1", port=5555, re_pair=True)
+    dlg._presented_pem = "FAKE-PEM"
+    dlg._presented_fp = "AA:BB"
+    dlg.btn_pair.setEnabled(True)
+    dlg._on_pair_clicked()
+    assert entered.wait(timeout=5)
+    dlg.reject()
+    release.set()
+    wait_for_background_jobs(3000)
+    qapp.processEvents()
+    assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
+    assert info_mock.call_count == 0
+
+    # Case 2: Active user session changes while verification is in flight
+    active_user = [SimpleNamespace(id=10)]
+    monkeypatch.setattr(AuthService, "get_current_user", staticmethod(lambda: active_user[0]))
+    entered2 = threading.Event()
+    release2 = threading.Event()
+    monkeypatch.setattr(
+        AuthService,
+        "verify_admin_pin",
+        staticmethod(lambda pin: (entered2.set(), release2.wait(timeout=5), admin)[2]),
+    )
+    dlg2 = SyncPairingDialog(host="127.0.0.1", port=5555, re_pair=True)
+    dlg2._presented_pem = "FAKE-PEM-2"
+    dlg2._presented_fp = "CC:DD"
+    dlg2.btn_pair.setEnabled(True)
+    dlg2._on_pair_clicked()
+    assert entered2.wait(timeout=5)
+    active_user[0] = SimpleNamespace(id=20)
+    release2.set()
+    qtbot.waitUntil(lambda: not dlg2._pin_worker_running, timeout=3000)
+    wait_for_background_jobs(3000)
+    assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
+    assert info_mock.call_count == 0
+    assert dlg2.btn_pair.isEnabled() is True

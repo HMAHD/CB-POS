@@ -1060,7 +1060,7 @@ class ReloadCatalogWorker(QThread):
             if res >= 0:
                 self.finished_result.emit(True, "")
             else:
-                self.finished_result.emit(False, client.error_code() or "catalog_apply_failed")
+                self.finished_result.emit(False, client.error_code or "catalog_apply_failed")
         except Exception as e:
             logger.error("ReloadCatalogWorker failed: %s", e)
             self.finished_result.emit(False, str(e))
@@ -1111,6 +1111,29 @@ class PinCheckWorker(QThread):
             logger.exception("PinCheckWorker failed in mode %s: %s", self.mode, e)
             self.output = False if self.mode == "check_own" else None
         self.result.emit(self.output)
+
+
+class AdminPinVerifyWorker(QThread):
+    """Verify an admin PIN via ``AuthService.verify_admin_pin`` off the Qt UI thread (#1153)."""
+
+    finished_result = pyqtSignal(object, str)  # user (User | None), error_message
+
+    def __init__(self, pin: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.pin = pin
+
+    def run(self) -> None:
+        """Execute ``AuthService.verify_admin_pin`` off the Qt UI thread."""
+        from cbpos.core.services.auth_service import AuthService
+
+        try:
+            user = AuthService.verify_admin_pin(self.pin)
+            self.finished_result.emit(user, "")
+        except Exception as e:
+            safe_error = _sanitize_network_error(e, self.pin)
+            logger.error("AdminPinVerifyWorker failed: %s", safe_error)
+            self.finished_result.emit(None, safe_error)
 
 
 class TaxInvoiceArtifactWorker(QThread):
@@ -1401,8 +1424,8 @@ class NetworkInitEmptyWorker(QThread):
         from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
         try:
-            user, role = AuthService.authenticate_pin(self.pin)
-            if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+            user = AuthService.verify_admin_pin(self.pin)
+            if not user:
                 self.finished_result.emit("auth_failed", "", None)
                 return
 
@@ -1441,8 +1464,8 @@ class NetworkUpgradeSchemaWorker(QThread):
         from cbpos.core.services.schema_migration_service import SchemaMigrationService
 
         try:
-            user, role = AuthService.authenticate_pin(self.pin)
-            if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+            user = AuthService.verify_admin_pin(self.pin)
+            if not user:
                 self.finished_result.emit("auth_failed", "", None)
                 return
 
@@ -2340,6 +2363,8 @@ class RefundExecuteWorker(QThread):
         tender_override: str | None = None,
         override_reason: str | None = None,
         override_approver_id: int | None = None,
+        expected_total: Decimal | None = None,
+        expected_tenders: list[tuple[str, str, Decimal]] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -2351,6 +2376,8 @@ class RefundExecuteWorker(QThread):
         self.tender_override = tender_override
         self.override_reason = override_reason
         self.override_approver_id = override_approver_id
+        self.expected_total = expected_total
+        self.expected_tenders = list(expected_tenders) if expected_tenders is not None else None
 
     def run(self) -> None:
         """Execute ``RefundService.refund`` off the UI thread."""
@@ -2365,6 +2392,8 @@ class RefundExecuteWorker(QThread):
                 tender_override=self.tender_override,
                 override_reason=self.override_reason,
                 override_approver_id=self.override_approver_id,
+                expected_total=self.expected_total,
+                expected_tenders=self.expected_tenders,
             )
             self.finished_result.emit(True, result, "", "")
         except ValueError as e:

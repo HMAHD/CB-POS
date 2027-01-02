@@ -115,7 +115,19 @@ class ShiftVarianceReport(BaseReport):
             end_date = date_range.get("end")
             user_id = filters.get("user_id")
 
-            query = session.query(Shift).join(User).filter(Shift.status == ShiftStatus.CLOSED)
+            query = (
+                session.query(
+                    Shift.start_time,
+                    User.username.label("username"),
+                    Shift.terminal_id,
+                    Shift.expected_cash,
+                    Shift.actual_cash,
+                    Shift.reason_category,
+                    Shift.notes,
+                )
+                .join(User)
+                .filter(Shift.status == ShiftStatus.CLOSED)
+            )
 
             if start_date:
                 query = query.filter(func.date(Shift.start_time) >= start_date)
@@ -142,7 +154,7 @@ class ShiftVarianceReport(BaseReport):
                 data.append(
                     {
                         "Date": s.start_time.strftime("%Y-%m-%d") if s.start_time else "",
-                        "Cashier": s.user.username,
+                        "Cashier": s.username,
                         "Terminal": s.terminal_id or "",
                         "Expected": expected,
                         "Actual": actual,

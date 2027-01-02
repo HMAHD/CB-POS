@@ -33,6 +33,11 @@ class ReprintJob:
         return len(self.commands)
 
 
+REPRINT_RECEIPT_ACTION = "REPRINT_RECEIPT"
+REPRINT_RECEIPT_OUTCOME_ACTION = "REPRINT_RECEIPT_OUTCOME"
+VALID_REPRINT_OUTCOMES = frozenset({"COMPLETED", "FAILED", "REJECTED"})
+
+
 class ReceiptReprintService:
     """Service governing receipt reprints with permission checks and document truth (#911)."""
 
@@ -143,16 +148,18 @@ class ReceiptReprintService:
                     part_refunded_note=part_refunded_note,
                 )
 
-            # 5. Write AuditLog row
+            # 5. Write AuditLog row for the reprint request (outcome logged separately, AU14 B10)
             actor_name = actor.username if actor else str(user_id)
             if approver:
-                details = f"Reprinted receipt {doc_number} (Actor: {actor_name}, Approver: {approver.username})"
+                details = (
+                    f"Reprint requested for receipt {doc_number} (Actor: {actor_name}, Approver: {approver.username})"
+                )
             else:
-                details = f"Reprinted receipt {doc_number} (User: {actor_name})"
+                details = f"Reprint requested for receipt {doc_number} (User: {actor_name})"
 
             audit = AuditLog(
                 user_id=authorizing_user.id,
-                action="REPRINT_RECEIPT",
+                action=REPRINT_RECEIPT_ACTION,
                 event_type="TRANSACTION",
                 details=details,
             )
@@ -165,6 +172,40 @@ class ReceiptReprintService:
                 is_refund=is_refund,
                 sale_id=sale.id,
             )
+
+    @classmethod
+    def record_print_outcome(
+        cls,
+        sale_id: int | None,
+        document_number: str,
+        outcome: str,
+        user_id: int | None = None,
+        error: str | None = None,
+        job_id: str | None = None,
+    ) -> None:
+        """Record the print queue outcome separately from the REPRINT_RECEIPT request (AU14 B10)."""
+        normalized = (outcome or "").upper()
+        if normalized not in VALID_REPRINT_OUTCOMES:
+            raise ValueError(f"invalid_reprint_outcome: {outcome!r}")
+
+        doc_ref = document_number or (str(sale_id) if sale_id is not None else "unknown")
+        verb = normalized.lower()
+        details = f"Reprint {verb} for receipt {doc_ref}"
+        if error:
+            details = f"{details}: {error}"
+        if job_id:
+            details = f"{details} (Job: {job_id})"
+
+        with Database().get_session() as session:
+            session.add(
+                AuditLog(
+                    user_id=user_id,
+                    action=REPRINT_RECEIPT_OUTCOME_ACTION,
+                    event_type="TRANSACTION",
+                    details=details,
+                )
+            )
+            session.commit()
 
     @classmethod
     def reprint_warranty_cards(

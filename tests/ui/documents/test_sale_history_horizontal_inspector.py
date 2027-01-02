@@ -161,7 +161,7 @@ def test_receipt_reprint_quick_filters_and_search(qtbot):
             from_date=None,
             to_date=None,
             search_term="Saman",
-            limit=100,
+            limit=101,
         )
 
 

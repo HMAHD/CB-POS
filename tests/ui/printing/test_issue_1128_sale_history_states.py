@@ -79,3 +79,150 @@ def test_b04_sale_history_filter_and_retry_stop_debounce_timer(dialog, qtbot):
         assert mock_start.call_count == 1
         qtbot.wait(400)
         assert mock_start.call_count == 1
+
+
+def _make_history_sale(
+    sale_id: int,
+    doc: str,
+    status: str = "COMPLETED",
+    payment_method: str = "CASH",
+    refund_of_sale_id: int | None = None,
+):
+    from datetime import datetime
+    from decimal import Decimal
+    from unittest.mock import MagicMock
+
+    sale = MagicMock()
+    sale.id = sale_id
+    sale.document_number = doc
+    sale.date = datetime(2026, 10, 20, 10, 0, 0)
+    sale.total_amount = Decimal("500.00")
+    sale.net_revenue = Decimal("500.00")
+    sale.payment_method = payment_method
+    sale.status = status
+    sale.customer = None
+    sale.user = None
+    sale.items = []
+    sale.payments = []
+    sale.tax_vat = Decimal("0")
+    sale.tax_sscl = Decimal("0")
+    sale.additional_discount_type = "NONE"
+    sale.additional_discount_value = Decimal("0")
+    sale.refund_of_sale_id = refund_of_sale_id
+    return sale
+
+
+def test_b08_sale_history_shared_status_mapping_and_voided_return(dialog):
+    """SaleHistoryDialog table pills and inspector badge match shared mapping including voided CN."""
+    s_ok = _make_history_sale(1, "INV-1")
+    s_part = _make_history_sale(2, "INV-2")
+    s_full = _make_history_sale(3, "INV-3")
+    s_cn = _make_history_sale(4, "CN-4", payment_method="CASH")  # CN- prefix only
+    s_void_cn = _make_history_sale(5, "CN-5", status="VOID", payment_method="REFUND", refund_of_sale_id=1)
+
+    dialog._load_gen = 10
+    dialog._on_sales_loaded(
+        10,
+        [s_ok, s_part, s_full, s_cn, s_void_cn],
+        {1: "NONE", 2: "PARTIAL", 3: "FULL", 4: "NONE", 5: "NONE"},
+        "",
+    )
+
+    assert dialog.sales_table.item(0, 4).text() == _t("sale_history.status_completed")
+    assert dialog.sales_table.item(1, 4).text() == _t("history.pill_part_refunded")
+    assert dialog.sales_table.item(2, 4).text() == _t("history.pill_refunded")
+    assert dialog.sales_table.item(3, 4).text() == _t("sale_history.status_refunded")
+    assert dialog.sales_table.item(4, 4).text() == _t("sale_history.status_void")
+
+    # Inspector badge matches translated text too (no hardcoded "REFUND")
+    dialog.sales_table.setCurrentCell(3, 0)
+    assert dialog.lbl_info_status.text() == _t("sale_history.status_refunded")
+    dialog.sales_table.setCurrentCell(4, 0)
+    assert dialog.lbl_info_status.text() == _t("sale_history.status_void")
+
+
+def test_opt_44_sale_history_defers_receipt_preview_until_requested(dialog):
+    """Selecting rows with hidden preview_scroll does not build receipt commands eagerly."""
+    s1 = _make_history_sale(1, "INV-OPT44-1")
+    s2 = _make_history_sale(2, "INV-OPT44-2")
+
+    dialog._load_gen = 11
+    dialog._on_sales_loaded(11, [s1, s2], {1: "NONE", 2: "NONE"}, "")
+
+    with patch(
+        "cbpos.ui.dialogs.sale_history_dialog.ReceiptBuilder.build_receipt", return_value=[{"type": "text"}]
+    ) as m:
+        dialog.sales_table.setCurrentCell(0, 0)
+        assert dialog.btn_copy_invoice.text().endswith("INV-OPT44-1")
+        assert dialog.btn_refund.isEnabled() is True
+        m.assert_not_called()
+
+        dialog.sales_table.setCurrentCell(1, 0)
+        assert dialog.btn_copy_invoice.text().endswith("INV-OPT44-2")
+        m.assert_not_called()
+
+        # Explicit preview request builds exactly once for current selection
+        dialog.ensure_receipt_preview_built()
+        m.assert_called_once_with(s2)
+        dialog.ensure_receipt_preview_built()
+        m.assert_called_once_with(s2)
+
+
+def test_b10_sale_history_reprint_outcome_recorded(dialog):
+    """SaleHistoryDialog records REJECTED, FAILED, and COMPLETED print outcomes separately."""
+    from unittest.mock import MagicMock
+
+    from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
+
+    sale = _make_history_sale(9, "INV-B10-SH")
+    dialog._selected_sale = sale
+    mock_user = MagicMock(id=5, username="cashier")
+    job = MagicMock(commands=[{"type": "text", "val": "R"}])
+
+    with (
+        patch("cbpos.core.utils.permission_helper.check_permission_with_override", return_value=mock_user),
+        patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=mock_user),
+        patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.reprint", return_value=job),
+        patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome") as mock_outcome,
+        patch("cbpos.ui.dialogs.sale_history_dialog.QMessageBox.information"),
+        patch("cbpos.ui.dialogs.sale_history_dialog.QMessageBox.critical") as mock_crit,
+    ):
+        # Rejected by queue
+        with patch.object(PrintWorker, "add_job", side_effect=RuntimeError("offline")):
+            dialog._reprint_receipt()
+        mock_crit.assert_called_once()
+        mock_outcome.assert_called_with(
+            sale_id=9,
+            document_number="INV-B10-SH",
+            outcome="REJECTED",
+            user_id=5,
+            error="offline",
+        )
+
+        # Failed in worker
+        mock_outcome.reset_mock()
+        with patch.object(PrintWorker, "add_job", return_value="sh-fail"):
+            dialog._reprint_receipt()
+            dialog._on_reprint_job_result("sh-fail", False, "no paper")
+        mock_outcome.assert_called_with(
+            sale_id=9,
+            document_number="INV-B10-SH",
+            outcome="FAILED",
+            user_id=5,
+            error="no paper",
+            job_id="sh-fail",
+        )
+
+        # Completed in worker
+        mock_outcome.reset_mock()
+        with patch.object(PrintWorker, "add_job", return_value="sh-ok"):
+            dialog._reprint_receipt()
+            dialog._on_reprint_job_result("sh-ok", True, "")
+        mock_outcome.assert_called_with(
+            sale_id=9,
+            document_number="INV-B10-SH",
+            outcome="COMPLETED",
+            user_id=5,
+            error=None,
+            job_id="sh-ok",
+        )

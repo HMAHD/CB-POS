@@ -26,13 +26,14 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.receipt_builder import ReceiptBuilder
+from cbpos.core.services.sale_query_service import SaleQueryService
 from cbpos.core.services.transaction_service import TransactionService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime, format_relative_time
 from cbpos.i18n import _t
 from cbpos.ui.refund_messages import refund_confirm_text, refund_done_text
 from cbpos.ui.resources.icons import Icons
-from cbpos.ui.resources.status_colors import DANGER, INFO, NEUTRAL, SUCCESS, WARNING, status_color
+from cbpos.ui.resources.status_colors import DANGER, INFO, SUCCESS, WARNING, status_color
 from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.widgets.receipt_preview_widget import ReceiptPreviewWidget
 from cbpos.ui.widgets.table_helpers import (
@@ -73,6 +74,9 @@ class SaleHistoryDialog(QDialog):
         self._selected_sale = None
         self._active_filter = "today"
         self._reprint_job_id: str | None = None
+        self._reprint_job_meta: dict[str, tuple[int | None, str, int | None]] = {}
+        self._preview_dirty: bool = False
+        self._preview_sale_id: int | None = None
         from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 
         PrintWorker.instance().job_result.connect(self._on_reprint_job_result)
@@ -598,39 +602,20 @@ class SaleHistoryDialog(QDialog):
                 total_item.setTextAlignment(num_align)
                 set_item(row, 3, total_item)
 
-                # Status (colored & derived refund state #915)
-                status = sale.status or "COMPLETED"
+                # Status (colored & derived refund state #915, shared mapping AU14 B08)
                 rstate = self._refund_states.get(sale.id, "NONE")
-                is_refund_doc = sale.payment_method == "REFUND" or bool(getattr(sale, "refund_of_sale_id", None))
-
+                label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
+                status_text = _t(label_key, default=label_key)
                 status_item = TableItem()
-                if status == "VOID":
-                    status_text = self._get_status_display(status)
-                    status_item.setForeground(dang_color)
-                    set_pill(status_item, status_text, "danger")
-                elif is_refund_doc:
-                    status_text = (
-                        _t("sale_history.status_refunded")
-                        if _t("sale_history.status_refunded") != "sale_history.status_refunded"
-                        else "REFUND"
-                    )
-                    status_item.setForeground(warn_color)
-                    set_pill(status_item, status_text, "warning")
-                elif rstate == "FULL":
-                    status_text = _t("history.pill_refunded")
-                    status_item.setForeground(info_color)
-                    set_pill(status_item, status_text, "info")
-                elif rstate == "PARTIAL":
-                    status_text = _t("history.pill_part_refunded")
-                    status_item.setForeground(info_color)
-                    set_pill(status_item, status_text, "info")
-                elif status == "COMPLETED":
-                    status_text = self._get_status_display(status)
-                    status_item.setForeground(succ_color)
-                    set_pill(status_item, status_text, "success")
-                else:
-                    status_text = self._get_status_display(status)
-                    set_pill(status_item, status_text, "neutral")
+                color_map = {
+                    DANGER: dang_color,
+                    WARNING: warn_color,
+                    INFO: info_color,
+                    SUCCESS: succ_color,
+                }
+                if meaning in color_map:
+                    status_item.setForeground(color_map[meaning])
+                set_pill(status_item, status_text, meaning)
 
                 status_item.setTextAlignment(align_center)
                 set_item(row, 4, status_item)
@@ -679,28 +664,11 @@ class SaleHistoryDialog(QDialog):
         self.btn_copy_invoice.setToolTip(_t("sale_history.copy_invoice_tooltip"))
         self.lbl_info_receipt.setText(f"{_t('sale_history.detail_receipt')} {doc_num}")
 
-        # Status indicator
+        # Status indicator (shared mapping AU14 B08)
         rstate = getattr(self, "_refund_states", {}).get(sale.id, "NONE")
-        is_refund_doc = sale.payment_method == "REFUND" or bool(getattr(sale, "refund_of_sale_id", None))
-
-        if status == "VOID":
-            status_text = self._get_status_display(status)
-            meaning = DANGER
-        elif is_refund_doc:
-            status_text = "REFUND"
-            meaning = WARNING
-        elif rstate == "FULL":
-            status_text = _t("history.pill_refunded")
-            meaning = INFO
-        elif rstate == "PARTIAL":
-            status_text = _t("history.pill_part_refunded")
-            meaning = INFO
-        elif status == "COMPLETED":
-            status_text = self._get_status_display(status)
-            meaning = SUCCESS
-        else:
-            status_text = self._get_status_display(status)
-            meaning = NEUTRAL
+        is_refund_doc = SaleQueryService.is_refund_document(sale)
+        label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
+        status_text = _t(label_key, default=label_key)
 
         self.lbl_info_status.setText(status_text)
         self.lbl_info_status.setProperty("status", meaning)
@@ -815,18 +783,39 @@ class SaleHistoryDialog(QDialog):
         else:
             self.btn_refund.setToolTip("")
 
-        # Retained compatibility
+        # Retained compatibility (OPT-44: defer receipt preview build until requested/visible)
         if status == "VOID":
             self.btn_reprint.setEnabled(False)
             self.btn_reprint.setToolTip(_t("reprint.void_blocked"))
         else:
             self.btn_reprint.setEnabled(True)
             self.btn_reprint.setToolTip("")
+        self._preview_dirty = True
+        self._preview_sale_id = None
+        if not self.preview_scroll.isHidden():
+            self.ensure_receipt_preview_built()
+        elif self.receipt_preview._commands:
+            self.receipt_preview.set_commands([])
+
+    def ensure_receipt_preview_built(self) -> None:
+        """Build thermal receipt preview lazily for the selected sale (OPT-44)."""
+        sale = self._selected_sale
+        if sale is None:
+            if self.receipt_preview._commands:
+                self.receipt_preview.set_commands([])
+            self._preview_dirty = False
+            self._preview_sale_id = None
+            return
+        sale_id = getattr(sale, "id", None)
+        if not self._preview_dirty and self._preview_sale_id == sale_id:
+            return
         try:
             commands = ReceiptBuilder.build_receipt(sale)
             self.receipt_preview.set_commands(commands)
         except Exception:
             self.receipt_preview.set_commands([])
+        self._preview_dirty = False
+        self._preview_sale_id = sale_id
 
     def _show_detail_state(self, has_selection: bool) -> None:
         """Toggle between prompt label and digital inspector content."""
@@ -836,6 +825,8 @@ class SaleHistoryDialog(QDialog):
             self.btn_refund.setEnabled(False)
             self.btn_reprint.setEnabled(False)
             self.btn_reprint.setToolTip("")
+            self._preview_dirty = False
+            self._preview_sale_id = None
             self.receipt_preview.set_commands([])
 
     def _copy_invoice_to_clipboard(self, invoice_no: str) -> None:
@@ -924,10 +915,30 @@ class SaleHistoryDialog(QDialog):
                 user_id=user_id,
                 approver_id=approver_id,
             )
+            doc_number = getattr(sale, "document_number", "") or str(sale.id)
             from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 
             worker = PrintWorker.instance()
-            self._reprint_job_id = worker.add_job("print_receipt", job.commands)
+            try:
+                job_id = worker.add_job("print_receipt", job.commands)
+                if not job_id:
+                    raise RuntimeError("print_queue_rejected")
+            except Exception as queue_err:
+                logger.error("Reprint queue rejected for %s: %s", doc_number, queue_err)
+                try:
+                    ReceiptReprintService.record_print_outcome(
+                        sale_id=sale.id,
+                        document_number=doc_number,
+                        outcome="REJECTED",
+                        user_id=auth_id or user_id,
+                        error=str(queue_err),
+                    )
+                except Exception as audit_err:
+                    logger.warning("Could not record reprint rejection audit: %s", audit_err)
+                QMessageBox.critical(self, _t("common.error"), _t("sale_history.reprint_failed"))
+                return
+            self._reprint_job_id = job_id
+            self._reprint_job_meta[job_id] = (sale.id, doc_number, auth_id or user_id)
         except ValueError as e:
             if str(e) == "reprint_void":
                 QMessageBox.warning(self, _t("common.warning"), _t("reprint.void_blocked"))
@@ -938,10 +949,26 @@ class SaleHistoryDialog(QDialog):
             QMessageBox.critical(self, _t("common.error"), _t("sale_history.reprint_failed"))
 
     def _on_reprint_job_result(self, job_id: str, ok: bool, message: str) -> None:
-        """Handle print job completion for reprint."""
+        """Handle print job completion for reprint and log outcome separately (AU14 B10)."""
         if self._reprint_job_id is None or job_id != self._reprint_job_id:
             return
         self._reprint_job_id = None
+        meta = self._reprint_job_meta.pop(job_id, None)
+        if meta is not None:
+            meta_sale_id, meta_doc, meta_user_id = meta
+            try:
+                from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
+
+                ReceiptReprintService.record_print_outcome(
+                    sale_id=meta_sale_id,
+                    document_number=meta_doc,
+                    outcome="COMPLETED" if ok else "FAILED",
+                    user_id=meta_user_id,
+                    error=None if ok else message,
+                    job_id=job_id,
+                )
+            except Exception as audit_err:
+                logger.warning("Could not record reprint outcome audit: %s", audit_err)
         if ok:
             self._on_reprint_finished()
         else:
@@ -966,7 +993,7 @@ class SaleHistoryDialog(QDialog):
         sale = self._selected_sale
         status = sale.status or "COMPLETED"
         rstate = getattr(self, "_refund_states", {}).get(sale.id, "NONE")
-        is_refund_doc = sale.payment_method == "REFUND" or bool(getattr(sale, "refund_of_sale_id", None))
+        is_refund_doc = SaleQueryService.is_refund_document(sale)
         if status == "VOID" or is_refund_doc or rstate == "FULL":
             msg = (
                 _t("history.refund_disabled_full")

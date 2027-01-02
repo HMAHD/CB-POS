@@ -130,3 +130,65 @@ def test_v12_reports_original_submitted_count_after_queue_mutation(dialog):
         msg = mock_info.call_args[0][2]
         assert "4" in msg
         assert "0" not in msg
+
+
+def test_v09_mouse_completer_activation_does_not_swallow_next_scanner_return(dialog):
+    """Mouse selection from completer must not suppress the following barcode scanner Return."""
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+
+    p1 = _make_product(pid=1, name="Ceylon Tea", barcode="111111")
+    p2 = _make_product(pid=2, name="Green Tea", barcode="222222")
+    dialog._on_products_loaded([p1, p2])
+
+    popup = dialog.product_completer.popup()
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(5, 5),
+        QPointF(5, 5),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    dialog.eventFilter(popup, press)
+    dialog.product_completer.activated.emit(f"{p1.name_en} [{p1.barcode}]")
+    assert len(dialog.label_items) == 1
+    assert dialog.label_items[0]["product"].id == 1
+
+    # Immediately scan second product + Return without spinning event loop
+    dialog.search_input.setText(p2.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert [it["product"].id for it in dialog.label_items] == [1, 2]
+
+
+def test_v09_keyboard_completer_activation_suppresses_only_duplicate_return(dialog, qtbot):
+    """Keyboard completion suppresses only its paired Return; subsequent scans add normally."""
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QKeyEvent
+
+    p1 = _make_product(pid=1, name="Ceylon Tea", barcode="111111")
+    p2 = _make_product(pid=2, name="Green Tea", barcode="222222")
+    dialog._on_products_loaded([p1, p2])
+
+    popup = dialog.product_completer.popup()
+    key = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+    dialog.eventFilter(popup, key)
+    dialog.product_completer.activated.emit(f"{p1.name_en} [{p1.barcode}]")
+    # Paired duplicate returnPressed from same completion event must not double-insert
+    dialog.search_input.returnPressed.emit()
+    assert len(dialog.label_items) == 1
+    assert dialog.label_items[0]["quantity"] == 1
+
+    # Next scanner entry works immediately
+    dialog.search_input.setText(p2.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert [it["product"].id for it in dialog.label_items] == [1, 2]
+
+    # Keyboard completion without paired returnPressed also clears on next tick
+    dialog.eventFilter(popup, key)
+    dialog.product_completer.activated.emit(f"{p1.name_en} [{p1.barcode}]")
+    assert dialog.label_items[0]["quantity"] == 2
+    qtbot.wait(0)
+    dialog.search_input.setText(p1.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert dialog.label_items[0]["quantity"] == 3

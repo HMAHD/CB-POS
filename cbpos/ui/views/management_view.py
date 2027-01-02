@@ -327,7 +327,7 @@ class ManagementView(QWidget):
         self.inventory_view.open_product_by_id(product_id)
 
     def _handle_reorder_navigation(self, items: list, purchase_order_id: int) -> None:
-        """Switch to the Purchase tab via permission-aware switch_tab and pre-fill a new GRN."""
+        """Check purchasing access (when a user is set), pre-fill a new GRN, and switch via switch_tab(2)."""
         if self.user is not None and "purchasing" not in PermissionService.management_tabs(self.user):
             return
         purchase_view = self._get_or_create_view(2)

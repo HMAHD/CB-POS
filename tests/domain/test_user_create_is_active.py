@@ -1,6 +1,6 @@
 """Domain regression tests for V02: creating users respects is_active."""
 
-from cbpos.core.models import Permission, Role, User
+from cbpos.core.models import AuditLog, Permission, Role, User
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.user_service import UserService
 
@@ -25,3 +25,9 @@ def test_v02_create_user_inactive_persists_and_stays_out_of_active_auth(db_sessi
     assert AuthService.is_pin_in_use("4321") is False
     assert AuthService.is_pin_in_use("4322") is True
     assert AuthService.login("4321") is None
+
+    # AuditLog records is_active state on creation
+    logs = db_session.query(AuditLog).filter_by(action="CREATE_USER").all()
+    details = "\n".join(log.details or "" for log in logs)
+    assert "v02_inactive (is_active=False)" in details
+    assert "v02_active (is_active=True)" in details

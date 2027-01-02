@@ -263,7 +263,7 @@ class UserService:
                     user_id=logger_id,
                     action="CREATE_USER",
                     event_type="SECURITY",
-                    details=f"Created user {username}",
+                    details=f"Created user {username} (is_active={bool(is_active)})",
                 )
                 session.add(log)
                 return True

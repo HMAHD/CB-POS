@@ -9,6 +9,7 @@ from cbpos.core.constants.permissions import (
     CRITICAL_ADMIN_PERMISSIONS,
     MANAGEMENT_TAB_PERMISSIONS,
     SETTINGS_PAGE_PERMISSIONS,
+    Permissions,
 )
 from cbpos.core.models import User
 from cbpos.core.services.auth_service import AuthService
@@ -161,19 +162,21 @@ class PermissionService:
 
         # Non-Admin restrictions apply when an acting user is provided
         if acting_user_id is not None:
+            if actor is None:
+                actor = session.get(User, acting_user_id)
+            if actor is None or not actor.is_active:
+                raise ValueError("invalid_acting_user")
             if actor_is_admin is None:
                 if admin_role is None:
                     admin_role = session.execute(select(Role).where(Role.name == ADMIN_ROLE_NAME)).scalar_one_or_none()
-                if actor is None:
-                    actor = session.get(User, acting_user_id)
-                actor_is_admin = bool(actor and admin_role and actor.role_id == admin_role.id)
+                actor_is_admin = bool(admin_role and actor.role_id == admin_role.id)
             if not actor_is_admin:
                 if role.name == ADMIN_ROLE_NAME:
                     raise ValueError("only_admin_can_modify_admin_role")
-                if actor and role.id == actor.role_id:
+                if role.id == actor.role_id:
                     raise ValueError("cannot_edit_own_role")
 
-                actor_perm_ids = {p.id for p in actor.role.permissions} if (actor and actor.role) else set()
+                actor_perm_ids = {p.id for p in actor.role.permissions} if actor.role else set()
                 for pid in permission_ids:
                     if pid not in actor_perm_ids:
                         raise ValueError("cannot_grant_unheld_permission")
@@ -248,29 +251,38 @@ class PermissionService:
 
         db = Database()
         with db.get_session() as session:
+            effective_acting_user_id = acting_user_id
+            if effective_acting_user_id is None:
+                curr = AuthService.get_current_user()
+                if curr is not None:
+                    effective_acting_user_id = curr.id
+
             admin_role = None
             actor = None
             actor_is_admin = None
-            logger_id = acting_user_id
-            if acting_user_id is not None:
+            if effective_acting_user_id is not None:
                 admin_role = session.execute(select(Role).where(Role.name == ADMIN_ROLE_NAME)).scalar_one_or_none()
-                actor = session.get(User, acting_user_id)
-                actor_is_admin = bool(actor and admin_role and actor.role_id == admin_role.id)
-            else:
-                curr = AuthService.get_current_user()
-                if curr:
-                    logger_id = curr.id
+                actor = session.get(User, effective_acting_user_id)
+                if actor is None or not actor.is_active:
+                    raise ValueError("invalid_acting_user")
+                actor_is_admin = bool(admin_role and actor.role_id == admin_role.id)
+                if not actor_is_admin:
+                    actor_perm_codes = {p.code for p in actor.role.permissions} if actor.role else set()
+                    if Permissions.ADMIN_MANAGE_ROLES not in actor_perm_codes:
+                        raise ValueError("permission_denied")
 
             for role_id, permission_ids in role_permission_map.items():
-                PermissionService._apply_role_permissions(
+                applied = PermissionService._apply_role_permissions(
                     session,
                     role_id,
                     permission_ids,
-                    acting_user_id=acting_user_id,
+                    acting_user_id=effective_acting_user_id,
                     admin_role=admin_role,
                     actor=actor,
                     actor_is_admin=actor_is_admin,
-                    logger_id=logger_id,
+                    logger_id=effective_acting_user_id,
                 )
+                if not applied:
+                    raise ValueError(f"role_not_found:{role_id}")
 
             return True

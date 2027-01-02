@@ -83,6 +83,31 @@ def test_t11_main_window_logout_closes_open_start_shift_dialog(db_session, qtbot
         QApplication.processEvents()
 
 
+def test_t11_on_login_success_logs_out_when_shift_dialog_force_closed_externally(db_session, shift_user):
+    """If StartShiftDialog is force-closed while self.user is still set, on_login_success logs out cleanly."""
+    window = MainWindow()
+    try:
+
+        def fake_force_close(self):
+            self._force_closing = True
+            return 0
+
+        with (
+            patch("cbpos.ui.main_window.ShiftService.get_current_shift", return_value=None),
+            patch("cbpos.ui.main_window.StartShiftDialog.exec", fake_force_close),
+            patch.object(window.sales_view, "end_session", return_value=None),
+            patch.object(window, "_check_config_recovery_notices") as mock_notices,
+        ):
+            window.on_login_success(shift_user)
+
+        assert window.user is None
+        assert window.stack.currentWidget() is window.login_view
+        mock_notices.assert_not_called()
+    finally:
+        window.deleteLater()
+        QApplication.processEvents()
+
+
 def test_t13_main_window_timeout_reloads_settings_so_user_a_edits_do_not_leak_to_user_b(db_session):
     """Unsaved Settings edits from User A are discarded on timeout/session switch."""
     perm = Permission(code="admin.settings")

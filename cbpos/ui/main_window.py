@@ -262,6 +262,8 @@ class MainWindow(QMainWindow):
                 or self.user.id != user.id
                 or self.stack.currentWidget() is self.login_view
             ):
+                if self.user is not None:
+                    self.logout(reason="TIMEOUT")
                 return
 
         # Check for settings recovery notices (#838)

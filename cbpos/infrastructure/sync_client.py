@@ -1317,9 +1317,10 @@ class SyncClient(QThread):
 
         Returns number of rows updated, or -1 on error.
         """
+        error_before = self._error_code
         result = self._request("GET", EP_PULL_STOCK)
         if result is None:
-            if not self._error_code:
+            if self._error_code != "cert_mismatch" and (not self._error_code or self._error_code == error_before):
                 self._error_code = "stock_pull_failed"
             return -1
 
@@ -1349,56 +1350,58 @@ class SyncClient(QThread):
         try:
             with db.get_session() as session:
                 if incoming_products:
-                    pending_product_deltas = _unpushed_stock_deltas(session)
+                    # Fetch (id, qty, version_id) chunks FIRST, then pending deltas, so a sale
+                    # committing between the two reads bumps version_id and triggers retry.
+                    product_rows: list[tuple[int, Decimal | None, int]] = []
                     for chunk in _chunks(list(incoming_products.keys())):
-                        rows = (
+                        product_rows.extend(
                             session.query(Product.id, Product.stock_qty, Product.version_id)
                             .filter(Product.id.in_(chunk))
                             .all()
                         )
-                        for pid, current_qty, version_id in rows:
-                            target_qty = round_qty(
-                                incoming_products[pid] + pending_product_deltas.get(pid, Decimal("0.000"))
-                            )
-                            if current_qty is not None and round_qty(current_qty) == target_qty:
-                                continue
-                            if self._update_stock_row_optimistic(
-                                session,
-                                Product,
-                                Product.stock_qty,
-                                pid,
-                                version_id,
-                                incoming_products[pid],
-                                target_qty,
-                                _unpushed_stock_deltas,
-                            ):
-                                updated += 1
+                    pending_product_deltas = _unpushed_stock_deltas(session)
+                    for pid, current_qty, version_id in product_rows:
+                        target_qty = round_qty(
+                            incoming_products[pid] + pending_product_deltas.get(pid, Decimal("0.000"))
+                        )
+                        if current_qty is not None and round_qty(current_qty) == target_qty:
+                            continue
+                        if self._update_stock_row_optimistic(
+                            session,
+                            Product,
+                            Product.stock_qty,
+                            pid,
+                            version_id,
+                            incoming_products[pid],
+                            target_qty,
+                            _unpushed_stock_deltas,
+                        ):
+                            updated += 1
 
                 if incoming_batches:
-                    pending_batch_deltas = _unpushed_batch_deltas(session)
+                    batch_rows: list[tuple[int, Decimal | None, int]] = []
                     for chunk in _chunks(list(incoming_batches.keys())):
-                        rows = (
+                        batch_rows.extend(
                             session.query(ProductBatch.id, ProductBatch.qty_on_hand, ProductBatch.version_id)
                             .filter(ProductBatch.id.in_(chunk))
                             .all()
                         )
-                        for bid, current_qty, version_id in rows:
-                            target_qty = round_qty(
-                                incoming_batches[bid] + pending_batch_deltas.get(bid, Decimal("0.000"))
-                            )
-                            if current_qty is not None and round_qty(current_qty) == target_qty:
-                                continue
-                            if self._update_stock_row_optimistic(
-                                session,
-                                ProductBatch,
-                                ProductBatch.qty_on_hand,
-                                bid,
-                                version_id,
-                                incoming_batches[bid],
-                                target_qty,
-                                _unpushed_batch_deltas,
-                            ):
-                                updated += 1
+                    pending_batch_deltas = _unpushed_batch_deltas(session)
+                    for bid, current_qty, version_id in batch_rows:
+                        target_qty = round_qty(incoming_batches[bid] + pending_batch_deltas.get(bid, Decimal("0.000")))
+                        if current_qty is not None and round_qty(current_qty) == target_qty:
+                            continue
+                        if self._update_stock_row_optimistic(
+                            session,
+                            ProductBatch,
+                            ProductBatch.qty_on_hand,
+                            bid,
+                            version_id,
+                            incoming_batches[bid],
+                            target_qty,
+                            _unpushed_batch_deltas,
+                        ):
+                            updated += 1
 
         except Exception as e:
             logger.error("Error applying stock update: %s", e)

@@ -247,3 +247,15 @@ class TestSyncErrorPropagation:
 
         assert client._initial_sync_done is False
         assert completed == []
+
+    def test_issue_1119_pull_stock_replaces_stale_error_code_but_preserves_cert_mismatch(self, client, monkeypatch):
+        """When _request returns None without updating _error_code, replace stale codes with stock_pull_failed."""
+        client._error_code = "stale_unrelated_error"
+        monkeypatch.setattr(client, "_request", lambda *a, **k: None)
+
+        assert client._pull_stock() == -1
+        assert client.error_code == "stock_pull_failed"
+
+        client._error_code = "cert_mismatch"
+        assert client._pull_stock() == -1
+        assert client.error_code == "cert_mismatch"

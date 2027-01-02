@@ -794,6 +794,13 @@ class SyncApplyService:
         )
         available = [item for item in candidates if item.id not in self._applied_purchase_item_ids]
         if not available:
+            logger.warning(
+                "Sync: PURCHASE stock movement %s from %s (doc=%s, product=%s) has no matching PurchaseItem; AVCO skipped",
+                movement.id,
+                self._terminal_id,
+                movement.document_id,
+                movement.product_id,
+            )
             return None
 
         qty = Decimal(str(movement.qty_change))

@@ -831,6 +831,11 @@ class SyncServer(QThread):
             logger.error("Sync server error: %s", e, exc_info=True)
             self.error_signal.emit(str(e))
         finally:
+            self._prune_stop.set()
+            prune_thread = self._prune_thread
+            if prune_thread is not None:
+                prune_thread.join(timeout=2)
+                self._prune_thread = None
             if self._server:
                 self._server.server_close()
             self._running = False

@@ -231,6 +231,28 @@ class TestR04StockDeltaProtection:
         with shop.session(TILL) as s:
             assert s.get(Product, cat["product"]).stock_qty == Decimal("49.000")
 
+    def test_issue_1119_pull_stock_reads_chunk_rows_before_pending_deltas(self, shop):
+        """_pull_stock must read (id, qty, version_id) chunks BEFORE querying pending StockMovement deltas."""
+        shop.seed_catalog()
+        select_tables: list[str] = []
+        with shop.on(TILL) as db:
+
+            def log_select(conn, cur, stmt, *args):
+                upper = stmt.lstrip().upper()
+                if upper.startswith("SELECT"):
+                    if "FROM PRODUCTS" in upper:
+                        select_tables.append("products")
+                    elif "FROM STOCK_MOVEMENTS" in upper:
+                        select_tables.append("stock_movements")
+
+            event.listen(db.engine, "before_cursor_execute", log_select)
+            try:
+                shop.client(TILL)._pull_stock()
+            finally:
+                event.remove(db.engine, "before_cursor_execute", log_select)
+
+        assert select_tables == ["products", "stock_movements"]
+
     def test_issue_1119_pull_stock_optimistic_lock_concurrent_sale(self, shop):
         """A sale committing between _pull_stock's SELECT and UPDATE must not be clobbered."""
         cat = shop.seed_catalog()
@@ -410,6 +432,56 @@ class TestR14GrnAvcoSync:
             # Step 2: (15*113.33 + 5*260)/20 = 149.9975 -> 150.00
             assert p.stock_qty == Decimal("20.000")
             assert p.cost == Decimal("150.00")
+
+    def test_issue_1119_grn_movement_without_purchase_item_logs_warning(self, shop, caplog):
+        """A PURCHASE stock movement with no matching PurchaseItem logs a warning and skips AVCO."""
+        cat = shop.seed_catalog()
+        with shop.session("main") as s:
+            sup = Supplier(company_name="AVCO Warn Supplier")
+            s.add(sup)
+            s.flush()
+            sup_id = sup.id
+            p = s.get(Product, cat["product"])
+            p.stock_qty = Decimal("10.000")
+            p.cost = Decimal("100.00")
+
+        shop.pull(TILL, full=True)
+        with shop.session(TILL) as s:
+            purchase = Purchase(
+                document_number="T2-GRN-NOITEM",
+                date=datetime.now(),
+                type="purchase",
+                status="COMPLETED",
+                user_id=cat["user"],
+                supplier_id=sup_id,
+                terminal_id=TILL,
+                origin_terminal_id=TILL,
+                total_cost=Decimal("0.00"),
+                synced=False,
+            )
+            s.add(purchase)
+            s.flush()
+            s.add(
+                StockMovement(
+                    product_id=cat["product"],
+                    user_id=cat["user"],
+                    type="PURCHASE",
+                    qty_change=Decimal("5.000"),
+                    balance_after=Decimal("15.000"),
+                    document_id=purchase.id,
+                    terminal_id=TILL,
+                    synced=False,
+                )
+            )
+
+        with caplog.at_level("WARNING"):
+            shop.push(TILL)
+
+        assert any("no matching PurchaseItem" in rec.message for rec in caplog.records)
+        with shop.session("main") as s:
+            p = s.get(Product, cat["product"])
+            assert p.stock_qty == Decimal("15.000")
+            assert p.cost == Decimal("100.00")
 
 
 class TestOPT22DeletionPruning:

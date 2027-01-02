@@ -125,13 +125,14 @@ def test_serial_format_and_locale_independence(test_db):
         expected_months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
         assert expected_months[month - 1] in serial
 
-    # Monotonic incrementation
+    # A terminal's sequence starts again for the new issuance period.
+    december = TaxInvoiceService.generate_serial(issued_at=datetime(2026, 12, 31, 23, 59, 59), terminal_code="TILL01")
+    assert december == "26DEC_TILL01_00001"
     dt = datetime(2027, 1, 1)
     s1 = TaxInvoiceService.generate_serial(issued_at=dt, terminal_code="TILL01")
     s2 = TaxInvoiceService.generate_serial(issued_at=dt, terminal_code="TILL01")
-    assert s1 != s2
-    assert s1.endswith("_00001")
-    assert s2.endswith("_00002")
+    assert s1 == "27JAN_TILL01_00001"
+    assert s2 == "27JAN_TILL01_00002"
 
 
 def test_eligibility_validation(test_db):
@@ -226,7 +227,7 @@ def test_issue_tax_invoice_and_snapshots(test_db):
     inv = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, user_id=user.id)
     assert inv is not None
     assert inv.id is not None
-    assert inv.serial.startswith("26")
+    assert inv.serial.startswith(inv.issued_at.strftime("%y"))
     assert inv.buyer_name == "Acme Holdings (Pvt) Ltd"
     assert inv.buyer_tin == "987654321"
     assert inv.supplier_name == "Test Lanka Stores"

@@ -381,14 +381,51 @@ class PurchaseOrderService:
             return order
 
     @staticmethod
+    def group_order_items_by_product(order_items: list[PurchaseOrderItem]) -> dict[int, list[PurchaseOrderItem]]:
+        """Group PO lines by product_id with each group ordered deterministically by id ASC (R12)."""
+        grouped: dict[int, list[PurchaseOrderItem]] = {}
+        for item in sorted(order_items, key=lambda row: row.id or 0):
+            grouped.setdefault(item.product_id, []).append(item)
+        return grouped
+
+    @staticmethod
+    def allocate_qty_to_order_items(rows: list[PurchaseOrderItem], qty: Decimal) -> PurchaseOrderItem | None:
+        """Allocate a received base quantity deterministically across duplicate-product PO rows (R12).
+
+        Fills each row's outstanding capacity (``qty_ordered - qty_received``) in ``id ASC`` order.
+        Any over-delivery surplus after all rows are satisfied is placed on the last row so total
+        received across rows matches the incoming receipt. Returns the primary (first allocated) row.
+        """
+        if not rows:
+            return None
+        remaining = qty
+        primary_row: PurchaseOrderItem | None = None
+        for row in rows:
+            if remaining <= Decimal("0"):
+                break
+            outstanding = row.qty_ordered - row.qty_received
+            if outstanding > Decimal("0"):
+                alloc = min(remaining, outstanding)
+                row.qty_received += alloc
+                remaining -= alloc
+                if primary_row is None:
+                    primary_row = row
+        if remaining > Decimal("0"):
+            rows[-1].qty_received += remaining
+            if primary_row is None:
+                primary_row = rows[-1]
+        return primary_row or rows[0]
+
+    @staticmethod
     def check_receipt_discrepancies(order_id: int, items_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Compare a GRN against what is still outstanding on a Purchase Order.
 
-        Outstanding is ``qty_ordered - qty_received`` so far, so earlier
-        partial GRNs are taken into account. GRN lines for the same product
-        are summed. This only reports differences for the caller to confirm
-        with the cashier; partial deliveries are valid, so nothing here
-        blocks a receipt (#486, #719).
+        Outstanding is ``qty_ordered - qty_received`` summed across all PO rows
+        for each product (R12), so earlier partial GRNs and duplicate-product
+        PO rows are accounted for consistently with receipt allocation. GRN
+        lines for the same product are summed. This only reports differences
+        for the caller to confirm with the cashier; partial deliveries are
+        valid, so nothing here blocks a receipt (#486, #719).
         """
         received_by_product: dict[int, Decimal] = {}
         for data in items_data:
@@ -407,7 +444,7 @@ class PurchaseOrderService:
             if not order:
                 return []
 
-            order_items_by_product = {item.product_id: item for item in order.items}
+            order_items_by_product = PurchaseOrderService.group_order_items_by_product(list(order.items))
             unordered_ids = [pid for pid in received_by_product if pid not in order_items_by_product]
             unordered_products = (
                 {p.id: p for p in session.query(Product).filter(Product.id.in_(unordered_ids)).all()}
@@ -417,8 +454,8 @@ class PurchaseOrderService:
 
             discrepancies: list[dict[str, Any]] = []
             for product_id, received in received_by_product.items():
-                order_item = order_items_by_product.get(product_id)
-                if order_item is None:
+                rows = order_items_by_product.get(product_id)
+                if not rows:
                     product = unordered_products.get(product_id)
                     if product is None:
                         continue
@@ -426,20 +463,20 @@ class PurchaseOrderService:
                         PurchaseOrderService._discrepancy("not_on_order", product, Decimal("0"), received)
                     )
                     continue
-                outstanding = order_item.qty_ordered - order_item.qty_received
+                outstanding = sum((row.qty_ordered - row.qty_received for row in rows), Decimal("0"))
                 if received != outstanding:
                     kind = "over" if received > outstanding else "under"
                     discrepancies.append(
-                        PurchaseOrderService._discrepancy(kind, order_item.product, outstanding, received)
+                        PurchaseOrderService._discrepancy(kind, rows[0].product, outstanding, received)
                     )
 
-            for order_item in order.items:
-                if order_item.product_id in received_by_product:
+            for product_id, rows in order_items_by_product.items():
+                if product_id in received_by_product:
                     continue
-                outstanding = order_item.qty_ordered - order_item.qty_received
+                outstanding = sum((row.qty_ordered - row.qty_received for row in rows), Decimal("0"))
                 if outstanding > 0:
                     discrepancies.append(
-                        PurchaseOrderService._discrepancy("not_received", order_item.product, outstanding, Decimal("0"))
+                        PurchaseOrderService._discrepancy("not_received", rows[0].product, outstanding, Decimal("0"))
                     )
             return discrepancies
 

@@ -4,7 +4,7 @@ from typing import Any
 
 import pandas as pd
 from sqlalchemy import func
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from cbpos.core.constants.status import PaymentMethodKind
 from cbpos.core.database import get_db_session
@@ -555,9 +555,12 @@ class TaxFilingSummaryReport(BaseReport):
         with get_db_session() as session:
             start_dt, end_dt = date_bounds(filters.get("date_range"))
 
-            # Query completed sales (excluding refund docs and voids)
+            # Query completed sales (excluding refund docs and voids).
+            # selectinload avoids the items x payments Cartesian product on split payments.
             sales_q = (
-                session.query(Sale).options(joinedload(Sale.items), joinedload(Sale.payments)).filter(completed_sales())
+                session.query(Sale)
+                .options(selectinload(Sale.items), selectinload(Sale.payments))
+                .filter(completed_sales())
             )
             if start_dt:
                 sales_q = sales_q.filter(Sale.date >= start_dt)
@@ -565,12 +568,8 @@ class TaxFilingSummaryReport(BaseReport):
                 sales_q = sales_q.filter(Sale.date < end_dt)
             completed = sales_q.order_by(Sale.date.asc()).all()
 
-            # Query completed refund documents
-            refunds_q = (
-                session.query(Sale)
-                .options(joinedload(Sale.items), joinedload(Sale.payments))
-                .filter(refund_documents())
-            )
+            # Query completed refund documents (item rows are unused here)
+            refunds_q = session.query(Sale).options(selectinload(Sale.payments)).filter(refund_documents())
             if start_dt:
                 refunds_q = refunds_q.filter(Sale.date >= start_dt)
             if end_dt:

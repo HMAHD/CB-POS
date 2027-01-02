@@ -4,7 +4,7 @@ from typing import Any
 import pandas as pd
 
 from cbpos.core.database import get_db_session
-from cbpos.core.models import Category, Product
+from cbpos.core.models import Category, Product, Supplier
 from cbpos.core.reports.base_report import CATEGORY_INVENTORY, MONEY, QTY, TEXT, BaseReport, report_columns
 from cbpos.core.reports.summary_helpers import currency_str, kpi_card, qty_str, sum_decimal_col
 from cbpos.core.services.product_service import ProductService
@@ -224,26 +224,30 @@ class LowStockReport(BaseReport):
         """List products where stock <= reorder point, with their default supplier."""
         with get_db_session() as session:
             # Filter products where stock <= reorder_point (excluding services and bundles #909)
-            products = (
-                session.query(Product)
+            rows = (
+                session.query(
+                    Product.name_en,
+                    Supplier.company_name.label("supplier_name"),
+                    Product.stock_qty,
+                    Product.reorder_point,
+                    Product.preferred_qty,
+                )
+                .outerjoin(Supplier, Product.default_supplier_id == Supplier.id)
                 .filter(Product.is_active)
                 .filter(ProductService.stock_tracked())
                 .filter(Product.stock_qty <= Product.reorder_point)
                 .all()
             )
 
-            data = []
-            for p in products:
-                supplier_name = p.default_supplier.company_name if p.default_supplier else "Unknown"
-
-                data.append(
-                    {
-                        "Name": p.name_en,
-                        "Supplier": supplier_name,
-                        "Current Stock": round_quantity(p.stock_qty or 0),
-                        "Reorder Point": round_quantity(p.reorder_point or 0),
-                        "Preferred Qty": round_quantity(p.preferred_qty or 0),
-                    }
-                )
+            data = [
+                {
+                    "Name": row.name_en,
+                    "Supplier": row.supplier_name or "Unknown",
+                    "Current Stock": round_quantity(row.stock_qty or 0),
+                    "Reorder Point": round_quantity(row.reorder_point or 0),
+                    "Preferred Qty": round_quantity(row.preferred_qty or 0),
+                }
+                for row in rows
+            ]
 
             return pd.DataFrame(data)

@@ -690,3 +690,59 @@ def test_r12_duplicate_product_po_rows_allocated_deterministically(db_session, t
     assert db_session.get(PurchaseOrderItem, row1.id).qty_received == Decimal("2.000")
     assert db_session.get(PurchaseOrderItem, row2.id).qty_received == Decimal("3.000")
     assert db_session.get(PurchaseOrder, po.id).status == "RECEIVED"
+
+
+def test_receive_goods_idempotent_replay_with_batch_id(db_session, test_user, test_supplier):
+    from cbpos.core.models import ProductBatch
+
+    product = Product(
+        name_en="BatchReplayItem",
+        barcode="BREP-001",
+        price=Decimal("100.00"),
+        cost=Decimal("60.00"),
+        stock_qty=Decimal("0.000"),
+        tracks_batches=True,
+    )
+    db_session.add(product)
+    db_session.flush()
+    batch = ProductBatch(
+        product_id=product.id,
+        batch_no="B-001",
+        expiry_date=None,
+        mrp=Decimal("100.00"),
+        cost=Decimal("60.00"),
+        qty_on_hand=Decimal("0.000"),
+        is_active=True,
+    )
+    db_session.add(batch)
+    db_session.flush()
+
+    now = datetime.now()
+    req = GrnRequest(
+        supplier_id=test_supplier.id,
+        date_received=now,
+        supplier_invoice_no="INV-BATCH-REPLAY",
+        input_vat=Decimal("0.00"),
+        lines=[GrnLine(product_id=product.id, qty=Decimal("5.000"), unit_cost=Decimal("60.00"), batch_id=batch.id)],
+        user_id=test_user.id,
+        submission_id="sub-batch-replay-1",
+    )
+    first = PurchaseService.receive_goods(req)
+    replay = PurchaseService.receive_goods(req)
+    assert replay.id == first.id
+
+    db_session.expire_all()
+    assert db_session.get(Product, product.id).stock_qty == Decimal("5.000")
+    assert db_session.get(ProductBatch, batch.id).qty_on_hand == Decimal("5.000")
+
+
+def test_sqlite_atomic_payable_delta_avoids_float_noise(db_session, test_supplier):
+    from cbpos.core.services.supplier_payable_service import SupplierPayableService
+
+    test_supplier.current_payable = Decimal("0.00")
+    db_session.flush()
+    b1 = SupplierPayableService.apply_payable_delta_in_session(db_session, test_supplier.id, Decimal("0.10"))
+    b2 = SupplierPayableService.apply_payable_delta_in_session(db_session, test_supplier.id, Decimal("0.20"))
+    assert b1 == Decimal("0.10")
+    assert b2 == Decimal("0.30")
+    assert str(b2) == "0.30"

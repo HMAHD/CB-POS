@@ -320,3 +320,89 @@ def test_duplicate_conflict_dialog_defaults_open_existing_and_supports_split(
     assert view._grn_submission_id == saved_sub_id
     db_session.expire_all()
     assert db_session.query(Purchase).filter_by(supplier_id=test_supplier.id).count() == 1
+
+
+def test_split_delivery_prompts_override_once_and_clears_review_context(
+    db_session, test_user, test_supplier, test_product, monkeypatch
+):
+    from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
+    from cbpos.ui.views.purchase_view import DuplicateReceiptConflictDialog
+
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=test_supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no="INV-SINGLE-PIN",
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(test_product.id, Decimal("3"), Decimal("50.00"))],
+            user_id=test_user.id,
+        )
+    )
+    matches = [m.to_dict() for m in PurchaseService.find_duplicate_invoices(test_supplier.id, "INV-SINGLE-PIN")]
+
+    view = PurchaseView()
+    view.set_user(test_user)
+    view.supplier_combo.addItem(test_supplier.company_name, test_supplier.id)
+    view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(test_supplier.id))
+    view.invoice_input.setText("INV-SINGLE-PIN")
+    view._add_grn_row(test_product, Decimal("2"), Decimal("50.00"))
+
+    override_calls = []
+
+    def fake_override(perm, parent=None):
+        override_calls.append(perm)
+        return test_user
+
+    def fake_split_exec(self):
+        self.reason_input.setText("Second truck")
+        self.chosen_action = DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+        return DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.DuplicateReceiptConflictDialog.exec", fake_split_exec)
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.check_permission_with_override", fake_override)
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.QMessageBox.information", lambda *a, **k: None)
+
+    view._on_grn_duplicate_conflict(
+        {
+            "supplier_id": test_supplier.id,
+            "reference": "INV-SINGLE-PIN",
+            "match_ids": [first.id],
+            "matches": matches,
+        }
+    )
+
+    # Split approval must prompt override exactly ONCE, not twice
+    assert len(override_calls) == 1
+    assert view._grn_review_context is None
+
+    db_session.expire_all()
+    assert db_session.query(Purchase).filter_by(supplier_id=test_supplier.id, invoice_key="inv-single-pin").count() == 2
+
+    # Declining PO discrepancy clears any stale _grn_review_context
+    view._grn_review_context = {
+        "reviewed_purchase_ids": [first.id],
+        "split_reason": "stale",
+        "approved_by_user_id": test_user.id,
+        "preauthorized": True,
+    }
+    view._pending_grn_commit = {"gen": 99}
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.No,
+    )
+    from PyQt6.QtWidgets import QMessageBox
+
+    view._on_grn_discrepancy_checked(
+        99,
+        [
+            {
+                "kind": "under",
+                "product_name": "X",
+                "outstanding": Decimal("5"),
+                "received": Decimal("2"),
+                "decimal_places": 0,
+            }
+        ],
+        "",
+    )
+    assert view._grn_review_context is None

@@ -2727,9 +2727,10 @@ class PurchaseView(QWidget, Activatable):
             return
 
         supplier_id = self.supplier_combo.currentData()
-        ref_no = self.invoice_input.text()
+        ref_no = self.invoice_input.text().strip()
 
         if not supplier_id or not ref_no:
+            self._grn_review_context = None
             QMessageBox.warning(
                 self,
                 _t("common.error"),
@@ -2738,10 +2739,12 @@ class PurchaseView(QWidget, Activatable):
             return
 
         if not self.grn_items:
+            self._grn_review_context = None
             QMessageBox.warning(self, _t("common.error"), _t("purchase.error_no_items"))
             return
 
         if not hasattr(self, "user") or not self.user:
+            self._grn_review_context = None
             QMessageBox.warning(self, _t("common.error"), _t("purchase.error_no_user"))
             return
 
@@ -2752,12 +2755,14 @@ class PurchaseView(QWidget, Activatable):
             if input_vat < Decimal("0.00"):
                 raise InvalidOperation()
         except InvalidOperation:
+            self._grn_review_context = None
             QMessageBox.warning(self, _t("common.error"), _t("purchase.error_invalid_vat"))
             return
 
         # Validate date
         date_received = datetime.combine(self.date_input.date().toPyDate(), datetime.now().time())
         if date_received.date() > datetime.now().date():
+            self._grn_review_context = None
             QMessageBox.warning(self, _t("common.error"), _t("grn.future_date"))
             return
 
@@ -2788,6 +2793,7 @@ class PurchaseView(QWidget, Activatable):
                     if qty <= Decimal("0") or cost < Decimal("0"):
                         raise InvalidOperation()
                 except InvalidOperation:
+                    self._grn_review_context = None
                     QMessageBox.warning(self, _t("common.error"), _t("purchase.error_invalid_line"))
                     return
 
@@ -2830,6 +2836,7 @@ class PurchaseView(QWidget, Activatable):
                             if line_mrp < Decimal("0.00"):
                                 raise InvalidOperation()
                         except InvalidOperation:
+                            self._grn_review_context = None
                             QMessageBox.warning(self, _t("common.error"), _t("purchase.error_invalid_line"))
                             return
                     else:
@@ -2846,6 +2853,7 @@ class PurchaseView(QWidget, Activatable):
 
                         parsed_expiry = BatchService.parse_mmyy_to_month_end(line_expiry_str)
                     except ValueError:
+                        self._grn_review_context = None
                         QMessageBox.warning(
                             self,
                             _t("common.validation_error"),
@@ -2855,6 +2863,7 @@ class PurchaseView(QWidget, Activatable):
 
                 if getattr(product, "tracks_batches", False):
                     if not line_batch_no and parsed_expiry is None:
+                        self._grn_review_context = None
                         p_name = getattr(product, "name_en", str(prod_id))
                         QMessageBox.warning(
                             self,
@@ -2902,6 +2911,7 @@ class PurchaseView(QWidget, Activatable):
             self._grn_gen += 1
             gen = self._grn_gen
             review_ctx = self._grn_review_context or {}
+            self._grn_review_context = None
             self._pending_grn_commit = {
                 "gen": gen,
                 "supplier_id": supplier_id,
@@ -2916,6 +2926,9 @@ class PurchaseView(QWidget, Activatable):
                 "reviewed_purchase_ids": review_ctx.get("reviewed_purchase_ids"),
                 "split_reason": review_ctx.get("split_reason"),
                 "approved_by_user_id": review_ctx.get("approved_by_user_id"),
+                "preauthorized_approver_id": (
+                    review_ctx.get("approved_by_user_id") if review_ctx.get("preauthorized") else None
+                ),
             }
             self._set_grn_busy(True)
 
@@ -2933,6 +2946,7 @@ class PurchaseView(QWidget, Activatable):
             self._continue_grn_commit()
         except Exception as e:
             self._pending_grn_commit = None
+            self._grn_review_context = None
             self._set_grn_busy(False)
             logger.exception("Failed to prepare GRN commit: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
@@ -2952,6 +2966,7 @@ class PurchaseView(QWidget, Activatable):
 
         if error_message:
             self._pending_grn_commit = None
+            self._grn_review_context = None
             self._set_grn_busy(False)
             QMessageBox.critical(self, _t("common.error"), translate_error(error_message))
             return
@@ -2966,6 +2981,7 @@ class PurchaseView(QWidget, Activatable):
             )
             if reply != QMessageBox.StandardButton.Yes:
                 self._pending_grn_commit = None
+                self._grn_review_context = None
                 self._set_grn_busy(False)
                 return
 
@@ -2975,15 +2991,22 @@ class PurchaseView(QWidget, Activatable):
         """Check GRN permission and run ``PurchaseService.receive_goods`` off UI thread."""
         ctx = self._pending_grn_commit
         if ctx is None:
+            self._grn_review_context = None
             self._set_grn_busy(False)
             return
 
-        # 3. Receive Goods permission check (explicit on UI thread, #919)
-        approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
-        if not approver:
-            self._pending_grn_commit = None
-            self._set_grn_busy(False)
-            return
+        # 3. Receive Goods permission check (skip re-prompt if just verified for split approval)
+        preauthorized_id = ctx.get("preauthorized_approver_id")
+        if preauthorized_id is not None:
+            approver_id = preauthorized_id
+        else:
+            approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
+            if not approver:
+                self._pending_grn_commit = None
+                self._grn_review_context = None
+                self._set_grn_busy(False)
+                return
+            approver_id = approver.id
 
         req = GrnRequest(
             supplier_id=ctx["supplier_id"],
@@ -2993,7 +3016,7 @@ class PurchaseView(QWidget, Activatable):
             lines=ctx["grn_lines"],
             user_id=ctx["user_id"],
             purchase_order_id=ctx["purchase_order_id"],
-            approved_by=approver.id,
+            approved_by=approver_id,
             expected_unit_conversion_on=ctx["is_conv"],
             submission_id=ctx.get("submission_id"),
             reviewed_purchase_ids=ctx.get("reviewed_purchase_ids"),
@@ -3027,11 +3050,13 @@ class PurchaseView(QWidget, Activatable):
             return
         approver = check_permission_with_override(Permissions.PURCHASE_CREATE_GRN, self)
         if not approver:
+            self._grn_review_context = None
             return
         self._grn_review_context = {
             "reviewed_purchase_ids": list(dialog.reviewed_purchase_ids),
             "split_reason": reason,
             "approved_by_user_id": approver.id,
+            "preauthorized": True,
         }
         self.commit_grn()
 
@@ -3040,6 +3065,7 @@ class PurchaseView(QWidget, Activatable):
         if self._is_destroyed:
             return
         self._pending_grn_commit = None
+        self._grn_review_context = None
         self._set_grn_busy(False)
         if submission_id and not self._grn_submission_id:
             self._grn_submission_id = submission_id
@@ -3055,6 +3081,7 @@ class PurchaseView(QWidget, Activatable):
         if self._is_destroyed:
             return
         self._pending_grn_commit = None
+        self._grn_review_context = None
         self._set_grn_busy(False)
 
         if ok and purchase is not None:

@@ -70,11 +70,12 @@ class SupplierPayableService:
     def apply_payable_delta_in_session(session: Session, supplier_id: int, delta: Decimal) -> Decimal:
         """Atomically increment/decrement ``suppliers.current_payable`` and return the fresh balance."""
         normalized_delta = round_money(Decimal(str(delta)))
-        result = session.execute(
-            sa.update(Supplier)
-            .where(Supplier.id == supplier_id)
-            .values(current_payable=func.coalesce(Supplier.current_payable, Decimal("0.00")) + normalized_delta)
-        )
+        expr = func.coalesce(Supplier.current_payable, Decimal("0.00")) + normalized_delta
+        bind = session.get_bind()
+        if bind is not None and bind.dialect.name == "sqlite":
+            # Avoid IEEE 754 binary float noise (e.g. 0.10 + 0.20 -> 0.30000000000000004) in SQLite.
+            expr = func.round(expr, 2)
+        result = session.execute(sa.update(Supplier).where(Supplier.id == supplier_id).values(current_payable=expr))
         if result.rowcount == 0:
             raise ValueError(f"Supplier {supplier_id} not found.")
         session.flush()

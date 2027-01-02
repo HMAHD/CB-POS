@@ -238,37 +238,50 @@ def _load_purchase_by_submission_id(session: Session, submission_id: str) -> Pur
     )
 
 
-def _line_signature_from_existing(item: PurchaseItem) -> tuple[Any, ...]:
-    tracks_batches = bool(item.product and getattr(item.product, "tracks_batches", False))
-    batch_sig: tuple[Any, ...] | None = None
-    if tracks_batches and item.batch is not None:
-        batch_sig = (
-            item.batch.batch_no,
-            item.batch.expiry_date,
-            round_money(item.batch.mrp) if item.batch.mrp is not None else None,
-        )
+def _line_core_signature_from_existing(item: PurchaseItem) -> tuple[Any, ...]:
     return (
         item.product_id,
         round_quantity(item.qty_received),
         round_money(item.unit_cost),
         round_quantity(item.purchase_qty) if item.purchase_qty is not None else None,
         round_money(item.purchase_unit_cost) if item.purchase_unit_cost is not None else None,
-        batch_sig,
     )
 
 
-def _line_signature_from_validated(vline: "ValidatedGrnLine") -> tuple[Any, ...]:
-    tracks_batches = bool(getattr(vline.product, "tracks_batches", False))
-    batch_sig: tuple[Any, ...] | None = None
-    if tracks_batches:
-        batch_sig = (vline.batch_no, vline.expiry_date, vline.mrp)
+def _line_core_signature_from_validated(vline: "ValidatedGrnLine") -> tuple[Any, ...]:
     return (
         vline.product_id,
         vline.base_qty,
         vline.base_unit_cost,
         vline.purchase_qty,
         vline.purchase_unit_cost,
-        batch_sig,
+    )
+
+
+def _line_batch_matches(item: PurchaseItem, vline: "ValidatedGrnLine") -> bool:
+    tracks_batches = bool(getattr(vline.product, "tracks_batches", False))
+    if not tracks_batches:
+        return True
+    if vline.batch_id is not None:
+        if item.batch_id != vline.batch_id:
+            return False
+        if item.batch is not None:
+            if vline.batch_no is not None and item.batch.batch_no != vline.batch_no:
+                return False
+            if vline.expiry_date is not None and item.batch.expiry_date != vline.expiry_date:
+                return False
+            if vline.mrp is not None:
+                existing_mrp = round_money(item.batch.mrp) if item.batch.mrp is not None else None
+                if existing_mrp != vline.mrp:
+                    return False
+        return True
+    if item.batch is None:
+        return vline.batch_no is None and vline.expiry_date is None and vline.mrp is None
+    existing_mrp = round_money(item.batch.mrp) if item.batch.mrp is not None else None
+    return (item.batch.batch_no, item.batch.expiry_date, existing_mrp) == (
+        vline.batch_no,
+        vline.expiry_date,
+        vline.mrp,
     )
 
 
@@ -281,15 +294,19 @@ def _verify_submission_matches(
     """Fail closed if a reused submission_id carries different immutable receipt fields."""
     existing_date = existing.date.date() if existing.date is not None else None
     request_date = request.date_received.date() if request.date_received is not None else None
-    existing_lines = [_line_signature_from_existing(i) for i in sorted(existing.items or [], key=lambda r: r.id or 0)]
-    submitted_lines = [_line_signature_from_validated(v) for v in validated_lines]
+    existing_items = sorted(existing.items or [], key=lambda r: r.id or 0)
+    lines_match = len(existing_items) == len(validated_lines) and all(
+        _line_core_signature_from_existing(item) == _line_core_signature_from_validated(vline)
+        and _line_batch_matches(item, vline)
+        for item, vline in zip(existing_items, validated_lines, strict=True)
+    )
     if (
         existing.supplier_id != request.supplier_id
         or existing.invoice_key != key
         or existing.purchase_order_id != request.purchase_order_id
         or round_money(existing.input_vat or Decimal("0.00")) != round_money(request.input_vat)
         or existing_date != request_date
-        or existing_lines != submitted_lines
+        or not lines_match
     ):
         raise ValueError("submission_id_conflict: submission_id was already used with different receipt contents")
 
@@ -614,12 +631,13 @@ class PurchaseService:
                 acquire_sqlite_write_lock(session)
 
                 effective_user_id = request.approved_by if request.approved_by is not None else request.user_id
-                if effective_user_id is not None:
-                    user = session.get(
-                        User, effective_user_id, options=[joinedload(User.role).joinedload(Role.permissions)]
-                    )
-                    if not user or not PermissionService.user_has_permission(user, Permissions.PURCHASE_CREATE_GRN):
-                        raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+                if effective_user_id is None:
+                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+                user = session.get(
+                    User, effective_user_id, options=[joinedload(User.role).joinedload(Role.permissions)]
+                )
+                if not user or not PermissionService.user_has_permission(user, Permissions.PURCHASE_CREATE_GRN):
+                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
 
                 if not key:
                     raise ValueError("grn_invoice_required: Supplier invoice reference is required")
@@ -635,7 +653,7 @@ class PurchaseService:
                     existing_sub = _load_purchase_by_submission_id(session, clean_sub_id)
                     if existing_sub is not None:
                         _verify_submission_matches(existing_sub, request, key, validated_lines)
-                        session.expunge(existing_sub)
+                        session.expunge_all()
                         return existing_sub
 
                 order, order_items_by_product = _validate_purchase_order_for_receipt(
@@ -819,7 +837,7 @@ class PurchaseService:
                     if winner is not None:
                         validated_lines = _validate_lines(refetch_session)
                         _verify_submission_matches(winner, request, key, validated_lines)
-                        refetch_session.expunge(winner)
+                        refetch_session.expunge_all()
                         return winner
             if "uq_purchases_supplier_invoice_ordinal" in msg or (
                 "supplier_id" in msg and "invoice_key" in msg and "delivery_ordinal" in msg
@@ -914,6 +932,17 @@ class PurchaseService:
                 if purchase.status == DocumentStatus.COMPLETED:
                     raise ValueError("Purchase already committed")
 
+                effective_user_id = approved_by_user_id if approved_by_user_id is not None else purchase.user_id
+                if effective_user_id is None:
+                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+                acting_user = session.get(
+                    User, effective_user_id, options=[joinedload(User.role).joinedload(Role.permissions)]
+                )
+                if not acting_user or not PermissionService.user_has_permission(
+                    acting_user, Permissions.PURCHASE_CREATE_GRN
+                ):
+                    raise PermissionError(f"Permission denied: {Permissions.PURCHASE_CREATE_GRN} required")
+
                 supplier_id_ref = purchase.supplier_id
                 ref_display = (
                     purchase.reference_external.strip() if isinstance(purchase.reference_external, str) else ""
@@ -921,6 +950,9 @@ class PurchaseService:
                 key_ref = invoice_key(purchase.reference_external)
                 if not key_ref:
                     raise ValueError("grn_invoice_required: Supplier invoice reference is required")
+
+                # Lock supplier before PO/duplicate checks to match receive_goods lock ordering.
+                supplier = session.get(Supplier, purchase.supplier_id, with_for_update=True)
 
                 order, order_items_by_product = _validate_purchase_order_for_receipt(
                     session, purchase.purchase_order_id, purchase.supplier_id
@@ -1100,8 +1132,7 @@ class PurchaseService:
                         else PurchaseOrderService.STATUS_PARTIALLY_RECEIVED
                     )
 
-                # Update supplier payable atomically (T03)
-                supplier = session.get(Supplier, purchase.supplier_id, with_for_update=True)
+                # Update supplier payable atomically (T03); supplier was locked before duplicate check.
                 if supplier:
                     new_balance = SupplierPayableService.apply_payable_delta_in_session(
                         session,

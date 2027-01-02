@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload, lazyload, selectinload
 
 from cbpos.core.constants.status import DocumentStatus, MovementType, PaymentMethodType, ShiftStatus
 from cbpos.core.database import Database
@@ -23,6 +23,7 @@ from cbpos.core.models import (
     ProductBatch,
     Sale,
     SaleItem,
+    SaleItemComponent,
     SalePayment,
     Shift,
     StockMovement,
@@ -39,9 +40,18 @@ from cbpos.core.services.loyalty_service import LoyaltyService
 from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.refund_breakdown import ZERO_MONEY, RefundBreakdown, refund_cash_back
 from cbpos.core.services.stock_service import StockService
-from cbpos.core.utils.money import round_money
+from cbpos.core.utils.money import round_money, round_qty
 
 logger = logging.getLogger(__name__)
+
+# Product defines lazy="joined" on category, unit, and purchase_unit.
+# PostgreSQL rejects FOR UPDATE on the nullable side of an outer join, so
+# every Product row-lock query must override those joins with lazyload.
+_PRODUCT_LOCK_OPTIONS = (
+    lazyload(Product.category),
+    lazyload(Product.unit),
+    lazyload(Product.purchase_unit),
+)
 
 
 class CreditLimitExceededError(ValueError):
@@ -185,6 +195,7 @@ class TransactionService:
         sorted_pids = sorted(set(parent_ids) | set(child_ids))
         all_products = (
             session.query(Product)
+            .options(*_PRODUCT_LOCK_OPTIONS)
             .filter(Product.id.in_(sorted_pids))
             .order_by(Product.id.asc())
             .with_for_update()  # Lock rows for stock check in ascending order
@@ -397,12 +408,17 @@ class TransactionService:
         document_id: int,
         user_id: int,
         batch_id: int | None = None,
+        *,
+        sale_item: SaleItem | None = None,
+        allow_expired: bool = False,
     ) -> None:
         """Record one line's stock movement, exploding a composite into its components.
 
         A composite (bundle) holds no stock of its own: each component moves by
-        its bill-of-materials qty times ``qty_change``. Any other product moves
-        by ``qty_change`` itself.
+        its bill-of-materials qty times ``qty_change``. For ``SALE`` deductions,
+        batch-tracked components are allocated via FEFO (R08) and exact per-lot
+        allocations are persisted in ``sale_item_components`` when ``sale_item``
+        is supplied (R09).
 
         Args:
             session: The open session the document is being written in.
@@ -413,6 +429,8 @@ class TransactionService:
             document_id: The sale/refund/voided document the movement belongs to.
             user_id: User the movement is recorded against.
             batch_id: Optional batch ID for batch-tracked products (#926).
+            sale_item: Optional parent ``SaleItem`` to attach persisted component allocations.
+            allow_expired: Allow FEFO allocation from expired child lots (manager override).
         """
         components = composite_map.get(product_id, [])
         if not components:
@@ -430,20 +448,89 @@ class TransactionService:
             )
             return
 
-        for comp in components:
-            child_batch_id = None
-            child_prod = session.get(Product, comp.child_product_id)
-            if child_prod and getattr(child_prod, "tracks_batches", False):
-                from cbpos.core.models import ProductBatch
+        is_sale_deduction = movement_type == MovementType.SALE and qty_change < Decimal("0")
+        allow_neg = bool(ConfigService.get("allow_negative_stock")) if is_sale_deduction else False
+        if is_sale_deduction and sale_item is not None and sale_item.id is None:
+            session.flush()
 
-                fallback_b = (
-                    session.query(ProductBatch)
-                    .filter(ProductBatch.product_id == comp.child_product_id, ProductBatch.is_active.is_(True))
-                    .order_by(ProductBatch.received_at.desc(), ProductBatch.id.desc())
-                    .first()
-                )
-                if fallback_b is not None:
-                    child_batch_id = fallback_b.id
+        for comp in sorted(components, key=lambda c: (c.child_product_id, c.id is None, c.id or 0)):
+            child_prod = session.get(
+                Product,
+                comp.child_product_id,
+                with_for_update=is_sale_deduction,
+                options=list(_PRODUCT_LOCK_OPTIONS) if is_sale_deduction else None,
+            )
+            if not child_prod:
+                raise ValueError(f"Component product {comp.child_product_id} missing.")
+            if getattr(child_prod, "is_service", False):
+                continue
+
+            if is_sale_deduction:
+                qty_per_unit = round_qty(comp.qty)
+                total_child_qty = round_qty(abs(comp.qty * qty_change))
+                if qty_per_unit <= Decimal("0.000") or total_child_qty <= Decimal("0.000"):
+                    raise ValueError(f"Invalid component quantity for product {comp.child_product_id}.")
+
+                if getattr(child_prod, "tracks_batches", False):
+                    child_allocs = BatchService.allocate_fefo_stock(
+                        comp.child_product_id,
+                        total_child_qty,
+                        allow_negative_stock=allow_neg,
+                        allow_expired=allow_expired,
+                        session=session,
+                    )
+                    for alloc_batch, alloc_qty in child_allocs:
+                        alloc_qty_dec = round_qty(alloc_qty)
+                        if alloc_qty_dec <= Decimal("0.000"):
+                            continue
+                        StockService.record_movement(
+                            product_id=comp.child_product_id,
+                            qty_change=-alloc_qty_dec,
+                            movement_type=movement_type,
+                            document_id=document_id,
+                            user_id=user_id,
+                            session=session,
+                            batch_id=alloc_batch.id,
+                        )
+                        if sale_item is not None:
+                            session.add(
+                                SaleItemComponent(
+                                    sale_item=sale_item,
+                                    sale_item_id=sale_item.id,
+                                    child_product_id=comp.child_product_id,
+                                    batch_id=alloc_batch.id,
+                                    qty_per_unit=qty_per_unit,
+                                    qty_deducted=alloc_qty_dec,
+                                    qty_returned=Decimal("0.000"),
+                                )
+                            )
+                else:
+                    StockService.record_movement(
+                        product_id=comp.child_product_id,
+                        qty_change=-total_child_qty,
+                        movement_type=movement_type,
+                        document_id=document_id,
+                        user_id=user_id,
+                        session=session,
+                        batch_id=None,
+                    )
+                    if sale_item is not None:
+                        session.add(
+                            SaleItemComponent(
+                                sale_item=sale_item,
+                                sale_item_id=sale_item.id,
+                                child_product_id=comp.child_product_id,
+                                batch_id=None,
+                                qty_per_unit=qty_per_unit,
+                                qty_deducted=total_child_qty,
+                                qty_returned=Decimal("0.000"),
+                            )
+                        )
+                continue
+
+            child_batch_id = None
+            if getattr(child_prod, "tracks_batches", False):
+                child_batch_id = BatchService.resolve_fallback_batch_id(comp.child_product_id, session)
 
             StockService.record_movement(
                 product_id=comp.child_product_id,
@@ -484,7 +571,7 @@ class TransactionService:
         batch_id: int | None = None,
     ) -> None:
         """Restore stock for a previously recorded SALE movement even if product is now a service (D18)."""
-        product = session.get(Product, product_id, with_for_update=True)
+        product = session.get(Product, product_id, with_for_update=True, options=list(_PRODUCT_LOCK_OPTIONS))
         if not product:
             raise ValueError(f"Product {product_id} not found")
 
@@ -525,6 +612,80 @@ class TransactionService:
         session.flush()
 
     @staticmethod
+    def _restore_item_components(
+        session: Session,
+        sale_item: SaleItem,
+        movement_type: str,
+        document_id: int,
+        user_id: int,
+        *,
+        restore_all: bool = False,
+    ) -> dict[tuple[int, int | None], Decimal]:
+        """Restore stock from persisted ``SaleItemComponent`` rows (R08, R09).
+
+        Never consults the live ``CompositeItem`` recipe. Uses cumulative
+        rounding per child product so the final refund restores the exact
+        remainder (``qty_deducted - qty_returned``) with zero rounding residue.
+
+        Returns:
+            Mapping of ``(child_product_id, batch_id) -> restored_qty``.
+        """
+        restored_by_pair: dict[tuple[int, int | None], Decimal] = {}
+        comps = sorted(sale_item.components, key=lambda c: (c.id is None, c.id or 0))
+        if not comps:
+            return restored_by_pair
+
+        grouped: dict[int, list[SaleItemComponent]] = {}
+        for comp in comps:
+            grouped.setdefault(comp.child_product_id, []).append(comp)
+
+        line_qty = round_qty(sale_item.qty)
+        refunded_qty = round_qty(sale_item.refunded_qty or Decimal("0.000"))
+        is_final = restore_all or (line_qty > Decimal("0.000") and refunded_qty >= line_qty)
+
+        for child_pid in sorted(grouped):
+            child_comps = grouped[child_pid]
+            total_deducted = sum((round_qty(c.qty_deducted) for c in child_comps), Decimal("0.000"))
+            already_returned = sum((round_qty(c.qty_returned) for c in child_comps), Decimal("0.000"))
+            total_remaining = round_qty(total_deducted - already_returned)
+            if total_remaining <= Decimal("0.000"):
+                continue
+
+            if is_final:
+                target_qty = total_remaining
+            elif line_qty > Decimal("0.000"):
+                cum_target = round_qty(total_deducted * refunded_qty / line_qty)
+                target_qty = min(total_remaining, max(Decimal("0.000"), round_qty(cum_target - already_returned)))
+            else:
+                target_qty = Decimal("0.000")
+
+            remaining = target_qty
+            for comp in child_comps:
+                if remaining <= Decimal("0.000"):
+                    break
+                avail = round_qty(comp.qty_deducted - comp.qty_returned)
+                if avail <= Decimal("0.000"):
+                    continue
+                take = min(remaining, avail)
+                if take <= Decimal("0.000"):
+                    continue
+                TransactionService._restore_single_stock(
+                    session,
+                    child_pid,
+                    take,
+                    movement_type,
+                    document_id,
+                    user_id,
+                    batch_id=comp.batch_id,
+                )
+                comp.qty_returned = round_qty(comp.qty_returned + take)
+                pair = (child_pid, comp.batch_id)
+                restored_by_pair[pair] = round_qty(restored_by_pair.get(pair, Decimal("0.000")) + take)
+                remaining = round_qty(remaining - take)
+
+        return restored_by_pair
+
+    @staticmethod
     def _restore_stock_for_sale(
         session: Session,
         composite_map: dict[int, list[CompositeItem]],
@@ -536,8 +697,20 @@ class TransactionService:
         sale_movements: list[StockMovement],
         is_real_sale: bool,
         batch_id: int | None = None,
+        *,
+        sale_item: SaleItem | None = None,
     ) -> None:
-        """Restore stock using the original sale's recorded StockMovement rows (D18)."""
+        """Restore stock using persisted component allocations (R09) or legacy StockMovements (D18)."""
+        if sale_item is not None and sale_item.components:
+            TransactionService._restore_item_components(
+                session,
+                sale_item,
+                movement_type,
+                document_id,
+                user_id,
+            )
+            return
+
         if not sale_movements:
             if is_real_sale:
                 # Real sale had zero SALE stock movements (service-only sale): never invent stock
@@ -804,7 +977,16 @@ class TransactionService:
                 session.add(sale_item)
                 written_items.append(sale_item)
                 TransactionService._move_stock(
-                    session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id, batch_id=batch.id
+                    session,
+                    composite_map,
+                    product.id,
+                    -qty,
+                    "SALE",
+                    sale.id,
+                    sale.user_id,
+                    batch_id=batch.id,
+                    sale_item=sale_item,
+                    allow_expired=bool(allow_expired),
                 )
             elif getattr(product, "tracks_batches", False):
                 # Automated FEFO allocation
@@ -852,6 +1034,8 @@ class TransactionService:
                         sale.id,
                         sale.user_id,
                         batch_id=alloc_batch_id,
+                        sale_item=sale_item,
+                        allow_expired=bool(allow_expired),
                     )
                 else:
                     # Line split across batches (D28: exact cent allocation, never negative discounts)
@@ -907,6 +1091,8 @@ class TransactionService:
                             sale.id,
                             sale.user_id,
                             batch_id=alloc_b.id,
+                            sale_item=split_item,
+                            allow_expired=bool(allow_expired),
                         )
                     line_id = item.get("line_id")
                     if line_id and written_items:
@@ -938,7 +1124,16 @@ class TransactionService:
                 session.add(sale_item)
                 written_items.append(sale_item)
                 TransactionService._move_stock(
-                    session, composite_map, product.id, -qty, "SALE", sale.id, sale.user_id, batch_id=None
+                    session,
+                    composite_map,
+                    product.id,
+                    -qty,
+                    "SALE",
+                    sale.id,
+                    sale.user_id,
+                    batch_id=None,
+                    sale_item=sale_item,
+                    allow_expired=bool(allow_expired),
                 )
 
         # Wire covered_item relationships (including all FEFO-split SaleItems)
@@ -1343,7 +1538,12 @@ class TransactionService:
         db = Database()
         try:
             with db.get_session() as session:
-                sale = session.get(Sale, sale_id, with_for_update=True, options=[selectinload(Sale.items)])
+                sale = session.get(
+                    Sale,
+                    sale_id,
+                    with_for_update=True,
+                    options=[selectinload(Sale.items).selectinload(SaleItem.components)],
+                )
                 if not sale:
                     return False
 
@@ -1370,34 +1570,63 @@ class TransactionService:
                 if reason_id:
                     sale.void_reason_id = reason_id
 
-                # Restore recorded SALE StockMovement rows directly (D18, batch/BOM fidelity)
+                # Restore persisted bundle component allocations first (R08, R09),
+                # then any remaining recorded SALE StockMovement rows (D18).
                 sale_movements = TransactionService._fetch_sale_movements(session, sale.id)
+                restored_by_pair: dict[tuple[int, int | None], Decimal] = {}
+                restored_item_ids: set[int] = set()
+                for item in sorted(sale.items, key=lambda it: (it.id is None, it.id or 0)):
+                    if item.qty > Decimal("0.000") and item.components:
+                        item_restored = TransactionService._restore_item_components(
+                            session,
+                            item,
+                            "VOID",
+                            sale.id,
+                            user_id,
+                            restore_all=True,
+                        )
+                        restored_item_ids.add(item.id)
+                        for pair, qty_restored in item_restored.items():
+                            restored_by_pair[pair] = round_qty(
+                                restored_by_pair.get(pair, Decimal("0.000")) + qty_restored
+                            )
+
                 if sale_movements:
                     for mv in sale_movements:
-                        TransactionService._restore_single_stock(
-                            session,
-                            mv.product_id,
-                            abs(mv.qty_change),
-                            "VOID",
-                            sale.id,
-                            user_id,
-                            batch_id=mv.batch_id,
-                        )
+                        pair = (mv.product_id, mv.batch_id)
+                        mv_qty = round_qty(abs(mv.qty_change))
+                        credit_left = restored_by_pair.get(pair, Decimal("0.000"))
+                        if credit_left > Decimal("0.000"):
+                            consumed = min(credit_left, mv_qty)
+                            restored_by_pair[pair] = round_qty(credit_left - consumed)
+                            mv_qty = round_qty(mv_qty - consumed)
+                        if mv_qty > Decimal("0.000"):
+                            TransactionService._restore_single_stock(
+                                session,
+                                mv.product_id,
+                                mv_qty,
+                                "VOID",
+                                sale.id,
+                                user_id,
+                                batch_id=mv.batch_id,
+                            )
                 elif not TransactionService._is_persisted_real_sale(sale):
                     # Legacy/synthetic sale created without StockMovement rows
-                    product_ids = [item.product_id for item in sale.items]
-                    composite_map = TransactionService._fetch_composite_map(session, product_ids)
-                    for item in sale.items:
-                        TransactionService._move_stock(
-                            session,
-                            composite_map,
-                            item.product_id,
-                            item.qty,
-                            "VOID",
-                            sale.id,
-                            user_id,
-                            batch_id=item.batch_id,
-                        )
+                    unrestored_items = [item for item in sale.items if item.id not in restored_item_ids]
+                    if unrestored_items:
+                        product_ids = [item.product_id for item in unrestored_items]
+                        composite_map = TransactionService._fetch_composite_map(session, product_ids)
+                        for item in unrestored_items:
+                            TransactionService._move_stock(
+                                session,
+                                composite_map,
+                                item.product_id,
+                                item.qty,
+                                "VOID",
+                                sale.id,
+                                user_id,
+                                batch_id=item.batch_id,
+                            )
 
                 # Give back any credit this sale put on the customer's book,
                 # in this same transaction (#715).

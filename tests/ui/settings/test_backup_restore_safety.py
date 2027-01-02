@@ -127,7 +127,10 @@ class TestSafetySnapshot:
         assert len(snapshots) == 1
         assert BackupService.verify_backup(str(snapshots[0]), SHOP_PASSWORD)["valid"] is True
 
-        # Undo the restore from the snapshot.
+        # Simulate the required app restart before undoing the restore from the snapshot (#1115).
+        from cbpos.infrastructure import sync_server
+
+        sync_server.reset_restore_gate()
         with data_dir(env):
             BackupService.restore_backup(str(snapshots[0]), SHOP_PASSWORD, snapshot_dir=str(env / "snaps2"))
         assert read_marker(env / "cbpos.db") == "changed after backup"

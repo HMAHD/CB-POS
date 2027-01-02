@@ -602,6 +602,7 @@ def test_issue_1115_sync_client_keeps_rows_unsynced_on_503(live_env):
 
         with (
             patch("cbpos.infrastructure.sync_client.Database", return_value=till_db),
+            patch("cbpos.core.services.local_identity_service.Database", return_value=till_db),
             sync_server.exclusive_restore_window(),
         ):
             pushed = client._push_transactions()
@@ -617,7 +618,10 @@ def test_issue_1115_sync_client_keeps_rows_unsynced_on_503(live_env):
             assert s.get(StockMovement, mv_id).synced is False
 
         # Once restore window closes without committing, retry succeeds cleanly.
-        with patch("cbpos.infrastructure.sync_client.Database", return_value=till_db):
+        with (
+            patch("cbpos.infrastructure.sync_client.Database", return_value=till_db),
+            patch("cbpos.core.services.local_identity_service.Database", return_value=till_db),
+        ):
             pushed_retry = client._push_transactions()
 
         assert pushed_retry > 0

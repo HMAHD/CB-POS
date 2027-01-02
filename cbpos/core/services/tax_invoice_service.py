@@ -427,7 +427,7 @@ class TaxInvoiceService:
             product = item.product
             unit_name = "pcs"
             if product and hasattr(product, "unit") and product.unit:
-                unit_name = product.unit.short_name or product.unit.name or "pcs"
+                unit_name = product.unit.abbreviation or product.unit.name or "pcs"
 
             p_name = ""
             if product:

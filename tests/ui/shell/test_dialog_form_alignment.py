@@ -75,8 +75,8 @@ def test_promotion_dialog_translations():
 def test_proforma_dialog_form_alignment(monkeypatch):
     """Verify ProformaDialog right-aligned labels, expanding customer combo, and search row in form."""
     monkeypatch.setattr(
-        "cbpos.ui.dialogs.proforma_dialog.CustomerService.get_all_customers",
-        lambda self: [],
+        "cbpos.ui.dialogs.proforma_dialog.ProformaService.get_active_customer_choices",
+        list,
     )
     monkeypatch.setattr(
         "cbpos.ui.dialogs.proforma_dialog.ProductService.get_all_products",

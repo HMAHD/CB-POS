@@ -1431,6 +1431,9 @@
     "no_user_msg": "எந்த பயனரும் லாக் இன் ஆகல.",
     "convert_title": "விற்பனையா மாற்று",
     "convert_question": "மேற்கோள் <b>{doc_number}</b>-ஐ விற்பனையா மாத்தணுமா?<br><br>பொருட்கள் செக்அவுட்டுக்காக POS கார்ட்டுக்குள் ஏத்தப்படும்.",
+    "convert_price_diff_question": "மேற்கோள் <b>{doc_number}</b> உருவாக்கின பிறகு விலை மாறியிருக்கு:<br><br>{diffs}<br><br>இப்போதைய விலையில இந்த பொருட்களை POS கார்ட்டுல ஏத்தணுமா?",
+    "convert_expired_tooltip": "இந்த மேற்கோள் காலாவதி ஆயிடுச்சு, மாத்த முடியாது.",
+    "convert_not_quote_msg": "செயலில் உள்ள மேற்கோளை மட்டுமே விற்பனையா மாத்த முடியும்.",
     "convert_failed": "மேற்கோளை மாத்த தயார் செய்ய முடியல.",
     "confirm_void_title": "ரத்து செய்வதை உறுதிப்படுத்து",
     "void_question": "ஆவணம் {doc_number}-ஐ ரத்து செய்யணுமா?",
@@ -3208,7 +3211,16 @@
     "product_not_found": "பொருள் கிடைக்கல.",
     "not_found": "கிடைக்கல",
     "create_success": "மேற்கோள் <b>{doc_number}</b> உருவாக்கிட்டோம்.",
-    "create_failed": "மேற்கோளை உருவாக்க முடியல."
+    "create_failed": "மேற்கோளை உருவாக்க முடியல.",
+    "select_product_title": "பொருளைத் தேர்ந்தெடுங்க",
+    "select_product_prompt": "பல பொருட்கள் பொருந்துது. ஒன்றைத் தேர்ந்தெடுங்க:",
+    "invalid_validity_title": "செல்லுபடியாகும் காலம் தவறு",
+    "invalid_validity_msg": "1 முதல் 365 நாட்களுக்குள் செல்லுபடியாகும் காலத்தைப் போடுங்க.",
+    "invalid_qty_title": "அளவு தவறு",
+    "invalid_qty_whole": "{name} க்கு அளவு முழு எண்ணா இருக்கணும்.",
+    "invalid_qty_precision": "{name} க்கு அளவில் அதிகபட்சம் {decimals} தசம இடங்கள் மட்டுமே இருக்கலாம்.",
+    "invalid_qty_positive": "அளவு நேர்மறை எண்ணா இருக்கணும்.",
+    "invalid_qty_max": "அளவு 99,999-ஐ விட அதிகமா இருக்கக் கூடாது."
   },
   "receipt_preview": {
     "title": "ரசீது முன்னோட்டம்",

@@ -2726,7 +2726,8 @@
     "enter_amount": "මුදලක් දාන්න.",
     "enter_reason": "හේතුවක් දාන්න.",
     "input_error": "වැරදි අගයක්",
-    "invalid_amount": "හරි ඉලක්කම් වලින් මුදලක් දාන්න."
+    "invalid_amount": "හරි ඉලක්කම් වලින් මුදලක් දාන්න.",
+    "invalid_type": "මුදල් ගනුදෙනු වර්ගය වැරදියි."
   },
   "category_dialog": {
     "new_title": "අලුත් කාණ්ඩයක්",
@@ -3318,7 +3319,8 @@
     "z_report_print_title": "Z-වාර්තාව ප්‍රින්ට් වුණේ නැහැ",
     "z_report_print_failed": "මුරය වැහුවා, ඒත් Z-වාර්තාව ප්‍රින්ට් වුණේ නැහැ.\n\n{error}",
     "z_report_retry": "ආයෙත් උත්සාහ කරන්න",
-    "z_report_skip": "ප්‍රින්ට් නොකර ඉස්සරහට යන්න"
+    "z_report_skip": "ප්‍රින්ට් නොකර ඉස්සරහට යන්න",
+    "expected_cash_changed": "බලාපොරොත්තු වෙන මුදල {old} ඉඳන් {new} ට වෙනස් වෙලා. වහන්න කලින් ආයෙත් බලන්න."
   },
   "start_shift": {
     "title": "මුරය පටන් ගන්න",
@@ -3524,7 +3526,8 @@
     "void_disabled_is_refund": "ආපසු ගෙවීම් අවලංගු කළ නොහැක."
   },
   "denomination": {
-    "grand_total": "මහා එකතුව"
+    "grand_total": "මහා එකතුව",
+    "remainder": "වෙනත් / කාසි:"
   },
   "users": {
     "pin_in_use": "ඒ PIN එක පාවිච්චි කරන්න බෑ. වෙන PIN එකක් තෝරන්න.",
@@ -3909,7 +3912,9 @@
     "batch_expired": "'{batch}' කාණ්ඩය {date} දින කල් ඉකුත් වී ඇත",
     "unknown_error": "නොදන්නා දෝෂයක් ඇති වුණා.",
     "permission_denied": "අවසරය නැහැ.",
-    "unauthorized": "මේ ක්‍රියාව කරන්න ඔයාට අවසර නැහැ."
+    "unauthorized": "මේ ක්‍රියාව කරන්න ඔයාට අවසර නැහැ.",
+    "ambiguous_payment_method": "ඒ නමට ගැලපෙන ගෙවීමේ ක්‍රම එකකට වඩා තියෙනවා. මුලින් සැකසුම් වලින් ඩුප්ලිකේට් එකේ නම වෙනස් කරන්න.",
+    "inactive_payment_method": "මේ ගෙවීමේ ක්‍රමය අක්‍රියයි. අලුත් විකිණීමකට පාවිච්චි කරන්න බෑ."
   },
   "backup_password": {
     "title_set": "බැකප් මුරපදය සෙට් කරන්න",

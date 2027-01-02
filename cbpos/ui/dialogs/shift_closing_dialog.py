@@ -229,6 +229,14 @@ class ShiftClosingDialog(QDialog):
             )
             return
 
+        if self.counted_cash is None:
+            QMessageBox.warning(
+                self,
+                _t("common.warning"),
+                _t("common.na"),
+            )
+            return
+
         reviewed_expected = (
             self._reviewed_expected_cash
             if self._reviewed_expected_cash is not None
@@ -269,7 +277,11 @@ class ShiftClosingDialog(QDialog):
             QMessageBox.warning(
                 self,
                 _t("common.warning"),
-                str(e),
+                _t(
+                    "shift_closing.expected_cash_changed",
+                    old=f"{e.expected_cash:,.2f}",
+                    new=f"{e.actual_expected_cash:,.2f}",
+                ),
             )
             return
         except Exception as e:

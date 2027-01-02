@@ -181,3 +181,73 @@ def test_c15_cash_movement_accepts_grouped_currency_and_shows_preview(raw, expec
         assert dlg.reason == "Change float"
     finally:
         dlg.deleteLater()
+
+
+# ── Round 1 Review Fixes (#4, #5, #6) ───────────────────────────────────
+
+
+def test_denomination_widget_ascii_no_double_emit_and_remainder_visibility():
+    default_widget = DenominationWidget(denominations=[100, 50, 1])
+    notes_only_widget = DenominationWidget(denominations=[100, 50, 20])
+    try:
+        # Remainder hidden when denomination 1 is present, visible otherwise
+        assert default_widget.remainder_spin.isVisibleTo(default_widget) is False
+        assert notes_only_widget.remainder_spin.isVisibleTo(notes_only_widget) is True
+
+        # Non-ASCII digits ignored cleanly
+        default_widget.counts[100].lineEdit().setText("\u0661")
+        assert default_widget.get_total() == Decimal("0.00")
+
+        # Programmatic setValue emits total_changed exactly once
+        emitted: list[Decimal] = []
+        default_widget.total_changed.connect(emitted.append)
+        default_widget.counts[50].setValue(2)
+        assert emitted == [Decimal("100.00")]
+    finally:
+        default_widget.deleteLater()
+        notes_only_widget.deleteLater()
+
+
+def test_shift_closing_dialog_guards_none_counted_and_localizes_expected_changed():
+    stale_summary = {"expected_cash": Decimal("100.00"), "shift_id": 9}
+    fresh_summary = {"expected_cash": Decimal("140.00"), "shift_id": 9}
+    with (
+        patch("cbpos.ui.dialogs.shift_closing_dialog.ShiftService") as svc_cls,
+        patch.object(QMessageBox, "warning") as warn_mock,
+    ):
+        svc = svc_cls.return_value
+        svc.get_shift_summary.return_value = stale_summary
+        dlg = ShiftClosingDialog(9)
+        try:
+            dlg.counted_cash = None
+            dlg._close_shift()
+            svc.close_shift.assert_not_called()
+            assert warn_mock.call_count == 1
+
+            dlg.counted_cash = Decimal("100.00")
+            svc.close_shift.side_effect = ShiftExpectedCashChangedError(
+                expected_cash=Decimal("100.00"),
+                actual_expected_cash=Decimal("140.00"),
+                summary=fresh_summary,
+            )
+            dlg._close_shift()
+            warn_msg = warn_mock.call_args.args[2]
+            assert "100.00" in warn_msg and "140.00" in warn_msg
+            assert "review before closing" in warn_msg.lower()
+        finally:
+            dlg.deleteLater()
+
+
+def test_cash_movement_dialog_invalid_type_shows_type_message():
+    dlg = CashMovementDialog("BAD")
+    try:
+        dlg.txt_amount.setText("50")
+        dlg.txt_reason.setText("Reason")
+        with patch.object(QMessageBox, "warning") as warn_mock:
+            dlg.validate_and_save()
+        warn_mock.assert_called_once()
+        msg = warn_mock.call_args.args[2]
+        assert "type" in msg.lower()
+        assert "numeric" not in msg.lower()
+    finally:
+        dlg.deleteLater()

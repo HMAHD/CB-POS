@@ -38,3 +38,23 @@ def test_x06_edit_builtin_method_disables_cash_checkbox_and_kind(db_session):
         assert seen_state["chk_cash_enabled"] is False
     finally:
         view.deleteLater()
+
+
+def test_payment_method_dialog_disables_chk_cash_directly_for_builtin(db_session):
+    card = db_session.query(PaymentMethod).filter_by(name="Card").one()
+    dlg = PaymentMethodDialog(method=card, name_locked=True)
+    try:
+        assert dlg.cmb_kind.isEnabled() is False
+        assert dlg.chk_cash.isEnabled() is False
+    finally:
+        dlg.deleteLater()
+
+
+def test_error_messages_translate_ambiguous_and_inactive_payment_methods():
+    from cbpos.core.services.payment_service import AmbiguousPaymentMethodError, InactivePaymentMethodError
+    from cbpos.core.utils.error_messages import translate_error
+
+    amb = translate_error(AmbiguousPaymentMethodError("Card", [1, 2]))
+    inac = translate_error(InactivePaymentMethodError("OldCard"))
+    assert "ambiguous_payment_method" not in amb
+    assert "inactive_payment_method" not in inac

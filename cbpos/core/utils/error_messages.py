@@ -27,6 +27,8 @@ _ERROR_MAP = [
     ("connection to server was lost", "errors.db_connection_lost"),
     ("server closed the connection", "errors.db_connection_lost"),
     ("connection refused", "errors.db_connection_lost"),
+    ("ambiguous_payment_method", "errors.ambiguous_payment_method"),
+    ("inactive_payment_method", "errors.inactive_payment_method"),
 ]
 
 

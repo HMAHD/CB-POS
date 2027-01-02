@@ -479,12 +479,21 @@ def db_session(test_engine):
     if not existing_pms:
         session.add_all(
             [
-                PaymentMethod(name="Cash", kind=PaymentMethodKind.CASH, is_cash=True, open_drawer=True, is_active=True),
-                PaymentMethod(name="Card", kind=PaymentMethodKind.CARD, is_active=True, shortcut="F11"),
-                PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_active=True),
-                PaymentMethod(name="QR/Mobile", kind=PaymentMethodKind.QR, is_active=True),
-                PaymentMethod(name="Cheque", kind=PaymentMethodKind.CHEQUE, is_active=True),
-                PaymentMethod(name="Bank Transfer", kind=PaymentMethodKind.TRANSFER, is_active=True),
+                PaymentMethod(
+                    name="Cash",
+                    kind=PaymentMethodKind.CASH,
+                    is_cash=True,
+                    is_builtin=True,
+                    open_drawer=True,
+                    is_active=True,
+                ),
+                PaymentMethod(
+                    name="Card", kind=PaymentMethodKind.CARD, is_builtin=True, is_active=True, shortcut="F11"
+                ),
+                PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_builtin=True, is_active=True),
+                PaymentMethod(name="QR/Mobile", kind=PaymentMethodKind.QR, is_builtin=True, is_active=True),
+                PaymentMethod(name="Cheque", kind=PaymentMethodKind.CHEQUE, is_builtin=True, is_active=True),
+                PaymentMethod(name="Bank Transfer", kind=PaymentMethodKind.TRANSFER, is_builtin=True, is_active=True),
             ]
         )
         session.flush()

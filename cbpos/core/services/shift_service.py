@@ -18,8 +18,8 @@ VALID_CASH_MOVEMENT_TYPES = frozenset({"IN", "OUT", "DROP", "PAYOUT"})
 
 # Accepts plain decimals ("1250", "1250.5", "1250.50") or properly grouped
 # thousands ("1,250", "12,345.67"). Rejects scientific notation, underscores,
-# signs, malformed grouping, and > 2 fractional digits.
-_CURRENCY_RE = re.compile(r"^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$")
+# signs, malformed grouping, non-ASCII digits, and > 2 fractional digits.
+_CURRENCY_RE = re.compile(r"^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$", re.ASCII)
 
 
 def parse_currency_amount(raw: str) -> Decimal:
@@ -53,6 +53,27 @@ class ShiftExpectedCashChangedError(ValueError):
         super().__init__(
             f"Expected cash changed from {expected_cash:.2f} to {actual_expected_cash:.2f}; review before closing."
         )
+
+
+def _validate_nonneg_money(value: Any, label: str = "Counted cash", *, allow_none: bool = False) -> Decimal | None:
+    """Convert ``int``/``Decimal`` to a finite non-negative 2-dp ``Decimal`` before rounding."""
+    if value is None:
+        if allow_none:
+            return None
+        raise ValueError(f"{label} must be a non-negative Decimal.")
+    if isinstance(value, (bool, float)):
+        suffix = " or None." if allow_none else "."
+        raise ValueError(f"{label} must be a non-negative Decimal{suffix}")
+    if isinstance(value, int):
+        dec = Decimal(value)
+    elif isinstance(value, Decimal):
+        dec = value
+    else:
+        suffix = " or None." if allow_none else "."
+        raise ValueError(f"{label} must be a non-negative Decimal{suffix}")
+    if not dec.is_finite() or dec < Decimal("0"):
+        raise ValueError(f"{label} cannot be negative.")
+    return round_money(dec)
 
 
 def _normalize_movement_amount(amount: Decimal | str | int) -> Decimal:
@@ -252,7 +273,8 @@ class ShiftService:
         cleaned_reason = reason.strip()
 
         with self.db.get_session() as session:
-            shift = session.get(Shift, shift_id)
+            # Lock the Shift row (no outer join) to serialize with close_shift / force_close_shift.
+            shift = session.get(Shift, shift_id, with_for_update=True, populate_existing=True)
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 
@@ -460,10 +482,16 @@ class ShiftService:
                     min_start = s.start_time
 
             pair_keys = [k for k in shifts_by_pair if k[1] is not None]
-            if pair_keys and min_start is not None:
+            null_term_users = [k[0] for k in shifts_by_pair if k[1] is None]
+            pair_clauses = []
+            if pair_keys:
+                pair_clauses.append(tuple_(Sale.user_id, Sale.terminal_id).in_(pair_keys))
+            if null_term_users:
+                pair_clauses.append(and_(Sale.user_id.in_(null_term_users), Sale.terminal_id.is_(None)))
+            if pair_clauses and min_start is not None:
                 legacy_filter = and_(
                     Sale.shift_id.is_(None),
-                    tuple_(Sale.user_id, Sale.terminal_id).in_(pair_keys),
+                    or_(*pair_clauses),
                     Sale.date >= min_start,
                     Sale.status.in_([DocumentStatus.COMPLETED, DocumentStatus.VOID]),
                 )
@@ -546,26 +574,24 @@ class ShiftService:
             ValueError: If the shift does not exist, is already closed, or counted cash is invalid.
             ShiftExpectedCashChangedError: If expected cash changed since review.
         """
-        if counted_cash is None or isinstance(counted_cash, (bool, float)):
-            raise ValueError("Counted cash must be a non-negative Decimal.")
-        counted = round_money(Decimal(counted_cash) if isinstance(counted_cash, int) else counted_cash)
-        if not counted.is_finite() or counted < Decimal("0.00"):
-            raise ValueError("Counted cash cannot be negative.")
+        counted = _validate_nonneg_money(counted_cash, "Counted cash")
+        reviewed_expected = (
+            _validate_nonneg_money(expected_cash, "Expected cash") if expected_cash is not None else None
+        )
 
         clean_notes = notes.strip() if isinstance(notes, str) else notes
 
         with self.db.get_session() as session:
-            shift = session.get(Shift, shift_id, with_for_update=True, options=[joinedload(Shift.user)])
+            # Lock ONLY Shift (no outer-joined relationship) for PostgreSQL FOR UPDATE safety.
+            shift = session.get(Shift, shift_id, with_for_update=True, populate_existing=True)
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 
             summary = self._build_shift_summary(session, shift)
             actual_expected = round_money(summary["expected_cash"])
 
-            if expected_cash is not None:
-                reviewed_expected = round_money(expected_cash)
-                if reviewed_expected != actual_expected:
-                    raise ShiftExpectedCashChangedError(reviewed_expected, actual_expected, summary)
+            if reviewed_expected is not None and reviewed_expected != actual_expected:
+                raise ShiftExpectedCashChangedError(reviewed_expected, actual_expected, summary)
 
             variance = round_money(counted - actual_expected)
 
@@ -604,13 +630,7 @@ class ShiftService:
             raise ValueError("A non-empty reason is required to force-close a shift.")
         cleaned_reason = reason.strip()
 
-        normalized_counted: Decimal | None = None
-        if counted_cash is not None:
-            if isinstance(counted_cash, (bool, float)):
-                raise ValueError("Counted cash must be a non-negative Decimal or None.")
-            normalized_counted = round_money(Decimal(counted_cash) if isinstance(counted_cash, int) else counted_cash)
-            if not normalized_counted.is_finite() or normalized_counted < Decimal("0.00"):
-                raise ValueError("Counted cash cannot be negative.")
+        normalized_counted = _validate_nonneg_money(counted_cash, "Counted cash", allow_none=True)
 
         with self.db.get_session() as session:
             from cbpos.core.models import Role
@@ -629,7 +649,8 @@ class ShiftService:
             if not has_permission:
                 raise ValueError(f"Permission denied: {Permissions.SHIFT_FORCE_CLOSE} required to force-close shifts.")
 
-            shift = session.get(Shift, shift_id, with_for_update=True, options=[joinedload(Shift.user)])
+            # Lock ONLY Shift (no outer-joined relationship) for PostgreSQL FOR UPDATE safety.
+            shift = session.get(Shift, shift_id, with_for_update=True, populate_existing=True)
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 

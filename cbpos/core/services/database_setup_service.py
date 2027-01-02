@@ -246,12 +246,21 @@ class DatabaseSetupService:
             # 5. Payment methods (no Cash key: the payment dialog's F12
             # already quick-pays cash, and a method on F12 disables it, #640)
             payment_methods = [
-                PaymentMethod(name="Cash", kind=PaymentMethodKind.CASH, is_cash=True, open_drawer=True, is_active=True),
-                PaymentMethod(name="Card", kind=PaymentMethodKind.CARD, is_active=True, shortcut="F11"),
-                PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_active=True),
-                PaymentMethod(name="QR/Mobile", kind=PaymentMethodKind.QR, is_active=True),
-                PaymentMethod(name="Cheque", kind=PaymentMethodKind.CHEQUE, is_active=True),
-                PaymentMethod(name="Bank Transfer", kind=PaymentMethodKind.TRANSFER, is_active=True),
+                PaymentMethod(
+                    name="Cash",
+                    kind=PaymentMethodKind.CASH,
+                    is_cash=True,
+                    is_builtin=True,
+                    open_drawer=True,
+                    is_active=True,
+                ),
+                PaymentMethod(
+                    name="Card", kind=PaymentMethodKind.CARD, is_builtin=True, is_active=True, shortcut="F11"
+                ),
+                PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_builtin=True, is_active=True),
+                PaymentMethod(name="QR/Mobile", kind=PaymentMethodKind.QR, is_builtin=True, is_active=True),
+                PaymentMethod(name="Cheque", kind=PaymentMethodKind.CHEQUE, is_builtin=True, is_active=True),
+                PaymentMethod(name="Bank Transfer", kind=PaymentMethodKind.TRANSFER, is_builtin=True, is_active=True),
             ]
             session.add_all(payment_methods)
 

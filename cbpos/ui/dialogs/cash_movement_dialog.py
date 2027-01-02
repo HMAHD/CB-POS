@@ -101,7 +101,7 @@ class CashMovementDialog(QDialog):
         """Validate the movement type, currency syntax, positive amount, and trimmed reason."""
         movement_type = str(self.movement_type or "").strip().upper()
         if movement_type not in VALID_CASH_MOVEMENT_TYPES:
-            QMessageBox.warning(self, _t("cash_movement.input_error"), _t("cash_movement.invalid_amount"))
+            QMessageBox.warning(self, _t("cash_movement.input_error"), _t("cash_movement.invalid_type"))
             return
 
         amount_text = self.txt_amount.text().strip()

@@ -129,3 +129,50 @@ def test_x08_inactive_method_preserved_in_history_and_rejected_for_checkout(db_s
 
     with pytest.raises(InactivePaymentMethodError):
         PaymentService.resolve_method(method_id=m.id, session=db_session, require_active=True)
+
+
+# ── Standards #2 / Review #1: durable built-in identity across renames ───
+
+
+@pytest.mark.domain
+def test_builtin_rename_and_retype_simultaneous(db_session):
+    """Converted from test_review_gemini.py.txt: simultaneous rename + retype must fail."""
+    card = db_session.query(PaymentMethod).filter_by(name="Card").one()
+    card.id = 777
+    db_session.add(card)
+    db_session.commit()
+
+    assert PaymentService.is_builtin_method(card)
+    with pytest.raises(ValueError, match="built-in"):
+        PaymentService.update_method(card.id, name="New Card", kind=PaymentMethodKind.CASH, is_cash=True)
+
+    db_session.expire_all()
+    reloaded = db_session.get(PaymentMethod, card.id)
+    assert reloaded.name == "Card"
+    assert reloaded.kind == PaymentMethodKind.CARD
+    assert reloaded.is_cash is False
+    assert reloaded.is_builtin is True
+
+
+@pytest.mark.domain
+def test_builtin_rename_then_separate_retype(db_session):
+    """Durable is_builtin prevents retype even after a prior standalone rename."""
+    card = db_session.query(PaymentMethod).filter_by(name="Card").one()
+    card.id = 778
+    db_session.add(card)
+    db_session.commit()
+
+    assert PaymentService.is_builtin_method(card)
+    renamed = PaymentService.update_method(card.id, name="Shop Card")
+    assert renamed.name == "Shop Card"
+    assert renamed.is_builtin is True
+
+    with pytest.raises(ValueError, match="built-in"):
+        PaymentService.update_method(card.id, kind=PaymentMethodKind.CASH, is_cash=True)
+
+    db_session.expire_all()
+    reloaded = db_session.get(PaymentMethod, card.id)
+    assert reloaded.name == "Shop Card"
+    assert reloaded.kind == PaymentMethodKind.CARD
+    assert reloaded.is_cash is False
+    assert reloaded.is_builtin is True

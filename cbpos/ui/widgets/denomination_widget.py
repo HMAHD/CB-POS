@@ -43,6 +43,7 @@ class DenominationWidget(QWidget):
                 list(self.DEFAULT_DENOMINATIONS),
             )
         self.denominations = sorted(denominations, reverse=True)
+        self._has_remainder = 1 not in self.denominations
 
         self._current_total = Decimal("0.00")
         self.counts: dict[int, QSpinBox] = {}
@@ -82,9 +83,9 @@ class DenominationWidget(QWidget):
             layout.addWidget(spin, row, col * 3 + 1)
             layout.addWidget(lbl_row_total, row, col * 3 + 2)
 
-        # X03: separate remainder field so custom notes-only configs can still count exact cash (e.g. 127).
+        # X03: separate remainder field when the smallest coin (1) is not configured.
         remainder_row = (len(self.denominations) + 1) // 2
-        self._lbl_remainder = QLabel(_t("common.amount"))
+        self._lbl_remainder = QLabel(_t("denomination.remainder"))
         self._lbl_remainder.setObjectName("DenomLabel")
         self.remainder_spin = QDoubleSpinBox()
         self.remainder_spin.setObjectName("DenomRemainderSpin")
@@ -99,6 +100,9 @@ class DenominationWidget(QWidget):
         self.remainder_spin.valueChanged.connect(self.calculate_total)
         if self.remainder_spin.lineEdit() is not None:
             self.remainder_spin.lineEdit().textChanged.connect(self.calculate_total)
+        self._lbl_remainder.setVisible(self._has_remainder)
+        self.remainder_spin.setVisible(self._has_remainder)
+        self._lbl_remainder_total.setVisible(self._has_remainder)
         layout.addWidget(self._lbl_remainder, remainder_row, 0)
         layout.addWidget(self.remainder_spin, remainder_row, 1)
         layout.addWidget(self._lbl_remainder_total, remainder_row, 2)
@@ -117,7 +121,7 @@ class DenominationWidget(QWidget):
         layout.addWidget(self.lbl_grand_total, total_row, 2, 1, 4)
 
     def _retranslate_ui(self) -> None:
-        self._lbl_remainder.setText(_t("common.amount"))
+        self._lbl_remainder.setText(_t("denomination.remainder"))
         self._lbl_grand_total_label.setText(_t("denomination.grand_total"))
 
     def _spin_int_count(self, spin: QSpinBox) -> int:
@@ -126,27 +130,31 @@ class DenominationWidget(QWidget):
             text = le.text().strip()
             if not text:
                 return 0
-            if text.isdigit():
+            if text.isascii() and text.isdigit():
                 return min(max(int(text), spin.minimum()), spin.maximum())
         return int(spin.value())
 
     def _remainder_decimal(self) -> Decimal:
+        if not self._has_remainder:
+            return Decimal("0.00")
         le = self.remainder_spin.lineEdit()
         if le is not None:
             text = le.text().strip().replace(",", "")
             if not text:
                 return Decimal("0.00")
-            try:
-                val = Decimal(text)
-                if val.is_finite() and val >= Decimal("0"):
-                    return round_money(val)
-            except InvalidOperation:
-                pass
-        return round_money(Decimal(str(self.remainder_spin.value())))
+            if text.isascii():
+                try:
+                    val = Decimal(text)
+                    if val.is_finite() and val >= Decimal("0"):
+                        return round_money(val)
+                except InvalidOperation:
+                    pass
+            return Decimal("0.00")
+        return round_money(Decimal(f"{self.remainder_spin.value():.2f}"))
 
     def calculate_total(self):
         """Recompute the grand total from all spin-box counts, update the
-        per-row and grand total labels, and emit ``total_changed``.
+        per-row and grand total labels, and emit ``total_changed`` when changed.
         """
         total = Decimal("0.00")
 
@@ -162,9 +170,11 @@ class DenominationWidget(QWidget):
         total = round_money(total + remainder)
         self._lbl_remainder_total.setText(f"{remainder:,.2f}")
 
+        changed = total != self._current_total
         self._current_total = total
         self.lbl_grand_total.setText(f"{total:,.2f}")
-        self.total_changed.emit(total)
+        if changed:
+            self.total_changed.emit(total)
 
     def get_total(self) -> Decimal:
         """Return the last-computed total."""

@@ -681,7 +681,7 @@ def test_sale_item_components_migration_upgrade_downgrade(tmp_path, monkeypatch)
             "ck_sale_item_components_qty_returned_le_deducted",
         } <= checks
 
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "c7d8e9f0a1b2")
         assert "sale_item_components" not in set(inspect(engine).get_table_names())
 
         command.upgrade(cfg, "head")
@@ -913,7 +913,7 @@ def test_sale_item_components_postgres_upgrade_and_bundle_refund(pg_engine):
             assert s.get(ProductBatch, lot1_id).qty_on_hand == Decimal("2.000")
             assert s.get(ProductBatch, lot2_id).qty_on_hand == Decimal("3.000")
 
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "c7d8e9f0a1b2")
         assert "sale_item_components" not in set(inspect(shop_engine).get_table_names())
         command.upgrade(cfg, "head")
         assert "sale_item_components" in set(inspect(shop_engine).get_table_names())

@@ -2763,7 +2763,8 @@
     "enter_amount": "Please enter an amount.",
     "enter_reason": "Please enter a reason.",
     "input_error": "Input Error",
-    "invalid_amount": "Please enter a valid numeric amount."
+    "invalid_amount": "Please enter a valid numeric amount.",
+    "invalid_type": "Invalid cash movement type."
   },
   "category_dialog": {
     "new_title": "New Category",
@@ -3355,7 +3356,8 @@
     "z_report_print_title": "Z-Report Not Printed",
     "z_report_print_failed": "The shift is closed, but the Z-Report didn't print.\n\n{error}",
     "z_report_retry": "Try Again",
-    "z_report_skip": "Continue Without Printing"
+    "z_report_skip": "Continue Without Printing",
+    "expected_cash_changed": "Expected cash changed from {old} to {new}. Please review before closing."
   },
   "start_shift": {
     "title": "Start Shift",
@@ -3524,7 +3526,8 @@
     "col_profit": "Profit"
   },
   "denomination": {
-    "grand_total": "Grand Total:"
+    "grand_total": "Grand Total:",
+    "remainder": "Other / Coins:"
   },
   "users": {
     "pin_in_use": "That PIN can't be used. Please choose a different PIN.",
@@ -3909,7 +3912,9 @@
     "batch_expired": "Batch '{batch}' has expired on {date}",
     "unknown_error": "An unexpected error occurred.",
     "permission_denied": "Permission denied.",
-    "unauthorized": "You are not authorized to perform this action."
+    "unauthorized": "You are not authorized to perform this action.",
+    "ambiguous_payment_method": "More than one payment method matches that name. Rename the duplicate in Settings first.",
+    "inactive_payment_method": "This payment method is turned off and can't be used for a new sale."
   },
   "backup_password": {
     "title_set": "Set Backup Password",

@@ -438,3 +438,208 @@ def test_opt_33_batched_summaries_constant_queries_and_legacy_matching(db_sessio
     # Constant query count independent of N
     assert cnt_1 == cnt_5 == cnt_50, f"Query counts scaled with N: 1->{cnt_1}, 5->{cnt_5}, 50->{cnt_50}"
     assert cnt_50 <= 8
+
+
+# ── Review #2: OPT-33 parity for terminal_id=None shifts ────────────────
+
+
+@pytest.mark.domain
+def test_opt_33_batched_summaries_matches_null_terminal_legacy_sales(db_session, cashier):
+    svc = ShiftService()
+    now = datetime.now()
+    shift_null = Shift(
+        user_id=cashier.id,
+        terminal_id=None,
+        start_time=now - timedelta(hours=2),
+        starting_cash=Decimal("100.00"),
+        status=ShiftStatus.OPEN,
+    )
+    shift_term = Shift(
+        user_id=cashier.id,
+        terminal_id="TERM-NONNULL",
+        start_time=now - timedelta(hours=2),
+        starting_cash=Decimal("50.00"),
+        status=ShiftStatus.OPEN,
+    )
+    db_session.add_all([shift_null, shift_term])
+    db_session.flush()
+
+    _add_sale(
+        db_session,
+        user_id=cashier.id,
+        terminal_id=None,
+        shift_id=None,
+        payments=[("Cash", PaymentMethodKind.CASH, Decimal("45.00"))],
+        total=Decimal("45.00"),
+        date=now - timedelta(minutes=30),
+    )
+    _add_sale(
+        db_session,
+        user_id=cashier.id,
+        terminal_id="TERM-NONNULL",
+        shift_id=None,
+        payments=[("Cash", PaymentMethodKind.CASH, Decimal("20.00"))],
+        total=Decimal("20.00"),
+        date=now - timedelta(minutes=25),
+    )
+    db_session.commit()
+
+    single_null = svc.get_shift_summary(shift_null.id)
+    single_term = svc.get_shift_summary(shift_term.id)
+    batched = svc.get_shift_summaries([shift_null.id, shift_term.id])
+
+    assert batched[shift_null.id]["cash_sales"] == single_null["cash_sales"] == Decimal("45.00")
+    assert batched[shift_null.id]["expected_cash"] == single_null["expected_cash"] == Decimal("145.00")
+    assert batched[shift_term.id]["cash_sales"] == single_term["cash_sales"] == Decimal("20.00")
+    assert batched[shift_term.id]["expected_cash"] == single_term["expected_cash"] == Decimal("70.00")
+
+
+# ── Review #3 & #7: strict decimal validation & ASCII regex ─────────────
+
+
+@pytest.mark.domain
+@pytest.mark.parametrize("raw", ["\u0661\u0662\u0663", "\u0967\u0968\u0969", "\uff11\uff10\uff10", "100.\u0661"])
+def test_parse_currency_amount_rejects_non_ascii_digits(raw):
+    from cbpos.core.services.shift_service import parse_currency_amount
+
+    with pytest.raises(ValueError, match="Invalid currency amount"):
+        parse_currency_amount(raw)
+
+
+@pytest.mark.domain
+@pytest.mark.parametrize("bad_val", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"), Decimal("-0.01")])
+def test_shift_close_rejects_nonfinite_and_negative_before_rounding(db_session, cashier, manager, bad_val):
+    svc = ShiftService()
+    shift = svc.start_shift(cashier.id, Decimal("100.00"), terminal_id=f"TERM-VAL-{_next()}")
+
+    with pytest.raises(ValueError):
+        svc.close_shift(shift.id, counted_cash=bad_val)
+
+    with pytest.raises(ValueError):
+        svc.close_shift(shift.id, counted_cash=Decimal("100.00"), expected_cash=bad_val)
+
+    with pytest.raises(ValueError):
+        svc.force_close_shift(shift.id, counted_cash=bad_val, reason="Test", closed_by_user_id=manager.id)
+
+
+# ── Spec #4: PG FOR UPDATE compiled SQL check (no outer join) ───────────
+
+
+@pytest.mark.domain
+def test_shift_lock_queries_emit_pg_for_update_without_outer_join(db_session, cashier, manager):
+    from unittest.mock import patch
+
+    from sqlalchemy.dialects import postgresql
+
+    from cbpos.core.models import PaymentMethod, Product
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.transaction_service import TransactionService
+
+    pg_dialect = postgresql.dialect()
+    svc = ShiftService()
+    s1 = svc.start_shift(cashier.id, Decimal("100.00"), terminal_id="TERM-PG-CHECK-1")
+    s2 = svc.start_shift(cashier.id, Decimal("100.00"), terminal_id="TERM-PG-CHECK-2")
+
+    captured: list[tuple[str, str]] = []
+    real_get = db_session.get
+    real_scalars = db_session.scalars
+
+    def spy_get(entity, ident, **kwargs):
+        if entity is Shift and kwargs.get("with_for_update"):
+            opts = kwargs.get("options") or []
+            assert not opts, f"Unexpected eager-load options on locked Shift get: {opts}"
+            captured.append(("get_shift_locked", "FOR UPDATE"))
+        return real_get(entity, ident, **kwargs)
+
+    def spy_scalars(statement, *args, **kwargs):
+        sql = str(statement.compile(dialect=pg_dialect))
+        if "FROM shifts" in sql and "FOR UPDATE" in sql:
+            captured.append(("scalars_shift", sql))
+        return real_scalars(statement, *args, **kwargs)
+
+    with (
+        patch.object(db_session, "get", side_effect=spy_get),
+        patch.object(db_session, "scalars", side_effect=spy_scalars),
+    ):
+        svc.record_cash_movement(s1.id, "IN", Decimal("10.00"), "Float topup", cashier.id)
+        svc.close_shift(s1.id, counted_cash=Decimal("110.00"))
+        svc.force_close_shift(s2.id, counted_cash=None, reason="Orphan", closed_by_user_id=manager.id)
+
+        s3 = svc.start_shift(cashier.id, Decimal("50.00"), terminal_id="TERM-01")
+        if not db_session.query(PaymentMethod).filter_by(name="Cash").first():
+            db_session.add(PaymentMethod(name="Cash", kind=PaymentMethodKind.CASH, is_cash=True, is_builtin=True))
+            db_session.flush()
+        prod = Product(
+            name_en="Lock Test Item", price=Decimal("25.00"), stock_qty=Decimal("10.000"), barcode="pg-lock-1"
+        )
+        db_session.add(prod)
+        db_session.commit()
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("1"))
+        with patch.object(AuthService, "get_current_user", return_value=cashier):
+            sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("25.00")}])
+        assert sale.shift_id == s3.id
+
+    get_locks = [c for c in captured if c[0] == "get_shift_locked"]
+    scalar_locks = [c for c in captured if c[0] == "scalars_shift"]
+    assert len(get_locks) == 3  # record_cash_movement, close_shift, force_close_shift
+    assert len(scalar_locks) >= 1  # sale posting shift lookup
+    for _, sql in scalar_locks:
+        assert "LEFT OUTER JOIN" not in sql
+
+
+# ── Standards #2: SQLite Alembic migration test for is_builtin ──────────
+
+
+@pytest.mark.domain
+def test_payment_method_is_builtin_migration_sqlite(tmp_path):
+    """Migration e9f0a1b2c3d4 upgrades from d8e9f0a1b2c3, backfills built-ins, downgrades, and re-upgrades."""
+    from alembic.config import Config as AlembicConfig
+    from sqlalchemy import create_engine, inspect, text
+
+    from alembic import command
+    from cbpos.config import Config
+    from cbpos.core.database import Base
+
+    db_path = tmp_path / "test_pm_builtin.db"
+    uri = f"sqlite:///{db_path}"
+    cfg = AlembicConfig(str(Config.BASE_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Config.BASE_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", uri)
+    cfg.attributes["configure_logger"] = False
+
+    engine = create_engine(uri)
+    try:
+        Base.metadata.create_all(engine)
+        command.stamp(cfg, "head")
+        command.downgrade(cfg, "d8e9f0a1b2c3")
+        cols = {c["name"] for c in inspect(engine).get_columns("payment_methods")}
+        assert "is_builtin" not in cols
+
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO payment_methods (id, name, kind, is_cash, open_drawer, is_active, last_modified) "
+                    "VALUES (2, 'Renamed Builtin', 'CARD', 0, 0, 1, '2026-01-01 00:00:00'), "
+                    "(20, 'Card', 'CARD', 0, 0, 1, '2026-01-01 00:00:00'), "
+                    "(21, 'Custom Wallet', 'OTHER', 0, 0, 1, '2026-01-01 00:00:00')"
+                )
+            )
+
+        command.upgrade(cfg, "head")
+        cols = {c["name"] for c in inspect(engine).get_columns("payment_methods")}
+        assert "is_builtin" in cols
+
+        with engine.connect() as conn:
+            rows = dict(conn.execute(text("SELECT id, is_builtin FROM payment_methods")).all())
+        assert bool(rows[2]) is True
+        assert bool(rows[20]) is True
+        assert bool(rows[21]) is False
+
+        command.downgrade(cfg, "d8e9f0a1b2c3")
+        assert "is_builtin" not in {c["name"] for c in inspect(engine).get_columns("payment_methods")}
+        command.upgrade(cfg, "head")
+        assert "is_builtin" in {c["name"] for c in inspect(engine).get_columns("payment_methods")}
+    finally:
+        engine.dispose()

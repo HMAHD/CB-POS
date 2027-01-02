@@ -398,6 +398,8 @@ class PaymentService:
         """Whether a payment method is a built-in method whose type cannot be changed."""
         if not method:
             return False
+        if bool(getattr(method, "is_builtin", False)):
+            return True
         if method.name and method.name.strip().casefold() in BUILTIN_METHOD_NAMES:
             return True
         return bool(method.id and method.id <= 6)
@@ -497,6 +499,26 @@ class PaymentService:
                 logger.warning("Payment method id=%d not found for update", method_id)
                 return None
 
+            # Evaluate built-in identity before applying any rename (#1124).
+            is_builtin = PaymentService.is_builtin_method(method)
+            if is_builtin:
+                expected_is_cash = method.kind == PaymentMethodKind.CASH
+                if kind is not None and kind != method.kind:
+                    raise ValueError(f"Cannot change type of built-in payment method '{method.name}'")
+                if is_cash is not None and bool(is_cash) != expected_is_cash:
+                    raise ValueError(f"Cannot change cash flag of built-in payment method '{method.name}'")
+                method.is_cash = expected_is_cash
+                method.is_builtin = True
+            elif kind is not None:
+                method.kind = kind
+                method.is_cash = kind == PaymentMethodKind.CASH
+            elif is_cash is not None:
+                method.is_cash = is_cash
+                if is_cash:
+                    method.kind = PaymentMethodKind.CASH
+                elif method.kind == PaymentMethodKind.CASH:
+                    method.kind = PaymentMethodKind.OTHER
+
             if name is not None:
                 name = name.strip()
                 if not name:
@@ -508,23 +530,6 @@ class PaymentService:
                 if name != method.name and PaymentService._name_is_used(session, method.name):
                     raise PaymentMethodInUseError(method.name)
                 method.name = name
-            is_builtin = PaymentService.is_builtin_method(method)
-            if is_builtin:
-                expected_is_cash = method.kind == PaymentMethodKind.CASH
-                if kind is not None and kind != method.kind:
-                    raise ValueError(f"Cannot change type of built-in payment method '{method.name}'")
-                if is_cash is not None and bool(is_cash) != expected_is_cash:
-                    raise ValueError(f"Cannot change cash flag of built-in payment method '{method.name}'")
-                method.is_cash = expected_is_cash
-            elif kind is not None:
-                method.kind = kind
-                method.is_cash = kind == PaymentMethodKind.CASH
-            elif is_cash is not None:
-                method.is_cash = is_cash
-                if is_cash:
-                    method.kind = PaymentMethodKind.CASH
-                elif method.kind == PaymentMethodKind.CASH:
-                    method.kind = PaymentMethodKind.OTHER
             if open_drawer is not None:
                 method.open_drawer = open_drawer
             if shortcut is not None:

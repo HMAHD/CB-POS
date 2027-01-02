@@ -629,15 +629,28 @@ class WarrantyService:
         """
 
         def _get(s: Session) -> list[str]:
-            stmt = (
+            base_stmt = (
                 select(Warranty.serial_number)
                 .where(
                     Warranty.sale_item_id == sale_item_id,
                     Warranty.status == "ACTIVE",
+                    Warranty.plan_sale_item_id.is_(None),
                 )
                 .order_by(Warranty.unit_index.asc())
             )
-            slots = [str(sn).strip().upper() if sn and str(sn).strip() else "" for sn in s.scalars(stmt).all()]
+            rows = list(s.scalars(base_stmt).all())
+            if not rows:
+                # Standalone extended warranties where the covered item had no base policy
+                standalone_stmt = (
+                    select(Warranty.serial_number)
+                    .where(
+                        Warranty.sale_item_id == sale_item_id,
+                        Warranty.status == "ACTIVE",
+                    )
+                    .order_by(Warranty.unit_index.asc())
+                )
+                rows = list(s.scalars(standalone_stmt).all())
+            slots = [str(sn).strip().upper() if sn and str(sn).strip() else "" for sn in rows]
             if not any(slots):
                 return []
             return slots
@@ -799,9 +812,17 @@ class WarrantyService:
                 from cbpos.core.models.warranty_claim import WarrantyClaim
 
                 claim_row = session.get(WarrantyClaim, claim_id)
-                if claim_row and claim_row.warranty_id is not None:
+                if claim_row is None:
+                    raise ValueError(f"Warranty claim {claim_id} not found")
+                if claim_row.warranty_id is not None:
                     claimed_w = session.get(Warranty, claim_row.warranty_id)
-                    if claimed_w and claimed_w.sale_item_id == sale_item_id:
+                    if claimed_w is None:
+                        raise ValueError(f"Claimed warranty {claim_row.warranty_id} not found")
+                    if claimed_w.sale_item_id == sale_item_id:
+                        if claimed_w.status != "ACTIVE":
+                            raise ValueError(
+                                f"Claimed warranty {claimed_w.id} is not an active warranty for line {sale_item_id}"
+                            )
                         if any(w.id == claimed_w.id for w in active_units):
                             resolved_warranty_id = claimed_w.id
                         elif claimed_w.covers_warranty_id and any(

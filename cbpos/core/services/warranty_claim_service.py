@@ -619,10 +619,8 @@ class WarrantyClaimService:
             claim.replacement_warranty_id = new_w.id
             claim.replacement_serial = clean_sn
             claim.replacement_cost_snapshot = Decimal(str(rep_prod.cost)) if rep_prod.cost is not None else None
-            if from_status == "SUPPLIER_DISPATCHED":
-                claim.defective_unit_status = "SENT_TO_SUPPLIER"
-            elif claim.defective_unit_status not in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER", "SCRAPPED"):
-                claim.defective_unit_status = "HELD"
+            if claim.defective_unit_status not in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER", "SCRAPPED"):
+                claim.defective_unit_status = "SENT_TO_SUPPLIER" if from_status == "SUPPLIER_DISPATCHED" else "HELD"
             claim.resolved_by_user_id = user_id
             claim.resolved_at = now
             claim.resolution_notes = resolution_notes.strip() if resolution_notes else None
@@ -825,7 +823,11 @@ class WarrantyClaimService:
             if claim.claim_status in ("INTAKE", "IN_INSPECTION"):
                 claim.claim_status = "SUPPLIER_DISPATCHED"
             elif claim.claim_status in ("RESOLVED", "COLLECTED"):
-                # Advance customer resolution: physical unit was HELD and is now dispatched to supplier
+                # Advance customer resolution: shop retains the defective unit only for replacement/refund
+                if claim.resolution not in ("REPLACED_SAME", "REPLACED_DIFFERENT", "REFUNDED"):
+                    raise ValueError(
+                        f"claim_cannot_be_dispatched: Resolution {claim.resolution} did not retain a defective unit"
+                    )
                 if claim.defective_unit_status != "HELD":
                     raise ValueError(f"defective_unit_not_held: Physical unit status is {claim.defective_unit_status}")
             else:

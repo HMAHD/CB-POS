@@ -719,7 +719,12 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         can_dispatch_supplier = (
             st in ("INTAKE", "IN_INSPECTION")
             and def_st not in ("SCRAPPED", "RESTOCKED", "SENT_TO_SUPPLIER", "RETURNED_TO_CUSTOMER")
-        ) or (st in ("RESOLVED", "COLLECTED") and def_st == "HELD" and not claim.supplier_outcome)
+        ) or (
+            st in ("RESOLVED", "COLLECTED")
+            and def_st == "HELD"
+            and claim.resolution in ("REPLACED_SAME", "REPLACED_DIFFERENT", "REFUNDED")
+            and not claim.supplier_outcome
+        )
         self.btn_dispatch_supplier.setVisible(can_dispatch_supplier)
         self.btn_supplier_returned.setVisible(def_st == "SENT_TO_SUPPLIER")
         self.btn_supplier_outcome.setVisible(

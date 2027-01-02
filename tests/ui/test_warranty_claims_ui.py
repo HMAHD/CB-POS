@@ -420,22 +420,37 @@ class TestWarrantyClaimsBoardSupplierRMA:
         def _make(**overrides):
             return WarrantyClaimDTO(**{**sample_claim_dto.__dict__, **overrides})
 
-        # Customer-first: RESOLVED + HELD (no outcome) allows dispatch & collect
-        view._update_action_buttons(_make(claim_status="RESOLVED", defective_unit_status="HELD"))
+        # Customer-first: RESOLVED + HELD (replacement/refund, no outcome) allows dispatch & collect
+        view._update_action_buttons(
+            _make(claim_status="RESOLVED", defective_unit_status="HELD", resolution="REPLACED_SAME")
+        )
         assert view.btn_dispatch_supplier.isHidden() is False
         assert view.btn_collect.isHidden() is False
         assert view.btn_supplier_returned.isHidden() is True
         assert view.btn_supplier_outcome.isHidden() is True
 
-        # Customer-first: COLLECTED + HELD (no outcome) allows dispatch
-        view._update_action_buttons(_make(claim_status="COLLECTED", defective_unit_status="HELD"))
+        # Customer-first: COLLECTED + HELD (replacement/refund, no outcome) allows dispatch
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="HELD", resolution="REFUNDED")
+        )
         assert view.btn_dispatch_supplier.isHidden() is False
         assert view.btn_supplier_returned.isHidden() is True
         assert view.btn_supplier_outcome.isHidden() is True
 
+        # Customer-first: COLLECTED + HELD resolved as REPAIRED hides dispatch (customer took unit back)
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="HELD", resolution="REPAIRED")
+        )
+        assert view.btn_dispatch_supplier.isHidden() is True
+
         # Customer-first: COLLECTED + HELD after REPAIRED outcome hides dispatch
         view._update_action_buttons(
-            _make(claim_status="COLLECTED", defective_unit_status="HELD", supplier_outcome="REPAIRED")
+            _make(
+                claim_status="COLLECTED",
+                defective_unit_status="HELD",
+                resolution="REPLACED_SAME",
+                supplier_outcome="REPAIRED",
+            )
         )
         assert view.btn_dispatch_supplier.isHidden() is True
 

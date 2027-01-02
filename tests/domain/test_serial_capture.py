@@ -669,8 +669,10 @@ class TestIssueT16PartialSerialRefunds:
             qty=Decimal("1.000"),
             reason="Return blank unit",
         )
-        # Pass via dict kwarg to exercise WarrantyService directly until PR #1142
-        # releases RefundLineRequest.__post_init__ (refund_service.py:70).
+        # Pass via dict kwarg to exercise WarrantyService directly; PR #1142
+        # (refund_service.py:70 & get_active_serials_by_sale_item) still strips blanks
+        # today, so the post-#1142 integration PR will update RefundLineRequest.__post_init__,
+        # RefundService.get_active_serials_by_sale_item, and SerialRefundSelectionDialog together.
         with patch.object(AuthService, "get_current_user", return_value=user):
             RefundService.refund(
                 sale_id=sale.id,
@@ -726,8 +728,10 @@ class TestIssueT16PartialSerialRefunds:
             qty=Decimal("2.000"),
             reason="Return both units",
         )
-        # Pass via dict kwarg to exercise WarrantyService directly until PR #1142
-        # releases RefundLineRequest.__post_init__ (refund_service.py:70).
+        # Pass via dict kwarg to exercise WarrantyService directly; PR #1142
+        # (refund_service.py:70 & get_active_serials_by_sale_item) still strips blanks
+        # today, so the post-#1142 integration PR will update RefundLineRequest.__post_init__,
+        # RefundService.get_active_serials_by_sale_item, and SerialRefundSelectionDialog together.
         with patch.object(AuthService, "get_current_user", return_value=user):
             RefundService.refund(
                 sale_id=sale.id,

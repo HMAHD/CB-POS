@@ -43,8 +43,11 @@ def dialog(qapp, test_user):
 @patch("cbpos.core.services.shift_service.ConfigService.get", return_value="TERM-01")
 def test_start_shift_creates_an_open_shift_with_the_counted_float(mock_config, dialog, db_session, test_user):
     """Confirming the count opens a shift with that amount and accepts the dialog."""
+    from cbpos.core.services.auth_service import AuthService
+
     dialog.starting_cash = Decimal("5000.00")
-    dialog._start_shift()
+    with patch.object(AuthService, "get_current_user", return_value=test_user):
+        dialog._start_shift()
 
     shift = db_session.query(Shift).filter_by(user_id=test_user.id).first()
     assert shift is not None

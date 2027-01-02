@@ -558,8 +558,11 @@ class SettingsView(QWidget):
     # ------------------------------------------------------------------
 
     def set_user(self, user) -> None:
-        """Show only the sidebar pages this user may see -- the definition the side menu uses too (#728)."""
-        visible = PermissionService.settings_pages(user)
+        """Show only the sidebar pages this user may see and reload settings on session change (#728)."""
+        prev_user_id = getattr(self._current_user, "id", None)
+        new_user_id = getattr(user, "id", None)
+
+        visible = PermissionService.settings_pages(user) if user is not None else set()
         for page, button in self._page_buttons.items():
             button.setVisible(page in visible)
 
@@ -567,6 +570,9 @@ class SettingsView(QWidget):
         features = self._tool_views.get(10)
         if features is not None:
             features.set_user(user)
+
+        if user is None or prev_user_id != new_user_id:
+            self.load_settings()
 
         for i, button in enumerate(self.sidebar.nav_buttons):
             if not button.isHidden():

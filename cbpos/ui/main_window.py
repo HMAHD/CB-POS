@@ -254,7 +254,15 @@ class MainWindow(QMainWindow):
         # starting float if one isn't already (e.g. after a crash/relogin
         # mid-shift, the existing shift is reused instead of re-prompting).
         if ShiftService().get_current_shift(user.id) is None:
-            StartShiftDialog(user.id, parent=self).exec()
+            dialog = StartShiftDialog(user.id, parent=self)
+            dialog.exec()
+            if (
+                getattr(dialog, "_force_closing", False)
+                or self.user is None
+                or self.user.id != user.id
+                or self.stack.currentWidget() is self.login_view
+            ):
+                return
 
         # Check for settings recovery notices (#838)
         self._check_config_recovery_notices()
@@ -306,14 +314,20 @@ class MainWindow(QMainWindow):
         # 1. Close open modal and top-level dialogs
         iterations = 0
         while (w := QApplication.activeModalWidget()) is not None and iterations < 10:
-            w.reject()
+            if hasattr(w, "force_close_for_session_end"):
+                w.force_close_for_session_end()
+            else:
+                w.reject()
             if w.isVisible():
                 w.close()
             iterations += 1
 
         for w in QApplication.topLevelWidgets():
             if isinstance(w, QDialog) and w.isVisible():
-                w.reject()
+                if hasattr(w, "force_close_for_session_end"):
+                    w.force_close_for_session_end()
+                else:
+                    w.reject()
                 if w.isVisible():
                     w.close()
 
@@ -339,6 +353,8 @@ class MainWindow(QMainWindow):
 
         # 4. Clear window state
         self.user = None
+        if self._settings_view is not None and hasattr(self._settings_view, "set_user"):
+            self._settings_view.set_user(None)
         if (
             hasattr(self, "sales_view")
             and hasattr(self.sales_view, "side_menu")

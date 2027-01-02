@@ -503,8 +503,10 @@ def test_new_sales_by_product_and_discounts_overrides_reports(db_session):
     assert len(prod_df) == 2
     assert prod_df.iloc[0]["Product"] == "Biscuit"
     assert prod_df.iloc[0]["Qty Sold"] == Decimal("2.000")
-    assert prod_df.iloc[0]["Gross Revenue"] == Decimal("180.00")
+    assert prod_df.iloc[0]["Gross Revenue"] == Decimal("168.26")
     assert prod_df.iloc[1]["Category"] == _t("reports.uncategorized")
+    assert prod_df.iloc[1]["Gross Revenue"] == Decimal("46.74")
+    assert sum(prod_df["Gross Revenue"], Decimal("0.00")) == Decimal("215.00")
 
     disc_df = disc_rep.generate(filters)
     assert len(disc_df) == 1

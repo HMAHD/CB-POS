@@ -669,12 +669,47 @@ class SaleItem(Base):
         "SaleItem", remote_side=[id], foreign_keys=[refund_of_item_id]
     )
     covered_item: Mapped["SaleItem | None"] = relationship("SaleItem", remote_side=[id], foreign_keys=[covered_item_id])
+    components: Mapped[list["SaleItemComponent"]] = relationship(
+        "SaleItemComponent",
+        back_populates="sale_item",
+        cascade="all, delete-orphan",
+        order_by="SaleItemComponent.id",
+    )
 
     __table_args__ = (
         CheckConstraint(
             "refunded_qty >= 0 AND (qty < 0 OR refunded_qty <= qty)",
             name="ck_sale_items_refunded_qty",
         ),
+    )
+
+
+class SaleItemComponent(Base):
+    """Persisted component and lot allocation deducted for one composite/bundle `SaleItem` (R08, R09)."""
+
+    __tablename__ = "sale_item_components"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sale_item_id: Mapped[int] = mapped_column(ForeignKey("sale_items.id", ondelete="CASCADE"), index=True)
+    child_product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    qty_per_unit: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    qty_deducted: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    qty_returned: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), nullable=False, default=Decimal("0.000"), server_default="0.000"
+    )
+
+    sale_item: Mapped["SaleItem"] = relationship("SaleItem", back_populates="components")
+    child_product: Mapped["Product"] = relationship("Product")
+    batch: Mapped[Optional["ProductBatch"]] = relationship("ProductBatch")
+
+    __table_args__ = (
+        CheckConstraint("qty_per_unit > 0", name="ck_sale_item_components_qty_per_unit_pos"),
+        CheckConstraint("qty_deducted > 0", name="ck_sale_item_components_qty_deducted_pos"),
+        CheckConstraint("qty_returned >= 0", name="ck_sale_item_components_qty_returned_nonneg"),
+        CheckConstraint("qty_returned <= qty_deducted", name="ck_sale_item_components_qty_returned_le_deducted"),
     )
 
 

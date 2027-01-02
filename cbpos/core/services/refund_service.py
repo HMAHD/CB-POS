@@ -776,6 +776,7 @@ class RefundService:
                 with_for_update=True,
                 options=[
                     selectinload(Sale.items).selectinload(SaleItem.product),
+                    selectinload(Sale.items).selectinload(SaleItem.components),
                     selectinload(Sale.payments),
                 ],
             )
@@ -838,8 +839,14 @@ class RefundService:
 
             # 6. Create refund SaleItem rows, update original refunded_qty, and reverse stock (D18)
             orig_items_map = {it.id: it for it in sale.items if it.qty > 0}
-            product_ids = [orig_items_map[req.sale_item_id].product_id for req in lines]
-            composite_map = TransactionService._fetch_composite_map(session, product_ids)
+            legacy_product_ids = [
+                orig_items_map[req.sale_item_id].product_id
+                for req in lines
+                if not orig_items_map[req.sale_item_id].components
+            ]
+            composite_map = (
+                TransactionService._fetch_composite_map(session, legacy_product_ids) if legacy_product_ids else {}
+            )
             sale_movements = TransactionService._fetch_sale_movements(session, sale.id)
             is_real_sale = TransactionService._is_persisted_real_sale(sale)
 
@@ -863,7 +870,7 @@ class RefundService:
                 session.add(refund_item)
                 orig_item.refunded_qty = (orig_item.refunded_qty or Decimal("0.000")) + req.qty
 
-                # Reverse stock based on original sale's recorded StockMovements (D18)
+                # Reverse stock from persisted bundle components (R09) or legacy StockMovements (D18)
                 TransactionService._restore_stock_for_sale(
                     session,
                     composite_map,
@@ -875,6 +882,7 @@ class RefundService:
                     sale_movements=sale_movements,
                     is_real_sale=is_real_sale,
                     batch_id=orig_item.batch_id,
+                    sale_item=orig_item,
                 )
 
             # 7. Customer credit reversal if CREDIT tender(s) allocated

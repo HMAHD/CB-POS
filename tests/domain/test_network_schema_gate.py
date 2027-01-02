@@ -183,6 +183,92 @@ def test_issue_1115_t07_upgrade_failure_exits_modal_cleanly_while_blocking_escap
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: criticals.append(a))
 
     assert NetworkSchemaGate._run_owner_upgrade("postgresql://u:p@host/db") is False
-    assert escape_blocked == [True]
+    assert escape_blocked == [True, True]
     assert len(criticals) == 1
     assert "boom upgrade" in criticals[0][2]
+
+
+@pytest.mark.domain
+def test_issue_1153_admin_pin_verify_worker_success_failure_and_exception():
+    """AdminPinVerifyWorker emits (user, ''), (None, ''), and (None, sanitized_error)."""
+    from types import SimpleNamespace
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.workers import AdminPinVerifyWorker
+
+    admin = SimpleNamespace(id=1, role=SimpleNamespace(name="Admin", access_level=10))
+    worker = AdminPinVerifyWorker("4321")
+    results = []
+    worker.finished_result.connect(lambda user, err: results.append((user, err)))
+
+    with patch.object(AuthService, "verify_admin_pin", return_value=admin):
+        worker.run()
+    assert results[-1] == (admin, "")
+
+    with patch.object(AuthService, "verify_admin_pin", return_value=None):
+        worker.run()
+    assert results[-1] == (None, "")
+
+    with patch.object(AuthService, "verify_admin_pin", side_effect=RuntimeError("db down for 4321")):
+        worker.run()
+    assert results[-1][0] is None
+    assert "4321" not in results[-1][1]
+    assert "***" in results[-1][1]
+
+
+@pytest.mark.domain
+def test_issue_1153_t06_reload_catalog_worker_reads_error_code_property():
+    """T06: ReloadCatalogWorker reads SyncClient.error_code property without TypeError."""
+    from cbpos.infrastructure.sync_client import SyncClient
+    from cbpos.ui.workers import ReloadCatalogWorker
+
+    class _FakeSyncClient:
+        def __init__(self, **kwargs):
+            self._error_code = "catalog_checksum_mismatch"
+
+        @property
+        def error_code(self):
+            return self._error_code
+
+        def reload_ssl_context(self):
+            return True
+
+        def _pull_catalog(self, full_sync=True):
+            return -1
+
+    worker = ReloadCatalogWorker("TERM-02", "https://127.0.0.1:5555", "secret")
+    outcomes = []
+    worker.finished_result.connect(lambda ok, err: outcomes.append((ok, err)))
+
+    with patch.object(SyncClient, "__new__", return_value=_FakeSyncClient()):
+        worker.run()
+
+    assert outcomes == [(False, "catalog_checksum_mismatch")]
+
+
+def test_issue_1153_owner_upgrade_verifies_pin_off_ui_thread(qapp, monkeypatch):
+    """NetworkSchemaGate runs verify_admin_pin on a background thread via AdminPinVerifyWorker."""
+    import threading
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+
+    observed_threads = []
+
+    def fake_verify(pin):
+        observed_threads.append(threading.current_thread())
+        return None
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "9999")
+    monkeypatch.setattr(AuthService, "verify_admin_pin", staticmethod(fake_verify))
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+
+    assert NetworkSchemaGate._run_owner_upgrade("postgresql://u:p@host/db") is False
+    assert len(observed_threads) == 1
+    assert observed_threads[0] is not threading.main_thread()
+    assert len(warnings) == 1

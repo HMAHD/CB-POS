@@ -717,3 +717,27 @@ def test_opt_48_process_refund_bulk_fetches_warranties_once(qtbot, db_session, m
         event.remove(engine, "before_cursor_execute", _log)
 
     assert len(stmts) == 1
+
+
+def test_issue_1153_d10_refund_dialog_forwards_expected_total_and_tenders(qtbot, sample_sale, manager_user):
+    """D10: RefundDialog passes expected_total and expected_tenders through RefundExecuteWorker."""
+    dialog = RefundDialog()
+    qtbot.addWidget(dialog)
+    dialog.load_sale(sample_sale)
+    dialog._spinboxes[0].setValue(1)
+    dialog.txt_reason.setText("Changed mind")
+
+    with (
+        patch("cbpos.ui.dialogs.refund_dialog.check_permission_with_override", return_value=manager_user),
+        patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+        patch.object(QMessageBox, "information"),
+        patch.object(RefundService, "refund") as mock_refund,
+        patch.object(dialog, "accept"),
+    ):
+        dialog.process_refund()
+        mock_refund.assert_called_once()
+        kwargs = mock_refund.call_args.kwargs
+        assert kwargs["expected_total"] == Decimal("100.00")
+        assert kwargs["expected_tenders"] is not None
+        assert len(kwargs["expected_tenders"]) >= 1
+        assert sum(a for _, _, a in kwargs["expected_tenders"]) == Decimal("100.00")

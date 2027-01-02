@@ -20,11 +20,11 @@ from PyQt6.QtWidgets import (
 )
 from sqlalchemy import URL
 
-from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.schema_migration_service import SchemaMigrationService
 from cbpos.i18n import _t
 from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+from cbpos.ui.workers import AdminPinVerifyWorker, start_background_job
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,44 @@ class NetworkSchemaGate:
         return True
 
     @classmethod
+    def _verify_admin_pin_async(cls, pin: str, parent: QWidget | None = None) -> tuple[object | None, str]:
+        """Run ``AdminPinVerifyWorker`` off the UI thread behind a non-dismissible progress modal."""
+        progress = _UpgradeProgressDialog(parent)
+        progress.setWindowTitle(_t("network_gate.update_title"))
+        progress.setModal(True)
+        progress.setFixedWidth(360)
+
+        vbox = QVBoxLayout(progress)
+        lbl = QLabel(_t("login.checking"))
+        bar = QProgressBar()
+        bar.setRange(0, 0)
+        vbox.addWidget(lbl)
+        vbox.addWidget(bar)
+
+        worker = AdminPinVerifyWorker(pin, parent=None)
+        result: dict[str, object | None] = {"user": None, "error": ""}
+        active = [True]
+
+        def on_done(user: object, err_msg: str) -> None:
+            if not active[0]:
+                return
+            result["user"] = user
+            result["error"] = err_msg
+            progress.finish(success=bool(user))
+
+        worker.finished_result.connect(on_done)
+        start_background_job(worker)
+
+        try:
+            progress.exec()
+        finally:
+            active[0] = False
+            if worker.isRunning():
+                worker.wait(3000)
+
+        return result["user"], str(result["error"] or "")
+
+    @classmethod
     def _run_owner_upgrade(cls, pg_uri: str | URL, parent: QWidget | None = None) -> bool:
         """Prompt admin PIN and perform off-thread database upgrade."""
         msg = QMessageBox(
@@ -192,19 +230,22 @@ class NetworkSchemaGate:
         if msg.exec() != QMessageBox.StandardButton.Ok:
             return False
 
-        # Authenticate Admin PIN
+        # Authenticate Admin PIN off the Qt UI thread
         pin_dialog = AdminPinDialog(parent=parent)
         pin_dialog.setWindowTitle(_t("network_gate.update_title"))
         if not pin_dialog.exec():
             return False
 
         entered_pin = pin_dialog.pin()
-        user = AuthService.verify_admin_pin(entered_pin)
+        if not entered_pin:
+            return False
+
+        user, pin_error = cls._verify_admin_pin_async(entered_pin, parent=parent)
         if not user:
             QMessageBox.warning(
                 parent,
                 _t("common.error"),
-                _t("permission.admin_override_failed"),
+                pin_error or _t("permission.admin_override_failed"),
             )
             return False
 

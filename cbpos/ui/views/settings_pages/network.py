@@ -41,6 +41,7 @@ from cbpos.ui.utils.style_helpers import refresh_style
 from cbpos.ui.views.settings_pages.base import SettingsPage
 from cbpos.ui.widgets.help_icon_button import HelpIconButton
 from cbpos.ui.workers import (
+    AdminPinVerifyWorker,
     NetworkConnectionTestWorker,
     NetworkInitEmptyWorker,
     NetworkMigrationWorker,
@@ -73,10 +74,18 @@ class NetworkPage(SettingsPage):
         self._network_busy = False
         self._loading = False
         self._sync_test_busy = False
+        self._pin_worker_running = False
+        self._pin_verify_seq = 0
+        self._pending_release: tuple[int, str, int | None] | None = None
         self._network_progress: QProgressDialog | None = None
         self._destroyed_flag = [False]
         super().__init__()
         call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
+
+    def closeEvent(self, event) -> None:
+        """Invalidate any in-flight admin PIN verification when the page closes."""
+        self._pin_verify_seq += 1
+        super().closeEvent(event)
 
     @property
     def _is_destroyed(self) -> bool:
@@ -1725,21 +1734,57 @@ class NetworkPage(SettingsPage):
                 self.tbl_registered_terminals.setCellWidget(row_idx, 5, None)
 
     def _release_terminal_id(self, terminal_id: str) -> None:
-        """Release terminal ID binding after admin PIN authentication."""
+        """Release terminal ID binding after off-thread admin PIN authentication."""
+        if self._pin_worker_running:
+            return
+
         from cbpos.core.services.auth_service import AuthService
-        from cbpos.core.services.sync_terminal_service import SyncTerminalService
         from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
 
         pin_dialog = AdminPinDialog(parent=self)
         if not pin_dialog.exec():
             return
         pin = pin_dialog.pin()
-        user = AuthService.verify_admin_pin(pin)
+        if not pin:
+            return
+
+        current_user = AuthService.get_current_user()
+        expected_user_id = current_user.id if current_user is not None else None
+        self._pin_worker_running = True
+        self._pin_verify_seq += 1
+        self._pending_release = (self._pin_verify_seq, terminal_id, expected_user_id)
+        self.tbl_registered_terminals.setEnabled(False)
+
+        worker = AdminPinVerifyWorker(pin, parent=None)
+        worker.finished_result.connect(self._on_release_terminal_pin_verified)
+        start_background_job(worker)
+
+    def _on_release_terminal_pin_verified(self, user: object, err_msg: str) -> None:
+        """Complete terminal release after background admin PIN verification."""
+        self._pin_worker_running = False
+        pending = self._pending_release
+        self._pending_release = None
+        if self._is_destroyed or sip.isdeleted(self) or pending is None:
+            return
+
+        req_seq, terminal_id, expected_user_id = pending
+        self.tbl_registered_terminals.setEnabled(True)
+        if req_seq != self._pin_verify_seq:
+            return
+
+        from cbpos.core.services.auth_service import AuthService
+        from cbpos.core.services.sync_terminal_service import SyncTerminalService
+
+        current_user = AuthService.get_current_user()
+        current_user_id = current_user.id if current_user is not None else None
+        if current_user_id != expected_user_id:
+            return
+
         if not user:
             QMessageBox.warning(
                 self,
                 _t("common.error"),
-                _t("permission.admin_override_failed"),
+                err_msg or _t("permission.admin_override_failed"),
             )
             return
 

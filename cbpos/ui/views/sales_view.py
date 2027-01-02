@@ -132,6 +132,7 @@ class SalesView(QWidget):
         self.customer = None
         self.current_search_mode = ConfigService.get("default_search_mode") or "ALL"
         self._undo_data = None
+        self._scan_feedback_active: bool = False
         self._processing: bool = False
         self._active_checkout: _ActiveSaleCheckout | None = None
         self._destroyed_flag = [False]
@@ -1020,6 +1021,7 @@ class SalesView(QWidget):
             name = popup.currentIndex().data()
             popup.hide()
             if name and name == self.barcode_input.text() and self.current_search_mode in ("ALL", "NAME"):
+                self._clear_scan_feedback()
                 products = self.product_service.get_suggestion_matches(name)
                 self._handle_product_matches(products, name)
                 return
@@ -1027,6 +1029,8 @@ class SalesView(QWidget):
         raw_query = self.barcode_input.text().strip()
         if not raw_query:
             return
+
+        self._clear_scan_feedback()
 
         # 1. Check for Loyalty Card and Weighing-Scale labels BEFORE qty* parsing
         # because loyalty_card_code is free text (#488) and could contain '*'.
@@ -1071,9 +1075,9 @@ class SalesView(QWidget):
 
     def _handle_product_matches(self, products, query, parsed_qty=None, *, allow_instant=False):
         """Share cart validation and duplicate handling across scans and suggestions."""
+        self._clear_scan_feedback()
         if len(products) == 1:
             prod = products[0]
-            SoundService.play("scan_success")
             self.barcode_input.clear()
             instant_on = bool(ConfigService.get("instant_barcode_scan"))
             is_exact_barcode = getattr(prod, "barcode", None) == query
@@ -1090,7 +1094,6 @@ class SalesView(QWidget):
                     self._add_product_to_cart_with_serials(prod, dialog.get_quantity())
             self._focus_search()
         elif len(products) > 1:
-            SoundService.play("scan_success")
             self.barcode_input.clear()
             # Open advanced search with pre-filled query
             dialog = AdvancedSearchDialog(self)
@@ -1128,7 +1131,7 @@ class SalesView(QWidget):
             return False
 
         product = matches[0]
-        SoundService.play("scan_success")
+        self._clear_scan_feedback()
         if self._confirm_age_restriction(product):
             self._add_product_to_cart_with_serials(product, parsed["qty"])
         self.barcode_input.clear()
@@ -1209,12 +1212,7 @@ class SalesView(QWidget):
                 self.cart_table.setItem(row, 0, name_item)
 
                 # Qty column — format to product unit precision (#224)
-                product = item["product"]
-                if product.unit is not None:
-                    dp = product.unit.decimal_places
-                    qty_str = f"{item['qty']:.{dp}f}"
-                else:
-                    qty_str = f"{item['qty']:.3f}".rstrip("0").rstrip(".") or "0"
+                qty_str = self._format_cart_qty(item["qty"], item["product"])
                 qty_item = QTableWidgetItem(qty_str)
                 qty_item.setForeground(text_brush)
                 qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -2324,6 +2322,10 @@ class SalesView(QWidget):
 
             self._undo_data = {"items": [it.copy() for it in removed_items], "index": row}
 
+            if hasattr(self, "_scan_feedback_timer") and self._scan_feedback_timer.isActive():
+                self._scan_feedback_timer.stop()
+            self._scan_feedback_active = False
+
             product_name = ProductService.display_name(primary_item["product"])
             self.undo_toast.setText(_t("cart.removed_undo", product=product_name))
             self.undo_toast.adjustSize()
@@ -2334,7 +2336,7 @@ class SalesView(QWidget):
             if not hasattr(self, "_undo_timer"):
                 self._undo_timer = QTimer(self)
                 self._undo_timer.setSingleShot(True)
-                self._undo_timer.timeout.connect(self._clear_undo)
+                self._undo_timer.timeout.connect(self._on_undo_timeout)
             self._undo_timer.start(4000)
 
     def _position_empty_cart_label(self) -> None:
@@ -2345,17 +2347,65 @@ class SalesView(QWidget):
     def _position_undo_toast(self) -> None:
         """Position the undo toast at the bottom-center of the cart area."""
         parent_w = self.container_left.width()
-        toast_w = min(self.undo_toast.sizeHint().width() + 32, parent_w - 40)
+        toast_w = min(self.undo_toast.sizeHint().width() + 32, max(parent_w - 40, 1))
         toast_h = self.undo_toast.sizeHint().height()
-        x = (parent_w - toast_w) // 2
-        y = self.container_left.height() - toast_h - 60
+        x = max(0, (parent_w - toast_w) // 2)
+        y = max(0, self.container_left.height() - toast_h - 60)
         self.undo_toast.setGeometry(x, y, toast_w, toast_h)
+
+    @staticmethod
+    def _format_cart_qty(qty: Decimal, product) -> str:
+        """Format a cart quantity using the product unit precision (#224)."""
+        unit = getattr(product, "unit", None)
+        if unit is not None:
+            dp = unit.decimal_places
+            return f"{qty:.{dp}f}"
+        return f"{qty:.3f}".rstrip("0").rstrip(".") or "0"
+
+    def _show_scan_confirmation(self, line_index: int, added_qty: Decimal) -> None:
+        """Show a nonblocking localized confirmation for the actual added cart line (#1110)."""
+        item = self.cart_service.items[line_index]
+        product = item["product"]
+        msg = _t(
+            "sales.scan_added",
+            product=ProductService.display_name(product),
+            added=self._format_cart_qty(added_qty, product),
+            qty=self._format_cart_qty(item["qty"], product),
+        )
+        self._scan_feedback_active = True
+        self.undo_toast.setText(msg)
+        self.undo_toast.adjustSize()
+        self._position_undo_toast()
+        self.undo_toast.setVisible(True)
+        self.undo_toast.raise_()
+
+        if not hasattr(self, "_scan_feedback_timer"):
+            self._scan_feedback_timer = QTimer(self)
+            self._scan_feedback_timer.setSingleShot(True)
+            self._scan_feedback_timer.timeout.connect(self._clear_scan_feedback)
+        self._scan_feedback_timer.start(4000)
+
+    def _clear_scan_feedback(self) -> None:
+        """Clear any stale scan confirmation without discarding pending undo state (#1110)."""
+        if hasattr(self, "_scan_feedback_timer") and self._scan_feedback_timer.isActive():
+            self._scan_feedback_timer.stop()
+        if getattr(self, "_scan_feedback_active", False):
+            self._scan_feedback_active = False
+            self.undo_toast.clear()
+            self.undo_toast.setVisible(False)
+
+    def _on_undo_timeout(self) -> None:
+        """Expire undo state without hiding an active scan confirmation."""
+        self._undo_data = None
+        if not getattr(self, "_scan_feedback_active", False):
+            self.undo_toast.setVisible(False)
 
     def _clear_undo(self) -> None:
         """Clear undo state and hide toast."""
         if hasattr(self, "_undo_timer") and self._undo_timer.isActive():
             self._undo_timer.stop()
         self._undo_data = None
+        self._clear_scan_feedback()
         self.undo_toast.setVisible(False)
 
     def _undo_remove(self) -> None:
@@ -2384,6 +2434,7 @@ class SalesView(QWidget):
 
     def on_advanced_search_product_selected(self, product):
         """Handle product selection from advanced search."""
+        self._clear_scan_feedback()
         dialog = QuantityDialog(product, self)
         if dialog.exec() and self._confirm_age_restriction(product):
             self._add_product_to_cart_with_serials(product, dialog.get_quantity())
@@ -2433,6 +2484,7 @@ class SalesView(QWidget):
 
     def _add_product_to_cart_with_serials(self, product, qty: Decimal) -> bool:
         """Add product to cart, prompting for serial/IMEI capture or plan covered item selection."""
+        self._clear_scan_feedback()
         covered_line_id = None
         if getattr(product, "is_warranty_plan", False) is True:
             eligible_lines = []
@@ -2532,7 +2584,7 @@ class SalesView(QWidget):
                 chosen_batch_mrp = active_mrps[0]
 
         try:
-            self.cart_service.add_item(
+            line_index = self.cart_service.add_item(
                 product,
                 qty=qty,
                 serials=serials,
@@ -2544,7 +2596,12 @@ class SalesView(QWidget):
         except ValueError as e:
             QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
             return False
+        if line_index is None or not (0 <= line_index < len(self.cart_service.items)):
+            QMessageBox.warning(self, _t("common.validation_error"), _t("sales.scan_add_failed"))
+            return False
         self.update_cart_display()
+        self._show_scan_confirmation(line_index, qty)
+        SoundService.play("scan_success")
         return True
 
     def _ensure_required_serials_captured(self) -> bool:

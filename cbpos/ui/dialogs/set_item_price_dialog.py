@@ -1,7 +1,7 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QDoubleValidator, QKeySequence, QShortcut
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDialog,
     QLabel,
@@ -11,6 +11,12 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.i18n import _t
+from cbpos.ui.dialogs.input_parsing import (
+    PRICE_MAX_VALUE,
+    PRICE_MIN_VALUE,
+    make_decimal_validator,
+    parse_strict_decimal,
+)
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 
 
@@ -45,7 +51,8 @@ class SetItemPriceDialog(QDialog):
         self.price_input.setObjectName("SetPriceInput")
         self.price_input.setMinimumHeight(44)
         self.price_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.price_input.setValidator(QDoubleValidator(0.01, 999999999.99, 2, self))
+        self.price_input.setValidator(make_decimal_validator(PRICE_MIN_VALUE, PRICE_MAX_VALUE, 2, self))
+        self.price_input.returnPressed.connect(self.accept)
         self.price_input.selectAll()
         layout.addWidget(self.price_input)
 
@@ -62,14 +69,14 @@ class SetItemPriceDialog(QDialog):
 
         self.price_input.setFocus()
 
-    def _parsed_price(self):
-        """Return the entered price as Decimal, or None if not a positive number."""
-        text = self.price_input.text().strip()
-        try:
-            price = Decimal(text)
-        except InvalidOperation:
-            return None
-        return price if price > 0 else None
+    def _parsed_price(self) -> Decimal | None:
+        """Return the entered price as Decimal if finite, in range, and <= 2 decimals."""
+        return parse_strict_decimal(
+            self.price_input.text(),
+            min_value=PRICE_MIN_VALUE,
+            max_value=PRICE_MAX_VALUE,
+            max_decimals=2,
+        )
 
     def accept(self):
         """Reject the input with a warning if the price isn't a positive number, else accept."""

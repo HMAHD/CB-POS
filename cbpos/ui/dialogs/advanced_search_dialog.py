@@ -1,16 +1,20 @@
 """
 Advanced Product Search Dialog ([F3]).
-Supports filters: Category, Supplier, Price Range.
+Supports filters: Category, Supplier, Price Range, pagination, error/retry,
+qty*term parsing, and strict stale-result invalidation (#1123).
 """
 
+import logging
 from decimal import Decimal
+from typing import Any
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -24,8 +28,9 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.category_service import CategoryService
 from cbpos.core.services.product_service import ProductService
 from cbpos.core.services.supplier_service import SupplierService
-from cbpos.core.utils.formatters import format_currency, format_number, get_currency_symbol
+from cbpos.core.utils.formatters import format_currency, format_quantity, get_currency_symbol
 from cbpos.i18n import _t
+from cbpos.ui.dialogs.input_parsing import parse_search_query_and_qty
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.widgets.table_helpers import (
     NUMERIC_ALIGNMENT,
@@ -36,6 +41,56 @@ from cbpos.ui.widgets.table_helpers import (
 )
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
+logger = logging.getLogger(__name__)
+
+
+class _FilteredSearchWorker(QThread):
+    """Run paginated SQL-filtered product search off the Qt UI thread."""
+
+    finished_result = pyqtSignal(int, object, str, bool)
+
+    def __init__(
+        self,
+        generation: int,
+        query: str = "",
+        category_id: int | None = None,
+        supplier_id: int | None = None,
+        min_price: Any = None,
+        max_price: Any = None,
+        limit: int = 101,
+        offset: int = 0,
+        append: bool = False,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.query = query
+        self.category_id = category_id
+        self.supplier_id = supplier_id
+        self.min_price = min_price
+        self.max_price = max_price
+        self.limit = limit
+        self.offset = offset
+        self.append = append
+
+    def run(self) -> None:
+        """Execute filtered product search with offset and limit+1 truncation probe."""
+        try:
+            results = ProductService().search_products_filtered(
+                query=self.query,
+                category_id=self.category_id,
+                supplier_id=self.supplier_id,
+                min_price=self.min_price,
+                max_price=self.max_price,
+                limit=self.limit,
+                offset=self.offset,
+            )
+            self.finished_result.emit(self.generation, results, "", self.append)
+        except Exception as exc:
+            logger.exception("AdvancedSearchDialog search worker failed: %s", exc)
+            self.finished_result.emit(self.generation, [], str(exc), self.append)
+
 
 class AdvancedSearchDialog(QDialog):
     """
@@ -43,7 +98,10 @@ class AdvancedSearchDialog(QDialog):
     Supports filters: Category, Supplier, Price Range.
     """
 
-    product_selected = pyqtSignal(object)  # Emits selected Product
+    DEFAULT_PAGE_SIZE = 100
+
+    product_selected = pyqtSignal(object)  # Emits selected Product (backwards compatible)
+    product_selected_with_qty = pyqtSignal(object, object)  # Emits (Product, Decimal qty)
 
     def __init__(self, parent=None):
         """Initialize the dialog and load filter options."""
@@ -53,7 +111,15 @@ class AdvancedSearchDialog(QDialog):
         self.resize(920, 600)
         self.setObjectName("AdvancedSearchDialog")
         self.product_service = ProductService()
+        self.page_size = self.DEFAULT_PAGE_SIZE
         self._search_gen: int = 0
+        self._results_valid: bool = False
+        self._has_error: bool = False
+        self._offset: int = 0
+        self._has_more: bool = False
+        self._products: list = []
+        self.parsed_query_qty: Decimal = Decimal("1")
+        self.selected_quantity: Decimal = Decimal("1")
         self._destroyed_flag = [False]
         from cbpos.core.utils.destroy_hooks import call_on_destroyed
 
@@ -61,7 +127,6 @@ class AdvancedSearchDialog(QDialog):
             flag[0] = True
 
         call_on_destroyed(self, _mark_destroyed, self._destroyed_flag)
-        from PyQt6.QtCore import QTimer
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -72,7 +137,7 @@ class AdvancedSearchDialog(QDialog):
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
 
     def init_ui(self):
-        """Build the search filters, results table, and keyboard shortcuts."""
+        """Build the search filters, error banner, results table, and keyboard shortcuts."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
@@ -136,6 +201,22 @@ class AdvancedSearchDialog(QDialog):
         filter_row2.addStretch()
         layout.addLayout(filter_row2)
 
+        # Distinct Error State Banner (W09)
+        self.error_banner = QFrame()
+        self.error_banner.setObjectName("SearchErrorBanner")
+        error_layout = QHBoxLayout(self.error_banner)
+        error_layout.setContentsMargins(12, 10, 12, 10)
+        error_layout.setSpacing(10)
+        self.lbl_error = QLabel("")
+        self.lbl_error.setWordWrap(True)
+        error_layout.addWidget(self.lbl_error, stretch=1)
+        self.btn_retry = QPushButton("")
+        self.btn_retry.setObjectName("BtnSearchRetry")
+        self.btn_retry.clicked.connect(self.perform_search)
+        error_layout.addWidget(self.btn_retry)
+        self.error_banner.setVisible(False)
+        layout.addWidget(self.error_banner)
+
         # Results Table
         self.table = QTableWidget()
         self.table.setObjectName("SearchResultsTable")
@@ -153,22 +234,31 @@ class AdvancedSearchDialog(QDialog):
         )
         attach_table_empty_state(self.table, Icons.SEARCH, "common.no_items")
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.doubleClicked.connect(self.on_select)
+        self.table.itemSelectionChanged.connect(self._update_select_enabled)
         layout.addWidget(self.table)
 
-        # Bottom Bar: Result count + Buttons
+        # Bottom Bar: Result count + Load More + Buttons
         btn_layout = QHBoxLayout()
 
         self.lbl_count = QLabel("")
         self.lbl_count.setObjectName("SearchResultCount")
         btn_layout.addWidget(self.lbl_count)
 
+        self.btn_load_more = QPushButton("")
+        self.btn_load_more.setObjectName("BtnSearchLoadMore")
+        self.btn_load_more.setVisible(False)
+        self.btn_load_more.clicked.connect(self._load_more)
+        btn_layout.addWidget(self.btn_load_more)
+
         btn_layout.addStretch()
 
         self.btn_select = QPushButton("")
         self.btn_select.setObjectName("BtnSearchSelect")
+        self.btn_select.setEnabled(False)
         self.btn_select.clicked.connect(self.on_select)
         btn_layout.addWidget(self.btn_select)
 
@@ -181,6 +271,7 @@ class AdvancedSearchDialog(QDialog):
 
         # Shortcuts
         QShortcut(QKeySequence(Qt.Key.Key_Return), self).activated.connect(self.on_select)
+        QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self.on_select)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self).activated.connect(self.reject)
 
         # Focus
@@ -196,6 +287,9 @@ class AdvancedSearchDialog(QDialog):
         self.search_input.setPlaceholderText(_t("advanced_search.search_placeholder"))
         self.lbl_price.setText(_t("advanced_search.price_label"))
         self.lbl_to.setText(_t("advanced_search.price_to"))
+        self.lbl_error.setText(_t("advanced_search.error_message"))
+        self.btn_retry.setText(_t("advanced_search.btn_retry"))
+        self.btn_load_more.setText(_t("advanced_search.btn_load_more"))
         self.table.setHorizontalHeaderLabels(
             [
                 _t("advanced_search.header_name"),
@@ -206,19 +300,21 @@ class AdvancedSearchDialog(QDialog):
             ]
         )
         align_numeric_headers(self.table, (2, 3))
-        self.lbl_count.setText(_t("advanced_search.result_count", count=0))
+        self.lbl_count.setText(_t("advanced_search.result_count", count=len(self._products)))
         self.btn_select.setText(_t("advanced_search.btn_select"))
         self.btn_cancel.setText(_t("advanced_search.btn_cancel"))
 
     def load_filters(self):
         """Load categories and suppliers for filters."""
-        categories = CategoryService.get_all()
-        for cat in categories:
+        self.category_combo.blockSignals(True)
+        for cat in CategoryService.get_all():
             self.category_combo.addItem(cat.name, cat.id)
+        self.category_combo.blockSignals(False)
 
-        suppliers = SupplierService.get_all_suppliers()
-        for sup in suppliers:
+        self.supplier_combo.blockSignals(True)
+        for sup in SupplierService.get_all_suppliers():
             self.supplier_combo.addItem(sup.company_name, sup.id)
+        self.supplier_combo.blockSignals(False)
 
     def _get_text_color(self) -> QColor:
         """Get theme-aware text color."""
@@ -228,7 +324,37 @@ class AdvancedSearchDialog(QDialog):
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
         return QColor(tokens["TEXT"])
 
+    def _invalidate_results(self) -> None:
+        """Immediately clear stale results and disable selection on any filter change (W07)."""
+        self._search_gen += 1
+        self._results_valid = False
+        self._has_error = False
+        self._offset = 0
+        self._has_more = False
+        self._products = []
+        self.error_banner.setVisible(False)
+        self.table.setVisible(True)
+        self.table.clearSelection()
+        self.table.setCurrentCell(-1, -1)
+        self.table.setRowCount(0)
+        self.btn_load_more.setVisible(False)
+        self.btn_select.setEnabled(False)
+        self.lbl_count.setText(_t("advanced_search.searching"))
+
+    def _can_select_current(self) -> bool:
+        if not self._results_valid or self._has_error:
+            return False
+        row = self.table.currentRow()
+        if row < 0:
+            return False
+        item = self.table.item(row, 0)
+        return item is not None and item.data(Qt.ItemDataRole.UserRole) is not None
+
+    def _update_select_enabled(self) -> None:
+        self.btn_select.setEnabled(self._can_select_current())
+
     def _schedule_search(self) -> None:
+        self._invalidate_results()
         self._search_timer.start()
 
     def done(self, result: int) -> None:
@@ -236,84 +362,142 @@ class AdvancedSearchDialog(QDialog):
         self._search_timer.stop()
         super().done(result)
 
-    def perform_search(self):
-        """Execute SQL-filtered search off the UI thread (#1100 P1 #20)."""
-        self._search_timer.stop()
-        from cbpos.ui.workers import AdvancedSearchWorker, start_background_job
+    def _start_search(self, *, offset: int = 0, append: bool = False) -> None:
+        from cbpos.ui import workers
 
-        query = self.search_input.text()
+        if not append:
+            self._invalidate_results()
+        else:
+            self.btn_load_more.setEnabled(False)
+
+        parsed_qty, clean_query = parse_search_query_and_qty(self.search_input.text())
+        self.parsed_query_qty = parsed_qty
         category_id = self.category_combo.currentData()
         supplier_id = self.supplier_combo.currentData()
         min_price = Decimal(str(self.price_min.value()))
         max_price = Decimal(str(self.price_max.value()))
 
-        self._search_gen += 1
         gen = self._search_gen
-        worker = AdvancedSearchWorker(
+        worker = _FilteredSearchWorker(
             gen,
-            query=query,
+            query=clean_query,
             category_id=category_id,
             supplier_id=supplier_id,
             min_price=min_price,
             max_price=max_price,
-            limit=100,
+            limit=self.page_size + 1,
+            offset=offset,
+            append=append,
         )
         worker.finished_result.connect(self._on_search_results)
-        start_background_job(worker)
+        workers.start_background_job(worker)
 
-    def _on_search_results(self, gen: int, filtered: list, error: str) -> None:
+    def perform_search(self):
+        """Execute SQL-filtered search off the UI thread (#1100 P1 #20, #1123)."""
+        self._search_timer.stop()
+        self._start_search(offset=0, append=False)
+
+    def _load_more(self) -> None:
+        if not self._has_more or self._has_error:
+            return
+        self._start_search(offset=self._offset, append=True)
+
+    def _append_rows(self, products: list, start_row: int) -> None:
+        text_brush = QBrush(self._get_text_color())
+        TableItem = QTableWidgetItem
+        num_align = NUMERIC_ALIGNMENT
+        user_role = Qt.ItemDataRole.UserRole
+        set_item = self.table.setItem
+
+        for idx, product in enumerate(products):
+            row = start_row + idx
+            name_item = TableItem(ProductService.display_name(product))
+            name_item.setForeground(text_brush)
+            set_item(row, 0, name_item)
+
+            barcode_item = TableItem(product.barcode)
+            barcode_item.setForeground(text_brush)
+            set_item(row, 1, barcode_item)
+
+            stock_text = format_quantity(product.stock_qty, getattr(product, "unit", None))
+            stock_item = TableItem(stock_text)
+            stock_item.setTextAlignment(num_align)
+            stock_item.setForeground(text_brush)
+            set_item(row, 2, stock_item)
+
+            price_item = TableItem(format_currency(product.price))
+            price_item.setTextAlignment(num_align)
+            price_item.setForeground(text_brush)
+            set_item(row, 3, price_item)
+
+            cat_name = product.category.name if product.category else "-"
+            cat_item = TableItem(cat_name)
+            cat_item.setForeground(text_brush)
+            set_item(row, 4, cat_item)
+
+            name_item.setData(user_role, product)
+
+    def _on_search_results(self, gen: int, filtered: list, error: str, append: bool = False) -> None:
         if self._destroyed_flag[0] or gen != self._search_gen:
             return
+
         if error:
-            filtered = []
+            self._has_error = True
+            self._results_valid = False
+            self._has_more = False
+            self._products = []
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
+            self.table.setRowCount(0)
+            self.table.setVisible(False)
+            self.lbl_error.setText(_t("advanced_search.error_message"))
+            self.lbl_error.setToolTip(error)
+            self.error_banner.setVisible(True)
+            self.btn_load_more.setVisible(False)
+            self.btn_load_more.setEnabled(True)
+            self.btn_select.setEnabled(False)
+            self.lbl_count.setText(_t("advanced_search.error_count"))
+            return
 
-        # Theme-aware text brush
-        text_brush = QBrush(self._get_text_color())
+        self._has_error = False
+        self._results_valid = True
+        self.error_banner.setVisible(False)
+        self.table.setVisible(True)
 
-        # Populate table
-        with batch_table_update(self.table):
-            self.table.setRowCount(len(filtered))
-            TableItem = QTableWidgetItem
-            fmt_curr = format_currency
-            fmt_num = format_number
-            num_align = NUMERIC_ALIGNMENT
-            user_role = Qt.ItemDataRole.UserRole
-            set_item = self.table.setItem
+        rows = list(filtered or [])
+        has_more = len(rows) > self.page_size
+        page_rows = rows[: self.page_size]
+        self._has_more = has_more
 
-            for row, product in enumerate(filtered):
-                name_item = TableItem(ProductService.display_name(product))
-                name_item.setForeground(text_brush)
-                set_item(row, 0, name_item)
+        if append:
+            start_row = len(self._products)
+            self._products.extend(page_rows)
+            self._offset = len(self._products)
+            with batch_table_update(self.table):
+                self.table.setRowCount(len(self._products))
+                self._append_rows(page_rows, start_row)
+        else:
+            self._products = page_rows
+            self._offset = len(self._products)
+            with batch_table_update(self.table):
+                self.table.setRowCount(len(self._products))
+                self._append_rows(self._products, 0)
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
 
-                barcode_item = TableItem(product.barcode)
-                barcode_item.setForeground(text_brush)
-                set_item(row, 1, barcode_item)
-
-                stock_item = TableItem(fmt_num(product.stock_qty, 2))
-                stock_item.setTextAlignment(num_align)
-                stock_item.setForeground(text_brush)
-                set_item(row, 2, stock_item)
-
-                price_item = TableItem(fmt_curr(product.price))
-                price_item.setTextAlignment(num_align)
-                price_item.setForeground(text_brush)
-                set_item(row, 3, price_item)
-
-                cat_name = product.category.name if product.category else "-"
-                cat_item = TableItem(cat_name)
-                cat_item.setForeground(text_brush)
-                set_item(row, 4, cat_item)
-
-                # Store product object
-                name_item.setData(user_role, product)
-
-        # Update result count
-        self.lbl_count.setText(_t("advanced_search.result_count", count=len(filtered)))
+        self.btn_load_more.setVisible(has_more)
+        self.btn_load_more.setEnabled(True)
+        count_key = "advanced_search.result_count_more" if has_more else "advanced_search.result_count"
+        self.lbl_count.setText(_t(count_key, count=len(self._products)))
+        self._update_select_enabled()
 
     def on_select(self):
-        """Emit selected product and close dialog."""
+        """Emit selected product (and parsed quantity) only when fresh results are valid."""
+        if not self._can_select_current():
+            return
         row = self.table.currentRow()
-        if row >= 0:
-            product = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-            self.product_selected.emit(product)
-            self.accept()
+        product = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        self.selected_quantity = self.parsed_query_qty
+        self.product_selected_with_qty.emit(product, self.selected_quantity)
+        self.product_selected.emit(product)
+        self.accept()

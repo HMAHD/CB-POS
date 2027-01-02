@@ -55,3 +55,27 @@ def test_b05_sale_history_error_state_distinct_from_empty_with_retry(dialog):
     assert dialog.error_banner.isHidden() is True
     assert dialog.lbl_record_count.text() == _t("sale_history.no_sales_found")
     assert dialog.sales_table.item(0, 0).text() == _t("sale_history.no_sales_found")
+
+
+def test_b04_sale_history_filter_and_retry_stop_debounce_timer(dialog, qtbot):
+    """Clicking a filter chip or Retry stops the pending debounce timer so only one load fires."""
+    with patch("cbpos.ui.workers.start_background_job") as mock_start:
+        dialog.search_input.setText("INV-42")
+        assert dialog._search_timer.isActive() is True
+
+        dialog._filter_buttons["yesterday"].click()
+        assert dialog._search_timer.isActive() is False
+        assert mock_start.call_count == 1
+
+        qtbot.wait(400)
+        assert mock_start.call_count == 1
+
+        # Same guarantee when Retry is clicked while debounce timer is pending
+        mock_start.reset_mock()
+        dialog.search_input.setText("INV-43")
+        assert dialog._search_timer.isActive() is True
+        dialog.btn_retry.click()
+        assert dialog._search_timer.isActive() is False
+        assert mock_start.call_count == 1
+        qtbot.wait(400)
+        assert mock_start.call_count == 1

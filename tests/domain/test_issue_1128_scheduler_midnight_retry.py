@@ -171,3 +171,33 @@ def test_t20_async_email_failure_triggers_retry_and_backoff(monkeypatch):
     assert ConfigService.get("auto_report_last_error") == "SMTP timeout"
     assert ConfigService.get("auto_report_next_attempt") == (now + timedelta(seconds=600)).isoformat()
     assert ConfigService.get("auto_report_last_run") == ""
+
+
+def test_t20_stale_late_failure_ignored_when_already_sent_or_older_date(monkeypatch):
+    """A late failure for an already-sent or older business date must not clobber newer state."""
+    now = datetime(2026, 10, 16, 22, 15)
+    _set_clock(monkeypatch, now)
+    ConfigService.set("auto_report_enabled", True)
+    ConfigService.set("auto_report_time", "22:00")
+    ConfigService.set("admin_email", "owner@example.com")
+
+    # Case 1: 2026-10-16 already succeeded; late failure for 2026-10-16 is ignored
+    ConfigService.set("auto_report_last_run", "2026-10-16")
+    ConfigService.set("auto_report_last_sent_date", "2026-10-16")
+    ConfigService.set("auto_report_failures", 0)
+    ConfigService.set("auto_report_failures_date", "")
+    ConfigService.set("auto_report_pending_date", "")
+    SchedulerService._on_worker_failure("stale timeout", business_date="2026-10-16")
+    assert ConfigService.get("auto_report_failures") == 0
+    assert ConfigService.get("auto_report_pending_date") == ""
+
+    # Case 2: 2026-10-16 has 2 failures; late failure from older 2026-10-15 must not reset or overwrite
+    ConfigService.set("auto_report_last_run", "")
+    ConfigService.set("auto_report_last_sent_date", "")
+    ConfigService.set("auto_report_failures", 2)
+    ConfigService.set("auto_report_failures_date", "2026-10-16")
+    ConfigService.set("auto_report_pending_date", "2026-10-16")
+    SchedulerService._on_worker_failure("very late 10-15 err", business_date="2026-10-15")
+    assert ConfigService.get("auto_report_failures") == 2
+    assert ConfigService.get("auto_report_failures_date") == "2026-10-16"
+    assert ConfigService.get("auto_report_pending_date") == "2026-10-16"

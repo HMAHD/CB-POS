@@ -37,6 +37,32 @@ class ReceiptReprintService:
     """Service governing receipt reprints with permission checks and document truth (#911)."""
 
     @classmethod
+    def get_part_refunded_note(cls, sale_id: int | None, session: Any = None) -> str | None:
+        """Return the partial-refund credit-note note for a sale without writing any audit log."""
+        if not isinstance(sale_id, int):
+            return None
+
+        def _query(s) -> str | None:
+            rstate = RefundService.refund_state(sale_id, session=s)
+            if rstate != "PARTIAL":
+                return None
+            cn_rows = (
+                s.query(Sale.document_number)
+                .filter(Sale.refund_of_sale_id == sale_id, Sale.status != "VOID")
+                .order_by(Sale.id)
+                .all()
+            )
+            cn_numbers = [r[0] for r in cn_rows if r[0]]
+            if not cn_numbers:
+                return None
+            return _t("receipt.part_refunded_note", numbers=", ".join(cn_numbers))
+
+        if session is not None:
+            return _query(session)
+        with Database().get_session() as s:
+            return _query(s)
+
+    @classmethod
     def reprint(
         cls,
         sale_id: int,
@@ -108,18 +134,7 @@ class ReceiptReprintService:
                 )
             else:
                 # Regular sale reprint: check partial refund status
-                rstate = RefundService.refund_state(sale.id, session=session)
-                part_refunded_note = None
-                if rstate == "PARTIAL":
-                    cn_rows = (
-                        session.query(Sale.document_number)
-                        .filter(Sale.refund_of_sale_id == sale.id, Sale.status != "VOID")
-                        .order_by(Sale.id)
-                        .all()
-                    )
-                    cn_numbers = [r[0] for r in cn_rows if r[0]]
-                    if cn_numbers:
-                        part_refunded_note = _t("receipt.part_refunded_note", numbers=", ".join(cn_numbers))
+                part_refunded_note = cls.get_part_refunded_note(sale.id, session=session)
 
                 commands = ReceiptBuilder.build_receipt(
                     sale=sale,

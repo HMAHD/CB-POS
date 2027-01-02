@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.sale_query_service import SaleQueryService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime
 from cbpos.i18n import _t
@@ -61,9 +62,21 @@ class ReceiptReprintDialog(QDialog):
         self._warranty_reprint_job_id: str | None = None
         self._pending_reprint_jobs: dict[str, tuple[str, str]] = {}
         PrintWorker.instance().job_result.connect(self._on_reprint_job_result)
+        call_on_destroyed(self, self._disconnect_print_worker)
         self._init_ui()
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
         self.perform_search()
+
+    def _disconnect_print_worker(self) -> None:
+        try:
+            PrintWorker.instance().job_result.disconnect(self._on_reprint_job_result)
+        except Exception:
+            pass
+
+    def done(self, result: int) -> None:
+        """Disconnect PrintWorker signal before closing the dialog."""
+        self._disconnect_print_worker()
+        super().done(result)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -279,6 +292,16 @@ class ReceiptReprintDialog(QDialog):
         if hasattr(self, "btn_export_warranty_pdf"):
             self.btn_export_warranty_pdf.setEnabled(False)
 
+    def _selected_sale_has_warranties(self) -> bool:
+        """Return True when the currently selected sale is non-VOID and has warranties."""
+        sale = self._selected_sale
+        if sale is None or getattr(sale, "status", "") == "VOID":
+            return False
+        try:
+            return bool(getattr(sale, "warranties", None))
+        except Exception:
+            return False
+
     def _on_selection_changed(
         self,
         current: QTableWidgetItem | None = None,
@@ -289,11 +312,16 @@ class ReceiptReprintDialog(QDialog):
             self._clear_preview_and_actions()
             return
 
-        if previous is not None and current.row() == previous.row() and self._selected_sale is not None:
-            return
-
         row = current.row()
         if row < 0 or row >= len(self.results):
+            return
+
+        if (
+            previous is not None
+            and row == previous.row()
+            and self._selected_sale is not None
+            and getattr(self._selected_sale, "id", None) == getattr(self.results[row], "id", None)
+        ):
             return
 
         sale = self.results[row]
@@ -327,10 +355,21 @@ class ReceiptReprintDialog(QDialog):
                     is_reprint=True,
                 )
             else:
+                raw_note = getattr(sale, "part_refunded_note", None)
+                if isinstance(raw_note, str):
+                    part_refunded_note = raw_note
+                else:
+                    try:
+                        from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
+
+                        part_refunded_note = ReceiptReprintService.get_part_refunded_note(getattr(sale, "id", None))
+                    except Exception as e:
+                        logger.debug("Could not load partial-refund note for preview: %s", e)
+                        part_refunded_note = None
                 commands = ReceiptBuilder.build_receipt(
                     sale,
                     is_reprint=True,
-                    part_refunded_note=getattr(sale, "part_refunded_note", None),
+                    part_refunded_note=part_refunded_note,
                 )
             self.receipt_preview.set_commands(commands)
             self.lbl_preview_prompt.setVisible(False)
@@ -574,7 +613,7 @@ class ReceiptReprintDialog(QDialog):
     def reprint_warranty_selected(self) -> None:
         """Reprint warranty cards for the selected sale (#824)."""
         row = self.results_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.results):
             QMessageBox.warning(self, _t("receipt_reprint.no_selection"), _t("receipt_reprint.select_sale"))
             return
 
@@ -644,7 +683,7 @@ class ReceiptReprintDialog(QDialog):
     def export_warranty_pdf_selected(self) -> None:
         """Export standalone warranty certificate PDF for the selected sale (#824)."""
         row = self.results_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.results):
             QMessageBox.warning(self, _t("receipt_reprint.no_selection"), _t("receipt_reprint.select_sale"))
             return
 
@@ -735,7 +774,8 @@ class ReceiptReprintDialog(QDialog):
                     (jid for jid, (k, _) in self._pending_reprint_jobs.items() if k == "warranty"),
                     None,
                 )
-            self.btn_reprint_warranty.setEnabled(True)
+            if self._warranty_reprint_job_id is None:
+                self.btn_reprint_warranty.setEnabled(self._selected_sale_has_warranties())
             if ok:
                 QMessageBox.information(self, _t("receipt_reprint.title"), _t("receipt_options.warranty_print_success"))
             else:

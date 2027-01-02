@@ -361,7 +361,21 @@ class SchedulerService:
         logger.error("Auto-Report worker failed: %s", err_msg)
         ConfigService.set("auto_report_in_progress_since", "")
 
-        failures_date = ConfigService.get("auto_report_failures_date") or ""
+        last_sent_str = (ConfigService.get("auto_report_last_run") or "").strip() or (
+            ConfigService.get("auto_report_last_sent_date") or ""
+        ).strip()
+        failures_date = (ConfigService.get("auto_report_failures_date") or "").strip()
+        if target_date == last_sent_str or (failures_date and target_date < failures_date):
+            logger.info(
+                "Ignoring stale auto-report failure for %s (last_sent=%s, failures_date=%s).",
+                target_date,
+                last_sent_str or "-",
+                failures_date or "-",
+            )
+            cls._worker = None
+            cls._active_business_date = None
+            return
+
         failures = _safe_int(ConfigService.get("auto_report_failures"))
         if failures_date != target_date:
             failures = 1

@@ -492,6 +492,8 @@ class SaleHistoryDialog(QDialog):
 
     def _load_sales(self) -> None:
         """Fetch sales from service off the UI thread and populate the table."""
+        # Cancel any pending debounced reload so explicit filter/retry runs once (B04)
+        self._search_timer.stop()
         from cbpos.ui.workers import SaleHistoryLoadWorker, start_background_job
 
         from_date, to_date = self._get_date_range()

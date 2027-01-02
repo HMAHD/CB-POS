@@ -188,6 +188,112 @@ def test_b07_preview_creates_no_audit_log_and_passes_part_refunded_note(dialog, 
     assert after == before
 
 
+def test_b07_real_db_partial_refund_note_shown_in_preview_without_audit_log(dialog, db_session):
+    """Real SQLite partially-refunded Sale shows credit-note reference in preview with zero AuditLog rows."""
+    from cbpos.core.models import Product, Role, Sale, SaleItem, User
+    from cbpos.core.services.sale_query_service import SaleQueryService
+
+    role = Role(name="B07PreviewRole", permissions=[])
+    user = User(username="b07_preview_user", pin_hash="hash", role=role)
+    prod = Product(name_en="B07 Lamp", price=Decimal("200.00"), stock_qty=Decimal("10"), barcode="B07LAMP")
+    db_session.add_all([role, user, prod])
+    db_session.flush()
+
+    orig = Sale(
+        document_number="INV-B07-ORIG",
+        date=datetime(2026, 10, 10, 10, 0, 0),
+        total_amount=Decimal("400.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=user.id,
+    )
+    db_session.add(orig)
+    db_session.flush()
+
+    orig_item = SaleItem(
+        sale_id=orig.id,
+        product_id=prod.id,
+        qty=Decimal("2.000"),
+        refunded_qty=Decimal("1.000"),
+        unit_price=Decimal("200.00"),
+        original_price=Decimal("200.00"),
+        subtotal=Decimal("400.00"),
+    )
+    cn = Sale(
+        document_number="CN-B07-0001",
+        date=datetime(2026, 10, 11, 12, 0, 0),
+        total_amount=Decimal("-200.00"),
+        payment_method="REFUND",
+        status="COMPLETED",
+        user_id=user.id,
+        refund_of_sale_id=orig.id,
+    )
+    db_session.add_all([orig_item, cn])
+    db_session.commit()
+
+    detached = [s for s in SaleQueryService.get_sales_history(search_term="INV-B07-ORIG") if s.id == orig.id]
+    assert len(detached) == 1
+    assert not hasattr(detached[0], "part_refunded_note")
+
+    dialog.results = detached
+    dialog._populate_table()
+
+    before = db_session.query(AuditLog).count()
+    dialog.results_table.setCurrentCell(0, 1)
+    after = db_session.query(AuditLog).count()
+
+    assert after == before
+    preview_text = "\n".join(str(c.get("val", "")) for c in dialog.receipt_preview._commands)
+    assert "CN-B07-0001" in preview_text
+
+
+def test_b09_warranty_button_stays_disabled_when_job_pending_or_selection_ineligible(dialog):
+    """Warranty reprint button only re-enables when no warranty job is pending and selected sale has warranties."""
+    sale_w = _make_sale(10, "INV-WARR")
+    sale_w.warranties = [MagicMock()]
+    sale_no_w = _make_sale(11, "INV-NOWARR")
+    sale_no_w.warranties = []
+    sale_void = _make_sale(12, "INV-VOID", status="VOID")
+    sale_void.warranties = [MagicMock()]
+
+    dialog.results = [sale_w, sale_no_w, sale_void]
+    dialog._populate_table()
+    dialog.results_table.setCurrentCell(0, 1)
+    assert dialog.btn_reprint_warranty.isEnabled() is True
+
+    # Two pending warranty jobs: completing the first must keep button disabled
+    dialog._pending_reprint_jobs["w-1"] = ("warranty", "INV-WARR")
+    dialog._pending_reprint_jobs["w-2"] = ("warranty", "INV-WARR")
+    dialog._warranty_reprint_job_id = "w-2"
+    dialog.btn_reprint_warranty.setEnabled(False)
+
+    with patch("cbpos.ui.dialogs.receipt_reprint_dialog.QMessageBox.information"):
+        dialog._on_reprint_job_result("w-1", True, "")
+        assert dialog._warranty_reprint_job_id == "w-2"
+        assert dialog.btn_reprint_warranty.isEnabled() is False
+
+        # Move selection to warranty-less sale before w-2 completes -> stays disabled
+        dialog.results_table.setCurrentCell(1, 1)
+        dialog._on_reprint_job_result("w-2", True, "")
+        assert dialog._warranty_reprint_job_id is None
+        assert dialog.btn_reprint_warranty.isEnabled() is False
+
+        # Move selection to VOID sale with warranty -> still stays disabled on completion
+        dialog._pending_reprint_jobs["w-3"] = ("warranty", "INV-WARR")
+        dialog._warranty_reprint_job_id = "w-3"
+        dialog.results_table.setCurrentCell(2, 1)
+        dialog._on_reprint_job_result("w-3", True, "")
+        assert dialog.btn_reprint_warranty.isEnabled() is False
+
+        # Move selection back to eligible warranty sale -> re-enables on completion
+        dialog._pending_reprint_jobs["w-4"] = ("warranty", "INV-WARR")
+        dialog._warranty_reprint_job_id = "w-4"
+        dialog.results_table.setCurrentCell(0, 1)
+        dialog.btn_reprint_warranty.setEnabled(False)
+        dialog._on_reprint_job_result("w-4", True, "")
+        assert dialog.btn_reprint_warranty.isEnabled() is True
+
+
 def test_b09_multiple_reprint_jobs_tracked_by_id_and_document(dialog):
     """Queuing two reprints tracks both by job ID and doc, handling out-of-order completion and selection change."""
     sale_a = _make_sale(1, "INV-AAA")

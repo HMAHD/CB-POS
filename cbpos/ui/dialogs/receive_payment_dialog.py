@@ -2,7 +2,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from PyQt6.QtCore import QEvent, QModelIndex, QSignalBlocker, Qt, QTimer
+from PyQt6.QtCore import QEvent, QSignalBlocker, Qt, QTimer
 from PyQt6.QtGui import QFocusEvent
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -196,7 +196,8 @@ class ReceivePaymentDialog(QDialog):
         layout.addLayout(footer_layout)
 
         # Connect signals and load data AFTER all widgets exist
-        self._customer_completer.activated[QModelIndex].connect(self._on_completer_activated)
+        # QComboBox maps the completion to its source row before emitting activated.
+        # Reading the popup index again can return another account after refiltering.
         self.cmb_customer.activated.connect(self.on_customer_changed)
         self.cmb_customer.currentIndexChanged.connect(self.on_customer_changed)
         self.cmb_customer.editTextChanged.connect(self._on_customer_text_edited)
@@ -318,14 +319,6 @@ class ReceivePaymentDialog(QDialog):
         ):
             return True
         return super().eventFilter(watched, event)
-
-    def _on_completer_activated(self, index: QModelIndex) -> None:
-        """Resolve the filtered popup row by account ID, independent of its label."""
-        customer_id = index.data(Qt.ItemDataRole.UserRole)
-        row = self.cmb_customer.findData(customer_id) if customer_id is not None else -1
-        self.cmb_customer.setCurrentIndex(row)
-        if row < 0 or self.selected_customer_id != customer_id:
-            self.on_customer_changed(row)
 
     def _on_customer_text_edited(self, text: str) -> None:
         """Typing can invalidate a selection, but cannot identify an account."""

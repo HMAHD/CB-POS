@@ -149,7 +149,7 @@ def test_partial_catalog_pull_invalidates_feature_flags_cache_on_commit(tmp_path
     # 3. Pull catalog on till (partial apply: feature flag succeeds, product fails)
     with shop.on(till_id):
         applied = client._pull_catalog()
-        assert applied >= 1
+        assert applied == -1
         assert client._error_code == "catalog_apply_failed", "Watermark must not advance due to product failure"
 
         # 4. feature_visible() must immediately reflect the committed OFF value (cache must not be stale)

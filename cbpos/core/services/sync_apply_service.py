@@ -53,6 +53,7 @@ from cbpos.core.models import (
     Document,
     Product,
     ProductBatch,
+    PurchaseItem,
     Supplier,
     SyncIdMap,
 )
@@ -63,6 +64,7 @@ from cbpos.core.services.sync_protocol import (
     coerce_columns,
     get_model_for_table,
 )
+from cbpos.core.utils.money import round_money
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +243,8 @@ class SyncApplyService:
         self._id_cache: dict[tuple[str, int], int] = {}
         # Track document ids restored idempotently (#866)
         self._restored_documents: set[int] = set()
+        # Track PurchaseItem server ids whose AVCO cost was already applied in this batch (R14)
+        self._applied_purchase_item_ids: set[int] = set()
         # Owners (Main PC ids) whose figure this batch's ledger rows touched, per reply key.
         self._touched_balances: dict[str, set[int]] = {b.reply_key: set() for b in _LEDGER_BALANCES.values()}
         # Till ids of the customers this batch creates (#680).
@@ -777,6 +781,35 @@ class SyncApplyService:
                 raise PushApplyError(f"{table_name}: row {row.id} type {row.type} cannot become {value}")
             setattr(row, key, value)
 
+    def _resolve_purchase_unit_cost(self, movement: Any) -> Decimal | None:
+        """Find the unapplied PurchaseItem unit cost corresponding to a GRN StockMovement (R14)."""
+        candidates = (
+            self._session.query(PurchaseItem)
+            .filter(
+                PurchaseItem.purchase_id == movement.document_id,
+                PurchaseItem.product_id == movement.product_id,
+            )
+            .order_by(PurchaseItem.id.asc())
+            .all()
+        )
+        available = [item for item in candidates if item.id not in self._applied_purchase_item_ids]
+        if not available:
+            return None
+
+        qty = Decimal(str(movement.qty_change))
+        chosen = (
+            next(
+                (i for i in available if i.batch_id == movement.batch_id and Decimal(str(i.qty_received)) == qty), None
+            )
+            or next((i for i in available if i.batch_id == movement.batch_id), None)
+            or next((i for i in available if Decimal(str(i.qty_received)) == qty), None)
+            or available[0]
+        )
+        self._applied_purchase_item_ids.add(chosen.id)
+        if chosen.unit_cost is None:
+            return None
+        return Decimal(str(chosen.unit_cost))
+
     def _on_insert(self, table_name: str, instance: Any) -> None:
         """Side effects that belong to a row's first arrival only."""
         if table_name == "stock_movements":
@@ -786,10 +819,22 @@ class SyncApplyService:
             # (found through the map) can never apply it twice.
             product = self._session.get(Product, instance.product_id)
             if product is not None:
+                old_qty = Decimal(str(product.stock_qty or 0))
+                old_cost = Decimal(str(product.cost or 0))
+                qty_change = Decimal(str(instance.qty_change))
                 # Product.version_id is an optimistic-lock column: a concurrent
                 # update raises StaleDataError at flush/commit, which the sync
                 # server retries with a fresh session.
-                product.stock_qty += instance.qty_change
+                product.stock_qty = old_qty + qty_change
+                if instance.type == "PURCHASE" and qty_change > Decimal("0") and instance.document_id is not None:
+                    unit_cost = self._resolve_purchase_unit_cost(instance)
+                    if unit_cost is not None:
+                        if old_qty <= Decimal("0"):
+                            product.cost = round_money(unit_cost)
+                        else:
+                            product.cost = round_money(
+                                (old_qty * old_cost + qty_change * unit_cost) / (old_qty + qty_change)
+                            )
             if instance.batch_id is not None:
                 batch = self._session.get(ProductBatch, instance.batch_id)
                 if batch is not None:

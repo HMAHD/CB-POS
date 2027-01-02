@@ -192,7 +192,10 @@ class FeaturesPage(QWidget):
                     clear_autosaves = False
 
             user_id = self._get_acting_user_id()
-            FeatureFlags.set(flag, checked, acting_user_id=user_id, clear_autosaves=clear_autosaves)
+            if flag == "power_cut_autosave" and not checked:
+                FeatureFlags.set(flag, checked, acting_user_id=user_id, clear_autosaves=clear_autosaves)
+            else:
+                FeatureFlags.set(flag, checked, acting_user_id=user_id)
             logger.info(
                 "Feature %s toggled to %s by user %s (clear_autosaves=%s)",
                 flag,

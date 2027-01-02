@@ -153,7 +153,9 @@ def test_issue_1058_normal_payment_runs_off_ui_thread_with_live_timer(view, qtbo
     assert view.action_panel.isEnabled() is True
     assert view.barcode_input.isEnabled() is True
     assert len(view.cart_service.items) == 0
-    assert CartAutosaveService.has_autosave(term_id) is False
+    # TransactionService._execute_sale() tombstones the autosave atomically (stubbed here; W01).
+    assert view._autosave_generation > gen
+    assert view._deferred_autosave_id is None
 
 
 def test_issue_1058_quick_pay_runs_off_ui_thread_with_live_timer(view, qtbot, monkeypatch):
@@ -206,7 +208,9 @@ def test_issue_1058_quick_pay_runs_off_ui_thread_with_live_timer(view, qtbot, mo
     assert view.action_panel.isEnabled() is True
     assert view.barcode_input.isEnabled() is True
     assert len(view.cart_service.items) == 0
-    assert CartAutosaveService.has_autosave(term_id) is False
+    # TransactionService._execute_sale() tombstones the autosave atomically (stubbed here; W01).
+    assert view._autosave_generation > gen
+    assert view._deferred_autosave_id is None
 
 
 def test_issue_1058_quick_pay_failure_preserves_cart_and_autosave(view, qtbot, monkeypatch):

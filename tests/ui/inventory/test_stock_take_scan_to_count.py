@@ -17,11 +17,12 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QApplication, QMessageBox
 
-from cbpos.core.models import Product, StockCountItem, Unit, User
+from cbpos.core.models import Product, StockCountItem, Unit
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
 from cbpos.ui.views.stock_take_view import StockCountItemModel, StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -58,7 +59,7 @@ def warnings(monkeypatch):
 def view(db_session, fresh_reads, warnings):
     """A shown StockTakeView with a logged-in user and no count started yet."""
     kg = Unit(name="Kilogram (scan test)", abbreviation="kg", decimal_places=3)
-    user = User(username="stk_scan_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_scan_user")
     dhal = Product(barcode=DHAL, name_en="Dhal", price=Decimal("300"), stock_qty=Decimal("2.5"), is_weighted=True)
     dhal.unit = kg
     db_session.add_all(

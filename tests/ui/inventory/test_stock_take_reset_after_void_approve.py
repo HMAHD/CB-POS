@@ -16,6 +16,7 @@ from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.models import Product, User
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.ui.views.stock_take_view import StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -39,7 +40,7 @@ def fresh_reads(db_session, monkeypatch):
 
 @pytest.fixture
 def view_with_draft(db_session, monkeypatch, fresh_reads):
-    user = User(username="stk_reset_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_reset_user")
     product = Product(barcode="4790000000301", name_en="Reset Rice", price=Decimal("10.00"), stock_qty=Decimal("2"))
     db_session.add_all([user, product])
     db_session.flush()
@@ -47,14 +48,13 @@ def view_with_draft(db_session, monkeypatch, fresh_reads):
     for name in ("information", "warning"):
         monkeypatch.setattr(QMessageBox, name, lambda *a, **k: None)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr("cbpos.core.utils.permission_helper.check_permission_with_override", lambda *a, **k: user)
 
     view = StockTakeView()
     # A plain id holder: fresh_reads detaches the ORM User mid-test.
     view.set_user(SimpleNamespace(id=user.id))
     view.current_stock_count = StockCountService.create_stock_count(user_id=user.id)
     item = StockCountService.add_single_item(view.current_stock_count.id, product.id)
-    StockCountService.update_count(item.id, Decimal("2"))
+    StockCountService.update_count(item.id, Decimal("1"))
     view._reload_items()
     yield view
     view.hide()
@@ -94,3 +94,31 @@ def test_new_count_after_a_void_reenables_load_products(view_with_draft):
     view.reset_form()
 
     assert view.btn_load.isEnabled()
+
+
+def test_manager_override_records_operator_and_approver(db_session, view_with_draft, monkeypatch):
+    from cbpos.core.models import AuditLog, StockMovement
+
+    view = view_with_draft
+    view.finalize_count()
+    from cbpos.core.services.auth_service import AuthService
+
+    manager = AuthService.get_current_user()
+    monkeypatch.setattr("cbpos.core.utils.permission_helper._override_handler", lambda *a: manager)
+    operator = stock_user(db_session, "operator", ["stock_take.view"])
+    view.set_user(operator)
+    view.approve_and_apply()
+    audit = db_session.query(AuditLog).filter_by(action="STOCK_COUNT_APPROVE").one()
+    assert audit.user_id == operator.id
+    approver = db_session.query(User).filter_by(username="stk_reset_user").one()
+    assert f"approver_id={approver.id}" in audit.details
+    assert db_session.query(StockMovement).one().user_id == approver.id
+
+
+def test_viewer_without_manager_prompt_cannot_approve(db_session, view_with_draft, monkeypatch):
+    view = view_with_draft
+    view.finalize_count()
+    monkeypatch.setattr("cbpos.core.utils.permission_helper._override_handler", None)
+    view.set_user(stock_user(db_session, "viewer", ["stock_take.view"]))
+    assert not view.btn_approve.isEnabled()
+    assert not view.btn_void.isEnabled()

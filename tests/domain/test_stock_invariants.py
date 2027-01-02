@@ -52,6 +52,7 @@ def inv_admin(db_session):
         "inventory.manage",
         "purchase.create_grn",
         "stock_take.create",
+        "stock_take.approve",
     ]
     perms = []
     for code in perm_codes:
@@ -65,6 +66,9 @@ def inv_admin(db_session):
     user = User(username=f"admin_{uid}", pin_hash="hash", role=role)
     db_session.add_all([role, user])
     db_session.commit()
+    from cbpos.core.services.auth_service import AuthService
+
+    AuthService._current_user = user
     return user
 
 

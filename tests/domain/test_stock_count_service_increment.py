@@ -11,13 +11,14 @@ import pytest
 from sqlalchemy import update
 
 from cbpos.core.constants.status import DocumentStatus
-from cbpos.core.models import Product, StockCount, StockCountItem, User
+from cbpos.core.models import Product, StockCount, StockCountItem
 from cbpos.core.services.stock_count_service import StockCountService
+from tests.helpers.stock_take import stock_user
 
 
 @pytest.fixture
 def count_item(db_session):
-    user = User(username="stk_increment_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_increment_user")
     product = Product(
         barcode="STK-INC-0001",
         name_en="Increment Soap",

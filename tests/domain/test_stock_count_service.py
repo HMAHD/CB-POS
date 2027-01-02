@@ -4,9 +4,10 @@ from decimal import Decimal
 import pytest
 
 from cbpos.core.constants.status import MovementType
-from cbpos.core.models import Category, Product, ProductBatch, StockCountItem, StockMovement, User
+from cbpos.core.models import Category, Product, ProductBatch, StockCountItem, StockMovement
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.core.services.stock_service import StockService
+from tests.helpers.stock_take import stock_user
 
 _test_counter = itertools.count(1)
 
@@ -18,7 +19,7 @@ def _next_suffix():
 @pytest.fixture
 def count_setup(db_session):
     suffix = _next_suffix()
-    user = User(username=f"user_stk_{suffix}", pin_hash="hash")
+    user = stock_user(db_session, f"user_stk_{suffix}")
     product = Product(
         barcode=f"STK-{suffix}",
         name_en=f"Counted Product {suffix}",

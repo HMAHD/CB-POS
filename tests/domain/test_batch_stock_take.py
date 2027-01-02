@@ -3,34 +3,19 @@ from decimal import Decimal
 
 import pytest
 
-from cbpos.core.constants.permissions import Permissions
 from cbpos.core.models import (
-    Permission,
     Product,
     ProductBatch,
-    Role,
     StockMovement,
-    User,
 )
 from cbpos.core.services.batch_service import BatchService
 from cbpos.core.services.stock_count_service import StockCountService
-
-_counter = 0
+from tests.helpers.stock_take import stock_user
 
 
 @pytest.fixture
 def inv_user(db_session):
-    global _counter
-    _counter += 1
-    p = db_session.query(Permission).filter_by(code=Permissions.STOCK_TAKE_CREATE).first()
-    if not p:
-        p = Permission(code=Permissions.STOCK_TAKE_CREATE, description="Create stock count", group="Inventory")
-        db_session.add(p)
-    role = Role(name=f"StockTakeAdmin_{_counter}", permissions=[p])
-    user = User(username=f"st_user_{_counter}", pin_hash="hash", role=role)
-    db_session.add_all([role, user])
-    db_session.flush()
-    return user
+    return stock_user(db_session, "batch_counter")
 
 
 def test_issue_926_stock_take_add_all_products_tracked(db_session, inv_user):

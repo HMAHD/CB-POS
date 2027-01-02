@@ -392,11 +392,11 @@ class CustomerCreditService:
         Raises:
             ValueError: If validation fails or the balance changed concurrently.
         """
-        if not note:
+        if not note or not note.strip():
             raise ValueError("Adjustment note is required.")
 
         db = Database()
-        with db.get_session() as session:
+        with db.get_session(serializable=True) as session:
             customer = session.get(Customer, customer_id, with_for_update=True)
             if not customer:
                 raise ValueError("Customer not found.")

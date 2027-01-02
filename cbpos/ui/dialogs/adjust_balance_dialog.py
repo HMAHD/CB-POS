@@ -22,9 +22,11 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.customer_credit_service import CustomerCreditService
+from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, get_currency_symbol
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.tokens import THEME_TOKENS
@@ -60,6 +62,7 @@ class AdjustBalanceDialog(QDialog):
         super().__init__(parent)
         self.customer = customer
         self.mode = self.MODE_REDUCE  # Default to reducing debt
+        self._original_balance = round_money(Decimal(str(getattr(self.customer, "current_debt", "0.00") or "0.00")))
 
         self.setWindowTitle(_t("adjust_balance.title"))
         self.setMinimumWidth(480)
@@ -92,14 +95,10 @@ class AdjustBalanceDialog(QDialog):
         lbl_name.setObjectName("AdjustCustName")
         info_layout.addWidget(lbl_name)
 
-        curr_debt = getattr(self.customer, "current_debt", Decimal("0.00")) or Decimal("0.00")
-        if curr_debt < 0:
-            debt_text = _t("credit.store_credit", amount=format_currency(abs(curr_debt)))
-        else:
-            debt_text = f"{_t('adjust_balance.current_debt')} {format_currency(curr_debt)}"
-        lbl_debt = QLabel(debt_text)
-        lbl_debt.setObjectName("AdjustCustDebt")
-        info_layout.addWidget(lbl_debt)
+        self.lbl_debt = QLabel()
+        self.lbl_debt.setObjectName("AdjustCustDebt")
+        self._update_debt_label()
+        info_layout.addWidget(self.lbl_debt)
 
         card_layout.addLayout(info_layout)
         card_layout.addStretch()
@@ -219,21 +218,31 @@ class AdjustBalanceDialog(QDialog):
 
         layout.addLayout(btn_box)
 
+    def _update_debt_label(self) -> None:
+        if self._original_balance < 0:
+            debt_text = _t("credit.store_credit", amount=format_currency(abs(self._original_balance)))
+        else:
+            debt_text = f"{_t('adjust_balance.current_debt')} {format_currency(self._original_balance)}"
+        self.lbl_debt.setText(debt_text)
+
     def set_mode(self, mode: str) -> None:
         """Switch adjustment mode."""
         self.mode = mode
         if mode == self.MODE_REDUCE:
             self.btn_mode_reduce.setChecked(True)
+            self.amount_spin.setMinimum(0.01)
         elif mode == self.MODE_ADD:
             self.btn_mode_add.setChecked(True)
+            self.amount_spin.setMinimum(0.01)
         elif mode == self.MODE_SET:
             self.btn_mode_set.setChecked(True)
+            self.amount_spin.setMinimum(0.00)
         self._recalculate()
 
     def calculate_delta(self) -> Decimal:
         """Calculate the delta to apply to the debt balance."""
-        amount = Decimal(str(self.amount_spin.value()))
-        curr = Decimal(str(getattr(self.customer, "current_debt", Decimal("0.00")) or Decimal("0.00")))
+        amount = round_money(Decimal(str(self.amount_spin.value())))
+        curr = self._original_balance
         if self.mode == self.MODE_ADD:
             return amount
         elif self.mode == self.MODE_REDUCE:
@@ -243,13 +252,12 @@ class AdjustBalanceDialog(QDialog):
 
     def calculate_new_balance(self) -> Decimal:
         """Calculate the resulting balance."""
-        curr = Decimal(str(getattr(self.customer, "current_debt", Decimal("0.00")) or Decimal("0.00")))
-        return curr + self.calculate_delta()
+        return round_money(self._original_balance + self.calculate_delta())
 
     def _recalculate(self) -> None:
         """Update formula and preview display."""
-        curr = Decimal(str(getattr(self.customer, "current_debt", Decimal("0.00")) or Decimal("0.00")))
-        amt = Decimal(str(self.amount_spin.value()))
+        curr = self._original_balance
+        amt = round_money(Decimal(str(self.amount_spin.value())))
         new_bal = self.calculate_new_balance()
 
         if self.mode == self.MODE_ADD:
@@ -267,33 +275,78 @@ class AdjustBalanceDialog(QDialog):
 
     def validate(self) -> bool:
         """Validate input values."""
-        if self.amount_spin.value() <= 0:
+        amt = round_money(Decimal(str(self.amount_spin.value())))
+        if self.mode == self.MODE_SET:
+            if amt < Decimal("0.00") or self.calculate_delta() == Decimal("0.00"):
+                return False
+        elif amt <= Decimal("0.00"):
             return False
         return bool(self.reason_edit.text().strip())
 
     def save(self) -> None:
-        """Record the balance adjustment."""
+        """Record the balance adjustment, reconfirming if the balance changed while open."""
         if not self.validate():
-            if self.amount_spin.value() <= 0:
+            amt = round_money(Decimal(str(self.amount_spin.value())))
+            if self.mode == self.MODE_SET and self.calculate_delta() == Decimal("0.00"):
+                QMessageBox.warning(self, _t("common.error"), _t("adjust_balance.no_change"))
+            elif (self.mode != self.MODE_SET and amt <= Decimal("0.00")) or amt < Decimal("0.00"):
                 QMessageBox.warning(self, _t("common.error"), _t("adjust_balance.invalid_amount"))
             else:
                 QMessageBox.warning(self, _t("common.error"), _t("adjust_balance.reason_required"))
             return
 
         current_user = AuthService.get_current_user()
-        user_id = current_user.id if current_user else 1
+        if not current_user:
+            QMessageBox.warning(self, _t("common.error"), _t("adjust_balance.no_user_error"))
+            return
 
         delta = self.calculate_delta()
         note = self.reason_edit.text().strip()
 
         try:
-            CustomerCreditService.record_adjustment(
-                customer_id=self.customer.id,
-                amount=delta,
-                note=note,
-                user_id=user_id,
-            )
+            if self.mode == self.MODE_SET:
+                target = round_money(Decimal(str(self.amount_spin.value())))
+                CustomerCreditService.record_adjustment(
+                    customer_id=self.customer.id,
+                    amount=Decimal("0.00"),
+                    note=note,
+                    user_id=current_user.id,
+                    expected_balance=self._original_balance,
+                    target_balance=target,
+                )
+            else:
+                CustomerCreditService.record_adjustment(
+                    customer_id=self.customer.id,
+                    amount=delta,
+                    note=note,
+                    user_id=current_user.id,
+                    expected_balance=self._original_balance,
+                )
+            self.customer.current_debt = self.calculate_new_balance()
             self.accept()
+        except ValueError as e:
+            if "changed before saving" in str(e):
+                old_balance = self._original_balance
+                latest = CustomerService().get_customer(self.customer.id)
+                if latest is None:
+                    QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
+                    return
+                self.customer.current_debt = latest.current_debt
+                self._original_balance = round_money(Decimal(str(latest.current_debt or "0.00")))
+                self._update_debt_label()
+                self._recalculate()
+                QMessageBox.warning(
+                    self,
+                    _t("common.error"),
+                    _t(
+                        "adjust_balance.balance_changed",
+                        old=format_currency(old_balance),
+                        new=format_currency(self._original_balance),
+                    ),
+                )
+                return
+            logger.error("Failed to record balance adjustment: %s", e)
+            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
         except Exception as e:
             logger.error("Failed to record balance adjustment: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

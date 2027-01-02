@@ -587,7 +587,7 @@ def test_issue_1116_y15_customer_search_escapes_percent_underscore_backslash(db_
     db_session.commit()
 
     svc = CustomerService()
-    for term in ("100%", "Demo_", "Demo_100%", r"%\Shop"):
+    for term in ("100%", "Demo_", "Demo_100%", r"%\Shop", "\\"):
         results = svc.search_customers(term)
         assert [c.id for c in results] == [literal.id], f"Failed literal search for {term!r}"
 

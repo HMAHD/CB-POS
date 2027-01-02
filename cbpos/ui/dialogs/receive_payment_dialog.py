@@ -281,11 +281,12 @@ class ReceivePaymentDialog(QDialog):
     def _account_label(customer: Any) -> str:
         """Keep the account number visible even when the name is long."""
         company = f" · {customer.company_name}" if customer.company_name else ""
-        return f"#{customer.id} · {customer.name}{company}"
+        inactive = _t("common.inactive_suffix") if not getattr(customer, "is_active", True) else ""
+        return f"#{customer.id} · {customer.name}{company}{inactive}"
 
     def load_customers_with_debt(self) -> None:
-        """Load active customers into the searchable combo box, debtors first."""
-        customers = self.customer_service.get_all_customers() or []
+        """Load active customers and inactive debtors into the searchable combo box, debtors first."""
+        customers = self.customer_service.get_all_customers(include_inactive_with_debt=True) or []
         customers = sorted(
             customers,
             key=lambda c: (0 if (c.current_debt or Decimal("0")) > 0 else 1, (c.name or "").lower()),

@@ -10,7 +10,7 @@ Features:
 import logging
 from typing import Any
 
-from PyQt6.QtCore import QStringListModel, Qt
+from PyQt6.QtCore import QEvent, QStringListModel, Qt, QTimer
 from PyQt6.QtGui import QIntValidator, QKeySequence
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -103,6 +103,16 @@ class LabelPrintDialog(QDialog):
         self.label_items: list[dict[str, Any]] = []
         self.products_cache: dict[str, Any] = {}
         self._completer_activated = False
+        self._completer_activated_text: str | None = None
+        self._completer_mouse_pressed = False
+        self._completer_reset_timer = QTimer(self)
+        self._completer_reset_timer.setSingleShot(True)
+        self._completer_reset_timer.setInterval(0)
+        self._completer_reset_timer.timeout.connect(self._clear_completer_activated)
+        self._mouse_reset_timer = QTimer(self)
+        self._mouse_reset_timer.setSingleShot(True)
+        self._mouse_reset_timer.setInterval(0)
+        self._mouse_reset_timer.timeout.connect(self._clear_completer_mouse_pressed)
         self._print_job_id: str | None = None
         self._pending_job_counts: dict[str, int] = {}
 
@@ -218,6 +228,12 @@ class LabelPrintDialog(QDialog):
         self.search_input.setCompleter(self.product_completer)
 
         self.product_completer.activated.connect(self._on_completer_activated)
+        self._completer_popup = self.product_completer.popup()
+        self._completer_viewport = self._completer_popup.viewport()
+        self._completer_popup.installEventFilter(self)
+        if self._completer_viewport is not None:
+            self._completer_viewport.installEventFilter(self)
+        self.search_input.textChanged.connect(self._on_search_text_changed)
         self.search_input.returnPressed.connect(self._on_return_pressed)
         search_layout.addWidget(self.search_input, 1)
 
@@ -416,14 +432,46 @@ class LabelPrintDialog(QDialog):
         if added_preselected:
             self._refresh_table()
 
+    def eventFilter(self, obj, event) -> bool:
+        """Track whether completer popup activation came from mouse or Return/Enter (AU09 V09)."""
+        popup = self.__dict__.get("_completer_popup")
+        viewport = self.__dict__.get("_completer_viewport")
+        if (popup is not None and obj is popup) or (viewport is not None and obj is viewport):
+            etype = event.type()
+            if etype in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+                self._completer_mouse_pressed = True
+                if etype == QEvent.Type.MouseButtonRelease:
+                    self._mouse_reset_timer.start()
+            elif etype == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._completer_mouse_pressed = False
+        return super().eventFilter(obj, event)
+
+    def _clear_completer_mouse_pressed(self) -> None:
+        self._completer_mouse_pressed = False
+
+    def _clear_completer_activated(self) -> None:
+        self._completer_activated = False
+        self._completer_activated_text = None
+
+    def _on_search_text_changed(self, text: str) -> None:
+        if self._completer_activated and text != self._completer_activated_text:
+            self._clear_completer_activated()
+
     def _on_completer_activated(self, text: str) -> None:
-        self._completer_activated = True
+        from_mouse = self._completer_mouse_pressed
+        self._completer_mouse_pressed = False
+        self._clear_completer_activated()
         self.search_input.setText(text)
         self._add_product()
+        if not from_mouse:
+            self._completer_activated = True
+            self._completer_activated_text = self.search_input.text()
+            self._completer_reset_timer.start()
 
     def _on_return_pressed(self) -> None:
-        if self._completer_activated:
-            self._completer_activated = False
+        should_suppress = self._completer_activated and self.search_input.text() == self._completer_activated_text
+        self._clear_completer_activated()
+        if should_suppress:
             return
         self._add_product()
 

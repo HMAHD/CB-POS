@@ -55,12 +55,14 @@ class ReceiptReprintDialog(QDialog):
         self.setMinimumSize(1050, 600)
         self.setObjectName("ReceiptReprintDialog")
         self.results = []
+        self._refund_states: dict[int, str] = {}
         self._selected_sale = None
         self._active_filter = "today"
         self._search_limit = 100
         self._reprint_job_id: str | None = None
         self._warranty_reprint_job_id: str | None = None
         self._pending_reprint_jobs: dict[str, tuple[str, str]] = {}
+        self._pending_reprint_meta: dict[str, tuple[int | None, int | None]] = {}
         PrintWorker.instance().job_result.connect(self._on_reprint_job_result)
         call_on_destroyed(self, self._disconnect_print_worker)
         self._init_ui()
@@ -340,12 +342,7 @@ class ReceiptReprintDialog(QDialog):
         try:
             paper_width = ConfigService.get("paper_width") or "80mm"
             self.receipt_preview.set_paper_width(paper_width)
-            doc_number = getattr(sale, "document_number", "") or str(getattr(sale, "id", ""))
-            is_refund = bool(
-                getattr(sale, "refund_of_sale_id", None) is not None
-                or getattr(sale, "payment_method", "") == "REFUND"
-                or doc_number.startswith("CN-")
-            )
+            is_refund = SaleQueryService.is_refund_document(sale)
             if is_refund:
                 commands = ReceiptBuilder.build_refund_receipt(
                     sale=sale,
@@ -359,13 +356,18 @@ class ReceiptReprintDialog(QDialog):
                 if isinstance(raw_note, str):
                     part_refunded_note = raw_note
                 else:
-                    try:
-                        from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
-
-                        part_refunded_note = ReceiptReprintService.get_part_refunded_note(getattr(sale, "id", None))
-                    except Exception as e:
-                        logger.debug("Could not load partial-refund note for preview: %s", e)
+                    sale_id = getattr(sale, "id", None)
+                    cached_state = self._refund_states.get(sale_id) if isinstance(sale_id, int) else None
+                    if cached_state in ("NONE", "FULL"):
                         part_refunded_note = None
+                    else:
+                        try:
+                            from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
+
+                            part_refunded_note = ReceiptReprintService.get_part_refunded_note(sale_id)
+                        except Exception as e:
+                            logger.debug("Could not load partial-refund note for preview: %s", e)
+                            part_refunded_note = None
                 commands = ReceiptBuilder.build_receipt(
                     sale,
                     is_reprint=True,
@@ -458,16 +460,20 @@ class ReceiptReprintDialog(QDialog):
                 from_date=query_from,
                 to_date=query_to,
                 search_term=search_term,
-                limit=self._search_limit,
+                limit=self._search_limit + 1,
             )
-            self.results = sorted(
+            sorted_rows = sorted(
                 fetched or [],
                 key=lambda s: (getattr(s, "date", None) or datetime.min, int(getattr(s, "id", 0) or 0)),
                 reverse=True,
             )
+            has_more = len(sorted_rows) > self._search_limit
+            self.results = sorted_rows[: self._search_limit]
+            sale_ids = [s.id for s in self.results if isinstance(getattr(s, "id", None), int)]
+            self._refund_states = SaleQueryService.get_refund_states(sale_ids) if sale_ids else {}
             self.error_banner.setVisible(False)
             self._populate_table()
-            if len(self.results) >= self._search_limit:
+            if has_more:
                 self.lbl_truncation.setText(_t("receipt_reprint.results_truncated", count=len(self.results)))
                 self.lbl_truncation.setVisible(True)
                 self.btn_load_more.setVisible(True)
@@ -477,6 +483,7 @@ class ReceiptReprintDialog(QDialog):
         except Exception as e:
             logger.error(f"Receipt search failed: {e}")
             self.results = []
+            self._refund_states = {}
             self._populate_table()
             self._clear_preview_and_actions()
             self.lbl_truncation.setVisible(False)
@@ -503,11 +510,7 @@ class ReceiptReprintDialog(QDialog):
                 status = getattr(sale, "status", None) or "COMPLETED"
                 is_void = status == "VOID"
                 doc_number = sale.document_number or f"#{sale.id}"
-                is_refund_doc = (
-                    getattr(sale, "payment_method", "") == "REFUND"
-                    or bool(getattr(sale, "refund_of_sale_id", None))
-                    or doc_number.startswith("CN-")
-                )
+                rstate = self._refund_states.get(sale.id, "NONE")
 
                 set_item(row, 0, TableItem(str(sale.id)))
                 set_item(row, 1, TableItem(doc_number))
@@ -523,12 +526,9 @@ class ReceiptReprintDialog(QDialog):
                 set_item(row, 4, total_item)
 
                 status_item = TableItem()
-                if is_void:
-                    set_status_pill(status_item, _t("sale_history.status_void"), "danger")
-                elif is_refund_doc:
-                    set_status_pill(status_item, _t("sale_history.status_refunded"), "warning")
-                else:
-                    set_status_pill(status_item, _t("sale_history.status_completed"), "success")
+                label_key, meaning = SaleQueryService.resolve_display_status(sale, rstate)
+                status_text = _t(label_key) if meaning != "neutral" else label_key
+                set_status_pill(status_item, status_text, meaning)
                 status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 set_item(row, 5, status_item)
 
@@ -598,8 +598,35 @@ class ReceiptReprintDialog(QDialog):
             )
             doc_number = getattr(sale, "document_number", "") or str(sale.id)
             worker = PrintWorker.instance()
-            job_id = worker.add_job("print_receipt", job.commands)
+            try:
+                job_id = worker.add_job("print_receipt", job.commands)
+                if not job_id:
+                    raise RuntimeError("print_queue_rejected")
+            except Exception as queue_err:
+                logger.error("Reprint queue rejected for %s: %s", doc_number, queue_err)
+                ReceiptReprintService.record_print_outcome_async(
+                    sale_id=sale.id,
+                    document_number=doc_number,
+                    outcome="REJECTED",
+                    user_id=auth_id or user_id,
+                    error=str(queue_err),
+                )
+                msg = (
+                    _t("receipt_reprint.reprint_failed_doc", document=doc_number, error=translate_error(str(queue_err)))
+                    if doc_number
+                    else _t("receipt_reprint.reprint_failed")
+                )
+                QMessageBox.critical(self, _t("common.error"), msg)
+                return
+            ReceiptReprintService.track_print_job(
+                job_id=job_id,
+                sale_id=sale.id,
+                document_number=doc_number,
+                user_id=auth_id or user_id,
+                worker=worker,
+            )
             self._pending_reprint_jobs[job_id] = ("receipt", doc_number)
+            self._pending_reprint_meta[job_id] = (sale.id, auth_id or user_id)
             self._reprint_job_id = job_id
         except ValueError as e:
             if str(e) == "reprint_void":
@@ -785,6 +812,7 @@ class ReceiptReprintDialog(QDialog):
                 )
             return
 
+        self._pending_reprint_meta.pop(job_id, None)
         if self._reprint_job_id == job_id:
             self._reprint_job_id = next(
                 (jid for jid, (k, _) in self._pending_reprint_jobs.items() if k == "receipt"),

@@ -1,7 +1,9 @@
 import logging
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import joinedload, selectinload
 
 from cbpos.core.database import Database
 from cbpos.core.models import (
@@ -89,10 +91,10 @@ class SaleQueryService:
                 query.options(
                     joinedload(Sale.user),
                     joinedload(Sale.customer),
-                    joinedload(Sale.items).joinedload(SaleItem.product),
-                    joinedload(Sale.items).joinedload(SaleItem.batch),
-                    joinedload(Sale.payments),
-                    joinedload(Sale.warranties),
+                    selectinload(Sale.items).joinedload(SaleItem.product),
+                    selectinload(Sale.items).joinedload(SaleItem.batch),
+                    selectinload(Sale.payments),
+                    selectinload(Sale.warranties),
                 )
                 .order_by(Sale.date.desc(), Sale.id.desc())
                 .limit(limit)
@@ -106,6 +108,99 @@ class SaleQueryService:
                 session.expunge(sale)
 
             return sales
+
+    @staticmethod
+    def is_refund_document(sale) -> bool:
+        """Return True when a sale record represents a credit note / refund document."""
+        doc_number = getattr(sale, "document_number", None) or ""
+        return (
+            getattr(sale, "payment_method", "") == "REFUND"
+            or bool(getattr(sale, "refund_of_sale_id", None))
+            or str(doc_number).startswith("CN-")
+        )
+
+    @classmethod
+    def resolve_display_status(cls, sale, refund_state: str = "NONE") -> tuple[str, str]:
+        """Map a sale and its derived refund state to ``(label_key_or_status, pill_meaning)``.
+
+        Shared across ReceiptReprintDialog and SaleHistoryDialog (AU14 B08).
+        VOID always takes precedence so voided return documents render as Void (danger).
+        """
+        status = getattr(sale, "status", None) or "COMPLETED"
+        if status == "VOID":
+            return ("sale_history.status_void", "danger")
+        if cls.is_refund_document(sale):
+            return ("sale_history.status_refunded", "warning")
+        if refund_state == "FULL":
+            return ("history.pill_refunded", "info")
+        if refund_state == "PARTIAL":
+            return ("history.pill_part_refunded", "info")
+        if status == "COMPLETED":
+            return ("sale_history.status_completed", "success")
+        return (status, "neutral")
+
+    @staticmethod
+    def get_refund_states(sale_ids: list[int], session=None) -> dict[int, str]:
+        """Batch-load derived refund states for sales in a single SQL query (AU14 B08).
+
+        Ignores VOID credit notes so a voided return never falsely marks the
+        original sale as fully refunded.
+        """
+        if not sale_ids:
+            return {}
+
+        def _query(s) -> dict[int, str]:
+            item_summary = (
+                select(
+                    SaleItem.sale_id.label("sale_id"),
+                    func.count(SaleItem.id).label("item_count"),
+                    func.sum(case((SaleItem.refunded_qty >= SaleItem.qty, 1), else_=0)).label("fully_refunded_count"),
+                    func.sum(SaleItem.refunded_qty).label("total_refunded_qty"),
+                )
+                .where(SaleItem.sale_id.in_(sale_ids), SaleItem.qty > 0)
+                .group_by(SaleItem.sale_id)
+                .subquery()
+            )
+            refund_docs = (
+                select(
+                    Sale.refund_of_sale_id.label("refund_of_sale_id"),
+                    func.count(Sale.id).label("refund_count"),
+                )
+                .where(Sale.refund_of_sale_id.in_(sale_ids), Sale.status != "VOID")
+                .group_by(Sale.refund_of_sale_id)
+                .subquery()
+            )
+            stmt = (
+                select(
+                    Sale.id,
+                    func.coalesce(item_summary.c.item_count, 0).label("item_count"),
+                    func.coalesce(item_summary.c.fully_refunded_count, 0).label("fully_refunded_count"),
+                    func.coalesce(item_summary.c.total_refunded_qty, Decimal("0")).label("total_refunded_qty"),
+                    func.coalesce(refund_docs.c.refund_count, 0).label("refund_count"),
+                )
+                .select_from(Sale)
+                .outerjoin(item_summary, item_summary.c.sale_id == Sale.id)
+                .outerjoin(refund_docs, refund_docs.c.refund_of_sale_id == Sale.id)
+                .where(Sale.id.in_(sale_ids))
+            )
+            rows = s.execute(stmt).all()
+            results: dict[int, str] = dict.fromkeys(sale_ids, "NONE")
+            for row in rows:
+                if row.item_count > 0:
+                    if row.fully_refunded_count == row.item_count:
+                        results[row.id] = "FULL"
+                    elif row.total_refunded_qty > Decimal("0"):
+                        results[row.id] = "PARTIAL"
+                    elif row.refund_count > 0:
+                        results[row.id] = "FULL"
+                elif row.refund_count > 0:
+                    results[row.id] = "FULL"
+            return results
+
+        if session is not None:
+            return _query(session)
+        with Database().get_session() as s:
+            return _query(s)
 
     @staticmethod
     def find_receipts(search: str, from_date: datetime, to_date: datetime) -> dict[str, int]:

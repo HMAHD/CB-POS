@@ -180,6 +180,7 @@ def _autocomplete_preload_runs_inline():
     raced it on the shared Session -- the thread guard below caught it in
     test_dashboard_periodic_date_bounds.py.
     """
+    from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
     from cbpos.core.services.scheduler_service import AutoReportWorker
     from cbpos.ui.dialogs.price_board_dialog import PriceBoardLoaderWorker, PriceBoardSaveWorker
     from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
@@ -277,9 +278,12 @@ def _autocomplete_preload_runs_inline():
             worker_cls.start = _make_inline_start(worker_cls.run)
         else:
             worker_cls.start = worker_cls.run
+    orig_dispatch_outcome = ReceiptReprintService._dispatch_outcome
+    ReceiptReprintService._dispatch_outcome = staticmethod(lambda fn: fn())
     try:
         yield
     finally:
+        ReceiptReprintService._dispatch_outcome = orig_dispatch_outcome
         for worker_cls in inline_workers:
             if "start" in worker_cls.__dict__:
                 del worker_cls.start

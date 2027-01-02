@@ -103,21 +103,38 @@ def test_b02_all_date_search_scope_visible_and_restored_on_clear(dialog):
 
 
 def test_b03_truncation_notice_load_more_and_deterministic_order(dialog):
-    """100-row result shows truncation notice and Load More button; ties ordered by (date DESC, id DESC)."""
+    """Exact 100 rows hides truncation bar; 101st sentinel row reveals it and Load More requests limit+1."""
     ts = datetime(2026, 10, 15, 10, 0, 0)
-    sales = [_make_sale(i, f"INV-{i:05d}", date=ts) for i in range(1, 101)]
+    exact_100 = [_make_sale(i, f"INV-{i:05d}", date=ts) for i in range(1, 101)]
 
-    with patch("cbpos.ui.dialogs.receipt_reprint_dialog.SaleQueryService.get_sales_history", return_value=sales) as m:
+    with patch(
+        "cbpos.ui.dialogs.receipt_reprint_dialog.SaleQueryService.get_sales_history", return_value=exact_100
+    ) as m:
         dialog.perform_search()
-        assert dialog.lbl_truncation.isHidden() is False
-        assert dialog.btn_load_more.isHidden() is False
-        # First row has highest id when timestamps are equal
+        assert m.call_args.kwargs["limit"] == 101
+        assert len(dialog.results) == 100
+        assert dialog.lbl_truncation.isHidden() is True
+        assert dialog.btn_load_more.isHidden() is True
+        # Deterministic ordering when timestamps are equal
         assert dialog.results[0].id == 100
         assert dialog.results[-1].id == 1
 
-        # Clicking Load More increases limit
+    with_sentinel = [_make_sale(i, f"INV-{i:05d}", date=ts) for i in range(1, 102)]
+    with patch(
+        "cbpos.ui.dialogs.receipt_reprint_dialog.SaleQueryService.get_sales_history", return_value=with_sentinel
+    ) as m:
+        dialog.perform_search()
+        assert m.call_args.kwargs["limit"] == 101
+        assert len(dialog.results) == 100
+        assert dialog.lbl_truncation.isHidden() is False
+        assert dialog.btn_load_more.isHidden() is False
+        # First row has highest id; 101st row stays hidden as sentinel
+        assert dialog.results[0].id == 101
+        assert dialog.results[-1].id == 2
+
+        # Clicking Load More increases limit + 1 sentinel
         dialog.btn_load_more.click()
-        assert m.call_args.kwargs["limit"] == 200
+        assert m.call_args.kwargs["limit"] == 201
 
 
 def test_b04_explicit_submission_stops_debounce_timer(dialog, qtbot):
@@ -351,3 +368,147 @@ def test_opt_43_same_row_column_change_skips_preview_rebuild(dialog):
         # Different row -> MUST rebuild
         dialog.results_table.setCurrentCell(1, 1)
         assert m.call_count == 2
+
+
+def test_b08_batch_refund_states_and_voided_return_display(dialog):
+    """perform_search batch-loads refund states once and renders partial, full, and voided return rows."""
+    from cbpos.i18n import _t
+    from cbpos.ui.widgets.status_pill_delegate import STATUS_MEANING_ROLE
+
+    s_ok = _make_sale(1, "INV-OK")
+    s_part = _make_sale(2, "INV-PART")
+    s_full = _make_sale(3, "INV-FULL")
+    s_void_cn = _make_sale(4, "CN-VOID", status="VOID", refund_of_sale_id=1, payment_method="REFUND")
+    s_active_cn = _make_sale(5, "CN-ACT", status="COMPLETED", refund_of_sale_id=2, payment_method="REFUND")
+
+    with (
+        patch(
+            "cbpos.ui.dialogs.receipt_reprint_dialog.SaleQueryService.get_sales_history",
+            return_value=[s_ok, s_part, s_full, s_void_cn, s_active_cn],
+        ),
+        patch(
+            "cbpos.ui.dialogs.receipt_reprint_dialog.SaleQueryService.get_refund_states",
+            return_value={1: "NONE", 2: "PARTIAL", 3: "FULL", 4: "NONE", 5: "NONE"},
+        ) as mock_batch,
+    ):
+        dialog.perform_search()
+        mock_batch.assert_called_once()
+        assert set(mock_batch.call_args[0][0]) == {1, 2, 3, 4, 5}
+
+    by_doc = {dialog.results_table.item(r, 1).text(): dialog.results_table.item(r, 5) for r in range(5)}
+    assert by_doc["INV-OK"].text() == _t("sale_history.status_completed")
+    assert by_doc["INV-OK"].data(STATUS_MEANING_ROLE) == "success"
+    assert by_doc["INV-PART"].text() == _t("history.pill_part_refunded")
+    assert by_doc["INV-PART"].data(STATUS_MEANING_ROLE) == "info"
+    assert by_doc["INV-FULL"].text() == _t("history.pill_refunded")
+    assert by_doc["INV-FULL"].data(STATUS_MEANING_ROLE) == "info"
+    assert by_doc["CN-VOID"].text() == _t("sale_history.status_void")
+    assert by_doc["CN-VOID"].data(STATUS_MEANING_ROLE) == "danger"
+    assert by_doc["CN-ACT"].text() == _t("sale_history.status_refunded")
+    assert by_doc["CN-ACT"].data(STATUS_MEANING_ROLE) == "warning"
+
+
+def test_b08_preview_skips_part_refunded_note_query_when_state_not_partial(dialog):
+    """When batch refund state is NONE or FULL, preview skips per-row get_part_refunded_note query."""
+    s_none = _make_sale(1, "INV-N")
+    s_full = _make_sale(2, "INV-F")
+    s_part = _make_sale(3, "INV-P")
+    dialog.results = [s_none, s_full, s_part]
+    dialog._refund_states = {1: "NONE", 2: "FULL", 3: "PARTIAL"}
+    dialog._populate_table()
+
+    with (
+        patch("cbpos.ui.dialogs.receipt_reprint_dialog.ReceiptBuilder.build_receipt", return_value=[]),
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService.get_part_refunded_note",
+            return_value="Part refunded: CN-1",
+        ) as mock_note,
+    ):
+        dialog.results_table.setCurrentCell(0, 1)
+        dialog.results_table.setCurrentCell(1, 1)
+        mock_note.assert_not_called()
+        dialog.results_table.setCurrentCell(2, 1)
+        mock_note.assert_called_once_with(3)
+
+
+def test_b10_reprint_outcome_recorded_for_completed_failed_and_rejected(dialog):
+    """ReceiptReprintDialog records outcomes off the UI thread, incl. queue rejection and early dialog close."""
+    import threading
+    import time
+
+    sale = _make_sale(1, "INV-B10-UI")
+    dialog.results = [sale]
+    dialog._populate_table()
+    dialog.results_table.setCurrentCell(0, 1)
+
+    mock_user = MagicMock(id=7, username="cashier")
+    job = MagicMock(commands=[{"type": "text", "val": "X"}])
+    main_thread = threading.current_thread()
+    recorded: list[tuple[dict, threading.Thread]] = []
+    lock = threading.Lock()
+
+    def _capture_outcome(**kwargs):
+        with lock:
+            recorded.append((kwargs, threading.current_thread()))
+
+    def _wait_count(n: int) -> None:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with lock:
+                if len(recorded) >= n:
+                    return
+            time.sleep(0.01)
+        raise AssertionError(f"Expected {n} outcome writes, got {len(recorded)}")
+
+    def _async_dispatch(fn):
+        t = threading.Thread(target=fn, name="reprint-audit-test", daemon=True)
+        t.start()
+        return t
+
+    with (
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService._dispatch_outcome",
+            side_effect=_async_dispatch,
+        ),
+        patch("cbpos.core.utils.permission_helper.check_permission_with_override", return_value=mock_user),
+        patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=mock_user),
+        patch("cbpos.core.services.receipt_reprint_service.ReceiptReprintService.reprint", return_value=job),
+        patch(
+            "cbpos.core.services.receipt_reprint_service.ReceiptReprintService.record_print_outcome",
+            side_effect=_capture_outcome,
+        ),
+        patch("cbpos.ui.dialogs.receipt_reprint_dialog.QMessageBox.information"),
+        patch("cbpos.ui.dialogs.receipt_reprint_dialog.QMessageBox.critical") as mock_crit,
+    ):
+        # 1. Queue rejection (add_job raises) -> off UI thread
+        with patch.object(PrintWorker, "add_job", side_effect=RuntimeError("queue offline")):
+            dialog.reprint_selected()
+        mock_crit.assert_called_once()
+        _wait_count(1)
+        assert recorded[0][1] is not main_thread
+        assert recorded[0][0] == {
+            "sale_id": 1,
+            "document_number": "INV-B10-UI",
+            "outcome": "REJECTED",
+            "user_id": 7,
+            "error": "queue offline",
+            "job_id": None,
+        }
+
+        # 2. Overlapping reprints (one fails, one succeeds after dialog closes early!)
+        with patch.object(PrintWorker, "add_job", side_effect=["job-b10-fail", "job-b10-ok"]):
+            dialog.reprint_selected()
+            dialog.reprint_selected()
+            # Close dialog BEFORE worker finishes
+            dialog.done(0)
+            PrintWorker.instance().job_result.emit("job-b10-fail", False, "paper jam")
+            PrintWorker.instance().job_result.emit("job-b10-ok", True, "")
+        _wait_count(3)
+        by_job = {entry[0]["job_id"]: entry for entry in recorded[1:]}
+        assert set(by_job) == {"job-b10-fail", "job-b10-ok"}
+        assert by_job["job-b10-fail"][1] is not main_thread
+        assert by_job["job-b10-fail"][0]["outcome"] == "FAILED"
+        assert by_job["job-b10-fail"][0]["error"] == "paper jam"
+        assert by_job["job-b10-ok"][1] is not main_thread
+        assert by_job["job-b10-ok"][0]["outcome"] == "COMPLETED"
+        assert by_job["job-b10-ok"][0]["error"] is None

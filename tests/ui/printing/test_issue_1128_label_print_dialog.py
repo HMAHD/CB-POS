@@ -130,3 +130,82 @@ def test_v12_reports_original_submitted_count_after_queue_mutation(dialog):
         msg = mock_info.call_args[0][2]
         assert "4" in msg
         assert "0" not in msg
+
+
+def test_v09_mouse_completer_activation_does_not_swallow_next_scanner_return(dialog, qtbot):
+    """Real mouse click on QCompleter popup viewport must not swallow the next scanner Return."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    p1 = _make_product(pid=1, name="Ceylon Tea", barcode="111111")
+    p2 = _make_product(pid=2, name="Green Tea", barcode="222222")
+    dialog._on_products_loaded([p1, p2])
+
+    # Trigger the real completer popup
+    dialog.search_input.setFocus()
+    dialog.search_input.setText("Ceylon")
+    dialog.product_completer.setCompletionPrefix("Ceylon")
+    dialog.product_completer.complete()
+    popup = dialog.product_completer.popup()
+    qtbot.waitUntil(lambda: popup.isVisible(), timeout=2000)
+
+    first_index = popup.model().index(0, 0)
+    rect = popup.visualRect(first_index)
+    assert rect.isValid()
+
+    # Real click hits popup.viewport(), matching production mouse selection
+    QTest.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    qtbot.waitUntil(lambda: len(dialog.label_items) == 1, timeout=2000)
+    assert dialog.label_items[0]["product"].id == 1
+
+    # Immediately scan second product + Return (both with and without extra event loop tick)
+    dialog.search_input.setText(p2.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert [it["product"].id for it in dialog.label_items] == [1, 2]
+
+
+def test_v09_non_activating_mouse_release_resets_flag(dialog, qtbot):
+    """Mouse press/release that does not activate an item resets _completer_mouse_pressed on next tick."""
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+
+    popup = dialog.product_completer.popup()
+    popup.show()
+    qtbot.waitUntil(lambda: popup.isVisible(), timeout=2000)
+    QTest.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
+    qtbot.waitUntil(lambda: dialog._completer_mouse_pressed is False, timeout=1000)
+    assert dialog._completer_mouse_pressed is False
+    popup.hide()
+
+
+def test_v09_keyboard_completer_activation_suppresses_only_duplicate_return(dialog, qtbot):
+    """Keyboard completion suppresses only its paired Return; subsequent scans add normally."""
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QKeyEvent
+
+    p1 = _make_product(pid=1, name="Ceylon Tea", barcode="111111")
+    p2 = _make_product(pid=2, name="Green Tea", barcode="222222")
+    dialog._on_products_loaded([p1, p2])
+
+    popup = dialog.product_completer.popup()
+    key = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+    dialog.eventFilter(popup, key)
+    dialog.product_completer.activated.emit(f"{p1.name_en} [{p1.barcode}]")
+    # Paired duplicate returnPressed from same completion event must not double-insert
+    dialog.search_input.returnPressed.emit()
+    assert len(dialog.label_items) == 1
+    assert dialog.label_items[0]["quantity"] == 1
+
+    # Next scanner entry works immediately
+    dialog.search_input.setText(p2.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert [it["product"].id for it in dialog.label_items] == [1, 2]
+
+    # Keyboard completion without paired returnPressed also clears on next tick
+    dialog.eventFilter(popup, key)
+    dialog.product_completer.activated.emit(f"{p1.name_en} [{p1.barcode}]")
+    assert dialog.label_items[0]["quantity"] == 2
+    qtbot.wait(0)
+    dialog.search_input.setText(p1.barcode)
+    dialog.search_input.returnPressed.emit()
+    assert dialog.label_items[0]["quantity"] == 3

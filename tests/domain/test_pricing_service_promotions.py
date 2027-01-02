@@ -228,3 +228,130 @@ def test_issue_916_calculate_price_two_dp(db_session):
     # 99.99 * 0.85 = 84.9915 -> 84.99
     assert result["final_price"] == Decimal("84.99")
     assert result["final_price"].as_tuple().exponent == -2
+
+
+def test_opt07_promotions_filtered_by_category_in_sql(db_session):
+    from datetime import time
+
+    from sqlalchemy import event
+
+    from cbpos.core.models import Category
+
+    cat_match = Category(name=f"Match_{_next_suffix()}", color="#112233")
+    cat_other = Category(name=f"Other_{_next_suffix()}", color="#445566")
+    db_session.add_all([cat_match, cat_other])
+    db_session.flush()
+
+    product = _make_product(db_session, price="100.00", category_id=cat_match.id)
+    # Global overnight promo (22:00 - 04:00)
+    now = datetime(2026, 10, 17, 23, 0)
+    global_promo = Promotion(
+        name=f"GlobalNight_{_next_suffix()}",
+        type="PERCENTAGE",
+        value=Decimal("10"),
+        start_time=now - timedelta(days=1),
+        end_time=now + timedelta(days=1),
+        daily_start=time(22, 0),
+        daily_end=time(4, 0),
+        category_id=None,
+        is_active=True,
+    )
+    match_promo = Promotion(
+        name=f"CatMatch_{_next_suffix()}",
+        type="FIXED_AMOUNT",
+        value=Decimal("25"),
+        start_time=now - timedelta(days=1),
+        end_time=now + timedelta(days=1),
+        category_id=cat_match.id,
+        is_active=True,
+    )
+    other_promo = Promotion(
+        name=f"CatOther_{_next_suffix()}",
+        type="FIXED_AMOUNT",
+        value=Decimal("90"),
+        start_time=now - timedelta(days=1),
+        end_time=now + timedelta(days=1),
+        category_id=cat_other.id,
+        is_active=True,
+    )
+    db_session.add_all([global_promo, match_promo, other_promo])
+    db_session.flush()
+
+    engine = Database().engine
+    promo_sqls: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        low = statement.lower()
+        if low.lstrip().startswith("select") and "promotions" in low:
+            promo_sqls.append(low)
+
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        res_match = PricingService.calculate_price(product, now=now)
+        res_global_only = PricingService.calculate_price(
+            _make_product(db_session, price="100.00", category_id=None), now=now
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    # Matching category promo wins (75.00 < 90.00), other category promo ignored
+    assert res_match["final_price"] == Decimal("75.00")
+    # Global overnight promo applies to uncategorized product
+    assert res_global_only["final_price"] == Decimal("90.00")
+    assert len(promo_sqls) == 2
+    assert all("category_id" in sql for sql in promo_sqls)
+
+
+def test_opt24_calculate_prices_batch_matches_single_with_fewer_queries(db_session):
+    from sqlalchemy import event
+
+    from cbpos.core.models import Category, Customer, PriceList, PriceListItem
+
+    cat1 = Category(name=f"BCat1_{_next_suffix()}")
+    cat2 = Category(name=f"BCat2_{_next_suffix()}")
+    pl = PriceList(name=f"BPL_{_next_suffix()}", is_active=True)
+    db_session.add_all([cat1, cat2, pl])
+    db_session.flush()
+
+    customer = Customer(name=f"BCust_{_next_suffix()}", price_list_id=pl.id)
+    db_session.add(customer)
+    products = [
+        _make_product(db_session, price="100.00", category_id=cat1.id),
+        _make_product(db_session, price="200.00", category_id=cat2.id),
+        _make_product(db_session, price="300.00", category_id=None),
+    ]
+    db_session.add(PriceListItem(price_list_id=pl.id, product_id=products[0].id, price=Decimal("85.00")))
+    _make_promotion(db_session, "PERCENTAGE", "10", category_id=cat2.id)
+    db_session.flush()
+
+    try:
+        now = datetime.now()
+        detached_products = [
+            Product(id=p.id, barcode=p.barcode, name_en=p.name_en, price=p.price, category_id=p.category_id)
+            for p in products
+        ]
+        detached_customer = Customer(id=customer.id, name=customer.name, price_list_id=customer.price_list_id)
+        items = [(detached_products[0], None), (detached_products[1], None), (detached_products[2], Decimal("250.00"))]
+        expected = [PricingService.calculate_price(p, detached_customer, now=now, batch_mrp=mrp) for p, mrp in items]
+
+        engine = Database().engine
+        select_count = 0
+
+        def _capture(conn, cursor, statement, parameters, context, executemany):
+            nonlocal select_count
+            if statement.lstrip().upper().startswith("SELECT"):
+                select_count += 1
+
+        event.listen(engine, "before_cursor_execute", _capture)
+        try:
+            actual = PricingService.calculate_prices_batch(items, customer=detached_customer, now=now)
+        finally:
+            event.remove(engine, "before_cursor_execute", _capture)
+
+        assert actual == expected
+        assert select_count <= 3, f"Expected batched query count <= 3, got {select_count}"
+    finally:
+        db_session.query(PriceListItem).filter_by(price_list_id=pl.id).delete()
+        db_session.delete(customer)
+        db_session.delete(pl)
+        db_session.flush()

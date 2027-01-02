@@ -141,3 +141,97 @@ def test_price_list_dates_are_inclusive(service, test_list):
     now = datetime(2026, 1, 1)
     test_list.start_date = test_list.end_date = now
     assert service.get_status(test_list, now) == "active"
+
+
+class TestBulkAdjustIntegrity:
+    def test_v03_incomplete_scope_rejected_only_all_matches_catalog(self, db_session, service, test_list, test_product):
+        from cbpos.core.services.price_list_service import BulkAdjustmentRule
+
+        product_id = test_product.id
+        db_session.commit()
+
+        with pytest.raises(ValueError, match="Selected scope"):
+            service.calculate_preview(
+                test_list.id,
+                BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="SELECTED", product_ids=[]),
+            )
+        with pytest.raises(ValueError, match="Selected scope"):
+            service.calculate_preview(
+                test_list.id,
+                BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="SELECTED", product_ids=None),
+            )
+        with pytest.raises(ValueError, match="Category scope"):
+            service.calculate_preview(
+                test_list.id,
+                BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="CATEGORY", category_id=None),
+            )
+        with pytest.raises(ValueError, match="Invalid bulk adjustment scope"):
+            service.calculate_preview(
+                test_list.id,
+                BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="UNKNOWN"),
+            )
+
+        all_preview = service.calculate_preview(
+            test_list.id,
+            BulkAdjustmentRule(rule_type="PERCENTAGE_OFF", value=Decimal("10"), scope="ALL"),
+        )
+        assert any(it.product_id == product_id for it in all_preview)
+
+    def test_v04_apply_bulk_adjust_rejects_stale_price_or_cost(self, db_session, service, test_list, test_product):
+        from cbpos.core.constants.audit import PRICE_LIST_BULK_ADJUST
+        from cbpos.core.models import AuditLog
+        from cbpos.core.services.price_list_service import BulkAdjustmentRule, StalePreviewError
+
+        other = Product(
+            barcode=f"PL-{_next_suffix()}",
+            name_en=f"Other_{_next_suffix()}",
+            price=Decimal("200.00"),
+            cost=Decimal("100.00"),
+        )
+        db_session.add(other)
+        db_session.commit()
+
+        rule = BulkAdjustmentRule(
+            rule_type="PERCENTAGE_OFF",
+            value=Decimal("10"),
+            scope="SELECTED",
+            product_ids=[test_product.id, other.id],
+        )
+
+        # Concurrent price change on one product must abort the whole batch before any write
+        preview = service.calculate_preview(test_list.id, rule)
+        test_product.price = Decimal("120.00")
+        db_session.commit()
+
+        with pytest.raises(StalePreviewError, match="changed since preview"):
+            service.apply_bulk_adjust(test_list.id, preview, rule_summary="10% off")
+
+        assert service.get_items(test_list.id) == []
+        assert db_session.query(AuditLog).filter_by(action=PRICE_LIST_BULK_ADJUST).count() == 0
+
+        # Concurrent cost change after fresh preview must also abort before any write
+        fresh_preview = service.calculate_preview(test_list.id, rule)
+        other.cost = Decimal("150.00")
+        db_session.commit()
+
+        with pytest.raises(StalePreviewError, match="changed since preview"):
+            service.apply_bulk_adjust(test_list.id, fresh_preview, rule_summary="10% off")
+
+        assert service.get_items(test_list.id) == []
+        assert db_session.query(AuditLog).filter_by(action=PRICE_LIST_BULK_ADJUST).count() == 0
+
+        # Refreshing preview again allows apply to succeed
+        final_preview = service.calculate_preview(test_list.id, rule)
+        applied = service.apply_bulk_adjust(test_list.id, final_preview, rule_summary="10% off")
+        assert applied == 2
+        assert len(service.get_items(test_list.id)) == 2
+
+        # Concurrent override change (old_list_price mismatch) must also abort before any write
+        override_preview = service.calculate_preview(test_list.id, rule)
+        service.set_item_price(test_list.id, test_product.id, Decimal("77.77"))
+
+        with pytest.raises(StalePreviewError, match="changed since preview"):
+            service.apply_bulk_adjust(test_list.id, override_preview, rule_summary="10% off")
+
+        items_after = {it.product_id: it.price for it in service.get_items(test_list.id)}
+        assert items_after[test_product.id] == Decimal("77.77")

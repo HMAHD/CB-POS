@@ -35,6 +35,7 @@ def _make_product(product_id: int) -> MagicMock:
     product.price = Decimal("200.00")
     product.stock_qty = Decimal("10")
     product.unit = None
+    product.category_id = None
     product.is_age_restricted = False
     return product
 

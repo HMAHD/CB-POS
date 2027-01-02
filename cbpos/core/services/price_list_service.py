@@ -20,6 +20,10 @@ from cbpos.core.utils.money import round_money
 from cbpos.core.utils.terminal_guard import require_catalog_writable
 
 
+class StalePreviewError(ValueError):
+    """Raised when product prices or costs changed between preview and bulk apply."""
+
+
 @dataclass(slots=True)
 class BulkAdjustmentRule:
     """Parameters for a bulk price adjustment operation (#544)."""
@@ -371,12 +375,18 @@ class PriceListService:
                 for item in session.scalars(select(PriceListItem).where(PriceListItem.price_list_id == list_id)).all()
             }
 
-            # 2. Select target products based on scope
+            # 2. Select target products based on scope (only explicit ALL matches the full catalog)
             stmt = select(Product).where(Product.is_active.is_(True))
-            if rule.scope == "SELECTED" and rule.product_ids:
+            if rule.scope == "SELECTED":
+                if not rule.product_ids:
+                    raise ValueError("Selected scope requires at least one product ID.")
                 stmt = stmt.where(Product.id.in_(rule.product_ids))
-            elif rule.scope == "CATEGORY" and rule.category_id:
+            elif rule.scope == "CATEGORY":
+                if not rule.category_id:
+                    raise ValueError("Category scope requires a category ID.")
                 stmt = stmt.where(Product.category_id == rule.category_id)
+            elif rule.scope != "ALL":
+                raise ValueError(f"Invalid bulk adjustment scope: '{rule.scope}'.")
 
             stmt = stmt.options(selectinload(Product.category)).order_by(Product.name_en)
             products = session.scalars(stmt).all()
@@ -463,11 +473,51 @@ class PriceListService:
             if not price_list:
                 raise ValueError(f"Price list with ID {list_id} not found.")
 
-            # Load all existing PriceListItem rows for this list
+            # Re-read and lock current product prices/costs and overrides before any write
+            target_product_ids = [item.product_id for item in items]
+            current_products = {
+                row.id: row
+                for row in session.execute(
+                    select(Product.id, Product.price, Product.cost, Product.is_active)
+                    .where(Product.id.in_(target_product_ids))
+                    .order_by(Product.id)
+                    .with_for_update()
+                ).all()
+            }
             existing_items_map = {
                 item.product_id: item
-                for item in session.scalars(select(PriceListItem).where(PriceListItem.price_list_id == list_id)).all()
+                for item in session.scalars(
+                    select(PriceListItem)
+                    .where(PriceListItem.price_list_id == list_id)
+                    .order_by(PriceListItem.product_id)
+                    .with_for_update()
+                ).all()
             }
+            for preview_item in items:
+                current = current_products.get(preview_item.product_id)
+                if current is None or not current.is_active:
+                    raise StalePreviewError(
+                        "One or more products changed since preview. Please refresh the preview before applying adjustments."
+                    )
+                current_price = round_money(Decimal(str(current.price or 0)))
+                current_cost = round_money(Decimal(str(current.cost or 0)))
+                if current_price != round_money(preview_item.base_price) or current_cost != round_money(
+                    preview_item.cost
+                ):
+                    raise StalePreviewError(
+                        "Product prices or costs changed since preview. Please refresh the preview before applying adjustments."
+                    )
+                existing = existing_items_map.get(preview_item.product_id)
+                current_old_list_price = round_money(Decimal(str(existing.price))) if existing is not None else None
+                expected_old_list_price = (
+                    round_money(Decimal(str(preview_item.old_list_price)))
+                    if preview_item.old_list_price is not None
+                    else None
+                )
+                if current_old_list_price != expected_old_list_price:
+                    raise StalePreviewError(
+                        "Product prices or costs changed since preview. Please refresh the preview before applying adjustments."
+                    )
 
             below_cost_count = 0
             for preview_item in items:

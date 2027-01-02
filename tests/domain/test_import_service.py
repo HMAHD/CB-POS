@@ -225,3 +225,250 @@ class TestImportServiceValidation:
         movement = db_session.query(StockMovement).filter_by(product_id=product.id, type=MovementType.OPENING).first()
         assert movement is not None
         assert movement.qty_change == Decimal("25.500")
+
+
+class TestImportServiceAuditFixes:
+    def test_u03_csv_mismatched_field_count_rejected_before_mapping(self, db_session, test_user, tmp_path: Path):
+        # Unquoted comma in price creates 5 fields against 4 headers (900 must never be silently dropped)
+        bad_extra = tmp_path / "extra_field.csv"
+        bad_extra.write_text(
+            "Barcode,Name,Price,Cost\n123,Foo,1,250,900\n",
+            encoding="utf-8",
+        )
+        service = ImportService()
+        with pytest.raises(ImportError_) as exc_extra:
+            service.import_products_from_csv(str(bad_extra), acting_user_id=test_user.id)
+        assert "1" in str(exc_extra.value)
+        assert "4" in str(exc_extra.value)
+        assert "5" in str(exc_extra.value)
+        assert db_session.query(Product).filter_by(barcode="123").first() is None
+
+        # Too few fields also rejected before mapping
+        bad_short = tmp_path / "short_row.csv"
+        bad_short.write_text(
+            "Barcode,Name,Price,Cost\n124,Bar,100\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ImportError_) as exc_short:
+            service.import_products_from_csv(str(bad_short), acting_user_id=test_user.id)
+        assert "4" in str(exc_short.value)
+        assert "3" in str(exc_short.value)
+        assert db_session.query(Product).filter_by(barcode="124").first() is None
+
+        # Quoted thousands separator still works cleanly
+        quoted = tmp_path / "quoted_thousands.csv"
+        quoted.write_text(
+            'Barcode,Name,Price,Cost\n125,"Foo","1,250.00",900\n',
+            encoding="utf-8",
+        )
+        result = service.import_products_from_csv(str(quoted), acting_user_id=test_user.id)
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        p = db_session.query(Product).filter_by(barcode="125").first()
+        assert p is not None
+        assert p.price == Decimal("1250.00")
+        assert p.cost == Decimal("900.00")
+
+    def test_u03_symmetric_trailing_empty_comma_allowed(self, db_session, test_user, tmp_path: Path):
+        trailing = tmp_path / "trailing_comma.csv"
+        trailing.write_text("Barcode,Name,Price,Cost,\n123,Foo,100,50,\n", encoding="utf-8")
+        result = ImportService().import_products_from_csv(str(trailing), acting_user_id=test_user.id)
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        p = db_session.query(Product).filter_by(barcode="123").first()
+        assert p is not None and p.price == Decimal("100.00") and p.cost == Decimal("50.00")
+
+        # Asymmetric extra trailing comma on data row without matching header comma is still rejected
+        asym = tmp_path / "asym_trailing.csv"
+        asym.write_text("Barcode,Name,Price,Cost\n124,Bar,100,50,\n", encoding="utf-8")
+        with pytest.raises(ImportError_):
+            ImportService().import_products_from_csv(str(asym), acting_user_id=test_user.id)
+
+    def test_u04_xlsx_numeric_floats_not_rejected_with_comma_separator(self, db_session, test_user, tmp_path: Path):
+        import openpyxl
+
+        xlsx_file = tmp_path / "numeric_floats.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Products"
+        ws.append(["Barcode", "Name", "Price", "Cost"])
+        ws.append(["XLSX-01", "Excel Float Item", 12.5, 8.25])
+        wb.save(xlsx_file)
+
+        result = ImportService().import_products_from_csv(
+            str(xlsx_file), acting_user_id=test_user.id, decimal_separator=","
+        )
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        p = db_session.query(Product).filter_by(barcode="XLSX-01").first()
+        assert p is not None
+        assert p.price == Decimal("12.50")
+        assert p.cost == Decimal("8.25")
+
+    def test_u04_ambiguous_decimal_comma_blocked_before_write(self, db_session, test_user, tmp_path: Path):
+        csv_file = tmp_path / "ambiguous_numbers.csv"
+        csv_file.write_text(
+            "Barcode,Name,Price,Cost\n"
+            'U04-1,Comma Decimal,"12,50",5.00\n'
+            'U04-2,Short Comma,"1,5",1.00\n'
+            'U04-3,Bad Grouping,"1234,567",100.00\n'
+            'U04-4,Valid Thousands,"Rs. 1,250.50","1,000.00"\n',
+            encoding="utf-8",
+        )
+        service = ImportService()
+        result = service.import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
+
+        assert result["failed"] == 3
+        assert result["success"] == 1
+        assert db_session.query(Product).filter_by(barcode="U04-1").first() is None
+        assert db_session.query(Product).filter_by(barcode="U04-2").first() is None
+        assert db_session.query(Product).filter_by(barcode="U04-3").first() is None
+        p_ok = db_session.query(Product).filter_by(barcode="U04-4").first()
+        assert p_ok is not None
+        assert p_ok.price == Decimal("1250.50")
+        assert p_ok.cost == Decimal("1000.00")
+
+        # Explicit comma-decimal format parses European decimals and rejects ambiguous dots
+        eu_csv = tmp_path / "eu_numbers.csv"
+        eu_csv.write_text(
+            'Barcode,Name,Price,Cost\nU04-5,EU Valid,"12,50","1.000,25"\nU04-6,EU Ambiguous,"12.50","10,00"\n',
+            encoding="utf-8",
+        )
+        eu_result = service.import_products_from_csv(str(eu_csv), acting_user_id=test_user.id, decimal_separator=",")
+        assert eu_result["success"] == 1
+        assert eu_result["failed"] == 1
+        p_eu = db_session.query(Product).filter_by(barcode="U04-5").first()
+        assert p_eu is not None
+        assert p_eu.price == Decimal("12.50")
+        assert p_eu.cost == Decimal("1000.25")
+        assert db_session.query(Product).filter_by(barcode="U04-6").first() is None
+
+    def test_u07_daily_price_board_header_shared_and_roundtrips_true_and_false(
+        self, db_session, test_user, monkeypatch, tmp_path: Path
+    ):
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.data_export_service import DataExportService
+        from cbpos.core.services.feature_flags import FeatureFlags
+        from cbpos.core.services.import_service import PRODUCT_EXPORT_HEADERS
+
+        monkeypatch.setattr(FeatureFlags, "is_on", lambda flag: flag == Features.PRICE_BOARD)
+
+        p_true = Product(
+            barcode="U07-TRUE",
+            name_en="Daily Fish",
+            price=Decimal("800.00"),
+            cost=Decimal("600.00"),
+            price_changes_often=True,
+            is_active=True,
+        )
+        p_false = Product(
+            barcode="U07-FALSE",
+            name_en="Soap Bar",
+            price=Decimal("150.00"),
+            cost=Decimal("110.00"),
+            price_changes_often=False,
+            is_active=True,
+        )
+        db_session.add_all([p_true, p_false])
+        db_session.flush()
+
+        df = DataExportService.get_products_dataframe()
+        header = PRODUCT_EXPORT_HEADERS["price_changes_often"]
+        assert header in df.columns
+        mapping = ImportService.detect_mapping(list(df.columns))
+        assert mapping[header] == "price_changes_often"
+
+        csv_file = tmp_path / "price_board_export.csv"
+        df[df["Barcode"].isin(["U07-TRUE", "U07-FALSE"])].to_csv(csv_file, index=False, encoding="utf-8-sig")
+
+        db_session.delete(p_true)
+        db_session.delete(p_false)
+        db_session.commit()
+
+        result = ImportService().import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
+        assert result["success"] == 2
+        assert result["failed"] == 0
+
+        re_true = db_session.query(Product).filter_by(barcode="U07-TRUE").first()
+        re_false = db_session.query(Product).filter_by(barcode="U07-FALSE").first()
+        assert re_true is not None and re_true.price_changes_often is True
+        assert re_false is not None and re_false.price_changes_often is False
+
+    def test_t18_product_flags_export_import_roundtrip(self, db_session, test_user, tmp_path: Path):
+        from cbpos.core.services.data_export_service import DataExportService
+
+        p1 = Product(
+            barcode="T18-1",
+            name_en="Delivery Service",
+            price=Decimal("500.00"),
+            cost=Decimal("0.00"),
+            is_service=True,
+            is_age_restricted=False,
+            price_change_allowed=True,
+            is_active=True,
+        )
+        p2 = Product(
+            barcode="T18-2",
+            name_en="Restricted Item",
+            price=Decimal("1200.00"),
+            cost=Decimal("900.00"),
+            is_service=False,
+            is_age_restricted=True,
+            price_change_allowed=False,
+            is_active=True,
+        )
+        db_session.add_all([p1, p2])
+        db_session.flush()
+
+        df = DataExportService.get_products_dataframe()
+        csv_file = tmp_path / "flags_roundtrip.csv"
+        df[df["Barcode"].isin(["T18-1", "T18-2"])].to_csv(csv_file, index=False, encoding="utf-8-sig")
+
+        db_session.delete(p1)
+        db_session.delete(p2)
+        db_session.commit()
+
+        result = ImportService().import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
+        assert result["success"] == 2
+        assert result["failed"] == 0
+
+        re1 = db_session.query(Product).filter_by(barcode="T18-1").first()
+        re2 = db_session.query(Product).filter_by(barcode="T18-2").first()
+        assert re1 is not None
+        assert re1.is_service is True
+        assert re1.is_age_restricted is False
+        assert re1.price_change_allowed is True
+
+        assert re2 is not None
+        assert re2.is_service is False
+        assert re2.is_age_restricted is True
+        assert re2.price_change_allowed is False
+
+    def test_t19_contradictory_batch_details_without_track_batches_rejected(
+        self, db_session, test_user, tmp_path: Path
+    ):
+        from cbpos.core.models import ProductBatch
+
+        csv_file = tmp_path / "batch_contradiction.csv"
+        csv_file.write_text(
+            "Barcode,Name,Price,Cost,Opening Stock,Track Batches,Batch No,Expiry Date\n"
+            "T19-1,Blank Flag Batch,200.00,150.00,10,,LOT-A,2027-12-31\n"
+            "T19-2,No Flag Batch,200.00,150.00,5,No,LOT-B,2027-12-31\n"
+            "T19-3,No Flag Expiry Only,200.00,150.00,5,No,,2027-12-31\n"
+            "T19-4,Valid Batch Item,200.00,150.00,8,Yes,LOT-OK,2027-12-31\n",
+            encoding="utf-8",
+        )
+        result = ImportService().import_products_from_csv(str(csv_file), acting_user_id=test_user.id)
+
+        assert result["failed"] == 3
+        assert result["success"] == 1
+        assert db_session.query(Product).filter_by(barcode="T19-1").first() is None
+        assert db_session.query(Product).filter_by(barcode="T19-2").first() is None
+        assert db_session.query(Product).filter_by(barcode="T19-3").first() is None
+
+        p_ok = db_session.query(Product).filter_by(barcode="T19-4").first()
+        assert p_ok is not None
+        assert p_ok.tracks_batches is True
+        batch = db_session.query(ProductBatch).filter_by(product_id=p_ok.id).first()
+        assert batch is not None
+        assert batch.batch_no == "LOT-OK"

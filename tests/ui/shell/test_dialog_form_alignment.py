@@ -24,10 +24,12 @@ def test_promotion_dialog_alignment_and_quick_days(monkeypatch):
     dialog = PromotionDialog()
     assert dialog.minimumWidth() >= 480
 
-    # Locate QFormLayout
+    # Locate QFormLayout inside the scroll area's content widget
     form = None
-    for i in range(dialog.layout().count()):
-        item = dialog.layout().itemAt(i)
+    root_widget = dialog.scroll_area.widget()
+    root_layout = root_widget.layout()
+    for i in range(root_layout.count()):
+        item = root_layout.itemAt(i)
         if item.layout() and isinstance(item.layout(), QFormLayout):
             form = item.layout()
             break

@@ -67,3 +67,44 @@ def test_update_price_list_can_switch_a_list_off_and_on(db_session):
     assert service.update_price_list(price_list.id, is_active=False).is_active is False
     assert service.update_price_list(price_list.id, name=f"Renamed {_sfx()}").is_active is False
     assert service.update_price_list(price_list.id, is_active=True).is_active is True
+
+
+def test_opt06_price_list_name_projected_in_single_query(db_session):
+    from sqlalchemy import event
+
+    from cbpos.core.database import Database
+
+    product, customer, price_list = _customer_on_list(db_session, is_active=True)
+    pl_name = price_list.name
+    product_detached = Product(
+        id=product.id,
+        barcode=product.barcode,
+        name_en=product.name_en,
+        price=product.price,
+        category_id=product.category_id,
+    )
+    customer_detached = Customer(id=customer.id, name=customer.name, price_list_id=customer.price_list_id)
+    # Detach so a lazy parent load cannot be masked by SQLAlchemy's identity map
+    db_session.commit()
+    db_session.expunge_all()
+
+    engine = Database().engine
+    select_statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            select_statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        result = PricingService.calculate_price(product_detached, customer_detached)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert result["final_price"] == Decimal("80.00")
+    assert result["applied_rule"] == f"Price List: {pl_name}"
+    # Must NOT execute a separate lazy-load SELECT on price_lists after querying price_list_items
+    price_list_selects = [s for s in select_statements if "price_list" in s.lower()]
+    assert len(price_list_selects) == 1, (
+        f"Expected 1 price list query, got {len(price_list_selects)}: {price_list_selects}"
+    )

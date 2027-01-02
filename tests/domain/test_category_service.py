@@ -125,6 +125,51 @@ def test_get_descendant_ids(db_session):
     assert len(descendants) == 3
 
 
+def test_opt16_get_descendant_ids_and_delete_wide_tree_uses_deque(db_session):
+    import inspect
+
+    from cbpos.core.services import category_service as cat_mod
+
+    # Verify BFS uses deque instead of list.pop(0)
+    assert "pop(0)" not in inspect.getsource(cat_mod.CategoryService.get_descendant_ids)
+    assert "pop(0)" not in inspect.getsource(cat_mod.CategoryService.delete_with_descendants)
+
+    suffix = _next_suffix()
+    root = Category(name=f"WideRoot_{suffix}", color="#FFFFFF")
+    db_session.add(root)
+    db_session.flush()
+
+    children = [Category(name=f"WideC_{suffix}_{i}", parent_id=root.id) for i in range(40)]
+    db_session.add_all(children)
+    db_session.flush()
+
+    grandchildren = [Category(name=f"WideGC_{suffix}_{i}", parent_id=children[i % 40].id) for i in range(40)]
+    db_session.add_all(grandchildren)
+    db_session.flush()
+
+    expected_ids = {c.id for c in children} | {g.id for g in grandchildren}
+    assert CategoryService.get_descendant_ids(root.id) == expected_ids
+
+    CategoryService.delete_with_descendants(root.id)
+    remaining = db_session.query(Category).filter(Category.id.in_(expected_ids | {root.id})).count()
+    assert remaining == 0
+
+
+def test_opt16_bfs_handles_cyclic_parent_ids_without_infinite_loop(db_session):
+    suffix = _next_suffix()
+    a = Category(name=f"CycleA_{suffix}")
+    b = Category(name=f"CycleB_{suffix}")
+    db_session.add_all([a, b])
+    db_session.flush()
+    a.parent_id = b.id
+    b.parent_id = a.id
+    db_session.flush()
+
+    assert CategoryService.get_descendant_ids(a.id) == {b.id}
+    CategoryService.delete_with_descendants(a.id)
+    assert db_session.query(Category).filter(Category.id.in_([a.id, b.id])).count() == 0
+
+
 # ── Test: Issue #797 Category tax exemptions and audit ───────────────────
 
 

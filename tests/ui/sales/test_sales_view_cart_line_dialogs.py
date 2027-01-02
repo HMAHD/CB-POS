@@ -43,6 +43,7 @@ def _make_product(price="200.00"):
     product.price = Decimal(price)
     product.stock_qty = Decimal("10")
     product.unit = None
+    product.category_id = None
     product.is_age_restricted = False
     return product
 

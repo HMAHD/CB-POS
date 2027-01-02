@@ -55,6 +55,34 @@ _FALSE_VALUES = {"false", "no", "n", "0"}
 _FOOTER_PREFIX = "powered by cb pos"
 _SAMPLE_BARCODES = {"SAMPLE-001", "SAMPLE-002"}
 _CURRENCY_PREFIX_RE = re.compile(r"^(?:rs\.?|lkr)\s*", re.IGNORECASE)
+_DOT_THOUSANDS_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
+_COMMA_THOUSANDS_RE = re.compile(r"^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
+
+# Shared export/import header definitions (single source of truth for DataExportService & ImportService).
+PRODUCT_EXPORT_HEADERS: dict[str, str] = {
+    "barcode": "Barcode",
+    "name_en": "Name",
+    "name_si": "Name (Sinhala)",
+    "name_ta": "Name (Tamil)",
+    "price": "Price",
+    "cost": "Cost",
+    "stock_qty": "Stock",
+    "category": "Category",
+    "unit": "Unit",
+    "reorder_point": "Reorder Point",
+    "preferred_qty": "Preferred Qty",
+    "default_supplier": "Default Supplier",
+    "is_service": "Service Item",
+    "is_age_restricted": "Age Restricted",
+    "price_change_allowed": "Allow Price Change",
+    "purchase_unit": "Purchase Unit",
+    "purchase_factor": "Purchase Factor",
+    "tracks_batches": "Track Batches",
+    "is_weighted": "Weighted",
+    "price_changes_often": "Daily Price Board",
+    "serial_mode": "Serial Mode",
+    "warranty_policy": "Warranty Policy",
+}
 
 
 class ImportError_(Exception):
@@ -94,7 +122,7 @@ CANONICAL_FIELDS: dict[str, set[str]] = {
     "is_service": {"isservice", "service", "serviceitem"},
     "is_age_restricted": {"isagerestricted", "agerestricted", "agerestriction"},
     "price_change_allowed": {"pricechangeallowed", "allowpricechange"},
-    "price_changes_often": {"pricechangesoften", "priceboard", "dailyprice"},
+    "price_changes_often": {"pricechangesoften", "priceboard", "dailyprice", "dailypriceboard"},
     "purchase_unit": {"purchaseunit", "buyunit", "bulkunit"},
     "purchase_factor": {"purchasefactor", "conversionfactor", "unitsperpack"},
     "tracks_batches": {"tracksbatches", "trackbatches", "batchtracked", "batches"},
@@ -139,10 +167,36 @@ def _clean_barcode(val: str) -> str:
     return text
 
 
-def _clean_number(val: str) -> str:
-    """Strip currency prefixes (Rs./LKR) and thousands commas from numeric text."""
-    text = _CURRENCY_PREFIX_RE.sub("", val.strip())
-    return text.replace(",", "").strip()
+def _clean_number(val: str, *, decimal_separator: str = ".") -> str:
+    """Strip currency prefixes (Rs./LKR) and validate numeric grouping for the decimal format."""
+    if decimal_separator not in (".", ","):
+        raise ValueError(f"Unsupported decimal_separator: '{decimal_separator}' (expected '.' or ',').")
+    text = _CURRENCY_PREFIX_RE.sub("", val.strip()).strip()
+    if not text:
+        return ""
+    if decimal_separator == ".":
+        if "," in text:
+            if not _DOT_THOUSANDS_RE.fullmatch(text):
+                raise ValueError(
+                    f"Ambiguous or invalid number format '{val}'. "
+                    "Use dot (.) for decimals and comma (,) only for thousands grouping."
+                )
+            text = text.replace(",", "")
+        return text
+    # Comma-decimal format (e.g. "12,50" or "1.250,50")
+    if "." in text:
+        if not _COMMA_THOUSANDS_RE.fullmatch(text):
+            raise ValueError(
+                f"Ambiguous or invalid number format '{val}'. "
+                "Use comma (,) for decimals and dot (.) only for thousands grouping."
+            )
+        text = text.replace(".", "")
+    if text.count(",") > 1:
+        raise ValueError(
+            f"Ambiguous or invalid number format '{val}'. "
+            "Use comma (,) for decimals and dot (.) only for thousands grouping."
+        )
+    return text.replace(",", ".")
 
 
 def _parse_bool(val: str, field_name: str, *, default: bool = False) -> bool:
@@ -196,6 +250,14 @@ def _require_inventory_edit(session, acting_user_id: int | None) -> int:
 def _is_footer_or_blank_row(row: dict[str, Any]) -> bool:
     """Return True if all cells are blank or row is a CB POS export branding footer."""
     non_empty = [str(v).strip() for v in row.values() if v is not None and str(v).strip()]
+    if not non_empty:
+        return True
+    return len(non_empty) == 1 and non_empty[0].lower().startswith(_FOOTER_PREFIX)
+
+
+def _is_footer_or_blank_values(values: list[str]) -> bool:
+    """Return True if a raw CSV row is blank or a CB POS export branding footer."""
+    non_empty = [v.strip() for v in values if v and v.strip()]
     if not non_empty:
         return True
     return len(non_empty) == 1 and non_empty[0].lower().startswith(_FOOTER_PREFIX)
@@ -372,15 +434,43 @@ class ImportService:
                     wb.close()
 
         content = cls.read_csv_text(file_path)
-        reader = csv.DictReader(io.StringIO(content))
-        if not reader.fieldnames:
+        reader = csv.reader(io.StringIO(content))
+        raw_headers = next(reader, None)
+        if not raw_headers:
             raise ImportError_("no_header", "CSV file has no headers")
-        headers = [h for h in reader.fieldnames if h is not None and h.strip() != ""]
-        if not headers:
+        raw_header_count = len(raw_headers)
+        trimmed_headers = [_clean_cell_text(h) for h in raw_headers]
+        while trimmed_headers and trimmed_headers[-1] == "":
+            trimmed_headers.pop()
+        if not trimmed_headers or all(h == "" for h in trimmed_headers):
             raise ImportError_("no_header", "CSV file has no headers")
+
+        trailing_empty_headers = raw_header_count - len(trimmed_headers)
+        expected_count = len(trimmed_headers)
+        headers = [h for h in trimmed_headers if h]
         rows = []
-        for raw in reader:
-            row_dict = {h: _clean_cell_text(raw.get(h)) for h in headers}
+        data_row_num = 0
+        for line_num, raw_vals in enumerate(reader, start=2):
+            cleaned_vals = [_clean_cell_text(v) for v in raw_vals]
+            if _is_footer_or_blank_values(cleaned_vals):
+                continue
+            data_row_num += 1
+            if trailing_empty_headers > 0:
+                trimmed_count = 0
+                while (
+                    len(cleaned_vals) > expected_count
+                    and trimmed_count < trailing_empty_headers
+                    and cleaned_vals[-1] == ""
+                ):
+                    cleaned_vals.pop()
+                    trimmed_count += 1
+            if len(cleaned_vals) != expected_count:
+                raise ImportError_(
+                    "column_count_mismatch",
+                    f"Row {data_row_num} (line {line_num}) has {len(cleaned_vals)} field(s); "
+                    f"expected {expected_count}. Quote values containing commas.",
+                )
+            row_dict = {trimmed_headers[i]: cleaned_vals[i] for i in range(expected_count) if trimmed_headers[i]}
             if not _is_footer_or_blank_row(row_dict):
                 rows.append(row_dict)
         return headers, rows
@@ -462,6 +552,7 @@ class ImportService:
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
         skip_sample_rows: bool = True,
+        decimal_separator: str = ".",
     ) -> dict[str, Any]:
         """Import products from a CSV or Excel file without progress reporting."""
         return self._import_file(
@@ -472,6 +563,7 @@ class ImportService:
             duplicate_mode=duplicate_mode,
             create_missing_categories=create_missing_categories,
             skip_sample_rows=skip_sample_rows,
+            decimal_separator=decimal_separator,
         )
 
     def import_products_from_csv_with_progress(
@@ -484,6 +576,7 @@ class ImportService:
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
         skip_sample_rows: bool = True,
+        decimal_separator: str = ".",
     ) -> dict[str, Any]:
         """Import products with a progress callback (accepts 1-arg or 2-arg callable)."""
         return self._import_file(
@@ -494,6 +587,7 @@ class ImportService:
             duplicate_mode=duplicate_mode,
             create_missing_categories=create_missing_categories,
             skip_sample_rows=skip_sample_rows,
+            decimal_separator=decimal_separator,
         )
 
     def _import_file(
@@ -506,10 +600,13 @@ class ImportService:
         duplicate_mode: str = "skip",
         create_missing_categories: bool = False,
         skip_sample_rows: bool = True,
+        decimal_separator: str = ".",
     ) -> dict[str, Any]:
         require_catalog_writable()
         if duplicate_mode not in ("skip", "update"):
             raise ValueError(f"Invalid duplicate_mode: {duplicate_mode}")
+        if decimal_separator not in (".", ","):
+            raise ValueError(f"Unsupported decimal_separator: '{decimal_separator}' (expected '.' or ',').")
 
         db_auth = Database()
         with db_auth.get_session() as auth_session:
@@ -526,6 +623,7 @@ class ImportService:
         }
 
         validated_path = self._validate_file_path(file_path)
+        effective_decimal_separator = "." if validated_path.suffix.lower() == ".xlsx" else decimal_separator
         headers, rows = self._read_rows(validated_path)
         if not rows:
             raise ImportError_("empty", "The file has no rows")
@@ -607,12 +705,20 @@ class ImportService:
                     continue
 
                 try:
-                    price_str = _clean_number(mapped.get("price", ""))
-                    cost_str = _clean_number(mapped.get("cost", ""))
-                    stock_str = _clean_number(mapped.get("stock_qty", ""))
-                    reorder_str = _clean_number(mapped.get("reorder_point", ""))
-                    preferred_str = _clean_number(mapped.get("preferred_qty", ""))
-                    factor_str = _clean_number(mapped.get("purchase_factor", ""))
+                    price_str = _clean_number(mapped.get("price", ""), decimal_separator=effective_decimal_separator)
+                    cost_str = _clean_number(mapped.get("cost", ""), decimal_separator=effective_decimal_separator)
+                    stock_str = _clean_number(
+                        mapped.get("stock_qty", ""), decimal_separator=effective_decimal_separator
+                    )
+                    reorder_str = _clean_number(
+                        mapped.get("reorder_point", ""), decimal_separator=effective_decimal_separator
+                    )
+                    preferred_str = _clean_number(
+                        mapped.get("preferred_qty", ""), decimal_separator=effective_decimal_separator
+                    )
+                    factor_str = _clean_number(
+                        mapped.get("purchase_factor", ""), decimal_separator=effective_decimal_separator
+                    )
 
                     price = round_money(Decimal(price_str)) if price_str else (None if existing else Decimal("0.00"))
                     cost = round_money(Decimal(cost_str)) if cost_str else Decimal("0.00")
@@ -622,7 +728,10 @@ class ImportService:
                     )
                     preferred_qty = round_qty(Decimal(preferred_str)) if preferred_str else None
                     purchase_factor = round_qty(Decimal(factor_str)) if factor_str else None
-                except (InvalidOperation, ValueError):
+                except ValueError as e:
+                    _record_failure(row_num, row, str(e))
+                    continue
+                except InvalidOperation:
                     _record_failure(row_num, row, "Invalid number for price, cost, stock, or quantity.")
                     continue
 
@@ -678,6 +787,22 @@ class ImportService:
                 batch_no = mapped.get("batch_no", "").strip() or None
                 if batch_no and len(batch_no) > 50:
                     _record_failure(row_num, row, "Batch number must be 50 characters or fewer.")
+                    continue
+
+                effective_is_service = is_service if is_service is not None else False
+                effective_tracks_batches = tracks_batches if tracks_batches is not None else False
+                if (
+                    not existing
+                    and not effective_is_service
+                    and stock > 0
+                    and (batch_no or expiry_date)
+                    and not effective_tracks_batches
+                ):
+                    _record_failure(
+                        row_num,
+                        row,
+                        "Row has opening stock and batch/expiry details, but 'Track Batches' is not set to Yes.",
+                    )
                     continue
 
                 serial_mode = None
@@ -968,7 +1093,14 @@ class ImportService:
                     src = list_ranges.get("supplier")
                 elif key == "warranty_policy":
                     src = list_ranges.get("warranty_policy")
-                elif key in ("tracks_batches", "is_weighted", "is_service", "price_changes_often"):
+                elif key in (
+                    "tracks_batches",
+                    "is_weighted",
+                    "is_service",
+                    "is_age_restricted",
+                    "price_change_allowed",
+                    "price_changes_often",
+                ):
                     src = list_ranges.get("bool")
                 elif key == "serial_mode":
                     src = list_ranges.get("serial_mode")

@@ -4,6 +4,7 @@ Service for managing product categories.
 
 import json
 import logging
+from collections import deque
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -200,11 +201,15 @@ class CategoryService:
             for cid, pid in all_cats:
                 children_map.setdefault(pid, []).append(cid)
 
-            # BFS
+            # BFS with cycle guard
+            visited: set[int] = {category_id}
             result: set[int] = set()
-            queue = list(children_map.get(category_id, []))
+            queue = deque(children_map.get(category_id, []))
             while queue:
-                current = queue.pop(0)
+                current = queue.popleft()
+                if current in visited:
+                    continue
+                visited.add(current)
                 result.add(current)
                 queue.extend(children_map.get(current, []))
             return result
@@ -258,16 +263,25 @@ class CategoryService:
             for cid, pid in all_cats:
                 children_map.setdefault(pid, []).append(cid)
 
-            # BFS to get all descendant IDs
+            # BFS to get all descendant IDs (with cycle guard)
             all_ids = {category_id}
-            queue = list(children_map.get(category_id, []))
+            has_cycle = False
+            queue = deque(children_map.get(category_id, []))
             while queue:
-                current = queue.pop(0)
+                current = queue.popleft()
+                if current in all_ids:
+                    has_cycle = True
+                    continue
                 all_ids.add(current)
                 queue.extend(children_map.get(current, []))
 
-            # Delete deepest first
+            # Delete deepest first (break corrupted parent_id cycles before delete)
             cats = list(session.scalars(select(Category).where(Category.id.in_(all_ids))).all())
+            if has_cycle:
+                for cat in cats:
+                    if cat.parent_id in all_ids:
+                        cat.parent_id = None
+                session.flush()
             cats_by_id = {c.id: c for c in cats}
             for cid in sorted(all_ids, reverse=True):
                 cat = cats_by_id.get(cid)

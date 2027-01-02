@@ -359,7 +359,7 @@ def test_defect_2_failed_recall_preserves_autosave_row_and_rolls_back_cart(clean
         def failing_add_item(*args, **kwargs):
             raise RuntimeError("Injected failure during restore replay")
 
-        mp.setattr(restoring_cart, "add_item", failing_add_item)
+        mp.setattr(CartService, "add_item", failing_add_item)
 
         res = CartAutosaveService.restore_autosave(terminal_id, restoring_cart)
         assert res.ok is False, "Restore must report failure when item restore fails"

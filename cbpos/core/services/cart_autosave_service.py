@@ -16,6 +16,7 @@ from cbpos.core.models import SuspendedTransaction
 from cbpos.core.services.feature_flags import feature_visible
 from cbpos.core.services.suspended_transaction_service import (
     RecallResult,
+    _swap_cart_state,
     serialize_cart_v2,
 )
 
@@ -132,7 +133,106 @@ class CartAutosaveService:
             return None
 
     @classmethod
-    def save(cls, snapshot: dict, terminal_id: str, generation: int) -> bool:
+    def _preserve_deferred_autosave_in_session(
+        cls,
+        session: Session,
+        terminal_id: str,
+        preserve_existing_id: int,
+        note: str | None = None,
+        *,
+        preserve_existing_revision: int | None = None,
+    ) -> int | None:
+        """Promote a matching deferred autosave draft into a separate held bill inside session.
+
+        Matches both row id and optional revision (preventing stale deferred pointers from
+        duplicating a newer draft written in place to the same PK) and locks the row with
+        FOR UPDATE on backends that support row locks.
+        """
+        filters = [
+            SuspendedTransaction.id == preserve_existing_id,
+            SuspendedTransaction.is_autosave.is_(True),
+            SuspendedTransaction.terminal_id == terminal_id,
+        ]
+        if preserve_existing_revision is not None:
+            filters.append(SuspendedTransaction.revision == preserve_existing_revision)
+        row = session.query(SuspendedTransaction).filter(*filters).with_for_update().first()
+        if row is None or row.data is None or not row.data.strip():
+            return None
+
+        held = SuspendedTransaction(
+            is_autosave=False,
+            data=row.data,
+            customer_id=row.customer_id,
+            note=note or "Auto-held deferred bill",
+            timestamp=datetime.now(),
+        )
+        session.add(held)
+        session.flush()
+        return held.id
+
+    @classmethod
+    def hold_autosave(cls, terminal_id: str, note: str | None = None) -> int | None:
+        """Atomically move a terminal's active autosave draft into a held bill and tombstone the draft."""
+        if not terminal_id or not terminal_id.strip():
+            return None
+
+        db = Database()
+        try:
+            with db.get_session() as session:
+                row = (
+                    session.query(SuspendedTransaction)
+                    .filter(
+                        SuspendedTransaction.is_autosave.is_(True),
+                        SuspendedTransaction.terminal_id == terminal_id,
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                if row is None or row.data is None or not row.data.strip():
+                    return None
+
+                held = SuspendedTransaction(
+                    is_autosave=False,
+                    data=row.data,
+                    customer_id=row.customer_id,
+                    note=note or "Held from recovery",
+                    timestamp=datetime.now(),
+                )
+                session.add(held)
+                session.flush()
+                cls.delete_autosave_in_session(session, terminal_id)
+                session.commit()
+                return held.id
+        except Exception as e:
+            logger.error("Failed to hold autosave for terminal %s: %s", terminal_id, e)
+            return None
+
+    @classmethod
+    def get_all_autosave_scope(cls) -> tuple[int, int]:
+        """Return (draft_count, terminal_count) for active non-empty autosave drafts across all terminals."""
+        db = Database()
+        with db.get_session() as session:
+            rows = (
+                session.query(SuspendedTransaction.terminal_id, SuspendedTransaction.data)
+                .filter(
+                    SuspendedTransaction.is_autosave.is_(True),
+                    SuspendedTransaction.data.is_not(None),
+                )
+                .all()
+            )
+            active = [term_id for term_id, data in rows if data and data.strip()]
+            return len(active), len(set(active))
+
+    @classmethod
+    def save(
+        cls,
+        snapshot: dict,
+        terminal_id: str,
+        generation: int,
+        *,
+        preserve_existing_id: int | None = None,
+        preserve_existing_revision: int | None = None,
+    ) -> bool:
         """Persist cart snapshot for terminal_id if generation is active and feature enabled.
 
         Does NOT hold a process lock across DB I/O. Uses database revision checks
@@ -193,6 +293,15 @@ class CartAutosaveService:
                 if cls._before_write_hook is not None:
                     cls._before_write_hook(terminal_id, target_revision)
 
+                preserved_id = None
+                if preserve_existing_id is not None:
+                    preserved_id = cls._preserve_deferred_autosave_in_session(
+                        session,
+                        terminal_id,
+                        preserve_existing_id,
+                        preserve_existing_revision=preserve_existing_revision,
+                    )
+
                 cas_stmt = (
                     update(SuspendedTransaction)
                     .where(
@@ -225,6 +334,8 @@ class CartAutosaveService:
                     .count()
                 )
                 if existing_count > 0:
+                    if preserved_id is not None:
+                        session.rollback()
                     logger.debug(
                         "Dropping stale autosave for %s (persisted revision >= target revision %s)",
                         terminal_id,
@@ -249,11 +360,22 @@ class CartAutosaveService:
                     return True
                 except IntegrityError:
                     session.rollback()
-                    # Concurrent insert committed for this terminal. Retry through conditional CAS UPDATE.
+                    # Concurrent insert committed for this terminal. Re-preserve any deferred draft
+                    # before retrying through conditional CAS UPDATE so rollback cannot drop it.
+                    retry_preserved_id = None
+                    if preserve_existing_id is not None:
+                        retry_preserved_id = cls._preserve_deferred_autosave_in_session(
+                            session,
+                            terminal_id,
+                            preserve_existing_id,
+                            preserve_existing_revision=preserve_existing_revision,
+                        )
                     retry_res = session.execute(cas_stmt)
                     if retry_res.rowcount == 1:
                         session.commit()
                         return True
+                    if retry_preserved_id is not None:
+                        session.rollback()
                     logger.debug(
                         "Dropping stale autosave for %s after retry (concurrent insert had higher/equal revision than %s)",
                         terminal_id,
@@ -327,6 +449,7 @@ class CartAutosaveService:
 
             return {
                 "id": row_id,
+                "revision": row_revision,
                 "terminal_id": terminal_id,
                 "customer_id": row_customer_id,
                 "item_count": item_count,
@@ -416,27 +539,23 @@ class CartAutosaveService:
         """Atomically restore autosaved cart for terminal_id with full fidelity and tombstone row.
 
         Guarantees:
-        - If replay succeeds: row is tombstoned, transaction committed, RecallResult(ok=True).
-        - If replay fails: cart state is preserved/reverted, DB transaction rolled back,
+        - Builds a temporary cart and swaps caller state only after DB commit succeeds.
+        - If replay or commit fails: caller cart is untouched, DB transaction rolled back,
           autosave row remains untouched and restorable, RecallResult(ok=False).
         """
         if not terminal_id or not terminal_id.strip():
             return RecallResult(ok=False)
 
         from cbpos.core.models import Product
+        from cbpos.core.services.cart_service import CartService
         from cbpos.core.services.customer_service import CustomerService
         from cbpos.core.services.pricing_service import PricingService
         from cbpos.core.services.product_service import ProductService
         from cbpos.core.utils.formatters import format_currency
         from cbpos.i18n import _t
 
-        cart_backup = {
-            "items": [dict(it) for it in cart_service.items],
-            "customer": cart_service.get_customer(),
-            "cart_discount_type": getattr(cart_service, "cart_discount_type", "NONE"),
-            "cart_discount_value": getattr(cart_service, "cart_discount_value", Decimal("0.00")),
-            "loyalty_points_redeemed": int(getattr(cart_service, "loyalty_points_redeemed", 0) or 0),
-        }
+        temp_cart = CartService()
+        notices: list[str] = []
 
         db = Database()
         try:
@@ -465,15 +584,10 @@ class CartAutosaveService:
                     session.commit()
                     return RecallResult(ok=False)
 
-                notices: list[str] = []
-
-                # Clear cart before restoration attempt
-                cart_service.clear()
-
                 customer = None
                 if customer_id:
                     customer = CustomerService().get_customer(customer_id)
-                    cart_service.set_customer(customer)
+                    temp_cart.set_customer(customer)
 
                 if payload.get("v") == 2:
                     lines = payload.get("lines", [])
@@ -508,7 +622,7 @@ class CartAutosaveService:
                         batch_id = line.get("batch_id")
                         raw_bmrp = line.get("batch_mrp")
                         batch_mrp = Decimal(str(raw_bmrp)) if raw_bmrp is not None else None
-                        line_idx = cart_service.add_item(
+                        line_idx = temp_cart.add_item(
                             product,
                             qty,
                             covered_line_id=covered_line_id,
@@ -520,9 +634,9 @@ class CartAutosaveService:
                         if line_id:
                             restored_line_ids.add(line_id)
                         if line.get("applied_rule") is not None:
-                            cart_service.items[line_idx]["applied_rule"] = line["applied_rule"]
+                            temp_cart.items[line_idx]["applied_rule"] = line["applied_rule"]
                         if line.get("serials") is not None:
-                            cart_service.items[line_idx]["serials"] = list(line.get("serials"))
+                            temp_cart.items[line_idx]["serials"] = list(line.get("serials"))
 
                         held_unit = Decimal(str(line.get("unit_price", product.price)))
                         held_orig = Decimal(str(line.get("original_price", product.price)))
@@ -539,37 +653,37 @@ class CartAutosaveService:
                             )
 
                         if line.get("is_manual_price"):
-                            cart_service.restore_line_override(
+                            temp_cart.restore_line_override(
                                 line_idx, held_unit, approved_by=line.get("override_approved_by")
                             )
-                        elif held_unit != cart_service.items[line_idx]["unit_price"]:
-                            cart_service.items[line_idx]["unit_price"] = held_unit
-                            cart_service.items[line_idx]["original_price"] = held_orig
-                            cart_service._recalculate_line(cart_service.items[line_idx])
+                        elif held_unit != temp_cart.items[line_idx]["unit_price"]:
+                            temp_cart.items[line_idx]["unit_price"] = held_unit
+                            temp_cart.items[line_idx]["original_price"] = held_orig
+                            temp_cart._recalculate_line(temp_cart.items[line_idx])
 
                         disc_type = line.get("discount_type", "NONE")
                         disc_val = Decimal(str(line.get("discount_value", "0.00")))
                         if disc_type != "NONE" and disc_val > Decimal("0.00"):
-                            cart_service.restore_line_discount(line_idx, disc_type, disc_val)
+                            temp_cart.restore_line_discount(line_idx, disc_type, disc_val)
 
                         note = line.get("notes") or line.get("note")
                         if note:
-                            cart_service.set_line_note(line_idx, note)
+                            temp_cart.set_line_note(line_idx, note)
 
                     cart_info = payload.get("cart", {})
                     cart_disc_type = cart_info.get("discount_type", "NONE")
                     cart_disc_val = Decimal(str(cart_info.get("discount_value", "0.00")))
                     if cart_disc_type != "NONE" and cart_disc_val > Decimal("0.00"):
-                        cart_service.restore_cart_discount(cart_disc_type, cart_disc_val)
+                        temp_cart.restore_cart_discount(cart_disc_type, cart_disc_val)
                     loyalty_pts = int(cart_info.get("loyalty_points_redeemed", 0) or 0)
-                    if loyalty_pts > 0 and hasattr(cart_service, "set_loyalty_redemption"):
-                        cart_service.set_loyalty_redemption(loyalty_pts)
+                    if loyalty_pts > 0 and hasattr(temp_cart, "set_loyalty_redemption"):
+                        temp_cart.set_loyalty_redemption(loyalty_pts)
                 else:
                     items_data = payload if isinstance(payload, list) else []
                     for item in items_data:
                         product = ProductService.get_by_barcode(item["barcode"])
                         if product and product.is_active:
-                            cart_service.add_item(
+                            temp_cart.add_item(
                                 product,
                                 Decimal(str(item["qty"])).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP),
                             )
@@ -581,21 +695,12 @@ class CartAutosaveService:
                 # Replay succeeded! Tombstone autosave row in the SAME transaction
                 cls.delete_autosave_in_session(session, terminal_id)
                 session.commit()
-                return RecallResult(ok=True, notices=notices)
+
+            _swap_cart_state(cart_service, temp_cart)
+            return RecallResult(ok=True, notices=notices)
 
         except Exception as e:
             logger.error("Failed to restore autosave for terminal %s: %s", terminal_id, e)
-            # Rollback cart to clean pre-restore state without repricing saved unit prices
-            cart_service.clear()
-            for it in cart_backup["items"]:
-                cart_service.items.append(dict(it))
-            cart_service._customer = cart_backup["customer"]
-            if hasattr(cart_service, "restore_cart_discount"):
-                cart_service.restore_cart_discount(
-                    cart_backup["cart_discount_type"], cart_backup["cart_discount_value"]
-                )
-            if hasattr(cart_service, "set_loyalty_redemption"):
-                cart_service.set_loyalty_redemption(cart_backup["loyalty_points_redeemed"])
             return RecallResult(ok=False)
 
     @classmethod

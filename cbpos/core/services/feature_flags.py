@@ -109,10 +109,19 @@ class FeatureFlags:
             return cache.get(name, False)
 
     @classmethod
-    def set(cls, name: str, enabled: bool, acting_user_id: int | None = None) -> None:
+    def set(
+        cls,
+        name: str,
+        enabled: bool,
+        acting_user_id: int | None = None,
+        *,
+        clear_autosaves: bool = True,
+    ) -> None:
         """Enable or disable a feature flag.
 
         Audited, permission-checked (`settings.features`), catalog-guarded (fails on tills).
+        When disabling `power_cut_autosave`, pass `clear_autosaves=False` to stop future
+        saves while keeping existing drafts intact and recoverable.
         """
         require_catalog_writable()
         db = Database()
@@ -129,23 +138,24 @@ class FeatureFlags:
                 flag.enabled = enabled
                 flag.updated_by = effective_user_id
 
-            if name == "power_cut_autosave" and not enabled:
+            if name == "power_cut_autosave" and not enabled and clear_autosaves:
                 from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
                 CartAutosaveService.delete_all_autosaves_in_session(session)
 
             # Write AuditLog
+            audit_details = {
+                "flag": name,
+                "old_enabled": old_enabled,
+                "new_enabled": enabled,
+            }
+            if name == "power_cut_autosave" and not enabled:
+                audit_details["clear_autosaves"] = clear_autosaves
             log = AuditLog(
                 user_id=effective_user_id,
                 action="SET_FEATURE_FLAG",
                 event_type=FEATURE_FLAG_EVENT,
-                details=json.dumps(
-                    {
-                        "flag": name,
-                        "old_enabled": old_enabled,
-                        "new_enabled": enabled,
-                    }
-                ),
+                details=json.dumps(audit_details),
             )
             session.add(log)
             session.commit()

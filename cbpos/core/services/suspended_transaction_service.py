@@ -24,6 +24,15 @@ class RecallResult:
         return self.ok
 
 
+def _swap_cart_state(target_cart, source_cart) -> None:
+    """Atomically replace target_cart's in-memory state with source_cart's built state."""
+    target_cart.items = source_cart.items
+    target_cart._customer = source_cart._customer
+    target_cart.cart_discount_type = source_cart.cart_discount_type
+    target_cart.cart_discount_value = source_cart.cart_discount_value
+    target_cart.loyalty_points_redeemed = source_cart.loyalty_points_redeemed
+
+
 def serialize_cart_v2(cart_service) -> tuple[str, int | None]:
     """Serialize cart items and discounts to v2 JSON payload and return (json_string, customer_id)."""
     lines_data = []
@@ -102,15 +111,34 @@ class SuspendedTransactionService:
             return None
 
     @staticmethod
-    def hold_bill_and_consume_autosave(cart_service, terminal_id: str, note: str | None = None) -> int | None:
+    def hold_bill_and_consume_autosave(
+        cart_service,
+        terminal_id: str,
+        note: str | None = None,
+        *,
+        preserve_existing_id: int | None = None,
+        preserve_existing_revision: int | None = None,
+    ) -> int | None:
         """Suspend the current cart as an ordinary held bill and atomically tombstone
         the terminal's power-cut autosave in the exact same transaction.
+
+        If preserve_existing_id (and optional preserve_existing_revision) matches an
+        active autosave row on this terminal, that deferred draft is preserved as a
+        separate held bill before tombstoning.
         """
         from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
         db = Database()
         try:
             with db.get_session() as session:
+                if preserve_existing_id is not None:
+                    CartAutosaveService._preserve_deferred_autosave_in_session(
+                        session,
+                        terminal_id,
+                        preserve_existing_id,
+                        preserve_existing_revision=preserve_existing_revision,
+                    )
+
                 json_data, customer_id = serialize_cart_v2(cart_service)
                 suspended = SuspendedTransaction(
                     data=json_data,
@@ -151,10 +179,14 @@ class SuspendedTransactionService:
         """Restore cart (and its attached customer, if any) from
         SuspendedTransaction and delete the record.
 
-        Supports both v2 (with overrides, discounts, notes, notices)
-        and legacy v1 held bills.
+        Builds a temporary cart and swaps caller state only after DB commit
+        succeeds so replay or commit failures never mutate the caller's cart.
         """
+        from cbpos.core.services.cart_service import CartService
+
         db = Database()
+        temp_cart = CartService()
+        notices: list[str] = []
         try:
             with db.get_session() as session:
                 suspended = session.get(SuspendedTransaction, suspended_id, with_for_update=True)
@@ -163,16 +195,13 @@ class SuspendedTransactionService:
 
                 payload = json.loads(suspended.data)
                 customer_id = suspended.customer_id
-                notices: list[str] = []
-
-                cart_service.clear()
 
                 customer = None
                 if customer_id:
                     from cbpos.core.services.customer_service import CustomerService
 
                     customer = CustomerService().get_customer(customer_id)
-                    cart_service.set_customer(customer)
+                    temp_cart.set_customer(customer)
 
                 if isinstance(payload, dict) and payload.get("v") == 2:
                     # v2 format
@@ -208,7 +237,7 @@ class SuspendedTransactionService:
                         batch_id = line.get("batch_id")
                         raw_bmrp = line.get("batch_mrp")
                         batch_mrp = Decimal(str(raw_bmrp)) if raw_bmrp is not None else None
-                        line_idx = cart_service.add_item(
+                        line_idx = temp_cart.add_item(
                             product,
                             qty,
                             covered_line_id=covered_line_id,
@@ -220,9 +249,9 @@ class SuspendedTransactionService:
                         if line_id:
                             restored_line_ids.add(line_id)
                         if line.get("applied_rule") is not None:
-                            cart_service.items[line_idx]["applied_rule"] = line["applied_rule"]
+                            temp_cart.items[line_idx]["applied_rule"] = line["applied_rule"]
                         if line.get("serials") is not None:
-                            cart_service.items[line_idx]["serials"] = list(line.get("serials"))
+                            temp_cart.items[line_idx]["serials"] = list(line.get("serials"))
 
                         held_orig = Decimal(str(line.get("original_price", product.price)))
                         held_unit = Decimal(str(line.get("unit_price", product.price)))
@@ -241,34 +270,34 @@ class SuspendedTransactionService:
                             )
 
                         if line.get("is_manual_price"):
-                            cart_service.restore_line_override(
+                            temp_cart.restore_line_override(
                                 line_idx, held_unit, approved_by=line.get("override_approved_by")
                             )
-                        elif held_unit != cart_service.items[line_idx]["unit_price"]:
-                            cart_service.items[line_idx]["unit_price"] = held_unit
-                            cart_service.items[line_idx]["original_price"] = held_orig
-                            cart_service._recalculate_line(cart_service.items[line_idx])
+                        elif held_unit != temp_cart.items[line_idx]["unit_price"]:
+                            temp_cart.items[line_idx]["unit_price"] = held_unit
+                            temp_cart.items[line_idx]["original_price"] = held_orig
+                            temp_cart._recalculate_line(temp_cart.items[line_idx])
 
                         # Restore discount
                         disc_type = line.get("discount_type", "NONE")
                         disc_val = Decimal(str(line.get("discount_value", "0.00")))
                         if disc_type != "NONE" and disc_val > Decimal("0.00"):
-                            cart_service.restore_line_discount(line_idx, disc_type, disc_val)
+                            temp_cart.restore_line_discount(line_idx, disc_type, disc_val)
 
                         # Restore note
                         note = line.get("notes") or line.get("note")
                         if note:
-                            cart_service.set_line_note(line_idx, note)
+                            temp_cart.set_line_note(line_idx, note)
 
                     # Restore cart discount
                     cart_info = payload.get("cart", {})
                     cart_disc_type = cart_info.get("discount_type", "NONE")
                     cart_disc_val = Decimal(str(cart_info.get("discount_value", "0.00")))
                     if cart_disc_type != "NONE" and cart_disc_val > Decimal("0.00"):
-                        cart_service.restore_cart_discount(cart_disc_type, cart_disc_val)
+                        temp_cart.restore_cart_discount(cart_disc_type, cart_disc_val)
                     loyalty_pts = int(cart_info.get("loyalty_points_redeemed", 0) or 0)
-                    if loyalty_pts > 0 and hasattr(cart_service, "set_loyalty_redemption"):
-                        cart_service.set_loyalty_redemption(loyalty_pts)
+                    if loyalty_pts > 0 and hasattr(temp_cart, "set_loyalty_redemption"):
+                        temp_cart.set_loyalty_redemption(loyalty_pts)
 
                 else:
                     # Legacy v1 format (list of dicts)
@@ -276,7 +305,7 @@ class SuspendedTransactionService:
                     for item in items_data:
                         product = ProductService.get_by_barcode(item["barcode"])
                         if product and product.is_active:
-                            cart_service.add_item(
+                            temp_cart.add_item(
                                 product,
                                 Decimal(str(item["qty"])).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP),
                             )
@@ -286,6 +315,9 @@ class SuspendedTransactionService:
                             notices.append(_t("orders.recall_item_missing", name=item.get("barcode", "Unknown")))
 
                 session.delete(suspended)
+                session.commit()
+
+            _swap_cart_state(cart_service, temp_cart)
             return RecallResult(ok=True, notices=notices)
         except Exception as e:
             logger.error("Recall Bill Failed: %s", e)

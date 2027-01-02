@@ -27,10 +27,11 @@ class AutosaveAction(IntEnum):
     IGNORE = 0
     CONTINUE = 1
     DISCARD = 2
+    HOLD = 3
 
 
 class AutosaveRecoveryDialog(QDialog):
-    """Prompts cashier to restore or discard an interrupted bill found at startup/login."""
+    """Prompts cashier to restore, hold, or discard an interrupted bill found at startup/login."""
 
     def __init__(self, summary: dict, parent=None) -> None:
         super().__init__(parent)
@@ -38,6 +39,7 @@ class AutosaveRecoveryDialog(QDialog):
         self.summary = summary
         self.terminal_id = summary.get("terminal_id", "")
         self.action = AutosaveAction.IGNORE
+        self.held_bill_id: int | None = None
 
         self.setWindowTitle(_t("autosave.recovery_title"))
         self.setMinimumWidth(440)
@@ -101,6 +103,13 @@ class AutosaveRecoveryDialog(QDialog):
 
         footer_layout.addStretch()
 
+        self.btn_hold = QPushButton(_t("autosave.btn_hold", default="Hold for Later"), self)
+        self.btn_hold.setObjectName("BtnHoldAutosave")
+        self.btn_hold.setProperty("class", "secondary")
+        self.btn_hold.setMinimumHeight(38)
+        self.btn_hold.clicked.connect(self._on_hold)
+        footer_layout.addWidget(self.btn_hold)
+
         self.btn_continue = QPushButton(_t("autosave.btn_continue"), self)
         self.btn_continue.setObjectName("BtnContinueAutosave")
         self.btn_continue.setProperty("class", "primary")
@@ -114,6 +123,22 @@ class AutosaveRecoveryDialog(QDialog):
 
     def _on_continue(self) -> None:
         self.action = AutosaveAction.CONTINUE
+        self.accept()
+
+    def _on_hold(self) -> None:
+        held_id = CartAutosaveService.hold_autosave(self.terminal_id)
+        if held_id is None:
+            QMessageBox.critical(
+                self,
+                _t("common.error"),
+                _t(
+                    "autosave.hold_failed",
+                    default="Could not move the unfinished bill to held bills. Please try again.",
+                ),
+            )
+            return
+        self.held_bill_id = held_id
+        self.action = AutosaveAction.HOLD
         self.accept()
 
     def _on_discard(self) -> None:

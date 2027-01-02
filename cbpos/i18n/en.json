@@ -281,7 +281,8 @@
     "covers": "Covers",
     "plan_qty_exceeds_covered": "Cannot add more extended warranty plans than covered product quantity ({covered_qty}).",
     "plan_qty_adjusted_for_covered": "Extended warranty plan quantities adjusted to match covered item",
-    "empty_cart": "Cart is empty."
+    "empty_cart": "Cart is empty.",
+    "undo_serial_conflict": "Cannot restore item because serial number(s) already exist in the cart: {serials}"
   },
   "bill_discount": {
     "title": "Bill discount",
@@ -4457,9 +4458,15 @@
     "recovery_body": "You had an unfinished bill with {count} items ({total}). Would you like to restore it?",
     "saved_at": "Saved at: {time}",
     "btn_continue": "Continue (Enter)",
+    "btn_hold": "Hold for Later",
     "btn_discard": "Discard",
     "discard_confirm_title": "Discard Unfinished Bill?",
     "discard_confirm_body": "Are you sure you want to discard this bill? The unsaved cart will be permanently deleted.",
+    "hold_failed": "Could not move the unfinished bill to held bills. Please try again.",
+    "disable_confirm_title": "Turn Off Power-Cut Autosave?",
+    "disable_confirm_body": "Found {drafts} unfinished draft(s) across {terminals} terminal(s). Do you want to clear existing drafts across all terminals, or only stop future autosaves?",
+    "btn_disable_only": "Stop Future Saves Only",
+    "btn_disable_and_clear": "Clear Drafts & Turn Off",
     "warning_unavailable": "Autosave temporarily unavailable. Check database connection."
   },
   "price_board": {

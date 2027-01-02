@@ -143,10 +143,66 @@ class FeaturesPage(QWidget):
 
     def _on_feature_toggled(self, flag: str, checked: bool, chk: QCheckBox) -> None:
         """Save the updated feature flag state."""
+        clear_autosaves = True
         try:
+            if flag == Features.POWER_CUT_AUTOSAVE and not checked:
+                from cbpos.core.services.cart_autosave_service import CartAutosaveService
+
+                draft_count, terminal_count = CartAutosaveService.get_all_autosave_scope()
+                if draft_count > 0:
+                    box = QMessageBox(self)
+                    box.setIcon(QMessageBox.Icon.Warning)
+                    box.setWindowTitle(_t("autosave.disable_confirm_title", default="Turn Off Power-Cut Autosave?"))
+                    box.setText(
+                        _t(
+                            "autosave.disable_confirm_body",
+                            drafts=draft_count,
+                            terminals=terminal_count,
+                            default=(
+                                f"Found {draft_count} unfinished draft(s) across {terminal_count} terminal(s). "
+                                "Do you want to clear existing drafts across all terminals, or only stop future autosaves?"
+                            ),
+                        )
+                    )
+                    btn_clear = box.addButton(
+                        _t("autosave.btn_disable_and_clear", default="Clear Drafts & Turn Off"),
+                        QMessageBox.ButtonRole.DestructiveRole,
+                    )
+                    btn_clear.setObjectName("BtnDisableAutosaveClear")
+                    btn_only = box.addButton(
+                        _t("autosave.btn_disable_only", default="Stop Future Saves Only"),
+                        QMessageBox.ButtonRole.AcceptRole,
+                    )
+                    btn_only.setObjectName("BtnDisableAutosaveOnly")
+                    btn_cancel = box.addButton(_t("common.cancel", default="Cancel"), QMessageBox.ButtonRole.RejectRole)
+                    box.setDefaultButton(btn_cancel)
+                    box.exec()
+
+                    clicked = box.clickedButton()
+                    if clicked is btn_clear:
+                        clear_autosaves = True
+                    elif clicked is btn_only:
+                        clear_autosaves = False
+                    else:
+                        chk.blockSignals(True)
+                        chk.setChecked(True)
+                        chk.blockSignals(False)
+                        return
+                else:
+                    clear_autosaves = False
+
             user_id = self._get_acting_user_id()
-            FeatureFlags.set(flag, checked, acting_user_id=user_id)
-            logger.info("Feature %s toggled to %s by user %s", flag, checked, user_id)
+            if flag == "power_cut_autosave" and not checked:
+                FeatureFlags.set(flag, checked, acting_user_id=user_id, clear_autosaves=clear_autosaves)
+            else:
+                FeatureFlags.set(flag, checked, acting_user_id=user_id)
+            logger.info(
+                "Feature %s toggled to %s by user %s (clear_autosaves=%s)",
+                flag,
+                checked,
+                user_id,
+                clear_autosaves,
+            )
         except Exception as e:
             logger.error("Failed to toggle feature %s: %s", flag, e)
             chk.blockSignals(True)

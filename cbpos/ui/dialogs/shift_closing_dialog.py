@@ -18,8 +18,9 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.printer_service import PrinterService
-from cbpos.core.services.shift_service import ShiftService
+from cbpos.core.services.shift_service import ShiftExpectedCashChangedError, ShiftService
 from cbpos.core.utils.error_messages import translate_error
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.escpos_driver import PrintWorker
 from cbpos.ui.utils.style_helpers import refresh_style
@@ -40,8 +41,11 @@ class ShiftClosingDialog(QDialog):
         super().__init__(parent)
         self.shift_id = shift_id
         self.shift_service = ShiftService()
-        self.counted_cash = Decimal(0)
+        self.counted_cash = Decimal("0.00")
         self.summary = None
+        self._summary_available = False
+        self._summary_error: str | None = None
+        self._reviewed_expected_cash: Decimal | None = None
         self._final_summary: dict | None = None  # set once the shift is closed
         self._print_job_id: str | None = None
         PrintWorker.instance().job_result.connect(self._on_z_report_job_result)
@@ -60,6 +64,21 @@ class ShiftClosingDialog(QDialog):
         self.lbl_step = QLabel(_t("shift_closing.step1_count"))
         self.lbl_step.setObjectName("stepHeader")
         layout.addWidget(self.lbl_step)
+
+        # Inline banner when expected shift summary is unavailable (X05)
+        self._summary_error_bar = QWidget()
+        error_layout = QHBoxLayout(self._summary_error_bar)
+        error_layout.setContentsMargins(0, 0, 0, 0)
+        self.lbl_summary_status = QLabel("")
+        self.lbl_summary_status.setProperty("class", "danger")
+        self.lbl_summary_status.setWordWrap(True)
+        self.btn_retry_summary = QPushButton(_t("common.retry"))
+        self.btn_retry_summary.setProperty("class", "secondary")
+        self.btn_retry_summary.clicked.connect(self._load_data)
+        error_layout.addWidget(self.lbl_summary_status, 1)
+        error_layout.addWidget(self.btn_retry_summary)
+        self._summary_error_bar.setVisible(False)
+        layout.addWidget(self._summary_error_bar)
 
         # Stacked wizard pages
         self.stack = QStackedWidget()
@@ -121,11 +140,57 @@ class ShiftClosingDialog(QDialog):
 
     def _load_data(self):
         try:
-            self.summary = self.shift_service.get_shift_summary(self.shift_id)
+            summary = self.shift_service.get_shift_summary(self.shift_id)
+            if not summary or summary.get("expected_cash") is None:
+                raise ValueError(_t("common.na"))
         except Exception as e:
             logger.exception("Failed to load shift summary: %s", e)
-            QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))
-            self.reject()
+            self.summary = None
+            self._summary_available = False
+            self._summary_error = translate_error(str(e))
+            self._reviewed_expected_cash = None
+            self.lbl_summary_status.setText(self._summary_error or _t("common.na"))
+            self._summary_error_bar.setVisible(True)
+            self._refresh_review_labels()
+            if self.stack.currentIndex() == 1:
+                self.btn_next.setEnabled(False)
+            return
+
+        self.summary = summary
+        self._summary_available = True
+        self._summary_error = None
+        self._summary_error_bar.setVisible(False)
+        self.btn_next.setEnabled(True)
+        if self.stack.currentIndex() == 1:
+            self._reviewed_expected_cash = round_money(self.summary["expected_cash"])
+            self._refresh_review_labels()
+
+    def _refresh_review_labels(self) -> None:
+        """Render expected, actual, and variance labels without coercing unavailable to zero."""
+        actual_text = f"{self.counted_cash:,.2f}" if self.counted_cash is not None else _t("common.na")
+        self.lbl_actual.setText(_t("shift_closing.actual", amount=actual_text))
+
+        if not self._summary_available or self.summary is None or self.summary.get("expected_cash") is None:
+            unavailable = _t("common.na")
+            self.lbl_expected.setText(_t("shift_closing.expected", amount=unavailable))
+            self.lbl_variance.setText(_t("shift_closing.variance", amount=unavailable))
+            self.lbl_variance.setProperty("variance", "negative")
+            refresh_style(self.lbl_variance)
+            return
+
+        expected = round_money(self.summary["expected_cash"])
+        self.lbl_expected.setText(_t("shift_closing.expected", amount=f"{expected:,.2f}"))
+        if self.counted_cash is None:
+            self.lbl_variance.setText(_t("shift_closing.variance", amount=_t("common.na")))
+            self.lbl_variance.setProperty("variance", "negative")
+        else:
+            variance = round_money(self.counted_cash - expected)
+            self.lbl_variance.setText(_t("shift_closing.variance", amount=f"{variance:,.2f}"))
+            self.lbl_variance.setProperty(
+                "variance",
+                "negative" if variance < 0 else "positive",
+            )
+        refresh_style(self.lbl_variance)
 
     def _update_counted_cash(self, total: Decimal):
         self.counted_cash = total
@@ -133,25 +198,17 @@ class ShiftClosingDialog(QDialog):
     def _next_step(self):
         current = self.stack.currentIndex()
         if current == 0:  # move to review page
+            if not self._summary_available:
+                self._load_data()
+                if not self._summary_available:
+                    return
             self.stack.setCurrentIndex(1)
             self.btn_back.setEnabled(True)
             self.btn_next.setText(_t("shift_closing.close_and_print"))
+            self.btn_next.setEnabled(self._summary_available)
             self.lbl_step.setText(_t("shift_closing.step2_review"))
-
-            # ---- Populate review fields (safe .get()) --------------------
-            expected = self.summary.get("expected_cash", Decimal(0))
-            variance = self.counted_cash - expected
-
-            self.lbl_expected.setText(_t("shift_closing.expected", amount=f"{expected:,.2f}"))
-            self.lbl_actual.setText(_t("shift_closing.actual", amount=f"{self.counted_cash:,.2f}"))
-            self.lbl_variance.setText(_t("shift_closing.variance", amount=f"{variance:,.2f}"))
-
-            # colour handling via property (style sheet defined in theme.qss)
-            self.lbl_variance.setProperty(
-                "variance",
-                "negative" if variance < 0 else "positive",
-            )
-            refresh_style(self.lbl_variance)
+            self._reviewed_expected_cash = round_money(self.summary["expected_cash"])
+            self._refresh_review_labels()
 
         elif current == 1:  # close shift
             self._close_shift()
@@ -159,11 +216,25 @@ class ShiftClosingDialog(QDialog):
     def _prev_step(self):
         self.stack.setCurrentIndex(0)
         self.btn_back.setEnabled(False)
+        self.btn_next.setEnabled(True)
         self.btn_next.setText(_t("common.next"))
         self.lbl_step.setText(_t("shift_closing.step1_count"))
 
     def _close_shift(self):
-        variance = self.counted_cash - self.summary.get("expected_cash", Decimal(0))
+        if not self._summary_available or self.summary is None or self.summary.get("expected_cash") is None:
+            QMessageBox.warning(
+                self,
+                _t("common.warning"),
+                self._summary_error or _t("common.na"),
+            )
+            return
+
+        reviewed_expected = (
+            self._reviewed_expected_cash
+            if self._reviewed_expected_cash is not None
+            else round_money(self.summary["expected_cash"])
+        )
+        variance = round_money(self.counted_cash - reviewed_expected)
         reason = self.txt_reason.toPlainText().strip()
 
         if variance != 0 and not reason:
@@ -177,7 +248,30 @@ class ShiftClosingDialog(QDialog):
         reason_category = self.combo_reason_category.currentData() if variance != 0 else None
 
         try:
-            final_summary = self.shift_service.close_shift(self.shift_id, self.counted_cash, reason, reason_category)
+            final_summary = self.shift_service.close_shift(
+                self.shift_id,
+                self.counted_cash,
+                reason,
+                reason_category,
+                expected_cash=reviewed_expected,
+            )
+        except ShiftExpectedCashChangedError as e:
+            # X02: return/stay on review with live expected cash and variance before closing.
+            self.summary = e.summary
+            self._summary_available = True
+            self._reviewed_expected_cash = e.actual_expected_cash
+            self.stack.setCurrentIndex(1)
+            self.btn_back.setEnabled(True)
+            self.btn_next.setEnabled(True)
+            self.btn_next.setText(_t("shift_closing.close_and_print"))
+            self.lbl_step.setText(_t("shift_closing.step2_review"))
+            self._refresh_review_labels()
+            QMessageBox.warning(
+                self,
+                _t("common.warning"),
+                str(e),
+            )
+            return
         except Exception as e:
             logger.exception("Failed to close shift: %s", e)
             QMessageBox.critical(

@@ -1,15 +1,146 @@
+import re
 from collections import defaultdict
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, tuple_
+from sqlalchemy.orm import joinedload
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus, PaymentMethodKind, ShiftStatus
 from cbpos.core.database import Database
 from cbpos.core.models import AuditLog, CashMovement, Sale, SalePayment, Shift, User
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.utils.money import round_money
+
+VALID_CASH_MOVEMENT_TYPES = frozenset({"IN", "OUT", "DROP", "PAYOUT"})
+
+# Accepts plain decimals ("1250", "1250.5", "1250.50") or properly grouped
+# thousands ("1,250", "12,345.67"). Rejects scientific notation, underscores,
+# signs, malformed grouping, and > 2 fractional digits.
+_CURRENCY_RE = re.compile(r"^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$")
+
+
+def parse_currency_amount(raw: str) -> Decimal:
+    """Parse a strict non-negative currency string into a 2-dp ``Decimal``.
+
+    Raises:
+        ValueError: If ``raw`` is empty, malformed, contains scientific notation
+            or underscores, has > 2 decimal places, or is negative.
+    """
+    if not isinstance(raw, str):
+        raise ValueError("Invalid currency amount.")
+    text = raw.strip()
+    if not text or not _CURRENCY_RE.fullmatch(text):
+        raise ValueError("Invalid currency amount.")
+    try:
+        value = Decimal(text.replace(",", ""))
+    except InvalidOperation as exc:
+        raise ValueError("Invalid currency amount.") from exc
+    if not value.is_finite() or value < Decimal("0"):
+        raise ValueError("Invalid currency amount.")
+    return round_money(value)
+
+
+class ShiftExpectedCashChangedError(ValueError):
+    """Raised when expected cash changed between review and shift-close commit (X02)."""
+
+    def __init__(self, expected_cash: Decimal, actual_expected_cash: Decimal, summary: dict[str, Any]):
+        self.expected_cash = expected_cash
+        self.actual_expected_cash = actual_expected_cash
+        self.summary = summary
+        super().__init__(
+            f"Expected cash changed from {expected_cash:.2f} to {actual_expected_cash:.2f}; review before closing."
+        )
+
+
+def _normalize_movement_amount(amount: Decimal | str | int) -> Decimal:
+    """Validate and round a positive cash-movement amount (C16)."""
+    if isinstance(amount, bool) or amount is None or isinstance(amount, float):
+        raise ValueError("Cash movement amount must be a positive Decimal.")
+    if isinstance(amount, str):
+        parsed = parse_currency_amount(amount)
+    elif isinstance(amount, Decimal):
+        if not amount.is_finite():
+            raise ValueError("Cash movement amount must be finite.")
+        parsed = round_money(amount)
+    elif isinstance(amount, int):
+        parsed = round_money(Decimal(amount))
+    else:
+        raise ValueError("Cash movement amount must be a positive Decimal.")
+    if parsed <= Decimal("0.00"):
+        raise ValueError("Cash movement amount must be greater than zero.")
+    return parsed
+
+
+def _shift_sale_clause(shift: Shift):
+    """Match sales stamped to ``shift`` or legacy unstamped sales on the same user/terminal/window."""
+    legacy_conditions = [
+        Sale.shift_id.is_(None),
+        Sale.user_id == shift.user_id,
+        Sale.terminal_id == shift.terminal_id,
+        Sale.date >= shift.start_time,
+    ]
+    if shift.end_time:
+        legacy_conditions.append(Sale.date <= shift.end_time)
+    return or_(
+        Sale.shift_id == shift.id,
+        and_(*legacy_conditions),
+    )
+
+
+def _assemble_summary(
+    shift: Shift,
+    sales_by_method: dict[str, Decimal],
+    by_kind: dict[str, Decimal],
+    moves_by_type: dict[str, Decimal],
+    txn_count: int,
+    total_vat: Decimal,
+    total_sscl: Decimal,
+    void_count: int,
+    void_value: Decimal,
+) -> dict[str, Any]:
+    """Assemble the canonical shift summary dict from aggregated components."""
+    total_cash_sales = by_kind.get(PaymentMethodKind.CASH, Decimal(0))
+    total_card_sales = by_kind.get(PaymentMethodKind.CARD, Decimal(0))
+    total_credit_sales = by_kind.get(PaymentMethodKind.CREDIT, Decimal(0))
+    total_qr_mobile = by_kind.get(PaymentMethodKind.QR, Decimal(0))
+    total_cheque = by_kind.get(PaymentMethodKind.CHEQUE, Decimal(0))
+    total_transfer = by_kind.get(PaymentMethodKind.TRANSFER, Decimal(0))
+    total_sales = sum(sales_by_method.values(), Decimal(0))
+
+    total_drops = moves_by_type.get("DROP", Decimal(0))
+    total_payouts = moves_by_type.get("PAYOUT", Decimal(0)) + moves_by_type.get("OUT", Decimal(0))
+    total_ins = moves_by_type.get("IN", Decimal(0))
+
+    starting_cash = shift.starting_cash or Decimal(0)
+    expected_cash = starting_cash + total_cash_sales + total_ins - total_drops - total_payouts
+
+    return {
+        "shift_id": shift.id,
+        "terminal_id": shift.terminal_id,
+        "user_name": shift.user.username if shift.user else str(shift.user_id),
+        "start_time": shift.start_time,
+        "end_time": shift.end_time,
+        "starting_cash": starting_cash,
+        "sales_by_method": sales_by_method,
+        "total_sales": total_sales,
+        "cash_sales": total_cash_sales,
+        "card_sales": total_card_sales,
+        "credit_sales": total_credit_sales,
+        "qr_mobile_sales": total_qr_mobile,
+        "cheque_sales": total_cheque,
+        "transfer_sales": total_transfer,
+        "cash_in": total_ins,
+        "cash_out": total_payouts + total_drops,
+        "expected_cash": expected_cash,
+        "void_count": void_count,
+        "void_value": void_value,
+        "txn_count": txn_count,
+        "total_vat": total_vat,
+        "total_sscl": total_sscl,
+    }
 
 
 class ShiftService:
@@ -87,17 +218,39 @@ class ShiftService:
     def get_stale_shifts(self, current_terminal_id: str | None = None, max_age_hours: int = 24) -> list[Shift]:
         """Return all open shifts that are stale."""
         with self.db.get_session() as session:
-            shifts = session.scalars(select(Shift).where(Shift.status == ShiftStatus.OPEN)).all()
+            shifts = (
+                session.scalars(
+                    select(Shift)
+                    .options(joinedload(Shift.user))
+                    .where(Shift.status == ShiftStatus.OPEN)
+                    .execution_options(populate_existing=True)
+                )
+                .unique()
+                .all()
+            )
             return [s for s in shifts if self.is_shift_stale(s, current_terminal_id, max_age_hours)]
 
     def record_cash_movement(
         self, shift_id: int, type: str, amount: Decimal, reason: str, user_id: int
     ) -> CashMovement:
-        """Record a manual cash movement (drop, payout, or in) against an open shift.
+        """Record a manual cash movement (drop, payout, in, or out) against an open shift.
 
         Raises:
-            ValueError: If the shift does not exist or is not open.
+            ValueError: If movement type, amount, or reason is invalid, or the shift
+                does not exist or is not open.
         """
+        if not isinstance(type, str):
+            raise ValueError("Invalid cash movement type.")
+        movement_type = type.strip().upper()
+        if movement_type not in VALID_CASH_MOVEMENT_TYPES:
+            raise ValueError(f"Unrecognized cash movement type: {type!r}.")
+
+        validated_amount = _normalize_movement_amount(amount)
+
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A non-empty reason is required for cash movements.")
+        cleaned_reason = reason.strip()
+
         with self.db.get_session() as session:
             shift = session.get(Shift, shift_id)
             if not shift or shift.status != ShiftStatus.OPEN:
@@ -106,15 +259,85 @@ class ShiftService:
             movement = CashMovement(
                 shift_id=shift_id,
                 user_id=user_id,
-                type=type,
-                amount=amount,
-                reason=reason,
+                type=movement_type,
+                amount=validated_amount,
+                reason=cleaned_reason,
                 timestamp=datetime.now(),
             )
             session.add(movement)
             session.commit()
             session.refresh(movement)
             return movement
+
+    def _build_shift_summary(self, session, shift: Shift) -> dict[str, Any]:
+        """Compute a single shift summary within an existing DB session (OPT-13/14/15)."""
+        from cbpos.core.services.payment_service import classify_method_name
+
+        shift_clause = _shift_sale_clause(shift)
+
+        # OPT-13: derive both sales_by_method and kind totals from one finer-grained grouping.
+        kind_stmt = (
+            select(
+                SalePayment.method_kind,
+                SalePayment.payment_method,
+                func.sum(SalePayment.amount).label("total"),
+            )
+            .join(Sale)
+            .where(
+                shift_clause,
+                Sale.status == DocumentStatus.COMPLETED,
+            )
+            .group_by(SalePayment.method_kind, SalePayment.payment_method)
+        )
+        sales_by_method: dict[str, Decimal] = {}
+        by_kind: dict[str, Decimal] = defaultdict(Decimal)
+        for kind_val, name, raw_total in session.execute(kind_stmt).all():
+            total = Decimal(raw_total or 0)
+            sales_by_method[name] = sales_by_method.get(name, Decimal(0)) + total
+            if (kind_val == PaymentMethodKind.OTHER or not kind_val) and name:
+                by_kind[classify_method_name(name)] += total
+            else:
+                by_kind[kind_val] += total
+
+        # OPT-14: group cash movements by type in SQL, preserving end_time cutoff and both payout codes.
+        moves_stmt = (
+            select(CashMovement.type, func.sum(CashMovement.amount))
+            .where(CashMovement.shift_id == shift.id)
+            .group_by(CashMovement.type)
+        )
+        if shift.end_time:
+            moves_stmt = moves_stmt.where(CashMovement.timestamp <= shift.end_time)
+        moves_by_type = {m_type: Decimal(total or 0) for m_type, total in session.execute(moves_stmt).all()}
+
+        # OPT-15: combine completed transaction count and VAT/SSCL sums in one aggregate.
+        completed_stmt = select(
+            func.count(Sale.id),
+            func.sum(Sale.tax_vat),
+            func.sum(Sale.tax_sscl),
+        ).where(
+            shift_clause,
+            Sale.status == DocumentStatus.COMPLETED,
+        )
+        txn_count, total_vat, total_sscl = session.execute(completed_stmt).one()
+
+        # Voids stay separate.
+        void_stmt = select(func.count(Sale.id), func.sum(Sale.total_amount)).where(
+            shift_clause,
+            Sale.status == DocumentStatus.VOID,
+        )
+        void_count, void_value = session.execute(void_stmt).one()
+
+        return _assemble_summary(
+            shift=shift,
+            sales_by_method=sales_by_method,
+            by_kind=by_kind,
+            moves_by_type=moves_by_type,
+            txn_count=txn_count or 0,
+            total_vat=Decimal(total_vat or 0),
+            total_sscl=Decimal(total_sscl or 0),
+            void_count=void_count or 0,
+            void_value=Decimal(void_value or 0),
+        )
 
     def get_shift_summary(self, shift_id: int) -> dict[str, Any]:
         """Build a full reconciliation summary for a shift: sales by payment method, cash
@@ -127,134 +350,182 @@ class ShiftService:
             ValueError: If the shift does not exist.
         """
         with self.db.get_session() as session:
-            shift = session.get(Shift, shift_id)
+            shift = session.get(Shift, shift_id, options=[joinedload(Shift.user)], populate_existing=True)
             if not shift:
                 raise ValueError("Shift does not exist.")
+            return self._build_shift_summary(session, shift)
 
-            # Define shift matching clause: stamped shift_id or legacy terminal-matched fallback
-            legacy_conditions = [
-                Sale.shift_id.is_(None),
-                Sale.user_id == shift.user_id,
-                Sale.terminal_id == shift.terminal_id,
-                Sale.date >= shift.start_time,
-            ]
-            if shift.end_time:
-                legacy_conditions.append(Sale.date <= shift.end_time)
+    def get_shift_summaries(self, shift_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """Batch-compute summaries for multiple shifts in constant query count (OPT-33).
 
-            shift_clause = or_(
-                Sale.shift_id == shift.id,
-                and_(*legacy_conditions),
-            )
+        Preserves stamped ``shift_id`` matching, legacy unstamped ``(user_id, terminal_id,
+        date)`` matching, ``end_time`` movement cutoffs, and both payout codes.
+        """
+        unique_ids = list(dict.fromkeys(shift_ids))
+        if not unique_ids:
+            return {}
 
-            # 1. Sales Breakdown by Payment Method (Display) and Kind (Reconciliation)
-            sales_stmt = (
-                select(
-                    SalePayment.payment_method,
-                    func.sum(SalePayment.amount).label("total"),
+        from cbpos.core.services.payment_service import classify_method_name
+
+        with self.db.get_session() as session:
+            shifts = (
+                session.scalars(
+                    select(Shift)
+                    .options(joinedload(Shift.user))
+                    .where(Shift.id.in_(unique_ids))
+                    .execution_options(populate_existing=True)
                 )
-                .join(Sale)
-                .where(
-                    shift_clause,
-                    Sale.status == DocumentStatus.COMPLETED,
-                )
-                .group_by(SalePayment.payment_method)
+                .unique()
+                .all()
             )
-            sales_results = session.execute(sales_stmt).all()
-            sales_by_method = {row[0]: row[1] for row in sales_results}
+            if not shifts:
+                return {}
 
-            kind_stmt = (
+            shift_map = {s.id: s for s in shifts}
+            ids = list(shift_map.keys())
+
+            sales_by_method_map: dict[int, dict[str, Decimal]] = {sid: {} for sid in ids}
+            by_kind_map: dict[int, dict[str, Decimal]] = {sid: defaultdict(Decimal) for sid in ids}
+            moves_map: dict[int, dict[str, Decimal]] = {sid: {} for sid in ids}
+            txn_count_map: dict[int, int] = dict.fromkeys(ids, 0)
+            vat_map: dict[int, Decimal] = {sid: Decimal(0) for sid in ids}
+            sscl_map: dict[int, Decimal] = {sid: Decimal(0) for sid in ids}
+            void_count_map: dict[int, int] = dict.fromkeys(ids, 0)
+            void_value_map: dict[int, Decimal] = {sid: Decimal(0) for sid in ids}
+
+            # 1. Stamped completed payments grouped by (shift_id, method_kind, payment_method)
+            stamped_pay_stmt = (
                 select(
+                    Sale.shift_id,
                     SalePayment.method_kind,
                     SalePayment.payment_method,
-                    func.sum(SalePayment.amount).label("total"),
+                    func.sum(SalePayment.amount),
                 )
                 .join(Sale)
                 .where(
-                    shift_clause,
+                    Sale.shift_id.in_(ids),
                     Sale.status == DocumentStatus.COMPLETED,
                 )
-                .group_by(SalePayment.method_kind, SalePayment.payment_method)
+                .group_by(Sale.shift_id, SalePayment.method_kind, SalePayment.payment_method)
             )
-            kind_results = session.execute(kind_stmt).all()
-            from cbpos.core.services.payment_service import classify_method_name
-
-            by_kind: dict[str, Decimal] = defaultdict(Decimal)
-            for row in kind_results:
-                k, name, total = row[0], row[1], row[2] or Decimal(0)
-                if (k == PaymentMethodKind.OTHER or not k) and name:
-                    inferred = classify_method_name(name)
-                    by_kind[inferred] += total
+            for sid, kind_val, name, raw_total in session.execute(stamped_pay_stmt).all():
+                total = Decimal(raw_total or 0)
+                sbm = sales_by_method_map[sid]
+                sbm[name] = sbm.get(name, Decimal(0)) + total
+                if (kind_val == PaymentMethodKind.OTHER or not kind_val) and name:
+                    by_kind_map[sid][classify_method_name(name)] += total
                 else:
-                    by_kind[k] += total
+                    by_kind_map[sid][kind_val] += total
 
-            total_cash_sales = by_kind.get(PaymentMethodKind.CASH, Decimal(0))
-            total_card_sales = by_kind.get(PaymentMethodKind.CARD, Decimal(0))
-            total_credit_sales = by_kind.get(PaymentMethodKind.CREDIT, Decimal(0))
-            total_qr_mobile = by_kind.get(PaymentMethodKind.QR, Decimal(0))
-            total_cheque = by_kind.get(PaymentMethodKind.CHEQUE, Decimal(0))
-            total_transfer = by_kind.get(PaymentMethodKind.TRANSFER, Decimal(0))
-            total_sales = sum(sales_by_method.values())
-
-            # 2. Cash Movements
-            moves_stmt = select(CashMovement).where(CashMovement.shift_id == shift_id)
-            if shift.end_time:
-                moves_stmt = moves_stmt.where(CashMovement.timestamp <= shift.end_time)
-            movements = session.scalars(moves_stmt).all()
-
-            total_drops = sum(m.amount for m in movements if m.type == "DROP")
-            total_payouts = sum(m.amount for m in movements if m.type == "PAYOUT" or m.type == "OUT")
-            total_ins = sum(m.amount for m in movements if m.type == "IN")
-
-            # 3. Expected Cash
-            expected_cash = shift.starting_cash + total_cash_sales + total_ins - total_drops - total_payouts
-
-            # 4. Audit Stats (Voids)
-            void_stmt = select(func.count(Sale.id), func.sum(Sale.total_amount)).where(
-                shift_clause,
-                Sale.status == DocumentStatus.VOID,
+            # 2. Cash movements grouped by (shift_id, type) with per-shift end_time cutoff
+            moves_stmt = (
+                select(CashMovement.shift_id, CashMovement.type, func.sum(CashMovement.amount))
+                .join(Shift, Shift.id == CashMovement.shift_id)
+                .where(
+                    CashMovement.shift_id.in_(ids),
+                    or_(Shift.end_time.is_(None), CashMovement.timestamp <= Shift.end_time),
+                )
+                .group_by(CashMovement.shift_id, CashMovement.type)
             )
-            void_count, void_value = session.execute(void_stmt).first()
+            for sid, m_type, raw_total in session.execute(moves_stmt).all():
+                moves_map[sid][m_type] = Decimal(raw_total or 0)
 
-            # Transaction Count
-            txn_stmt = select(func.count(Sale.id)).where(
-                shift_clause,
-                Sale.status == DocumentStatus.COMPLETED,
+            # 3. Stamped completed count + VAT/SSCL sums grouped by shift_id
+            stamped_comp_stmt = (
+                select(Sale.shift_id, func.count(Sale.id), func.sum(Sale.tax_vat), func.sum(Sale.tax_sscl))
+                .where(Sale.shift_id.in_(ids), Sale.status == DocumentStatus.COMPLETED)
+                .group_by(Sale.shift_id)
             )
-            txn_count = session.scalar(txn_stmt)
+            for sid, cnt, vat, sscl in session.execute(stamped_comp_stmt).all():
+                txn_count_map[sid] += cnt or 0
+                vat_map[sid] += Decimal(vat or 0)
+                sscl_map[sid] += Decimal(sscl or 0)
 
-            # 5. Tax Totals for the shift
-            tax_stmt = select(
-                func.sum(Sale.tax_vat).label("total_vat"),
-                func.sum(Sale.tax_sscl).label("total_sscl"),
-            ).where(
-                shift_clause,
-                Sale.status == DocumentStatus.COMPLETED,
+            # 4. Stamped voids grouped by shift_id
+            stamped_void_stmt = (
+                select(Sale.shift_id, func.count(Sale.id), func.sum(Sale.total_amount))
+                .where(Sale.shift_id.in_(ids), Sale.status == DocumentStatus.VOID)
+                .group_by(Sale.shift_id)
             )
-            tax_row = session.execute(tax_stmt).first()
+            for sid, cnt, val in session.execute(stamped_void_stmt).all():
+                void_count_map[sid] += cnt or 0
+                void_value_map[sid] += Decimal(val or 0)
+
+            # 5. Legacy unstamped sales (shift_id IS NULL) matched by (user_id, terminal_id, date window)
+            shifts_by_pair: dict[tuple[int, str | None], list[Shift]] = defaultdict(list)
+            min_start: datetime | None = None
+            for s in shifts:
+                shifts_by_pair[(s.user_id, s.terminal_id)].append(s)
+                if s.start_time and (min_start is None or s.start_time < min_start):
+                    min_start = s.start_time
+
+            pair_keys = [k for k in shifts_by_pair if k[1] is not None]
+            if pair_keys and min_start is not None:
+                legacy_filter = and_(
+                    Sale.shift_id.is_(None),
+                    tuple_(Sale.user_id, Sale.terminal_id).in_(pair_keys),
+                    Sale.date >= min_start,
+                    Sale.status.in_([DocumentStatus.COMPLETED, DocumentStatus.VOID]),
+                )
+
+                # Legacy payment rows
+                legacy_pay_stmt = (
+                    select(
+                        Sale.user_id,
+                        Sale.terminal_id,
+                        Sale.date,
+                        SalePayment.method_kind,
+                        SalePayment.payment_method,
+                        SalePayment.amount,
+                    )
+                    .join(Sale)
+                    .where(legacy_filter, Sale.status == DocumentStatus.COMPLETED)
+                )
+                for uid, tid, sdate, kind_val, name, raw_amt in session.execute(legacy_pay_stmt).all():
+                    amt = Decimal(raw_amt or 0)
+                    for s in shifts_by_pair.get((uid, tid), ()):
+                        if sdate >= s.start_time and (not s.end_time or sdate <= s.end_time):
+                            sbm = sales_by_method_map[s.id]
+                            sbm[name] = sbm.get(name, Decimal(0)) + amt
+                            if (kind_val == PaymentMethodKind.OTHER or not kind_val) and name:
+                                by_kind_map[s.id][classify_method_name(name)] += amt
+                            else:
+                                by_kind_map[s.id][kind_val] += amt
+
+                # Legacy sale header rows (completed count/tax + voids)
+                legacy_sale_stmt = select(
+                    Sale.user_id,
+                    Sale.terminal_id,
+                    Sale.date,
+                    Sale.status,
+                    Sale.total_amount,
+                    Sale.tax_vat,
+                    Sale.tax_sscl,
+                ).where(legacy_filter)
+                for uid, tid, sdate, status, total_amt, vat, sscl in session.execute(legacy_sale_stmt).all():
+                    for s in shifts_by_pair.get((uid, tid), ()):
+                        if sdate >= s.start_time and (not s.end_time or sdate <= s.end_time):
+                            if status == DocumentStatus.COMPLETED:
+                                txn_count_map[s.id] += 1
+                                vat_map[s.id] += Decimal(vat or 0)
+                                sscl_map[s.id] += Decimal(sscl or 0)
+                            else:
+                                void_count_map[s.id] += 1
+                                void_value_map[s.id] += Decimal(total_amt or 0)
 
             return {
-                "shift_id": shift.id,
-                "terminal_id": shift.terminal_id,
-                "user_name": shift.user.username,
-                "start_time": shift.start_time,
-                "end_time": shift.end_time,
-                "starting_cash": shift.starting_cash,
-                "sales_by_method": sales_by_method,
-                "total_sales": total_sales,
-                "cash_sales": total_cash_sales,
-                "card_sales": total_card_sales,
-                "credit_sales": total_credit_sales,
-                "qr_mobile_sales": total_qr_mobile,
-                "cheque_sales": total_cheque,
-                "transfer_sales": total_transfer,
-                "cash_in": total_ins,
-                "cash_out": total_payouts + total_drops,
-                "expected_cash": expected_cash,
-                "void_count": void_count or 0,
-                "void_value": void_value or Decimal(0),
-                "txn_count": txn_count or 0,
-                "total_vat": tax_row[0] or Decimal(0) if tax_row else Decimal(0),
-                "total_sscl": tax_row[1] or Decimal(0) if tax_row else Decimal(0),
+                sid: _assemble_summary(
+                    shift=shift_map[sid],
+                    sales_by_method=sales_by_method_map[sid],
+                    by_kind=by_kind_map[sid],
+                    moves_by_type=moves_map[sid],
+                    txn_count=txn_count_map[sid],
+                    total_vat=vat_map[sid],
+                    total_sscl=sscl_map[sid],
+                    void_count=void_count_map[sid],
+                    void_value=void_value_map[sid],
+                )
+                for sid in ids
             }
 
     def close_shift(
@@ -263,41 +534,57 @@ class ShiftService:
         counted_cash: Decimal,
         notes: str = None,
         reason_category: str = None,
+        expected_cash: Decimal | None = None,
     ) -> dict[str, Any]:
         """Close an open shift, comparing physically counted cash against the expected total.
 
-        Persists the counted/expected cash, the shortage/overage reason category, and the
-        free-text notes on the shift, and returns the shift summary (see `get_shift_summary`)
-        augmented with `end_time`, `actual_cash`, `variance` (counted minus expected), and
-        `notes`.
+        If ``expected_cash`` is supplied (the value shown during review), it is compared
+        against the live expected cash computed under lock; if they differ, the shift
+        remains OPEN and ``ShiftExpectedCashChangedError`` is raised (X02).
 
         Raises:
-            ValueError: If the shift does not exist or is already closed.
+            ValueError: If the shift does not exist, is already closed, or counted cash is invalid.
+            ShiftExpectedCashChangedError: If expected cash changed since review.
         """
+        if counted_cash is None or isinstance(counted_cash, (bool, float)):
+            raise ValueError("Counted cash must be a non-negative Decimal.")
+        counted = round_money(Decimal(counted_cash) if isinstance(counted_cash, int) else counted_cash)
+        if not counted.is_finite() or counted < Decimal("0.00"):
+            raise ValueError("Counted cash cannot be negative.")
+
+        clean_notes = notes.strip() if isinstance(notes, str) else notes
+
         with self.db.get_session() as session:
-            shift = session.get(Shift, shift_id)
+            shift = session.get(Shift, shift_id, with_for_update=True, options=[joinedload(Shift.user)])
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 
-            summary = self.get_shift_summary(shift_id)
-            expected_cash = summary["expected_cash"]
-            variance = counted_cash - expected_cash
+            summary = self._build_shift_summary(session, shift)
+            actual_expected = round_money(summary["expected_cash"])
+
+            if expected_cash is not None:
+                reviewed_expected = round_money(expected_cash)
+                if reviewed_expected != actual_expected:
+                    raise ShiftExpectedCashChangedError(reviewed_expected, actual_expected, summary)
+
+            variance = round_money(counted - actual_expected)
 
             # Update Shift
             shift.end_time = datetime.now()
-            shift.actual_cash = counted_cash
-            shift.expected_cash = expected_cash
+            shift.actual_cash = counted
+            shift.expected_cash = actual_expected
             shift.status = ShiftStatus.CLOSED
             shift.reason_category = reason_category
-            shift.notes = notes
+            shift.notes = clean_notes
 
             session.commit()
 
             # Return full summary with closing details
             summary["end_time"] = shift.end_time
-            summary["actual_cash"] = counted_cash
+            summary["actual_cash"] = counted
+            summary["expected_cash"] = actual_expected
             summary["variance"] = variance
-            summary["notes"] = notes
+            summary["notes"] = clean_notes
 
             return summary
 
@@ -310,11 +597,22 @@ class ShiftService:
     ) -> Shift:
         """Force-close a stale or orphaned shift (requires shift.force_close permission).
 
-        Records SHIFT_FORCE_CLOSED in the audit log.
+        Records SHIFT_FORCE_CLOSED in the audit log. Preserves ``counted_cash=None`` as SQL
+        NULL so unknown counts are never coerced to zero (X01).
         """
-        with self.db.get_session() as session:
-            from sqlalchemy.orm import joinedload
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A non-empty reason is required to force-close a shift.")
+        cleaned_reason = reason.strip()
 
+        normalized_counted: Decimal | None = None
+        if counted_cash is not None:
+            if isinstance(counted_cash, (bool, float)):
+                raise ValueError("Counted cash must be a non-negative Decimal or None.")
+            normalized_counted = round_money(Decimal(counted_cash) if isinstance(counted_cash, int) else counted_cash)
+            if not normalized_counted.is_finite() or normalized_counted < Decimal("0.00"):
+                raise ValueError("Counted cash cannot be negative.")
+
+        with self.db.get_session() as session:
             from cbpos.core.models import Role
             from cbpos.core.services.permission_service import PermissionService
 
@@ -331,18 +629,18 @@ class ShiftService:
             if not has_permission:
                 raise ValueError(f"Permission denied: {Permissions.SHIFT_FORCE_CLOSE} required to force-close shifts.")
 
-            shift = session.get(Shift, shift_id, with_for_update=True)
+            shift = session.get(Shift, shift_id, with_for_update=True, options=[joinedload(Shift.user)])
             if not shift or shift.status != ShiftStatus.OPEN:
                 raise ValueError("Shift is not open or does not exist.")
 
-            summary = self.get_shift_summary(shift_id)
-            expected_cash = summary["expected_cash"]
+            summary = self._build_shift_summary(session, shift)
+            expected_cash = round_money(summary["expected_cash"])
 
             shift.end_time = datetime.now()
             shift.expected_cash = expected_cash
-            shift.actual_cash = counted_cash
+            shift.actual_cash = normalized_counted
             shift.status = ShiftStatus.CLOSED
-            reason_note = f"[Force-closed: {reason}]"
+            reason_note = f"[Force-closed: {cleaned_reason}]"
             shift.notes = f"{shift.notes} {reason_note}".strip() if shift.notes else reason_note
 
             audit = AuditLog(
@@ -350,7 +648,7 @@ class ShiftService:
                 action="Shift Force Closed",
                 event_type="SHIFT_FORCE_CLOSED",
                 terminal_id=ConfigService.get("terminal_id") or "TERM-01",
-                details=f"Shift #{shift.id} (terminal {shift.terminal_id}, cashier {shift.user_id}) force-closed: counted={counted_cash}, reason={reason}",
+                details=f"Shift #{shift.id} (terminal {shift.terminal_id}, cashier {shift.user_id}) force-closed: counted={normalized_counted}, reason={cleaned_reason}",
                 timestamp=datetime.now(),
             )
             session.add(audit)

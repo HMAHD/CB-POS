@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.config_service import ConfigService
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t, register_language_callback
 
 
@@ -22,6 +23,8 @@ class DenominationWidget(QWidget):
 
     total_changed = pyqtSignal(Decimal)
 
+    DEFAULT_DENOMINATIONS = [5000, 1000, 500, 100, 50, 20, 10, 5, 2, 1]
+
     def __init__(self, denominations: list[int] = None, parent=None):
         """Build the spin-box grid for each denomination and compute the initial total.
 
@@ -32,17 +35,17 @@ class DenominationWidget(QWidget):
         """
         super().__init__(parent)
 
-        # 1. Load denominations (Sri Lankan currency by default)
+        # 1. Load denominations (Sri Lankan notes and coins by default, X03)
         if denominations is None:
             cfg = ConfigService.get_all()
             denominations = cfg.get(
                 "currency_denominations",
-                [5000, 1000, 500, 100, 50, 20],
+                list(self.DEFAULT_DENOMINATIONS),
             )
         self.denominations = sorted(denominations, reverse=True)
 
-        self._current_total = Decimal(0)
-        self.counts: dict[int, QSpinBox | QDoubleSpinBox] = {}
+        self._current_total = Decimal("0.00")
+        self.counts: dict[int, QSpinBox] = {}
         self._row_totals: dict[int, QLabel] = {}
 
         self._build_ui()
@@ -58,16 +61,19 @@ class DenominationWidget(QWidget):
             row, col = divmod(idx, 2)  # two columns
             lbl = QLabel(f"{denom:,}")
             lbl.setObjectName("DenomLabel")
-            spin = QSpinBox() if denom >= 20 else QDoubleSpinBox()
+            # X04: every physical denomination uses whole-unit counts.
+            spin = QSpinBox()
             spin.setObjectName("DenomSpin")
             spin.setRange(0, 9999)
-            spin.setSingleStep(1 if denom >= 20 else 0.01)
+            spin.setSingleStep(1)
             spin.setMinimumHeight(36)
             lbl_row_total = QLabel()
             lbl_row_total.setObjectName("DenomRowTotal")
             lbl_row_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             lbl_row_total.setMinimumWidth(80)
             spin.valueChanged.connect(self.calculate_total)
+            if spin.lineEdit() is not None:
+                spin.lineEdit().textChanged.connect(self.calculate_total)
 
             self.counts[denom] = spin
             self._row_totals[denom] = lbl_row_total
@@ -76,12 +82,32 @@ class DenominationWidget(QWidget):
             layout.addWidget(spin, row, col * 3 + 1)
             layout.addWidget(lbl_row_total, row, col * 3 + 2)
 
+        # X03: separate remainder field so custom notes-only configs can still count exact cash (e.g. 127).
+        remainder_row = (len(self.denominations) + 1) // 2
+        self._lbl_remainder = QLabel(_t("common.amount"))
+        self._lbl_remainder.setObjectName("DenomLabel")
+        self.remainder_spin = QDoubleSpinBox()
+        self.remainder_spin.setObjectName("DenomRemainderSpin")
+        self.remainder_spin.setDecimals(2)
+        self.remainder_spin.setRange(0.00, 999999.99)
+        self.remainder_spin.setSingleStep(1.00)
+        self.remainder_spin.setMinimumHeight(36)
+        self._lbl_remainder_total = QLabel("0.00")
+        self._lbl_remainder_total.setObjectName("DenomRowTotal")
+        self._lbl_remainder_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._lbl_remainder_total.setMinimumWidth(80)
+        self.remainder_spin.valueChanged.connect(self.calculate_total)
+        if self.remainder_spin.lineEdit() is not None:
+            self.remainder_spin.lineEdit().textChanged.connect(self.calculate_total)
+        layout.addWidget(self._lbl_remainder, remainder_row, 0)
+        layout.addWidget(self.remainder_spin, remainder_row, 1)
+        layout.addWidget(self._lbl_remainder_total, remainder_row, 2)
+
         # Grand total label (spans both columns)
         self.lbl_grand_total = QLabel("0.00")
         self.lbl_grand_total.setObjectName("DenomGrandTotalValue")
         self.lbl_grand_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        # Place it below the last row of denominations
-        total_row = (len(self.denominations) + 1) // 2
+        total_row = remainder_row + 1
         self._lbl_grand_total_label = QLabel(_t("denomination.grand_total"))
         self._lbl_grand_total_label.setObjectName("DenomGrandTotalLabel")
         layout.addWidget(self._lbl_grand_total_label, total_row, 0, 1, 2)
@@ -90,25 +116,51 @@ class DenominationWidget(QWidget):
         register_language_callback(self._retranslate_ui, owner=self)
         layout.addWidget(self.lbl_grand_total, total_row, 2, 1, 4)
 
-        # Coins are assumed to be covered by the denominations list (e.g. 10, 5, 2, 1)
-        # or handled via configuration.
-
     def _retranslate_ui(self) -> None:
+        self._lbl_remainder.setText(_t("common.amount"))
         self._lbl_grand_total_label.setText(_t("denomination.grand_total"))
+
+    def _spin_int_count(self, spin: QSpinBox) -> int:
+        le = spin.lineEdit()
+        if le is not None:
+            text = le.text().strip()
+            if not text:
+                return 0
+            if text.isdigit():
+                return min(max(int(text), spin.minimum()), spin.maximum())
+        return int(spin.value())
+
+    def _remainder_decimal(self) -> Decimal:
+        le = self.remainder_spin.lineEdit()
+        if le is not None:
+            text = le.text().strip().replace(",", "")
+            if not text:
+                return Decimal("0.00")
+            try:
+                val = Decimal(text)
+                if val.is_finite() and val >= Decimal("0"):
+                    return round_money(val)
+            except InvalidOperation:
+                pass
+        return round_money(Decimal(str(self.remainder_spin.value())))
 
     def calculate_total(self):
         """Recompute the grand total from all spin-box counts, update the
         per-row and grand total labels, and emit ``total_changed``.
         """
-        total = Decimal(0)
+        total = Decimal("0.00")
 
         for denom, spin in self.counts.items():
-            count = Decimal(str(spin.value()))
-            subtotal = count * Decimal(denom)
+            count = Decimal(self._spin_int_count(spin))
+            subtotal = round_money(count * Decimal(denom))
             total += subtotal
 
             # update per-row total label
             self._row_totals[denom].setText(f"{subtotal:,.2f}")
+
+        remainder = self._remainder_decimal()
+        total = round_money(total + remainder)
+        self._lbl_remainder_total.setText(f"{remainder:,.2f}")
 
         self._current_total = total
         self.lbl_grand_total.setText(f"{total:,.2f}")

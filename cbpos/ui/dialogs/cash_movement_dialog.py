@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from cbpos.core.services.shift_service import VALID_CASH_MOVEMENT_TYPES, parse_currency_amount
 from cbpos.i18n import _t
 
 
@@ -47,8 +48,15 @@ class CashMovementDialog(QDialog):
         lbl_amount = QLabel(_t("cash_movement.amount"))
         self.txt_amount = QLineEdit()
         self.txt_amount.setPlaceholderText("0.00")
+        self.txt_amount.textChanged.connect(self._update_parsed_preview)
         layout.addWidget(lbl_amount)
         layout.addWidget(self.txt_amount)
+
+        # C15: show parsed amount live before confirmation
+        self.lbl_parsed_amount = QLabel("")
+        self.lbl_parsed_amount.setObjectName("CashMovementParsedPreview")
+        self.lbl_parsed_amount.setProperty("class", "muted")
+        layout.addWidget(self.lbl_parsed_amount)
 
         # Reason
         lbl_reason = QLabel(_t("cash_movement.reason"))
@@ -75,8 +83,27 @@ class CashMovementDialog(QDialog):
 
         layout.addLayout(btn_layout)
 
+    def _update_parsed_preview(self, text: str) -> None:
+        raw = text.strip()
+        if not raw:
+            self.lbl_parsed_amount.setText("")
+            return
+        try:
+            amount = parse_currency_amount(raw)
+            if amount <= Decimal("0.00"):
+                raise ValueError("Amount must be positive")
+        except ValueError:
+            self.lbl_parsed_amount.setText(_t("cash_movement.invalid_amount"))
+            return
+        self.lbl_parsed_amount.setText(f"{_t('common.preview')} {amount:,.2f}")
+
     def validate_and_save(self):
-        """Validate the amount and reason, then store them and accept the dialog."""
+        """Validate the movement type, currency syntax, positive amount, and trimmed reason."""
+        movement_type = str(self.movement_type or "").strip().upper()
+        if movement_type not in VALID_CASH_MOVEMENT_TYPES:
+            QMessageBox.warning(self, _t("cash_movement.input_error"), _t("cash_movement.invalid_amount"))
+            return
+
         amount_text = self.txt_amount.text().strip()
         reason = self.txt_reason.text().strip()
 
@@ -85,10 +112,10 @@ class CashMovementDialog(QDialog):
             return
 
         try:
-            amount = Decimal(str(amount_text).strip()).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if amount <= 0:
-                raise ValueError
-        except (InvalidOperation, ValueError):
+            amount = parse_currency_amount(amount_text)
+            if amount <= Decimal("0.00"):
+                raise ValueError("Amount must be positive")
+        except ValueError:
             QMessageBox.warning(self, _t("cash_movement.input_error"), _t("cash_movement.invalid_amount"))
             return
 
@@ -96,6 +123,7 @@ class CashMovementDialog(QDialog):
             QMessageBox.warning(self, _t("cash_movement.input_error"), _t("cash_movement.enter_reason"))
             return
 
+        self.movement_type = movement_type
         self.amount = amount
         self.reason = reason
         self.accept()

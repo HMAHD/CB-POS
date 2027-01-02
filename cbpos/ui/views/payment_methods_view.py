@@ -331,15 +331,24 @@ class PaymentMethodsView(QWidget):
     def _edit_method(self, method, has_history: bool = False) -> None:
         if catalog_is_read_only():
             return
+        is_builtin = PaymentService.is_builtin_method(method)
         dialog = PaymentMethodDialog(method=method, parent=self, name_locked=has_history)
+        if is_builtin:
+            # X06: disable conflicting type controls on built-in methods so the cash
+            # checkbox cannot silently flip a locked payment type.
+            tip = _t("payment_methods.kind_locked")
+            dialog.cmb_kind.setEnabled(False)
+            dialog.cmb_kind.setToolTip(tip)
+            dialog.chk_cash.setEnabled(False)
+            dialog.chk_cash.setToolTip(tip)
         if dialog.exec():
             data = dialog.result_data
             try:
                 PaymentService.update_method(
                     method_id=method.id,
                     name=data["name"],
-                    kind=data.get("kind"),
-                    is_cash=data["is_cash"],
+                    kind=method.kind if is_builtin else data.get("kind"),
+                    is_cash=method.is_cash if is_builtin else data["is_cash"],
                     open_drawer=data["open_drawer"],
                     shortcut=data["shortcut"],
                 )

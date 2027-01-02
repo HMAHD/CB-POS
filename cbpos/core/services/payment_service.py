@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 RESERVED_SHORTCUTS = frozenset({"return", "enter", "f12", "esc"})
 
 
+def normalize_method_name(name: str | None) -> str:
+    """Return a whitespace-collapsed, casefolded key for payment method uniqueness checks."""
+    return " ".join((name or "").split()).casefold()
+
+
 def normalize_shortcut(shortcut: str | None) -> str:
     """Return a case-insensitive comparison key for a stored shortcut.
 
@@ -114,6 +119,23 @@ class PaymentMethodInUseError(ValueError):
     def __init__(self, name: str):
         self.name = name
         super().__init__(f"Payment method '{name}' is used in past payments and can't be renamed")
+
+
+class AmbiguousPaymentMethodError(ValueError):
+    """Multiple payment method rows share the same normalized name (X07)."""
+
+    def __init__(self, name: str, method_ids: list[int]):
+        self.name = name
+        self.method_ids = method_ids
+        super().__init__(f"ambiguous_payment_method: '{name}' matches multiple methods {method_ids}")
+
+
+class InactivePaymentMethodError(ValueError):
+    """A deactivated payment method was requested for a new checkout (X08)."""
+
+    def __init__(self, name: str):
+        self.name = name
+        super().__init__(f"inactive_payment_method: '{name}' is inactive")
 
 
 # Every column that stores a payment method by name.
@@ -263,17 +285,81 @@ class PaymentService:
             return filtered
 
     @staticmethod
-    def get_kind_for(method_name: str, session: Session | None = None) -> str:
-        """Resolve PaymentMethodKind for a method name.
+    def get_method_by_id(method_id: int, include_inactive: bool = True) -> PaymentMethod | None:
+        """Fetch a payment method by stable ID (preserving inactive rows for historical lookups)."""
+        db = Database()
+        with db.get_session() as session:
+            method = session.get(PaymentMethod, method_id)
+            if not method or (not include_inactive and not method.is_active):
+                return None
+            session.expunge(method)
+            return method
 
-        Looks up the PaymentMethod in DB by name (case-insensitive);
-        if not found, classifies the name using classify_method_name.
+    @staticmethod
+    def _resolve_in_session(
+        session: Session,
+        method_name: str | None = None,
+        *,
+        method_id: int | None = None,
+    ) -> PaymentMethod | None:
+        """Resolve a PaymentMethod preferring stable ID; refuse ambiguous normalized name matches."""
+        if method_id is not None:
+            return session.get(PaymentMethod, method_id)
+        norm = normalize_method_name(method_name)
+        if not norm:
+            return None
+        matches = [m for m in session.query(PaymentMethod).all() if normalize_method_name(m.name) == norm]
+        if len(matches) > 1:
+            raise AmbiguousPaymentMethodError(method_name or "", [m.id for m in matches])
+        return matches[0] if matches else None
+
+    @staticmethod
+    def resolve_method(
+        method_name: str | None = None,
+        *,
+        method_id: int | None = None,
+        session: Session | None = None,
+        require_active: bool = False,
+    ) -> PaymentMethod:
+        """Resolve a payment method by stable ID or unique normalized name (X07/X08).
+
+        Raises:
+            AmbiguousPaymentMethodError: If multiple rows share the normalized name.
+            InactivePaymentMethodError: If ``require_active`` is True and the method is inactive.
+            ValueError: If no matching method exists.
         """
-        if not method_name:
+
+        def _do(s: Session) -> PaymentMethod:
+            method = PaymentService._resolve_in_session(s, method_name, method_id=method_id)
+            if not method:
+                raise ValueError(f"unknown_payment_method: {method_name or method_id}")
+            if require_active and not method.is_active:
+                raise InactivePaymentMethodError(method.name)
+            return method
+
+        if session is not None:
+            return _do(session)
+        db = Database()
+        with db.get_session() as s:
+            method = _do(s)
+            s.expunge(method)
+            return method
+
+    @staticmethod
+    def get_kind_for(
+        method_name: str,
+        session: Session | None = None,
+        method_id: int | None = None,
+    ) -> str:
+        """Resolve PaymentMethodKind for a method, preferring stable ID and refusing ambiguity.
+
+        Falls back to ``classify_method_name`` only when no matching PaymentMethod row exists.
+        """
+        if method_id is None and not method_name:
             return PaymentMethodKind.OTHER
 
         def _lookup(s: Session) -> str | None:
-            m = s.query(PaymentMethod).filter(func.lower(PaymentMethod.name) == method_name.strip().lower()).first()
+            m = PaymentService._resolve_in_session(s, method_name, method_id=method_id)
             return m.kind if m else None
 
         if session is not None:
@@ -345,19 +431,21 @@ class PaymentService:
         if not name or not name.strip():
             raise ValueError("Payment method name cannot be empty")
 
+        cleaned_name = name.strip()
+        target_norm = normalize_method_name(cleaned_name)
         if kind is None:
-            kind = PaymentMethodKind.CASH if is_cash else classify_method_name(name)
+            kind = PaymentMethodKind.CASH if is_cash else classify_method_name(cleaned_name)
         is_cash = kind == PaymentMethodKind.CASH
 
         db = Database()
         with db.get_session() as session:
-            existing = session.query(PaymentMethod).filter(PaymentMethod.name == name.strip()).first()
-            if existing:
-                raise ValueError(f"Payment method '{name.strip()}' already exists")
+            for existing in session.query(PaymentMethod).all():
+                if normalize_method_name(existing.name) == target_norm:
+                    raise ValueError(f"Payment method '{cleaned_name}' already exists")
             PaymentService._check_shortcut(session, shortcut, None, check_reserved=True)
 
             method = PaymentMethod(
-                name=name.strip(),
+                name=cleaned_name,
                 kind=kind,
                 is_cash=is_cash,
                 open_drawer=open_drawer,
@@ -413,20 +501,22 @@ class PaymentService:
                 name = name.strip()
                 if not name:
                     raise ValueError("Payment method name cannot be empty")
-                conflict = (
-                    session.query(PaymentMethod)
-                    .filter(
-                        PaymentMethod.name == name,
-                        PaymentMethod.id != method_id,
-                    )
-                    .first()
-                )
-                if conflict:
-                    raise ValueError(f"Payment method '{name}' already exists")
+                target_norm = normalize_method_name(name)
+                for other in session.query(PaymentMethod).filter(PaymentMethod.id != method_id).all():
+                    if normalize_method_name(other.name) == target_norm:
+                        raise ValueError(f"Payment method '{name}' already exists")
                 if name != method.name and PaymentService._name_is_used(session, method.name):
                     raise PaymentMethodInUseError(method.name)
                 method.name = name
-            if kind is not None:
+            is_builtin = PaymentService.is_builtin_method(method)
+            if is_builtin:
+                expected_is_cash = method.kind == PaymentMethodKind.CASH
+                if kind is not None and kind != method.kind:
+                    raise ValueError(f"Cannot change type of built-in payment method '{method.name}'")
+                if is_cash is not None and bool(is_cash) != expected_is_cash:
+                    raise ValueError(f"Cannot change cash flag of built-in payment method '{method.name}'")
+                method.is_cash = expected_is_cash
+            elif kind is not None:
                 method.kind = kind
                 method.is_cash = kind == PaymentMethodKind.CASH
             elif is_cash is not None:

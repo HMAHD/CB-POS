@@ -550,11 +550,19 @@ class PaymentDialog(QDialog):
     def _on_enter_pressed(self) -> None:
         """Enter activates focused action button, adds payment, or finishes covered sale."""
         focus = self.focusWidget()
-        if isinstance(focus, QPushButton):
+        if isinstance(focus, QPushButton) and focus.isEnabled():
             method_btns = {b for b, _ in self._method_buttons}
             if (
                 focus in method_btns
-                or focus in (self.btn_cancel, self.btn_redeem, self.btn_cancel_redeem, self.btn_tax_invoice_details)
+                or focus
+                in (
+                    self.btn_finish,
+                    self.btn_add,
+                    self.btn_cancel,
+                    self.btn_redeem,
+                    self.btn_cancel_redeem,
+                    self.btn_tax_invoice_details,
+                )
                 or focus.objectName() == "BtnRemovePayment"
             ):
                 focus.click()

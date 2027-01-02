@@ -113,6 +113,7 @@ class AdvancedSearchDialog(QDialog):
         self.product_service = ProductService()
         self.page_size = self.DEFAULT_PAGE_SIZE
         self._search_gen: int = 0
+        self._searching: bool = False
         self._results_valid: bool = False
         self._has_error: bool = False
         self._offset: int = 0
@@ -193,7 +194,9 @@ class AdvancedSearchDialog(QDialog):
         self.price_max = QDoubleSpinBox()
         self.price_max.setObjectName("SearchPriceMax")
         self.price_max.setRange(0, 999999999.99)
+        self.price_max.blockSignals(True)
         self.price_max.setValue(999999999.99)
+        self.price_max.blockSignals(False)
         self.price_max.setPrefix(f"{get_currency_symbol()} ")
         self.price_max.valueChanged.connect(self.perform_search)
         filter_row2.addWidget(self.price_max)
@@ -270,8 +273,8 @@ class AdvancedSearchDialog(QDialog):
         layout.addLayout(btn_layout)
 
         # Shortcuts
-        QShortcut(QKeySequence(Qt.Key.Key_Return), self).activated.connect(self.on_select)
-        QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self.on_select)
+        QShortcut(QKeySequence(Qt.Key.Key_Return), self).activated.connect(self._on_return_pressed)
+        QShortcut(QKeySequence(Qt.Key.Key_Enter), self).activated.connect(self._on_return_pressed)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self).activated.connect(self.reject)
 
         # Focus
@@ -279,6 +282,17 @@ class AdvancedSearchDialog(QDialog):
 
         # Apply translations
         self.retranslate_ui()
+
+    def _sync_count_label(self) -> None:
+        """Render the status/result count label preserving error, loading, and truncation states."""
+        if self._has_error:
+            self.lbl_count.setText(_t("advanced_search.error_count"))
+        elif self._searching:
+            self.lbl_count.setText(_t("advanced_search.searching"))
+        elif self._has_more:
+            self.lbl_count.setText(_t("advanced_search.result_count_more", count=len(self._products)))
+        else:
+            self.lbl_count.setText(_t("advanced_search.result_count", count=len(self._products)))
 
     def retranslate_ui(self) -> None:
         """Set all translatable text using _t()."""
@@ -300,7 +314,7 @@ class AdvancedSearchDialog(QDialog):
             ]
         )
         align_numeric_headers(self.table, (2, 3))
-        self.lbl_count.setText(_t("advanced_search.result_count", count=len(self._products)))
+        self._sync_count_label()
         self.btn_select.setText(_t("advanced_search.btn_select"))
         self.btn_cancel.setText(_t("advanced_search.btn_cancel"))
 
@@ -327,6 +341,7 @@ class AdvancedSearchDialog(QDialog):
     def _invalidate_results(self) -> None:
         """Immediately clear stale results and disable selection on any filter change (W07)."""
         self._search_gen += 1
+        self._searching = True
         self._results_valid = False
         self._has_error = False
         self._offset = 0
@@ -339,7 +354,7 @@ class AdvancedSearchDialog(QDialog):
         self.table.setRowCount(0)
         self.btn_load_more.setVisible(False)
         self.btn_select.setEnabled(False)
-        self.lbl_count.setText(_t("advanced_search.searching"))
+        self._sync_count_label()
 
     def _can_select_current(self) -> bool:
         if not self._results_valid or self._has_error:
@@ -368,7 +383,9 @@ class AdvancedSearchDialog(QDialog):
         if not append:
             self._invalidate_results()
         else:
+            self._searching = True
             self.btn_load_more.setEnabled(False)
+            self._sync_count_label()
 
         parsed_qty, clean_query = parse_search_query_and_qty(self.search_input.text())
         self.parsed_query_qty = parsed_qty
@@ -442,6 +459,7 @@ class AdvancedSearchDialog(QDialog):
             return
 
         if error:
+            self._searching = False
             self._has_error = True
             self._results_valid = False
             self._has_more = False
@@ -456,9 +474,10 @@ class AdvancedSearchDialog(QDialog):
             self.btn_load_more.setVisible(False)
             self.btn_load_more.setEnabled(True)
             self.btn_select.setEnabled(False)
-            self.lbl_count.setText(_t("advanced_search.error_count"))
+            self._sync_count_label()
             return
 
+        self._searching = False
         self._has_error = False
         self._results_valid = True
         self.error_banner.setVisible(False)
@@ -487,9 +506,17 @@ class AdvancedSearchDialog(QDialog):
 
         self.btn_load_more.setVisible(has_more)
         self.btn_load_more.setEnabled(True)
-        count_key = "advanced_search.result_count_more" if has_more else "advanced_search.result_count"
-        self.lbl_count.setText(_t(count_key, count=len(self._products)))
+        self._sync_count_label()
         self._update_select_enabled()
+
+    def _on_return_pressed(self) -> None:
+        """Activate focused action button instead of stealing Return for row selection."""
+        focus = self.focusWidget()
+        if isinstance(focus, QPushButton) and focus.isEnabled():
+            if focus in (self.btn_retry, self.btn_load_more, self.btn_cancel):
+                focus.click()
+                return
+        self.on_select()
 
     def on_select(self):
         """Emit selected product (and parsed quantity) only when fresh results are valid."""

@@ -103,7 +103,7 @@ class ShortcutsHelpDialog(QDialog):
         table.setColumnWidth(0, 120)
 
         tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
-        key_color = QColor(tokens["ACCENT"] if ThemeService.current_theme == "Dark" else tokens["ACCENT_HOVER"])
+        key_color = QColor(tokens["ACCENT"] if ThemeService.current_theme == "Dark" else tokens["TEXT"])
         text_color = QColor(tokens["TEXT"])
         key_brush = QBrush(key_color)
         text_brush = QBrush(text_color)

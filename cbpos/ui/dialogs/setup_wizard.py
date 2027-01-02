@@ -1,7 +1,7 @@
 import logging
 
 from PyQt6.QtCore import QRect, QSize, Qt
-from PyQt6.QtGui import QPainter, QPalette
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtPrintSupport import QPrinterInfo
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -27,9 +27,11 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.constants.features import ShopTypes
 from cbpos.core.constants.hardware import PrinterType
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t
 from cbpos.ui.dialogs.admin_pin_dialog import validate_pin
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
 logger = logging.getLogger(__name__)
@@ -102,7 +104,8 @@ class ShopTypeTileButton(QToolButton):
             rect.width(),
             rect.bottom() - (top + icon_size.height() + self._tile_spacing) + 1,
         )
-        painter.setPen(self.palette().color(QPalette.ColorRole.ButtonText))
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        painter.setPen(QColor(tokens["TEXT"] if self.isChecked() else tokens["TEXT_SOFT"]))
         painter.setFont(self.font())
         painter.drawText(
             text_rect,
@@ -115,14 +118,16 @@ class ShopTypeTileButton(QToolButton):
             badge_r = 9
             cx = self.width() - badge_r - 8
             cy = badge_r + 8
-            accent = self.palette().color(QPalette.ColorRole.Highlight)
-            painter.setBrush(accent)
+            painter.setBrush(QColor(tokens["ACCENT"]))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawEllipse(QRect(cx - badge_r, cy - badge_r, badge_r * 2, badge_r * 2))
-            painter.setPen(self.palette().color(QPalette.ColorRole.HighlightedText))
+            painter.setPen(QColor(tokens["ON_ACCENT"]))
             check_font = painter.font()
             check_font.setBold(True)
-            check_font.setPointSize(max(7, check_font.pointSize() - 2))
+            if check_font.pointSize() > 0:
+                check_font.setPointSize(max(7, check_font.pointSize() - 2))
+            elif check_font.pixelSize() > 0:
+                check_font.setPixelSize(max(9, check_font.pixelSize() - 2))
             painter.setFont(check_font)
             painter.drawText(
                 QRect(cx - badge_r, cy - badge_r, badge_r * 2, badge_r * 2),

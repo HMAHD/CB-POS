@@ -373,7 +373,7 @@ class TestIssue1123U10ShortcutsHelp:
             tokens = THEME_TOKENS[theme]
             key_fg = table.item(0, 0).foreground().color()
             assert key_fg != QColor(Qt.GlobalColor.cyan), "hardcoded cyan breaks light theme contrast"
-            for bg_key in ("SURFACE_1", "SURFACE_2"):
+            for bg_key in ("SURFACE_1", "SURFACE_2", "SELECTION"):
                 ratio = _contrast_ratio(key_fg, QColor(tokens[bg_key]))
                 assert ratio >= 4.5, f"{theme} {key_fg.name()} on {bg_key} ({tokens[bg_key]}) contrast={ratio:.2f}"
         finally:
@@ -648,3 +648,123 @@ class TestIssue1123AdvancedSearch:
         dlg2.table.selectRow(0)
         dlg2.on_select()
         assert with_qty2 == [(p123, Decimal("1"))]
+
+    def test_issue_1123_r2_return_activates_retry_load_more_and_cancel_buttons(self, qapp, qtbot):
+        dlg = self._make_dialog(qtbot)
+        dlg.show()
+        emitted = []
+        dlg.product_selected.connect(emitted.append)
+
+        # Focused Retry button handles Return instead of on_select()
+        dlg._on_search_results(dlg._search_gen, [], "boom")
+        assert dlg.btn_retry.isVisible()
+        dlg.btn_retry.setFocus()
+        qapp.processEvents()
+        captured = []
+        with patch("cbpos.ui.workers.start_background_job", side_effect=captured.append):
+            dlg._on_return_pressed()
+        assert len(captured) == 1
+        assert emitted == []
+
+        # Focused Load More button handles Return instead of on_select()
+        items = [_make_product(f"Item {i}", str(i), "10.00", "1.000") for i in range(3)]
+        dlg.page_size = 2
+        dlg._on_search_results(dlg._search_gen, items, "")
+        dlg.table.selectRow(0)
+        dlg.btn_load_more.setFocus()
+        qapp.processEvents()
+        more_workers = []
+        with patch("cbpos.ui.workers.start_background_job", side_effect=more_workers.append):
+            dlg._on_return_pressed()
+        assert len(more_workers) == 1
+        assert more_workers[0].offset == 2
+        assert emitted == []
+        assert dlg.result() == 0
+
+        # Focused Cancel button rejects dialog instead of selecting row
+        dlg.btn_cancel.setFocus()
+        qapp.processEvents()
+        dlg._on_return_pressed()
+        assert emitted == []
+        assert dlg.result() == QDialog.DialogCode.Rejected
+
+    def test_issue_1123_r2_retranslate_preserves_searching_error_and_more_states(self, qtbot):
+        captured = []
+        with (
+            patch("cbpos.ui.dialogs.advanced_search_dialog.CategoryService.get_all", return_value=[]),
+            patch("cbpos.ui.dialogs.advanced_search_dialog.SupplierService.get_all_suppliers", return_value=[]),
+            patch("cbpos.ui.workers.start_background_job", side_effect=captured.append),
+        ):
+            dlg = AdvancedSearchDialog()
+        qtbot.addWidget(dlg)
+        # Init must not trigger a premature search before user interaction
+        assert captured == []
+
+        # Searching state preserved across retranslate_ui()
+        dlg._invalidate_results()
+        dlg.retranslate_ui()
+        assert "Searching" in dlg.lbl_count.text()
+
+        # Error state preserved across retranslate_ui()
+        dlg._on_search_results(dlg._search_gen, [], "timeout")
+        dlg.retranslate_ui()
+        assert "error" in dlg.lbl_count.text().lower()
+
+        # Truncated ("+") count preserved across retranslate_ui()
+        items = [_make_product(f"Item {i}", str(i), "10.00", "1.000") for i in range(3)]
+        dlg.page_size = 2
+        dlg._on_search_results(dlg._search_gen, items, "")
+        dlg.retranslate_ui()
+        assert "+" in dlg.lbl_count.text()
+
+
+def test_issue_1123_r2_payment_enter_dispatches_focused_finish_and_add(qapp, qtbot, db_session):
+    _make_methods(db_session)
+    finish_calls = []
+    add_clicks = []
+    dlg = PaymentDialog(Decimal("100.00"), on_finish=lambda d: (finish_calls.append(d), False)[1])
+    dlg.btn_add.clicked.connect(lambda: add_clicks.append(True))
+    qtbot.addWidget(dlg)
+    dlg.show()
+    qapp.processEvents()
+
+    # Covered bill with non-empty txt_amount: focused btn_finish calls _finish_sale, NOT add_payment
+    dlg.txt_amount.setText("100.00")
+    dlg.add_payment()
+    assert dlg.btn_finish.isEnabled()
+    dlg.txt_amount.setText("50.00")
+    dlg.btn_finish.setFocus()
+    qapp.processEvents()
+    dlg._on_enter_pressed()
+    assert len(finish_calls) == 1
+    assert add_clicks == []
+    assert len(dlg.payments) == 1
+
+    # Empty txt_amount with focused btn_add: clicks btn_add (does NOT finish sale)
+    dlg.txt_amount.clear()
+    dlg.btn_add.setFocus()
+    qapp.processEvents()
+    dlg._on_enter_pressed()
+    assert len(add_clicks) == 1
+    assert len(finish_calls) == 1
+
+
+def test_issue_1123_r2_setup_wizard_tile_paint_uses_theme_tokens_and_pixel_font(qapp, qtbot):
+    prev_theme = ThemeService.current_theme
+    try:
+        for theme in ("Dark", "Light"):
+            ThemeService.current_theme = theme
+            with patch("cbpos.ui.dialogs.setup_wizard.QPrinterInfo.availablePrinterNames", return_value=[]):
+                w = SetupWizard(ask_admin_pin=False)
+            qtbot.addWidget(w)
+            w.show()
+            w.stack.setCurrentIndex(1)
+            btn = w.shop_type_buttons[ShopTypes.GROCERY]
+            f = btn.font()
+            f.setPixelSize(13)
+            btn.setFont(f)
+            assert btn.isChecked()
+            btn.repaint()
+            qapp.processEvents()
+    finally:
+        ThemeService.current_theme = prev_theme

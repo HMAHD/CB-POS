@@ -2517,6 +2517,17 @@ QLabel#SearchFilterLabel {
     font-size: 14px;
 }
 
+QFrame#SearchErrorBanner {
+    background-color: {{DANGER_BG}};
+    border: 1px solid {{DANGER}};
+    border-radius: 6px;
+}
+
+QFrame#SearchErrorBanner QLabel {
+    color: {{TEXT}};
+    background: transparent;
+}
+
 QLabel#SearchResultCount {
     color: {{TEXT_SECONDARY}};
     font-size: 13px;

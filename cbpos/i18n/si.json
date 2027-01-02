@@ -2155,6 +2155,7 @@
       "smtp_password": "SMTP මුරපදය:",
       "smtp_password_placeholder": "අකුරු 16ක් තියෙන App Password එකක්",
       "font_size": "අකුරු ප්‍රමාණය (px):",
+      "font_size_error": "අකුරු ප්‍රමාණය 8ත් 24ත් අතර සම්පූර්ණ අංකයක් වෙන්න ඕන.",
       "theme": "තේමාව:",
       "theme_dark": "Ceylon Night (අඳුරු)",
       "theme_light": "Ceylon Day (එළිය)",
@@ -2433,7 +2434,9 @@
       "suffix_sec": " තත්",
       "suffix_backups": " උපස්ථ",
       "warranty_enabled": "වගකීම් සහ අලුත්වැඩියා කළමනාකරණය සක්‍රිය කරන්න",
-      "tooltip_warranty_enabled": "වගකීම්, ප්‍රතිපත්ති, ආවරණ දින සහ අලුත්වැඩියා කටයුතු නිරීක්ෂණය කරන්න"
+      "tooltip_warranty_enabled": "වගකීම්, ප්‍රතිපත්ති, ආවරණ දින සහ අලුත්වැඩියා කටයුතු නිරීක්ෂණය කරන්න",
+      "warranty_override_hint": "විශේෂාංග → වගකීම් සහ අලුත්වැඩියා වලින් පාලනය වෙනවා. එතනින් වෙනස් කරන්න.",
+      "warranty_unavailable_hint": "දැන් විශේෂාංග → වගකීම් සහ අලුත්වැඩියා පරීක්ෂා කරන්න බැරි උනා, ඒ නිසා මේක වෙනස් නොකර අගුළු දාලා තියෙනවා."
     },
     "network": {
       "title": "නෙට්වර්ක්",

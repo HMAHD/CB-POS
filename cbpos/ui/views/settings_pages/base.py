@@ -28,6 +28,10 @@ _SECTION_TITLE_KEY = "i18n_key"
 class SettingsPage(QWidget):
     """Base class for settings pages with standardized tab-based layout."""
 
+    # Declared per page so Reset to Defaults never depends on save() validating
+    # unrelated or currently invalid inputs.
+    RESET_KEYS: tuple[str, ...] = ()
+
     # Emitted after "Reset to Defaults" has written this page's defaults, so
     # the Settings view can treat them as saved (no stale unsaved marker).
     defaults_restored = pyqtSignal()
@@ -168,14 +172,23 @@ class SettingsPage(QWidget):
         self.btn_reset_defaults.clicked.connect(self._reset_to_defaults)
         return self.btn_reset_defaults
 
+    def reset_keys(self) -> tuple[str, ...]:
+        """Return the config keys this page resets to defaults without validating input."""
+        if self.RESET_KEYS:
+            return self.RESET_KEYS
+        return tuple(self.save().keys())
+
     def _reset_to_defaults(self) -> None:
         """Reset this page's own settings keys to their defaults, after confirmation.
 
-        Scoped to only the keys this page's own `save()` returns -- resetting
+        Scoped to only the keys this page declares via `reset_keys()` -- resetting
         Hardware never touches Tax, resetting Tax never touches Shop Info, etc.
-        (#425: per-section reset, not one all-or-nothing wipe).
+        (#425: per-section reset, not one all-or-nothing wipe). Routes through
+        SettingsAuditService with error propagation before mutating UI or emitting
+        success.
         """
         from cbpos.core.services.config_service import ConfigService
+        from cbpos.core.services.settings_audit_service import SettingsAuditService
 
         reply = QMessageBox.question(
             self,
@@ -186,10 +199,16 @@ class SettingsPage(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
-        page_keys = self.save().keys()
+        page_keys = self.reset_keys()
         defaults = {k: ConfigService.DEFAULTS[k] for k in page_keys if k in ConfigService.DEFAULTS}
-        self.load(defaults)
-        ConfigService.update_all(defaults)
+        try:
+            SettingsAuditService.save_settings(defaults)
+        except Exception:
+            logger.exception("Reset to defaults failed on %s", self.__class__.__name__)
+            QMessageBox.critical(self, _t("common.error"), _t("settings.save_failed"))
+            return
+
+        self.load(ConfigService.get_all())
         self.defaults_restored.emit()
 
         QMessageBox.information(self, _t("common.success"), _t("settings.reset_defaults_done"))

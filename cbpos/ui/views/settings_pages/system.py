@@ -18,8 +18,28 @@ from cbpos.ui.views.settings_pages.base import SettingsPage
 class SystemPage(SettingsPage):
     """System settings: session security, feature toggles, and behavior."""
 
+    RESET_KEYS = (
+        "session_timeout_minutes",
+        "require_void_reason",
+        "max_login_attempts",
+        "lockout_duration_seconds",
+        "quick_pay_enabled",
+        "show_receipt_dialog",
+        "auto_select_barcode_match",
+        "instant_barcode_scan",
+        "enable_sounds",
+        "allow_negative_stock",
+        "auto_generate_barcodes",
+        "auto_backup_on_close",
+        "backup_retention_count",
+        "backup_dir",
+        "auto_update_check",
+    )
+
     def init_ui(self):
         """Build the Security, POS Behavior, Features and Backup tabs."""
+        self._warranty_override: bool | None = None
+        self._warranty_flag_unavailable: bool = False
         _, self.tabs = self._create_page_layout("", "")
 
         # --- Tab 1: Security ---
@@ -88,6 +108,12 @@ class SystemPage(SettingsPage):
 
         self.chk_warranty_enabled = QCheckBox()
         self._form_inv.addRow("", self.chk_warranty_enabled)
+
+        self.lbl_warranty_override_hint = QLabel()
+        self.lbl_warranty_override_hint.setProperty("class", "muted")
+        self.lbl_warranty_override_hint.setWordWrap(True)
+        self.lbl_warranty_override_hint.setVisible(False)
+        self._form_inv.addRow("", self.lbl_warranty_override_hint)
 
         self.chk_loyalty = QCheckBox()
         # Retained for legacy test compatibility (#754); not added to layout
@@ -192,6 +218,12 @@ class SystemPage(SettingsPage):
         self.chk_auto_barcodes.setToolTip(_t("settings.system.tooltip_auto_barcodes"))
         self.chk_warranty_enabled.setText(_t("settings.system.warranty_enabled"))
         self.chk_warranty_enabled.setToolTip(_t("settings.system.tooltip_warranty_enabled"))
+        hint_key = (
+            "settings.system.warranty_unavailable_hint"
+            if self._warranty_flag_unavailable
+            else "settings.system.warranty_override_hint"
+        )
+        self.lbl_warranty_override_hint.setText(_t(hint_key))
         self.chk_loyalty.setText(_t("settings.system.loyalty_points"))
         self.chk_loyalty.setToolTip(_t("settings.system.tooltip_loyalty"))
 
@@ -262,16 +294,44 @@ class SystemPage(SettingsPage):
         self.chk_enable_sounds.setChecked(settings.get("enable_sounds", True))
         self.chk_negative_stock.setChecked(settings.get("allow_negative_stock", False))
         self.chk_auto_barcodes.setChecked(settings.get("auto_generate_barcodes", True))
-        self.chk_warranty_enabled.setChecked(bool(settings.get("warranty_enabled", False)))
+        self._apply_warranty_state(bool(settings.get("warranty_enabled", False)))
         self.chk_loyalty.setChecked(settings.get("enable_loyalty", True))
         self.chk_auto_backup.setChecked(settings.get("auto_backup_on_close", True))
         self.spin_retention.setValue(int(settings.get("backup_retention_count", 5)))
         self.input_backup_dir.setText(settings.get("backup_dir", ""))
         self.chk_auto_update.setChecked(bool(settings.get("auto_update_check", True)))
 
+    def _apply_warranty_state(self, configured: bool) -> None:
+        """Align the warranty checkbox with any explicit Features flag override."""
+        from cbpos.core.constants.features import Features
+        from cbpos.core.services.feature_flags import FEATURE_FLAG_UNAVAILABLE, FeatureFlags
+
+        explicit = FeatureFlags.get_explicit(Features.WARRANTY)
+        if explicit is FEATURE_FLAG_UNAVAILABLE:
+            self._warranty_override = None
+            self._warranty_flag_unavailable = True
+            self.chk_warranty_enabled.setChecked(False)
+            self.chk_warranty_enabled.setEnabled(False)
+            self.lbl_warranty_override_hint.setText(_t("settings.system.warranty_unavailable_hint"))
+            self.lbl_warranty_override_hint.setVisible(True)
+        elif explicit is not None:
+            override = bool(explicit)
+            self._warranty_override = override
+            self._warranty_flag_unavailable = False
+            self.chk_warranty_enabled.setChecked(override)
+            self.chk_warranty_enabled.setEnabled(False)
+            self.lbl_warranty_override_hint.setText(_t("settings.system.warranty_override_hint"))
+            self.lbl_warranty_override_hint.setVisible(True)
+        else:
+            self._warranty_override = None
+            self._warranty_flag_unavailable = False
+            self.chk_warranty_enabled.setChecked(configured)
+            self.chk_warranty_enabled.setEnabled(True)
+            self.lbl_warranty_override_hint.setVisible(False)
+
     def save(self) -> dict:
         """Return session security, POS behavior, feature toggle and backup fields as a settings dict."""
-        return {
+        data = {
             "session_timeout_minutes": self.spin_timeout.value() if self.chk_timeout.isChecked() else 0,
             "require_void_reason": self.chk_void_reason.isChecked(),
             "max_login_attempts": self.spin_max_login.value(),
@@ -283,12 +343,18 @@ class SystemPage(SettingsPage):
             "enable_sounds": self.chk_enable_sounds.isChecked(),
             "allow_negative_stock": self.chk_negative_stock.isChecked(),
             "auto_generate_barcodes": self.chk_auto_barcodes.isChecked(),
-            "warranty_enabled": self.chk_warranty_enabled.isChecked(),
             "auto_backup_on_close": self.chk_auto_backup.isChecked(),
             "backup_retention_count": self.spin_retention.value(),
             "backup_dir": self.input_backup_dir.text(),
             "auto_update_check": self.chk_auto_update.isChecked(),
         }
+        if not self._warranty_flag_unavailable:
+            data["warranty_enabled"] = (
+                self._warranty_override
+                if self._warranty_override is not None
+                else self.chk_warranty_enabled.isChecked()
+            )
+        return data
 
     def get_settings(self) -> dict:
         """Alias for save() returning the current page settings dictionary."""

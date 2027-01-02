@@ -2192,6 +2192,7 @@
       "smtp_password": "SMTP Password:",
       "smtp_password_placeholder": "16-character App Password",
       "font_size": "Font Size (px):",
+      "font_size_error": "Font size must be a whole number between 8 and 24.",
       "theme": "Theme:",
       "theme_dark": "Ceylon Night (Dark)",
       "theme_light": "Ceylon Day (Light)",
@@ -2470,7 +2471,9 @@
       "suffix_sec": " sec",
       "suffix_backups": " backups",
       "warranty_enabled": "Enable Warranty & Repairs",
-      "tooltip_warranty_enabled": "Track warranties, policies, coverage dates, and repair jobs"
+      "tooltip_warranty_enabled": "Track warranties, policies, coverage dates, and repair jobs",
+      "warranty_override_hint": "Managed by Features → Warranty & Repairs. Change it there.",
+      "warranty_unavailable_hint": "Couldn't check Features → Warranty & Repairs right now, so this switch is locked and unchanged."
     },
     "network": {
       "title": "Network",

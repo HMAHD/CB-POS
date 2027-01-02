@@ -1,6 +1,6 @@
 """Shop information settings page (business, banking, email, appearance)."""
 
-from PyQt6.QtCore import Qt, QTime
+from PyQt6.QtCore import QEvent, Qt, QTime
 from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.language_service import LanguageService
+from cbpos.core.services.theme_service import BASE_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE
 from cbpos.core.utils.formatters import DEFAULT_CURRENCY_SYMBOL
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.dialogs.guide_dialog import GuideDialog
@@ -27,6 +28,33 @@ class ShopInfoPage(SettingsPage):
     TAB_BANKING = 1
     TAB_EMAIL = 2
     TAB_APPEARANCE = 3
+
+    MIN_FONT_SIZE = MIN_FONT_SIZE
+    MAX_FONT_SIZE = MAX_FONT_SIZE
+    DEFAULT_FONT_SIZE = BASE_FONT_SIZE
+    _BASE_SELECTOR_WIDTH = 200
+
+    RESET_KEYS = (
+        "shop_name",
+        "shop_address",
+        "shop_phone",
+        "vat_number",
+        "company_tax_id",
+        "currency_symbol",
+        "company_bank_name",
+        "company_account_number",
+        "company_bank_branch",
+        "auto_report_enabled",
+        "auto_report_time",
+        "admin_email",
+        "smtp_host",
+        "smtp_port",
+        "smtp_user",
+        "smtp_pass",
+        "font_size",
+        "theme",
+        "language",
+    )
 
     def init_ui(self):
         """Build the Business, Banking, Email and Appearance tabs."""
@@ -138,7 +166,7 @@ class ShopInfoPage(SettingsPage):
         # (QSpinBox +/- buttons break under QSS), matching the pattern
         # already proven in product_editor.py's Stock group.
         self.spin_font_size = QLineEdit()
-        self.spin_font_size.setValidator(QIntValidator(8, 24))
+        self.spin_font_size.setValidator(QIntValidator(MIN_FONT_SIZE, MAX_FONT_SIZE))
         self.spin_font_size.setFixedWidth(200)
         self._lbl_font_size = QLabel()
         self._form_appear.addRow(self._lbl_font_size, self.spin_font_size)
@@ -227,7 +255,35 @@ class ShopInfoPage(SettingsPage):
 
         self._lbl_language.setText(_t("settings.shop_info.language"))
         self.lbl_restart.setText(_t("settings.shop_info.restart_hint"))
+        self._fit_appearance_selectors()
         self.equalize_form_labels()
+
+    def _fit_appearance_selectors(self) -> None:
+        """Grow Appearance combos so translated text never clips at large font sizes."""
+        for combo in (self.combo_theme, self.combo_language):
+            combo.ensurePolished()
+            fm = combo.fontMetrics()
+            max_text = max(
+                (fm.horizontalAdvance(combo.itemText(i)) for i in range(combo.count())),
+                default=0,
+            )
+            needed = max(self._BASE_SELECTOR_WIDTH, max_text + 48)
+            combo.setFixedWidth(needed)
+
+    def showEvent(self, event) -> None:
+        """Refresh selector widths once QSS and fonts are applied."""
+        super().showEvent(event)
+        self._fit_appearance_selectors()
+
+    def changeEvent(self, event) -> None:
+        """Refresh selector widths when font or style changes."""
+        super().changeEvent(event)
+        if (
+            event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange)
+            and hasattr(self, "combo_theme")
+            and hasattr(self, "combo_language")
+        ):
+            self._fit_appearance_selectors()
 
     def _toggle_auto_report_fields(self, enabled: bool) -> None:
         self.time_auto_report.setEnabled(enabled)
@@ -281,7 +337,23 @@ class ShopInfoPage(SettingsPage):
         self.input_smtp_user.setText(settings.get("smtp_user", ""))
         self.input_smtp_pass.setText(settings.get("smtp_pass", ""))
 
-        self.spin_font_size.setText(str(settings.get("font_size", 12)))
+        raw_font_size = settings.get("font_size", self.DEFAULT_FONT_SIZE)
+        if (
+            isinstance(raw_font_size, int)
+            and not isinstance(raw_font_size, bool)
+            and self.MIN_FONT_SIZE <= raw_font_size <= self.MAX_FONT_SIZE
+        ):
+            font_size = raw_font_size
+        elif (
+            isinstance(raw_font_size, str)
+            and raw_font_size.isascii()
+            and raw_font_size.isdigit()
+            and self.MIN_FONT_SIZE <= int(raw_font_size) <= self.MAX_FONT_SIZE
+        ):
+            font_size = int(raw_font_size)
+        else:
+            font_size = self.DEFAULT_FONT_SIZE
+        self.spin_font_size.setText(str(font_size))
         current_theme = settings.get("theme", "Dark")
         self.combo_theme.setCurrentIndex(0 if current_theme == "Dark" else 1)
         current_lang = settings.get("language", "en")
@@ -289,8 +361,23 @@ class ShopInfoPage(SettingsPage):
         if index >= 0:
             self.combo_language.setCurrentIndex(index)
 
+    def _parse_font_size_text(self) -> int:
+        """Parse and validate the font size input strictly within MIN..MAX."""
+        raw = self.spin_font_size.text()
+        if not raw.isascii() or not raw.isdigit():
+            raise ValueError(_t("settings.shop_info.font_size_error"))
+        size = int(raw)
+        if not (self.MIN_FONT_SIZE <= size <= self.MAX_FONT_SIZE):
+            raise ValueError(_t("settings.shop_info.font_size_error"))
+        return size
+
+    def validate(self) -> None:
+        """Validate shop info inputs before saving."""
+        self._parse_font_size_text()
+
     def save(self) -> dict:
         """Return business, banking, email and appearance fields as a settings dict."""
+        font_size = self._parse_font_size_text()
         theme_selection = "Dark" if self.combo_theme.currentIndex() == 0 else "Light"
         lang_code = self.combo_language.currentData()
         return {
@@ -310,7 +397,7 @@ class ShopInfoPage(SettingsPage):
             "smtp_port": self.input_smtp_port.text(),
             "smtp_user": self.input_smtp_user.text(),
             "smtp_pass": self.input_smtp_pass.text(),
-            "font_size": int(self.spin_font_size.text() or 12),
+            "font_size": font_size,
             "theme": theme_selection,
             "language": lang_code,
         }

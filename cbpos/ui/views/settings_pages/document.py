@@ -1,15 +1,23 @@
 """Document numbering and formatting settings page."""
 
+import logging
+
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit
 
 from cbpos.core.services.document_service import (
     DOC_NUMBER_MAX_LENGTH,
     DocumentService,
-    validate_doc_pattern,
+    terminal_prefix,
 )
 from cbpos.i18n import _t, register_language_callback
 from cbpos.ui.utils.style_helpers import set_status_class
 from cbpos.ui.views.settings_pages.base import SettingsPage
+
+logger = logging.getLogger(__name__)
+_DATE_TOKENS = ("{Y}", "{M}", "{D}")
+_PREVIEW_DEBOUNCE_MS = 200
+_LOOKUP_FAILED = object()
 
 
 class DocumentPage(SettingsPage):
@@ -62,10 +70,21 @@ class DocumentPage(SettingsPage):
             (self.input_fmt_purchase, self._lbl_purchase_fmt, self._preview_purchase, "PURCHASE"),
             (self.input_fmt_return, self._lbl_return_fmt, self._preview_return, "RETURN"),
         ]
-        for field, *_ in self._fmt_fields:
-            field.textChanged.connect(self._update_previews)
-        self.input_terminal_id.textChanged.connect(self._update_previews)
-        self.combo_reset_period.currentIndexChanged.connect(self._update_previews)
+        self._pending_doc_types: set[str] = set()
+        self._pending_terminal_check = False
+        self._cached_terminal_id: str | None = None
+        self._cached_terminal_conflict: str | None = None
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(_PREVIEW_DEBOUNCE_MS)
+        self._preview_timer.timeout.connect(self._flush_pending_previews)
+
+        for field, _lbl, _preview, doc_type in self._fmt_fields:
+            field.textChanged.connect(lambda _text, dt=doc_type: self._schedule_preview(doc_type=dt))
+        self.input_terminal_id.textChanged.connect(
+            lambda _text: self._schedule_preview(all_fields=True, check_terminal=True)
+        )
+        self.combo_reset_period.currentIndexChanged.connect(lambda _idx: self._schedule_preview(all_fields=True))
 
         self.tabs.addTab(self._tab_docs, "")
 
@@ -106,7 +125,7 @@ class DocumentPage(SettingsPage):
         self.input_fmt_return.setPlaceholderText(_t("settings.documents.return_format_placeholder"))
         self._lbl_fmt_legend.setText(_t("settings.documents.fmt_legend"))
         if self._loaded:
-            self._update_previews()
+            self._update_previews(check_terminal=False)
         self.equalize_form_labels()
 
     def _add_preview_row(self) -> QLabel:
@@ -117,43 +136,129 @@ class DocumentPage(SettingsPage):
         self._form_docs.addRow("", label)
         return label
 
-    def _update_previews(self, *, force: bool = False) -> int:
-        """Refresh each format's preview or inline error.
+    def _schedule_preview(
+        self,
+        *,
+        doc_type: str | None = None,
+        all_fields: bool = False,
+        check_terminal: bool = False,
+    ) -> None:
+        """Debounce preview database reads; refresh only the changed field when possible."""
+        if not self._loaded:
+            return
+        if all_fields:
+            self._pending_doc_types.update(dt for *_rest, dt in self._fmt_fields)
+        elif doc_type:
+            self._pending_doc_types.add(doc_type)
+        if check_terminal:
+            self._pending_terminal_check = True
+        self._preview_timer.start()
+
+    def _flush_pending_previews(self) -> None:
+        """Run the debounced preview refresh for queued document types."""
+        if not self._pending_doc_types:
+            return
+        targets = set(self._pending_doc_types)
+        check_terminal = self._pending_terminal_check
+        self._pending_doc_types.clear()
+        self._pending_terminal_check = False
+        self._update_previews(doc_types=targets, check_terminal=check_terminal)
+
+    def _lookup_terminal_conflict(self, terminal_id: str, *, force_refresh: bool) -> str | object | None:
+        """Return cached or freshly queried terminal prefix conflict, or ``_LOOKUP_FAILED`` on error."""
+        if not force_refresh and terminal_id == self._cached_terminal_id:
+            return self._cached_terminal_conflict
+        try:
+            conflict = DocumentService.find_terminal_prefix_conflict(terminal_id)
+        except Exception as e:
+            logger.warning("Terminal prefix conflict lookup failed: %s", e)
+            # Never cache a failed lookup as clean; next edit/validate must retry.
+            self._cached_terminal_id = None
+            self._cached_terminal_conflict = None
+            return _LOOKUP_FAILED
+        self._cached_terminal_id = terminal_id
+        self._cached_terminal_conflict = conflict
+        return conflict
+
+    def _update_previews(
+        self,
+        *,
+        force: bool = False,
+        doc_types: set[str] | None = None,
+        check_terminal: bool = True,
+    ) -> int:
+        """Refresh preview or inline error for all formats (or only ``doc_types``).
 
         Returns:
-            The number of invalid formats.
+            The number of invalid formats among the refreshed fields.
         """
         if not self._loaded and not force:
             return 0
+        if force or doc_types is None:
+            self._preview_timer.stop()
+            self._pending_doc_types.clear()
+            self._pending_terminal_check = False
+            targets = {dt for *_rest, dt in self._fmt_fields}
+        else:
+            targets = doc_types
+
         terminal_id = self.input_terminal_id.text().strip() or "TERM-01"
         reset_period = self.combo_reset_period.currentData() or "YEARLY"
+        terminal_conflict: str | None = None
+        terminal_checked = False
         invalid = 0
         for field, _label, preview, doc_type in self._fmt_fields:
-            error = validate_doc_pattern(field.text().strip(), terminal_id)
+            if doc_type not in targets:
+                continue
+            raw = field.text().strip()
+            error = DocumentService.validate_pattern(raw, terminal_id, doc_type=doc_type)
+            adds_prefix = DocumentService.adds_terminal_prefix(raw, doc_type)
+            uses_terminal = adds_prefix or "{T}" in raw or "{terminal}" in raw
             if error:
                 invalid += 1
                 # Only the length message takes a parameter; the others show
                 # literal {seq}-style codes that str.format would choke on.
                 text = _t(error, max=DOC_NUMBER_MAX_LENGTH) if error.endswith("too_long") else _t(error)
+                css_class = "error"
             else:
-                number = DocumentService.preview_number(field.text().strip(), reset_period, terminal_id, doc_type)
-                text = _t("settings.documents.fmt_preview_next", number=number)
-                if DocumentService.adds_terminal_prefix(field.text().strip(), doc_type):
-                    text += "\n" + _t("settings.documents.fmt_terminal_added")
+                if uses_terminal and not terminal_checked:
+                    terminal_conflict = self._lookup_terminal_conflict(
+                        terminal_id, force_refresh=check_terminal or force
+                    )
+                    terminal_checked = True
+                if uses_terminal and terminal_conflict is _LOOKUP_FAILED:
+                    invalid += 1
+                    text = _t("settings.documents.fmt_error_terminal_check_failed")
+                    css_class = "error"
+                elif uses_terminal and terminal_conflict:
+                    invalid += 1
+                    text = _t(
+                        "settings.documents.fmt_error_terminal_prefix_conflict",
+                        prefix=terminal_prefix(terminal_id),
+                        other=terminal_conflict,
+                    )
+                    css_class = "error"
+                else:
+                    number = DocumentService.preview_number(raw, reset_period, terminal_id, doc_type)
+                    text = _t("settings.documents.fmt_preview_next", number=number)
+                    if adds_prefix:
+                        text += "\n" + _t("settings.documents.fmt_terminal_added")
+                    if reset_period == "NEVER" and any(tok in raw for tok in _DATE_TOKENS):
+                        text += "\n" + _t("settings.documents.fmt_never_continues")
+                    css_class = "muted"
             preview.setText(text)
             preview.setVisible(bool(text))
-            css_class = "error" if error else "muted"
             if preview.property("class") != css_class:
                 set_status_class(preview, css_class)
         return invalid
 
     def validate(self) -> None:
-        """Block saving an invalid number format; the error shows under the field.
+        """Flush pending debounce and block saving invalid formats synchronously.
 
         Raises:
             ValueError: naming the first invalid field and why.
         """
-        if not self._update_previews(force=True):
+        if not self._update_previews(force=True, check_terminal=True):
             return
         for field, label, preview, _doc_type in self._fmt_fields:
             if preview.property("class") == "error":
@@ -162,6 +267,9 @@ class DocumentPage(SettingsPage):
 
     def load(self, settings: dict):
         """Populate terminal ID, reset period and document number formats from the settings dict."""
+        self._preview_timer.stop()
+        self._pending_doc_types.clear()
+        self._pending_terminal_check = False
         # Block signals so the five inputs trigger one preview refresh, not six (#1080).
         widgets = [self.input_terminal_id, self.combo_reset_period, *(f for f, *_ in self._fmt_fields)]
         previous = [w.blockSignals(True) for w in widgets]
@@ -178,7 +286,7 @@ class DocumentPage(SettingsPage):
             for w, was_blocked in zip(widgets, previous, strict=True):
                 w.blockSignals(was_blocked)
         self._loaded = True
-        self._update_previews()
+        self._update_previews(check_terminal=True)
 
     def save(self) -> dict:
         """Return terminal ID, reset period and document number formats as a settings dict."""

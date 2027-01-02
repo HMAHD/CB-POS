@@ -17,6 +17,7 @@ from cbpos.ui.views.settings_pages.base import SettingsPage
 logger = logging.getLogger(__name__)
 _DATE_TOKENS = ("{Y}", "{M}", "{D}")
 _PREVIEW_DEBOUNCE_MS = 200
+_LOOKUP_FAILED = object()
 
 
 class DocumentPage(SettingsPage):
@@ -124,7 +125,7 @@ class DocumentPage(SettingsPage):
         self.input_fmt_return.setPlaceholderText(_t("settings.documents.return_format_placeholder"))
         self._lbl_fmt_legend.setText(_t("settings.documents.fmt_legend"))
         if self._loaded:
-            self._update_previews()
+            self._update_previews(check_terminal=False)
         self.equalize_form_labels()
 
     def _add_preview_row(self) -> QLabel:
@@ -163,15 +164,18 @@ class DocumentPage(SettingsPage):
         self._pending_terminal_check = False
         self._update_previews(doc_types=targets, check_terminal=check_terminal)
 
-    def _lookup_terminal_conflict(self, terminal_id: str, *, force_refresh: bool) -> str | None:
-        """Return cached or freshly queried terminal prefix conflict for ``terminal_id``."""
+    def _lookup_terminal_conflict(self, terminal_id: str, *, force_refresh: bool) -> str | object | None:
+        """Return cached or freshly queried terminal prefix conflict, or ``_LOOKUP_FAILED`` on error."""
         if not force_refresh and terminal_id == self._cached_terminal_id:
             return self._cached_terminal_conflict
-        conflict: str | None = None
         try:
             conflict = DocumentService.find_terminal_prefix_conflict(terminal_id)
         except Exception as e:
             logger.warning("Terminal prefix conflict lookup failed: %s", e)
+            # Never cache a failed lookup as clean; next edit/validate must retry.
+            self._cached_terminal_id = None
+            self._cached_terminal_conflict = None
+            return _LOOKUP_FAILED
         self._cached_terminal_id = terminal_id
         self._cached_terminal_conflict = conflict
         return conflict
@@ -222,7 +226,11 @@ class DocumentPage(SettingsPage):
                         terminal_id, force_refresh=check_terminal or force
                     )
                     terminal_checked = True
-                if uses_terminal and terminal_conflict:
+                if uses_terminal and terminal_conflict is _LOOKUP_FAILED:
+                    invalid += 1
+                    text = _t("settings.documents.fmt_error_terminal_check_failed")
+                    css_class = "error"
+                elif uses_terminal and terminal_conflict:
                     invalid += 1
                     text = _t(
                         "settings.documents.fmt_error_terminal_prefix_conflict",

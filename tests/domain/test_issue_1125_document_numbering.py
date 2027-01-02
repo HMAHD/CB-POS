@@ -15,6 +15,13 @@ from cbpos.core.services.document_service import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _reset_terminal_prefix_cache():
+    DocumentService.invalidate_terminal_prefix_cache()
+    yield
+    DocumentService.invalidate_terminal_prefix_cache()
+
+
 @pytest.fixture
 def user(db_session):
     u = User(username="doc1125_user", pin_hash="x", role_id=None, is_active=True)
@@ -124,6 +131,37 @@ class TestC09TerminalPrefixUniqueness:
             validate_doc_pattern("{T}-{seq:05d}", "---", doc_type="SALE", terminal_mode="standalone")
             == "settings.documents.fmt_error_empty_terminal"
         )
+
+    def test_issue_1125_c09_second_generate_skips_documents_distinct_scans(self, db_session, user, monkeypatch):
+        """After the first verified checkout, repeat generate_number() calls run zero DISTINCT scans on documents."""
+        from sqlalchemy import event
+
+        _settings(monkeypatch, terminal_mode="terminal", terminal_id="TERM-01", doc_format_sale="INV-{Y}-{seq:05d}")
+        engine = db_session.get_bind().engine
+        sql_log: list[str] = []
+
+        def _capture(conn, cursor, statement, parameters, context, executemany):
+            sql_log.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _capture)
+        try:
+            DocumentService.generate_number("SALE", session=db_session)
+            first_distinct = [s for s in sql_log if "DISTINCT" in s.upper() and "DOCUMENTS" in s.upper()]
+            assert len(first_distinct) == 2
+
+            sql_log.clear()
+            DocumentService.generate_number("SALE", session=db_session)
+            second_distinct = [s for s in sql_log if "DISTINCT" in s.upper() and "DOCUMENTS" in s.upper()]
+            assert second_distinct == []
+
+            # Explicit invalidation forces a fresh scan on the next call.
+            DocumentService.invalidate_terminal_prefix_cache()
+            sql_log.clear()
+            DocumentService.generate_number("SALE", session=db_session)
+            third_distinct = [s for s in sql_log if "DISTINCT" in s.upper() and "DOCUMENTS" in s.upper()]
+            assert len(third_distinct) == 2
+        finally:
+            event.remove(engine, "before_cursor_execute", _capture)
 
 
 class TestC10ScopedFormatLength:
@@ -243,3 +281,31 @@ class TestC12AdjacentDateTokens:
         assert DocumentService.generate_number("SALE", session=db_session) == "INV-2026010200001"
         _save(db_session, user, "INV-2026010100019")
         assert DocumentService.generate_number("SALE", session=db_session) == "INV-2026010200020"
+
+    def test_issue_1125_c12_validate_rejects_backslash_percent_underscore(self):
+        """Pattern validation rejects SQL LIKE metacharacters including backslash."""
+        for bad in ("INV\\{seq:05d}", "INV%{seq:05d}", "INV_{seq:05d}"):
+            assert validate_doc_pattern(bad) == "settings.documents.fmt_error_bad_char"
+
+    @pytest.mark.parametrize(
+        ("pattern", "matching_doc", "decoy_doc"),
+        [
+            ("INV_A-{seq:05d}", "INV_A-00019", "INVXA-00099"),
+            ("INV%A-{seq:05d}", "INV%A-00019", "INVXYZA-00099"),
+            ("INV\\A-{seq:05d}", "INV\\A-00019", "INVA-00099"),
+        ],
+    )
+    def test_issue_1125_c12_literal_like_chars_are_escaped(self, db_session, user, pattern, matching_doc, decoy_doc):
+        """Structured segments escape literal _, %, and \\ so LIKE and regex stay exact."""
+        _save(db_session, user, matching_doc)
+        _save(db_session, user, decoy_doc)
+        prefix = document_service._search_prefix(pattern, "YEARLY", datetime(2026, 3, 15), "TERM-01")
+        assert document_service._next_seq(db_session, prefix) == 20
+
+    def test_issue_1125_c12_literal_underscore_with_adjacent_date_wildcards(self, db_session, user):
+        """Literal underscore stays escaped even alongside fixed-width date wildcards."""
+        _save(db_session, user, "INV_A-2026031500019")
+        _save(db_session, user, "INV0A-2026031500099")
+        prefix = document_service._search_prefix("INV_A-{Y}{M}{D}{seq:05d}", "YEARLY", datetime(2026, 3, 15), "TERM-01")
+        assert prefix == r"INV\_A-2026____"
+        assert document_service._next_seq(db_session, prefix) == 20

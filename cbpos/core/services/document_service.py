@@ -1,9 +1,11 @@
 import logging
 import re
 import time
+import weakref
 from collections.abc import Iterable
 from datetime import datetime
 
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from cbpos.core.database import Database
@@ -19,13 +21,15 @@ _TOKEN_RE = re.compile(r"\{[^{}]*\}|[{}]")
 _VALID_SEQ_RE = re.compile(r"\{seq(?::0[1-9]d)?\}")
 _TRAILING_DIGITS_RE = re.compile(r"(\d+)$")
 _STATIC_PLACEHOLDERS = ("{Y}", "{M}", "{D}", "{T}", "{terminal}")
+_STATIC_SPLIT_RE = re.compile(r"(\{Y\}|\{M\}|\{D\}|\{T\}|\{terminal\})")
 _DATE_WILDCARDS: dict[str, str] = {
     "{Y}": "____",
     "{M}": "__",
     "{D}": "__",
 }
-_WILDCARD_RUN_RE = re.compile(r"(_+|%)")
+_LIKE_TOKEN_RE = re.compile(r"\\(.)|(_+)|(%)")
 DOC_NUMBER_MAX_LENGTH: int = Document.__table__.c.document_number.type.length
+_verified_terminal_prefixes: weakref.WeakKeyDictionary[Engine, set[str]] = weakref.WeakKeyDictionary()
 
 DEFAULT_PATTERNS: dict[str, str] = {
     "SALE": "INV-{Y}-{seq:05d}",
@@ -82,12 +86,16 @@ def find_terminal_prefix_conflict(terminal_id: str, existing_terminal_ids: Itera
     return None
 
 
-def _collect_existing_terminal_ids(session) -> list[str]:
-    """Collect active sync terminal IDs and terminal IDs recorded on existing documents."""
+def _collect_active_sync_terminal_ids(session) -> list[str]:
+    """Collect active (non-released) sync terminal IDs."""
+    return [
+        tid for (tid,) in session.query(SyncTerminal.terminal_id).filter(SyncTerminal.released.is_(False)).all() if tid
+    ]
+
+
+def _collect_document_terminal_ids(session) -> list[str]:
+    """Collect distinct terminal IDs recorded on existing documents."""
     seen: list[str] = []
-    for (tid,) in session.query(SyncTerminal.terminal_id).filter(SyncTerminal.released.is_(False)).all():
-        if tid:
-            seen.append(tid)
     for (tid,) in session.query(Document.terminal_id).filter(Document.terminal_id.isnot(None)).distinct().all():
         if tid:
             seen.append(tid)
@@ -99,16 +107,54 @@ def _collect_existing_terminal_ids(session) -> list[str]:
     return seen
 
 
+def _collect_existing_terminal_ids(session) -> list[str]:
+    """Collect active sync terminal IDs and terminal IDs recorded on existing documents."""
+    return _collect_active_sync_terminal_ids(session) + _collect_document_terminal_ids(session)
+
+
+def _get_cache_engine(session) -> Engine | None:
+    """Return the underlying SQLAlchemy Engine for caching, or None to bypass cache."""
+    try:
+        bind = session.get_bind()
+        if bind is None:
+            return None
+        engine = getattr(bind, "engine", bind)
+        return engine if isinstance(engine, Engine) else None
+    except Exception:
+        return None
+
+
 def _raise_if_terminal_prefix_conflict(session, terminal_id: str) -> None:
-    """Fail closed if ``terminal_id`` shares its rendered prefix with another terminal."""
+    """Fail closed if ``terminal_id`` shares its rendered prefix with another terminal.
+
+    Active ``SyncTerminal`` rows are always checked (tiny PK table). Historical
+    ``Document`` ``DISTINCT`` scans run at most once per ``(engine, terminal_id)``
+    until ``DocumentService.invalidate_terminal_prefix_cache()`` is called.
+    """
     prefix = _terminal_short(terminal_id)
     if not prefix:
         raise TerminalPrefixConflictError(f"Terminal ID {terminal_id!r} has no usable prefix characters.")
-    conflict = find_terminal_prefix_conflict(terminal_id, _collect_existing_terminal_ids(session))
+
+    conflict = find_terminal_prefix_conflict(terminal_id, _collect_active_sync_terminal_ids(session))
     if conflict is not None:
         raise TerminalPrefixConflictError(
             f"Terminal ID {terminal_id!r} shares document prefix {prefix!r} with existing terminal {conflict!r}."
         )
+
+    terminal_upper = terminal_id.strip().upper()
+    engine = _get_cache_engine(session)
+    if engine is not None:
+        verified = _verified_terminal_prefixes.get(engine)
+        if verified is not None and terminal_upper in verified:
+            return
+
+    conflict = find_terminal_prefix_conflict(terminal_id, _collect_document_terminal_ids(session))
+    if conflict is not None:
+        raise TerminalPrefixConflictError(
+            f"Terminal ID {terminal_id!r} shares document prefix {prefix!r} with existing terminal {conflict!r}."
+        )
+    if engine is not None:
+        _verified_terminal_prefixes.setdefault(engine, set()).add(terminal_upper)
 
 
 def _check_max_length(number: str) -> None:
@@ -180,7 +226,7 @@ def validate_doc_pattern(
     """
     if not pattern or not pattern.strip():
         return "settings.documents.fmt_error_empty"
-    if "%" in pattern or "_" in pattern:
+    if any(ch in pattern for ch in ("%", "_", "\\")):
         return "settings.documents.fmt_error_bad_char"
 
     seq_tokens = []
@@ -235,8 +281,41 @@ def terminal_scoped_pattern(pattern: str, doc_type: str, terminal_mode: str) -> 
     return pattern
 
 
+def _escape_like(text: str) -> str:
+    """Escape SQL LIKE metacharacters using backslash as the explicit escape character."""
+    return text.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+
+
+def _search_prefix_segments(pattern: str, reset_period: str, now: datetime, terminal_id: str) -> list[tuple[bool, str]]:
+    """Split the pre-sequence prefix into ``(is_wildcard, text)`` segments.
+
+    Keeping literal text separate from date wildcards ensures literal ``%``,
+    ``_``, or ``\\`` characters can never be mistaken for wildcard placeholders.
+    """
+    pre_seq = pattern.split("{seq", 1)[0]
+    wildcard_tokens: set[str] = set()
+    if reset_period == "YEARLY":
+        wildcard_tokens = {"{M}", "{D}"}
+    elif reset_period == "MONTHLY":
+        wildcard_tokens = {"{D}"}
+    elif reset_period == "NEVER":
+        wildcard_tokens = {"{Y}", "{M}", "{D}"}
+
+    segments: list[tuple[bool, str]] = []
+    for part in _STATIC_SPLIT_RE.split(pre_seq):
+        if not part:
+            continue
+        if part in wildcard_tokens:
+            segments.append((True, _DATE_WILDCARDS[part]))
+        elif part in _STATIC_PLACEHOLDERS:
+            segments.append((False, _render_static(part, now, terminal_id)))
+        else:
+            segments.append((False, part))
+    return segments
+
+
 def _search_prefix(pattern: str, reset_period: str, now: datetime, terminal_id: str) -> str:
-    """Build the LIKE prefix that scopes the sequence to the reset period.
+    """Build the escaped LIKE prefix (``escape="\\"``) that scopes the sequence.
 
     Uses fixed-width SQL ``_`` wildcards for date digits so adjacent date and
     sequence tokens (e.g. ``{Y}{M}{D}{seq:05d}``) cannot shift boundaries:
@@ -245,26 +324,24 @@ def _search_prefix(pattern: str, reset_period: str, now: datetime, terminal_id: 
     - ``NEVER`` wildcards ``{Y}``, ``{M}`` and ``{D}`` so the running counter
       continues without resetting across day, month, or year rollovers.
     """
-    pre_seq = pattern.split("{seq", 1)[0]
-    if reset_period == "YEARLY":
-        pre_seq = pre_seq.replace("{M}", _DATE_WILDCARDS["{M}"]).replace("{D}", _DATE_WILDCARDS["{D}"])
-    elif reset_period == "MONTHLY":
-        pre_seq = pre_seq.replace("{D}", _DATE_WILDCARDS["{D}"])
-    elif reset_period == "NEVER":
-        for token, wildcard in _DATE_WILDCARDS.items():
-            pre_seq = pre_seq.replace(token, wildcard)
-    return _render_static(pre_seq, now, terminal_id)
+    segments = _search_prefix_segments(pattern, reset_period, now, terminal_id)
+    return "".join(text if is_wildcard else _escape_like(text) for is_wildcard, text in segments)
 
 
 def _search_prefix_to_regex(search_prefix: str) -> re.Pattern[str]:
-    """Compile a ``_search_prefix()`` string to a full-match sequence regex."""
+    """Compile an escaped ``_search_prefix()`` string to a full-match sequence regex."""
     parts: list[str] = ["^"]
     pos = 0
-    for match in _WILDCARD_RUN_RE.finditer(search_prefix):
+    for match in _LIKE_TOKEN_RE.finditer(search_prefix):
         if match.start() > pos:
             parts.append(re.escape(search_prefix[pos : match.start()]))
-        token = match.group(0)
-        parts.append(".*" if token == "%" else rf"\d{{{len(token)}}}")
+        escaped_char, underscores, percent = match.groups()
+        if escaped_char is not None:
+            parts.append(re.escape(escaped_char))
+        elif underscores is not None:
+            parts.append(rf"\d{{{len(underscores)}}}")
+        elif percent is not None:
+            parts.append(".*")
         pos = match.end()
     if pos < len(search_prefix):
         parts.append(re.escape(search_prefix[pos:]))
@@ -274,7 +351,11 @@ def _search_prefix_to_regex(search_prefix: str) -> re.Pattern[str]:
 
 def _next_seq(session, search_prefix: str) -> int:
     """Return the sequence that follows the highest number under ``search_prefix``."""
-    rows = session.query(Document.document_number).filter(Document.document_number.like(f"{search_prefix}%")).all()
+    rows = (
+        session.query(Document.document_number)
+        .filter(Document.document_number.like(f"{search_prefix}%", escape="\\"))
+        .all()
+    )
     regex = _search_prefix_to_regex(search_prefix)
     max_seq = 0
     for (doc_num,) in rows:
@@ -311,6 +392,11 @@ class DocumentService:
 
         terminal_mode = ConfigService.get("terminal_mode") or "standalone"
         return validate_doc_pattern(pattern, terminal_id, doc_type=doc_type, terminal_mode=terminal_mode)
+
+    @staticmethod
+    def invalidate_terminal_prefix_cache() -> None:
+        """Clear cached historical terminal-prefix verification results."""
+        _verified_terminal_prefixes.clear()
 
     @staticmethod
     def find_terminal_prefix_conflict(terminal_id: str, session=None) -> str | None:

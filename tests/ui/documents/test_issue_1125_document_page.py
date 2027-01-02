@@ -126,3 +126,40 @@ def test_issue_1125_opt47_validate_flushes_synchronously_before_timer(page):
 
     assert page._preview_timer.isActive() is False
     assert page._preview_purchase.property("class") == "error"
+
+
+def test_issue_1125_c09_ui_fails_closed_and_does_not_cache_lookup_error(page, monkeypatch):
+    """A DB error during terminal conflict lookup blocks save and is never cached as clean."""
+    monkeypatch.setattr(ConfigService, "get", lambda key, default=None: {"terminal_mode": "terminal"}.get(key, default))
+    calls = {"n": 0}
+
+    def _flaky_conflict(_terminal_id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("db offline")
+        return None
+
+    monkeypatch.setattr(DocumentService, "find_terminal_prefix_conflict", staticmethod(_flaky_conflict))
+    with pytest.raises(ValueError) as excinfo:
+        page.validate()
+
+    assert _t("settings.documents.fmt_error_terminal_check_failed") in str(excinfo.value)
+    assert page._preview_sale.property("class") == "error"
+    assert page._cached_terminal_id is None
+
+    # Subsequent validate retries the DB lookup instead of reusing a poisoned None cache.
+    page.validate()
+    assert calls["n"] == 2
+    assert page._preview_sale.property("class") != "error"
+
+
+def test_issue_1125_opt47_retranslate_reuses_terminal_conflict_cache(page, monkeypatch):
+    """Switching UI language does not trigger a redundant terminal prefix DB scan."""
+    monkeypatch.setattr(ConfigService, "get", lambda key, default=None: {"terminal_mode": "terminal"}.get(key, default))
+    # Populate cache via one explicit refresh.
+    page._lookup_terminal_conflict("TERM-01", force_refresh=True)
+    with patch.object(
+        DocumentService, "find_terminal_prefix_conflict", wraps=DocumentService.find_terminal_prefix_conflict
+    ) as spy_conflict:
+        page.retranslate_ui()
+        assert spy_conflict.call_count == 0

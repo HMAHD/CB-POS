@@ -234,6 +234,21 @@ class ConfigService:
         cls.load()
 
     @classmethod
+    @contextlib.contextmanager
+    def restoring_settings(cls, *, reload_settings: bool):
+        """Keep the exact runtime state on failure, even if no settings file existed."""
+        previous = cls._settings, cls._undecryptable_keys, cls._frozen
+        try:
+            cls.freeze_writes()
+            if reload_settings:
+                cls._undecryptable_keys = set()
+                cls.load(for_restore=True)
+            yield
+        except BaseException:
+            cls._settings, cls._undecryptable_keys, cls._frozen = previous
+            raise
+
+    @classmethod
     def freeze_writes(cls) -> None:
         """Freeze settings writes until application restarts or unfreeze_writes is called (#873)."""
         cls._frozen = True
@@ -572,7 +587,19 @@ class ConfigService:
         logger.info("Shop backup password updated")
 
     @classmethod
-    def load(cls):
+    def migrate_settings(cls, settings: dict[str, Any]) -> bool:
+        """Run load-time migrations in place without reading or saving live settings."""
+        changed = cls._migrate_receipt_printer(settings)
+        changed = cls._clear_demo_bank_details(settings) or changed
+        changed = cls._migrate_loyalty_keys(settings) or changed
+        changed = cls._migrate_sscl_keys(settings) or changed
+        if "setup_completed" not in settings:
+            settings["setup_completed"] = True
+            changed = True
+        return changed
+
+    @classmethod
+    def load(cls, *, for_restore: bool = False):
         """Load settings from file, or create with defaults if not exists."""
         cls._undecryptable_keys.clear()
         cls._ensure_encryption_initialized()
@@ -587,17 +614,14 @@ class ConfigService:
                 for key in cls._SENSITIVE_KEYS:
                     if cls._settings.get(key):
                         cls._settings[key] = cls._decode_sensitive(cls._settings[key], key_name=key)
-                changed = cls._migrate_receipt_printer(cls._settings)
-                changed = cls._clear_demo_bank_details(cls._settings) or changed
-                changed = cls._migrate_loyalty_keys(cls._settings) or changed
-                changed = cls._migrate_sscl_keys(cls._settings) or changed
-                if "setup_completed" not in cls._settings:
-                    cls._settings["setup_completed"] = True
-                    changed = True
-                if changed:
+                changed = cls.migrate_settings(cls._settings)
+                if changed and not for_restore:
                     cls.save()
                 return
             except Exception as e:
+                # Restore owns rollback. Never recover from a different file mid-swap.
+                if for_restore:
+                    raise
                 logger.error("Error loading settings: %s. Quarantining file.", e)
                 timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
                 corrupt_name = f"{os.path.basename(cls.SETTINGS_FILE)}.corrupt-{timestamp}"
@@ -620,12 +644,7 @@ class ConfigService:
                         for key in cls._SENSITIVE_KEYS:
                             if cls._settings.get(key):
                                 cls._settings[key] = cls._decode_sensitive(cls._settings[key], key_name=key)
-                        cls._migrate_receipt_printer(cls._settings)
-                        cls._clear_demo_bank_details(cls._settings)
-                        cls._migrate_loyalty_keys(cls._settings)
-                        cls._migrate_sscl_keys(cls._settings)
-                        if "setup_completed" not in cls._settings:
-                            cls._settings["setup_completed"] = True
+                        cls.migrate_settings(cls._settings)
                         cls._recovery_reason = "restored_from_backup"
                         logger.warning("Corrupt settings quarantined as %s. Restored from %s.", corrupt_name, bak_file)
                         cls.save()

@@ -122,3 +122,57 @@ class TestLastBackupStatus:
 
     def test_no_backups(self):
         assert BackupService.last_backup_status([], SHOP_PASSWORD) == {"date": None, "restorable": False}
+
+
+@pytest.mark.parametrize("defect", ["invalid_db", "partial_schema", "invalid_settings"])
+def test_readable_invalid_archive_is_not_restorable_or_a_retention_replacement(env, defect):
+    import sqlite3
+    from contextlib import closing
+
+    import pyzipper
+
+    ConfigService.set_backup_password(SHOP_PASSWORD)
+    backups = env / "backups"
+    with data_dir(env):
+        good = Path(BackupService.create_backup(str(backups), SHOP_PASSWORD))
+        newest = backups / "cbpos_backup_20990101_120000.zip"
+        newest.write_bytes(good.read_bytes())
+        listing = BackupService.list_backups(str(backups))
+        assert BackupService.last_backup_status(listing, SHOP_PASSWORD)["restorable"]
+        assert not BackupService.last_backup_status(listing, "wrong-password")["restorable"]
+        payload = b"not sqlite"
+        if defect == "invalid_settings":
+            payload = (env / "cbpos.db").read_bytes()
+        if defect == "partial_schema":
+            with closing(sqlite3.connect(":memory:")) as db:
+                for table in ("users", "products", "documents", "sales"):
+                    db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY)")
+                payload = db.serialize()
+        with pyzipper.AESZipFile(newest, "w", encryption=pyzipper.WZ_AES) as archive:
+            archive.setpassword(SHOP_PASSWORD.encode())
+            archive.writestr("cbpos.db", payload)
+            if defect == "invalid_settings":
+                archive.writestr("settings.json", b'{"receipt_printer_name": 7}')
+        os.utime(newest, (good.stat().st_mtime + 5,) * 2)
+        assert BackupService.verify_backup(str(newest), SHOP_PASSWORD, deep=False)["valid"]
+        assert not BackupService.last_backup_status(listing, SHOP_PASSWORD)["restorable"]
+        assert BackupService.cleanup_old_backups(str(backups), keep_count=1) == 0
+        assert good.exists()
+
+
+def test_close_defers_uncached_retention_until_a_background_check(env, monkeypatch):
+    ConfigService.set_backup_password(SHOP_PASSWORD)
+    folder = str(env / "backups")
+    with data_dir(env):
+        with monkeypatch.context() as fault:
+
+            def no_verify_on_exit(*args, **kwargs):
+                pytest.fail("shutdown must not run deep verification")
+
+            fault.setattr(BackupService, "verify_backup", no_verify_on_exit)
+            first = Path(BackupService.run_auto_backup(folder, 1, defer_cleanup=True))
+            second = Path(BackupService.run_auto_backup(folder, 1, defer_cleanup=True))
+            assert first.exists() and second.exists()
+        assert BackupService.resume_auto_cleanup(folder, 1) == 1
+        assert second.exists() and not first.exists()
+        assert BackupService.resume_auto_cleanup(folder, 1) == 0

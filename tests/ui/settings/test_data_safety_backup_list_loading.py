@@ -101,7 +101,8 @@ class TestLastBackupStatusLabel:
 
 
 class TestRefreshBackupListShowsLoadingOverlay:
-    def test_refresh_shows_the_loading_overlay_immediately(self, view):
+    @patch("cbpos.ui.workers.start_background_job")
+    def test_refresh_shows_the_loading_overlay_immediately(self, start_job, view):
         view._overlay.hide_loading()
 
         with patch("cbpos.ui.views.data_safety.backup_tab.BackupListWorker") as mock_worker_cls:
@@ -110,14 +111,15 @@ class TestRefreshBackupListShowsLoadingOverlay:
 
         assert view._overlay.isVisibleTo(view) is True
 
-    def test_refresh_starts_a_worker_with_the_configured_backup_dir(self, view, tmp_path):
+    @patch("cbpos.ui.workers.start_background_job")
+    def test_refresh_registers_worker_to_outlive_the_tab(self, start_job, view, tmp_path):
         with patch("cbpos.ui.views.data_safety.backup_tab.BackupListWorker") as mock_worker_cls:
             fake_worker = MagicMock()
             mock_worker_cls.return_value = fake_worker
             view.backup_tab._refresh_backup_list()
 
         mock_worker_cls.assert_called_once_with(str(tmp_path))
-        fake_worker.start.assert_called_once()
+        start_job.assert_called_once_with(fake_worker)
 
 
 class TestBackupListLoadedCallback:

@@ -201,11 +201,13 @@ class BackupTabWidget(QWidget):
         """
         backup_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
         self._overlay.show_loading(_t("data_safety.backup_list_loading"))
-        self._backup_list_worker = BackupListWorker(backup_dir)
-        self._backup_list_worker.status.connect(self._on_backup_status)
-        self._backup_list_worker.result.connect(self._on_backup_list_loaded)
-        self._backup_list_worker.error.connect(self._on_backup_list_error)
-        self._backup_list_worker.start()
+        from cbpos.ui.workers import start_background_job
+
+        worker = BackupListWorker(backup_dir)
+        worker.status.connect(self._on_backup_status)
+        worker.result.connect(self._on_backup_list_loaded)
+        worker.error.connect(self._on_backup_list_error)
+        start_background_job(worker)
 
     def _on_backup_status(self, status: dict) -> None:
         """Show the newest backup's date and whether it can be restored."""
@@ -386,7 +388,22 @@ class BackupTabWidget(QWidget):
             return
 
         backup_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
-        deleted = BackupService.cleanup_old_backups(backup_dir, keep)
+        from cbpos.ui.workers import BackupCleanupWorker, start_background_job
+
+        self.btn_clean_old.setEnabled(False)
+        self._overlay.show_loading(_t("data_safety.clean_title"))
+        worker = BackupCleanupWorker(backup_dir, keep)
+        worker.result.connect(self._on_cleanup_finished)
+        worker.error.connect(self._on_cleanup_error)
+        start_background_job(worker)
+
+    def _on_cleanup_error(self, message: str) -> None:
+        self._overlay.hide_loading()
+        self.btn_clean_old.setEnabled(True)
+        QMessageBox.critical(self, _t("data_safety.clean_title"), message)
+
+    def _on_cleanup_finished(self, deleted: int) -> None:
+        self.btn_clean_old.setEnabled(True)
         self._refresh_backup_list()
         QMessageBox.information(
             self,

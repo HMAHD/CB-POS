@@ -1,7 +1,9 @@
 """Tests for BackupService encrypted backup creation, restore, listing, and cleanup."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -9,7 +11,7 @@ import pyzipper
 
 from cbpos.core.services.backup_service import BackupError, BackupService
 from cbpos.core.services.config_service import ConfigService
-from tests.helpers.backup_helpers import isolate_config_service, make_pos_db, read_marker
+from tests.helpers.backup_helpers import data_dir, isolate_config_service, make_pos_db, read_marker
 
 
 class TestBackupService:
@@ -23,6 +25,34 @@ class TestBackupService:
         config_dir.mkdir()
         isolate_config_service(monkeypatch, config_dir)
         ConfigService.set_backup_password("shop-pass-1")
+
+    def test_overlapping_checks_serialize_alembic_migrations(self, tmp_path, monkeypatch):
+        from cbpos.core.services.local_identity_service import LocalIdentityService
+        from cbpos.core.services.schema_migration_service import SchemaMigrationService
+
+        first_entered, release_first, second_entered = Event(), Event(), Event()
+
+        def migrate(uri):
+            if Path(uri.database).name == "first.db":
+                first_entered.set()
+                assert release_first.wait(5)
+            else:
+                second_entered.set()
+
+        monkeypatch.setattr(SchemaMigrationService, "migrate_to_head", migrate)
+        monkeypatch.setattr(LocalIdentityService, "regenerate", lambda db_uri: None)
+        monkeypatch.setattr(BackupService, "_validate_database", lambda path: None)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(BackupService._prepare_database, tmp_path / "first.db")
+            assert first_entered.wait(5)
+            second = pool.submit(BackupService._prepare_database, tmp_path / "second.db")
+            try:
+                assert not second_entered.wait(0.2)
+            finally:
+                release_first.set()
+            first.result()
+            second.result()
+            assert second_entered.is_set()
 
     def test_create_backup_encrypted(self, tmp_path):
         """Test that backup creates an AES-encrypted zip file."""
@@ -159,12 +189,15 @@ class TestBackupService:
         backup_dir = tmp_path / "backups"
         backup_dir.mkdir()
 
-        # Create 5 fake backup files with distinct timestamps
+        make_pos_db(tmp_path / "cbpos.db")
+        with data_dir(tmp_path):
+            archive = Path(BackupService.create_backup(str(tmp_path / "source"), "shop-pass-1")).read_bytes()
+        # Create 5 backups with distinct timestamps
         import time
 
         for i in range(5):
             f = backup_dir / f"cbpos_backup_2026010{i + 1}_120000.zip"
-            f.write_bytes(b"fake")
+            f.write_bytes(archive)
             # Set distinct mtime so sorting is deterministic
             os.utime(f, (time.time() + i, time.time() + i))
 
@@ -388,11 +421,18 @@ class TestCleanupOldBackupsRetainsPreRestoreSeparately:
     to keep_count, rather than one type being retained and the other never
     touched at all."""
 
-    @staticmethod
-    def _make_backup_file(backup_dir: Path, name: str, mtime_offset_seconds: int) -> Path:
+    @pytest.fixture(autouse=True)
+    def _archive(self, tmp_path, monkeypatch):
+        isolate_config_service(monkeypatch, tmp_path)
+        ConfigService.set_backup_password("shop-pass-1")
+        make_pos_db(tmp_path / "cbpos.db")
+        with data_dir(tmp_path):
+            self.archive = Path(BackupService.create_backup(str(tmp_path / "source"), "shop-pass-1")).read_bytes()
+
+    def _make_backup_file(self, backup_dir: Path, name: str, mtime_offset_seconds: int) -> Path:
         backup_dir.mkdir(parents=True, exist_ok=True)
         path = backup_dir / name
-        path.write_bytes(b"fake zip content")
+        path.write_bytes(self.archive)
         # Distinct mtimes so "most recent" ordering is deterministic
         # regardless of filesystem timestamp resolution.
         mtime = os.path.getmtime(path) + mtime_offset_seconds
@@ -458,3 +498,57 @@ class TestDeleteBackup:
         result = BackupService.delete_backup(str(missing))
 
         assert result is False
+
+
+@pytest.mark.parametrize("target", ["settings.json", "product_images/item.jpg", "assets/receipt_logo.png", "cbpos.db"])
+def test_failed_publication_preserves_live_shop_and_allows_retry(tmp_path, monkeypatch, target):
+    """A locked destination must leave the shop usable, even after other files were published."""
+    import shutil
+
+    isolate_config_service(monkeypatch, tmp_path)
+    ConfigService.set_backup_password("shop-pass-1")
+    db = tmp_path / "cbpos.db"
+    image = tmp_path / "product_images/item.jpg"
+    logo = tmp_path / "assets/receipt_logo.png"
+    old_logo = logo.with_suffix(".jpg")
+    with data_dir(tmp_path):
+        make_pos_db(db, marker="archive")
+        ConfigService.set("shop_name", "archive")
+        for asset in (image, logo):
+            asset.parent.mkdir()
+            asset.write_bytes(b"archive")
+        archive = BackupService.create_backup(str(tmp_path / "backups"), "shop-pass-1")
+        db.unlink()
+        make_pos_db(db, marker="live")
+        ConfigService.set("shop_name", "live")
+        image.write_bytes(b"live")
+        logo.rename(old_logo)
+        old_logo.write_bytes(b"live")
+        settings = tmp_path / "settings.json"
+        original = settings.read_bytes()
+        snapshots = str(tmp_path / "snapshots")
+
+        def fail_publication(operation):
+            def wrapped(src, dst, *args, **kwargs):
+                if Path(dst) == tmp_path / target:
+                    raise PermissionError("locked destination")
+                return operation(src, dst, *args, **kwargs)
+
+            return wrapped
+
+        with monkeypatch.context() as fault:
+            fault.setattr(shutil, "copy2", fail_publication(shutil.copy2))
+            fault.setattr(os, "replace", fail_publication(os.replace))
+            with pytest.raises((PermissionError, BackupError)):
+                BackupService.restore_backup(archive, "shop-pass-1", snapshots)
+        assert read_marker(db) == "live"
+        assert settings.read_bytes() == original
+        assert ConfigService.get("shop_name") == "live"
+        assert image.read_bytes() == old_logo.read_bytes() == b"live"
+        assert not logo.exists()
+        ConfigService.set("shop_name", "still writable")
+        assert b"still writable" in settings.read_bytes()
+        assert BackupService.restore_backup(archive, "shop-pass-1", snapshots)
+        assert read_marker(db) == ConfigService.get("shop_name") == "archive"
+        assert image.read_bytes() == logo.read_bytes() == b"archive"
+        assert not old_logo.exists()

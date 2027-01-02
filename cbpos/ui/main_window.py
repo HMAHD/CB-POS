@@ -89,6 +89,7 @@ class MainWindow(QMainWindow):
 
         self.retranslate_ui()
         register_language_callback(self.retranslate_ui, owner=self)
+        self._schedule_auto_cleanup()
 
     def retranslate_ui(self) -> None:
         """Update all translatable text in the window."""
@@ -530,6 +531,20 @@ class MainWindow(QMainWindow):
             self._auto_backup_on_close()
         super().closeEvent(event)
 
+    def _schedule_auto_cleanup(self) -> None:
+        """Finish any pending retention check off the UI thread at next startup."""
+        from cbpos.core.services.backup_service import BackupService
+        from cbpos.ui.workers import BackupCleanupWorker, start_background_job
+
+        if not ConfigService.get("auto_backup_on_close") or not BackupService.is_supported():
+            return
+        backup_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
+        try:
+            keep = int(ConfigService.get("backup_retention_count") or 5)
+        except (TypeError, ValueError):
+            return
+        start_background_job(BackupCleanupWorker(backup_dir, keep, deferred_auto=True))
+
     def _auto_backup_on_close(self) -> None:
         """Make the automatic backup with the shop backup password (#619).
 
@@ -545,7 +560,7 @@ class MainWindow(QMainWindow):
 
             backup_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
             keep = int(ConfigService.get("backup_retention_count") or 5)
-            if BackupService.run_auto_backup(backup_dir, keep) is None:
+            if BackupService.run_auto_backup(backup_dir, keep, defer_cleanup=True) is None:
                 from PyQt6.QtWidgets import QMessageBox
 
                 QMessageBox.warning(

@@ -443,7 +443,7 @@ class TransactionService:
         if is_sale_deduction and sale_item is not None and sale_item.id is None:
             session.flush()
 
-        for comp in sorted(components, key=lambda c: (c.id is None, c.id or 0)):
+        for comp in sorted(components, key=lambda c: (c.child_product_id, c.id is None, c.id or 0)):
             child_prod = session.get(Product, comp.child_product_id, with_for_update=is_sale_deduction)
             if not child_prod:
                 raise ValueError(f"Component product {comp.child_product_id} missing.")
@@ -628,7 +628,8 @@ class TransactionService:
         refunded_qty = round_qty(sale_item.refunded_qty or Decimal("0.000"))
         is_final = restore_all or (line_qty > Decimal("0.000") and refunded_qty >= line_qty)
 
-        for child_pid, child_comps in grouped.items():
+        for child_pid in sorted(grouped):
+            child_comps = grouped[child_pid]
             total_deducted = sum((round_qty(c.qty_deducted) for c in child_comps), Decimal("0.000"))
             already_returned = sum((round_qty(c.qty_returned) for c in child_comps), Decimal("0.000"))
             total_remaining = round_qty(total_deducted - already_returned)

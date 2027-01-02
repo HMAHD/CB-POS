@@ -137,10 +137,17 @@ def test_override_counts_include_empty_lists(service, test_list, test_product):
     assert counts[other.id] == 0
 
 
-def test_price_list_dates_are_inclusive(service, test_list):
+def test_price_list_dates_use_exclusive_upper_bound(service, test_list):
+    """A01: [start_date, end_date) — start is inclusive, end is exclusive."""
+    from datetime import timedelta
+
     now = datetime(2026, 1, 1)
-    test_list.start_date = test_list.end_date = now
+    test_list.start_date = now
+    test_list.end_date = now + timedelta(days=1)
     assert service.get_status(test_list, now) == "active"
+
+    test_list.start_date = test_list.end_date = now
+    assert service.get_status(test_list, now) == "expired"
 
 
 class TestBulkAdjustIntegrity:

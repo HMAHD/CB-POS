@@ -252,20 +252,24 @@ class TestPromotionServiceOverlapAndValidation:
 
     def test_find_overlapping_matches_active_conflicts(self, db_session):
         svc = PromotionService()
-        p1 = _make_promotion(
-            db_session,
-            promo_type="PERCENTAGE",
-            value="10",
+        # Pin a deterministic Mon-Fri interval so Tue/Wed actually occur inside it (A09)
+        start = datetime(2026, 10, 12, 0, 0)  # Monday
+        end = datetime(2026, 10, 16, 23, 59)  # Friday
+        p1 = svc.create_promotion(
+            name=f"Conflict_{_next_suffix()}",
+            type="PERCENTAGE",
+            value=Decimal("10"),
+            start_time=start,
+            end_time=end,
             daily_start=time(14, 0),
             daily_end=time(18, 0),
             days_of_week="0,1,2,3,4",
         )
 
-        now = datetime.now()
-        # Overlapping: same date range, overlapping daily window (16:00-20:00), weekday overlap
+        # Overlapping: same date range, overlapping daily window (16:00-20:00), Tue/Wed occur in range
         overlaps = svc.find_overlapping(
-            start_time=now,
-            end_time=now + timedelta(days=2),
+            start_time=start,
+            end_time=end,
             days_of_week="1,2",
             daily_start=time(16, 0),
             daily_end=time(20, 0),
@@ -329,15 +333,23 @@ class TestPromotionDialogUI:
         assert data["daily_start"] == time(15, 0)
         assert data["daily_end"] == time(17, 30)
 
-    def test_dialog_rejects_daily_start_after_end(self, db_session):
+    def test_dialog_allows_overnight_daily_window_and_rejects_equal_times(self, db_session):
+        """T23: unequal daily endpoints (overnight windows) are permitted; identical ones are rejected."""
         dialog = PromotionDialog()
-        dialog.name_input.setText("Bad Time")
+        dialog.name_input.setText("Overnight Offer")
         dialog.value_input.setValue(10)
         dialog.chk_daily_window.setChecked(True)
         dialog.daily_start_time.setTime(QTime(18, 0))
         dialog.daily_end_time.setTime(QTime(14, 0))
         dialog.accept = MagicMock()
 
+        with patch.object(promotion_dialog_module, "QMessageBox") as mock_box:
+            dialog.validate_and_accept()
+            mock_box.warning.assert_not_called()
+            dialog.accept.assert_called_once()
+
+        dialog.daily_end_time.setTime(QTime(18, 0))
+        dialog.accept.reset_mock()
         with patch.object(promotion_dialog_module, "QMessageBox") as mock_box:
             dialog.validate_and_accept()
             mock_box.warning.assert_called_once()

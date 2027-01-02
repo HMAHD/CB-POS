@@ -165,6 +165,14 @@ class PromotionDialog(QDialog):
         self.daily_start_time.setEnabled(enabled)
         self.lbl_time_to.setEnabled(enabled)
         self.daily_end_time.setEnabled(enabled)
+        self._update_next_day_label()
+
+    def _update_next_day_label(self) -> None:
+        """Show (+1d) indicator when the daily window crosses midnight (T23)."""
+        if not hasattr(self, "lbl_next_day"):
+            return
+        is_overnight = self.chk_daily_window.isChecked() and (self.daily_end_time.time() < self.daily_start_time.time())
+        self.lbl_next_day.setVisible(is_overnight)
 
     def _set_days_checked(self, indices) -> None:
         """Check or uncheck day checkboxes by day index with one overlap query."""
@@ -231,12 +239,14 @@ class PromotionDialog(QDialog):
             self.category_combo.addItem(category.name, category.id)
 
         self.start_dt = QDateTimeEdit()
+        self.start_dt.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
         self.start_dt.setMinimumHeight(34)
         self.start_dt.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.start_dt.setDateTime(QDateTime.currentDateTime())
         self.start_dt.setCalendarPopup(True)
 
         self.end_dt = QDateTimeEdit()
+        self.end_dt.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
         self.end_dt.setMinimumHeight(34)
         self.end_dt.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.end_dt.setDateTime(QDateTime.currentDateTime().addDays(7))
@@ -277,9 +287,17 @@ class PromotionDialog(QDialog):
         self.daily_end_time.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.daily_end_time.setTime(QTime(18, 0))
 
+        self.lbl_next_day = QLabel("(+1d)")
+        self.lbl_next_day.setObjectName("PromoNextDayLabel")
+        self.lbl_next_day.setProperty("class", "muted")
+        self.lbl_next_day.setVisible(False)
+        self.daily_start_time.timeChanged.connect(lambda _t: self._update_next_day_label())
+        self.daily_end_time.timeChanged.connect(lambda _t: self._update_next_day_label())
+
         daily_time_row.addWidget(self.daily_start_time)
         daily_time_row.addWidget(self.lbl_time_to)
         daily_time_row.addWidget(self.daily_end_time)
+        daily_time_row.addWidget(self.lbl_next_day)
 
         daily_layout.addWidget(self.chk_daily_window)
         daily_layout.addWidget(daily_time_host)
@@ -430,8 +448,8 @@ class PromotionDialog(QDialog):
             return
 
         if self.chk_daily_window.isChecked():
-            if self.daily_start_time.time() >= self.daily_end_time.time():
-                QMessageBox.warning(self, _t("common.validation_error"), _t("promotion.daily_time_invalid"))
+            if self.daily_start_time.time() == self.daily_end_time.time():
+                QMessageBox.warning(self, _t("common.validation_error"), _t("promotion.daily_times_same"))
                 return
 
         data = self.get_data()

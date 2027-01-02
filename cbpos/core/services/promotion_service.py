@@ -5,7 +5,7 @@ for time-boxed discounts (percentage and fixed-amount promotions) across product
 categories (#634, #636, #642).
 """
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -35,6 +35,96 @@ def _daily_windows_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
     for a_start, a_end in _daily_intervals(s1, e1):
         for b_start, b_end in _daily_intervals(s2, e2):
             if a_start < b_end and b_start < a_end:
+                return True
+    return False
+
+
+def _matches_daily_window(current_time: time, daily_start: time | None, daily_end: time | None) -> bool:
+    """True when ``current_time`` falls inside an optional intra-day or overnight daily window."""
+    if daily_start is None or daily_end is None:
+        return True
+    if daily_start <= daily_end:
+        return daily_start <= current_time <= daily_end
+    return current_time >= daily_start or current_time <= daily_end
+
+
+def _parse_days(days_of_week: str | None) -> set[int] | None:
+    """Parse comma-separated weekday indices (0=Mon..6=Sun), or None for all days."""
+    if not days_of_week:
+        return None
+    result: set[int] = set()
+    for part in days_of_week.split(","):
+        part = part.strip()
+        if part.isdigit():
+            result.add(int(part))
+    return result
+
+
+def is_promotion_applicable(promotion: Promotion, now: datetime) -> bool:
+    """Shared schedule evaluation: true only when enabled, supported, and applicable at ``now``."""
+    if not promotion.is_active:
+        return False
+    if promotion.type not in SUPPORTED_TYPES:
+        return False
+    if now < promotion.start_time or now >= promotion.end_time:
+        return False
+    days = _parse_days(promotion.days_of_week)
+    if days is not None and now.weekday() not in days:
+        return False
+    return _matches_daily_window(now.time(), promotion.daily_start, promotion.daily_end)
+
+
+def _has_overlapping_occurrence(
+    start: datetime,
+    end: datetime,
+    days1: str | None,
+    days2: str | None,
+    ds1: time | None,
+    de1: time | None,
+    ds2: time | None,
+    de2: time | None,
+) -> bool:
+    """True if there is at least one calendar moment inside [start, end) matching both schedules."""
+    if end <= start:
+        return False
+    set1 = _parse_days(days1)
+    set2 = _parse_days(days2)
+    common_days = (
+        set(range(7))
+        if (set1 is None and set2 is None)
+        else (set1 if set2 is None else (set2 if set1 is None else (set1 & set2)))
+    )
+    if not common_days:
+        return False
+    if ds1 is not None and de1 is not None and ds2 is not None and de2 is not None:
+        if not _daily_windows_overlap(ds1, de1, ds2, de2):
+            return False
+
+    # Build intersected intra-day intervals for a generic day matching both rules
+    iv1 = _daily_intervals(ds1, de1) if (ds1 is not None and de1 is not None) else [(time.min, time.max)]
+    iv2 = _daily_intervals(ds2, de2) if (ds2 is not None and de2 is not None) else [(time.min, time.max)]
+    common_intervals: list[tuple[time, time]] = []
+    for a_s, a_e in iv1:
+        for b_s, b_e in iv2:
+            lo = max(a_s, b_s)
+            hi = min(a_e, b_e)
+            if lo < hi:
+                common_intervals.append((lo, hi))
+    if not common_intervals:
+        return False
+
+    # Check up to 8 consecutive days starting at start.date(); weekly patterns repeat after 7 days.
+    first_day = start.date()
+    last_day = (end - timedelta(microseconds=1)).date()
+    max_days = min(8, (last_day - first_day).days + 1)
+    for offset in range(max_days):
+        day = first_day + timedelta(days=offset)
+        if day.weekday() not in common_days:
+            continue
+        for lo, hi in common_intervals:
+            occ_start = datetime.combine(day, lo)
+            occ_end = datetime.combine(day, hi)
+            if max(occ_start, start) < min(occ_end, end):
                 return True
     return False
 
@@ -339,13 +429,14 @@ class PromotionService:
             session.commit()
 
     def get_active_promotions(self) -> list[Promotion]:
-        """Return promotions that are active and whose start/end window covers now."""
+        """Return promotions that are active and whose half-open [start, end) window covers now."""
         now = datetime.now()
         with self.db.get_session() as session:
             stmt = select(Promotion).where(
                 Promotion.is_active.is_(True),
+                Promotion.type.in_(SUPPORTED_TYPES),
                 Promotion.start_time <= now,
-                Promotion.end_time >= now,
+                Promotion.end_time > now,
             )
             promos = list(session.scalars(stmt).all())
             for promo in promos:
@@ -378,6 +469,7 @@ class PromotionService:
         with self.db.get_session() as session:
             stmt = select(Promotion).where(
                 Promotion.is_active.is_(True),
+                Promotion.type.in_(SUPPORTED_TYPES),
                 Promotion.start_time < end_time,
                 Promotion.end_time > start_time,
             )
@@ -389,16 +481,19 @@ class PromotionService:
             for p in candidates:
                 if not _categories_overlap(category_id, p.category_id):
                     continue
-                if not _days_overlap(days_of_week, p.days_of_week):
-                    continue
-                if (
-                    daily_start is not None
-                    and daily_end is not None
-                    and p.daily_start is not None
-                    and p.daily_end is not None
+                common_start = max(start_time, p.start_time)
+                common_end = min(end_time, p.end_time)
+                if not _has_overlapping_occurrence(
+                    common_start,
+                    common_end,
+                    days_of_week,
+                    p.days_of_week,
+                    daily_start,
+                    daily_end,
+                    p.daily_start,
+                    p.daily_end,
                 ):
-                    if not _daily_windows_overlap(daily_start, daily_end, p.daily_start, p.daily_end):
-                        continue
+                    continue
                 session.expunge(p)
                 overlapping.append(p)
             return overlapping

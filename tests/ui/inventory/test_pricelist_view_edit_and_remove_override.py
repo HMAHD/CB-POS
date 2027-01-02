@@ -48,9 +48,12 @@ class TestPriceListDialogEditMode:
 
         dialog = PriceListDialog(price_list=price_list)
 
+        from datetime import timedelta
+
         assert dialog.name_input.text() == price_list.name
         assert dialog.start_date.date().toPyDate() == price_list.start_date.date()
-        assert dialog.end_date.date().toPyDate() == price_list.end_date.date()
+        # A01: exclusive midnight end_date converts back to the inclusive calendar day
+        assert dialog.end_date.date().toPyDate() == (price_list.end_date.date() - timedelta(days=1))
 
     def test_new_dialog_has_empty_name(self, db_session):
         dialog = PriceListDialog()

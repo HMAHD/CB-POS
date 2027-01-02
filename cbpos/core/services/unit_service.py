@@ -84,12 +84,12 @@ class UnitService:
     @staticmethod
     def update(
         unit_id: int,
-        name: str,
-        abbreviation: str,
-        decimal_places: int,
+        name: str | None = None,
+        abbreviation: str | None = None,
+        decimal_places: int | None = None,
         acting_user_id: int | None = None,
     ) -> Unit:
-        """Update an existing unit."""
+        """Update an existing unit, patching only the provided (non-None) fields (C14)."""
         require_catalog_writable()
         db = Database()
         with db.get_session() as session:
@@ -98,14 +98,17 @@ class UnitService:
             if not unit:
                 raise ValueError(f"Unit ID {unit_id} not found.")
 
-            # Check name uniqueness (excluding self)
-            dup = session.query(Unit).filter(Unit.name == name, Unit.id != unit_id).first()
-            if dup:
-                raise ValueError(f"Unit '{name}' already exists.")
+            if name is not None:
+                # Check name uniqueness (excluding self)
+                dup = session.query(Unit).filter(Unit.name == name, Unit.id != unit_id).first()
+                if dup:
+                    raise ValueError(f"Unit '{name}' already exists.")
+                unit.name = name
 
-            unit.name = name
-            unit.abbreviation = abbreviation
-            unit.decimal_places = decimal_places
+            if abbreviation is not None:
+                unit.abbreviation = abbreviation
+            if decimal_places is not None:
+                unit.decimal_places = decimal_places
             session.flush()
             session.expunge(unit)
             return unit

@@ -275,8 +275,19 @@ class CategoryService:
                 all_ids.add(current)
                 queue.extend(children_map.get(current, []))
 
+            # Enforce the no-products rule across the entire subtree inside this transaction (W06)
+            from sqlalchemy import func
+
+            from cbpos.core.models import Product
+
+            product_count = (
+                session.execute(select(func.count(Product.id)).where(Product.category_id.in_(all_ids))).scalar() or 0
+            )
+            if product_count > 0:
+                raise ValueError(f"Cannot delete: {product_count} product(s) use this category or its subcategories.")
+
             # Delete deepest first (break corrupted parent_id cycles before delete)
-            cats = list(session.scalars(select(Category).where(Category.id.in_(all_ids))).all())
+            cats = list(session.scalars(select(Category).where(Category.id.in_(all_ids)).with_for_update()).all())
             if has_cycle:
                 for cat in cats:
                     if cat.parent_id in all_ids:

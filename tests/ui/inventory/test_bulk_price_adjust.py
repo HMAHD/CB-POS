@@ -141,10 +141,9 @@ def test_margin_over_cost_calculation(sample_catalog):
     p1_item = next(it for it in preview if it.product_id == sample_catalog["products"][0].id)
     assert p1_item.new_list_price == Decimal("750.00")
 
-    # p4: cost 0.00 falls back to base price 100.00
-    p4_item = next(it for it in preview if it.product_id == sample_catalog["products"][3].id)
-    assert p4_item.new_list_price == Decimal("100.00")
-    assert p4_item.margin_percent is None
+    # p4: cost 0.00 is excluded from cost-based changes and counted as skipped (A04)
+    assert all(it.product_id != sample_catalog["products"][3].id for it in preview)
+    assert service.last_skipped_count == 1
 
 
 def test_rounding_modes(sample_catalog):

@@ -6,7 +6,7 @@ rounding rules, and price modification auditing (#544, #642).
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from types import EllipsisType
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
@@ -53,8 +53,13 @@ class BulkPreviewItem:
 
 
 def round_price(val: Decimal, mode: str) -> Decimal:
-    """Round a calculated price according to the specified rounding rule (#544)."""
-    val = max(Decimal("0.00"), val)
+    """Round a calculated price according to the specified rounding rule (#544).
+
+    Zero (and negative values clamped to zero) always stay 0.00 across every mode
+    including CHARM_99 so a 100% discount never turns into Rs. 0.99 (A06).
+    """
+    if val <= Decimal("0.00"):
+        return Decimal("0.00")
     if mode == "NEAREST_1":
         return round_money(val.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     elif mode == "NEAREST_5":
@@ -67,16 +72,35 @@ def round_price(val: Decimal, mode: str) -> Decimal:
         return round_money(val)
 
 
+def _validate_item_price(price: Decimal) -> Decimal:
+    """Validate an explicit override price before persisting (W05)."""
+    if isinstance(price, bool):
+        raise ValueError("Price must be a valid positive number with at most 2 decimal places.")
+    try:
+        dec = price if isinstance(price, Decimal) else Decimal(str(price))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("Price must be a valid positive number with at most 2 decimal places.") from exc
+    if not dec.is_finite():
+        raise ValueError("Price must be a finite number.")
+    exponent = dec.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -2:
+        raise ValueError("Price cannot have more than 2 decimal places.")
+    rounded = round_money(dec)
+    if rounded < Decimal("0.01"):
+        raise ValueError("Price must be at least 0.01.")
+    return rounded
+
+
 def live_price_list_condition(now: datetime) -> ColumnElement[bool]:
-    """SQL condition for a price list that is switched on and inside its date range at ``now``.
+    """SQL condition for a price list that is switched on and inside its [start, end) range at ``now``.
 
     Shared by checkout pricing and :meth:`PriceListService.get_active_lists` so both agree;
-    :meth:`PriceListService.get_status` is the in-memory mirror of the same rule.
+    :meth:`PriceListService.get_status` is the in-memory mirror of the same rule (A01).
     """
     return and_(
         PriceList.is_active.is_(True),
         or_(PriceList.start_date.is_(None), PriceList.start_date <= now),
-        or_(PriceList.end_date.is_(None), PriceList.end_date >= now),
+        or_(PriceList.end_date.is_(None), PriceList.end_date > now),
     )
 
 
@@ -100,6 +124,7 @@ class PriceListService:
     def __init__(self):
         """Bind this service instance to the database singleton."""
         self.db = Database()
+        self.last_skipped_count: int = 0
 
     def create_price_list(
         self,
@@ -221,7 +246,7 @@ class PriceListService:
         now = now or datetime.now()
         if not price_list.is_active:
             return "disabled"
-        if price_list.end_date and price_list.end_date < now:
+        if price_list.end_date and price_list.end_date <= now:
             return "expired"
         if price_list.start_date and price_list.start_date > now:
             return "upcoming"
@@ -230,6 +255,7 @@ class PriceListService:
     def set_item_price(self, list_id: int, product_id: int, price: Decimal) -> PriceListItem:
         """Create or update a product's price override on a price list (upsert)."""
         require_catalog_writable()
+        validated_price = _validate_item_price(price)
         with self.db.get_session() as session:
             # Check if exists
             stmt = select(PriceListItem).where(
@@ -240,16 +266,16 @@ class PriceListService:
             old_price = item.price if item else None
 
             if item:
-                item.price = price
+                item.price = validated_price
             else:
-                item = PriceListItem(price_list_id=list_id, product_id=product_id, price=price)
+                item = PriceListItem(price_list_id=list_id, product_id=product_id, price=validated_price)
                 session.add(item)
 
             price_list = session.get(PriceList, list_id)
             if price_list:
                 price_list.last_modified = datetime.now()
 
-            self._log_item_price(session, "PRICE_LIST_PRICE_SET", list_id, product_id, old_price, price)
+            self._log_item_price(session, "PRICE_LIST_PRICE_SET", list_id, product_id, old_price, validated_price)
             session.commit()
             session.refresh(item)
             session.expunge(item)
@@ -358,6 +384,14 @@ class PriceListService:
                 session.expunge(item)
             return items
 
+    def get_override_prices(self, list_id: int) -> dict[int, Decimal]:
+        """Project (product_id, price) overrides for a list without loading Product rows (OPT-38)."""
+        with self.db.get_session() as session:
+            rows = session.execute(
+                select(PriceListItem.product_id, PriceListItem.price).where(PriceListItem.price_list_id == list_id)
+            ).all()
+            return dict(rows)
+
     def calculate_preview(self, list_id: int, rule: BulkAdjustmentRule) -> list[BulkPreviewItem]:
         """Compute candidate bulk-adjusted prices without modifying database records (#544).
 
@@ -368,6 +402,10 @@ class PriceListService:
         Returns:
             A list of BulkPreviewItem detailing old vs new prices, margins, and below-cost flags.
         """
+        if rule.rule_type == "PERCENTAGE_OFF" and (rule.value <= Decimal("0") or rule.value > Decimal("100")):
+            raise ValueError("Percentage discount must be greater than 0 and at most 100%.")
+
+        self.last_skipped_count = 0
         with self.db.get_session() as session:
             # 1. Fetch existing list items for this list
             existing_overrides = {
@@ -392,6 +430,7 @@ class PriceListService:
             products = session.scalars(stmt).all()
 
             preview_items: list[BulkPreviewItem] = []
+            skipped_count = 0
             for product in products:
                 base_price = Decimal(str(product.price or 0))
                 cost = Decimal(str(product.cost or 0))
@@ -408,7 +447,8 @@ class PriceListService:
                     if cost > Decimal("0.00"):
                         raw_new_price = cost * (Decimal("1") + (rule.value / Decimal("100")))
                     else:
-                        raw_new_price = base_price
+                        skipped_count += 1
+                        continue
                 else:
                     raw_new_price = base_price
 
@@ -445,6 +485,7 @@ class PriceListService:
                     )
                 )
 
+            self.last_skipped_count = skipped_count
             return preview_items
 
     def apply_bulk_adjust(self, list_id: int, items: list[BulkPreviewItem], rule_summary: str) -> int:
@@ -488,7 +529,10 @@ class PriceListService:
                 item.product_id: item
                 for item in session.scalars(
                     select(PriceListItem)
-                    .where(PriceListItem.price_list_id == list_id)
+                    .where(
+                        PriceListItem.price_list_id == list_id,
+                        PriceListItem.product_id.in_(target_product_ids),
+                    )
                     .order_by(PriceListItem.product_id)
                     .with_for_update()
                 ).all()

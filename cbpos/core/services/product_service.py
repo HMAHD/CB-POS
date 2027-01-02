@@ -207,6 +207,12 @@ class ProductService:
                 session.expunge(p)
             return results
 
+    def get_active_product_count(self) -> int:
+        """Count active products in SQL without materializing Product objects (OPT-39)."""
+        with self.db.get_session() as session:
+            stmt = select(func.count(Product.id)).where(Product.is_active.is_(True))
+            return int(session.scalar(stmt) or 0)
+
     def get_suggestion_matches(self, name: str) -> list[Product]:
         """Resolve an autocomplete name, checking for duplicate active products."""
         with self.db.get_session() as session:

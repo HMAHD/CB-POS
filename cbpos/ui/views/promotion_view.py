@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.services.category_service import CategoryService
-from cbpos.core.services.promotion_service import SUPPORTED_TYPES, PromotionService
+from cbpos.core.services.promotion_service import SUPPORTED_TYPES, PromotionService, is_promotion_applicable
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_datetime, format_discount, format_promotion_type
 from cbpos.core.utils.permission_helper import check_permission_with_override
@@ -152,9 +152,11 @@ class PromotionView(QWidget, Activatable):
             return _t("promotion.status_not_applied"), DANGER
 
         now = datetime.now()
-        if promotion.end_time < now:
+        if promotion.end_time <= now:
             return _t("promotion.status_expired"), NEUTRAL
         if promotion.start_time > now:
+            return _t("promotion.status_upcoming"), INFO
+        if not is_promotion_applicable(promotion, now):
             return _t("promotion.status_upcoming"), INFO
         return _t("common.active"), SUCCESS
 

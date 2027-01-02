@@ -64,6 +64,7 @@ class UnitManagerDialog(QDialog):
         self.setObjectName("UnitManagerDialog")
 
         self._editing_id: int | None = None
+        self._loaded_snapshot: tuple[str, str, int] | None = None
         self._visible_row_count = 0
         self._feedback_timer = QTimer(self)
         self._feedback_timer.setSingleShot(True)
@@ -397,6 +398,11 @@ class UnitManagerDialog(QDialog):
             if match:
                 visible_count += 1
         self._visible_row_count = visible_count
+        # Clear selection when filtering hides the currently selected row (C13)
+        current_row = self.table.currentRow()
+        if current_row >= 0 and self.table.isRowHidden(current_row):
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
         self._sync_empty_state()
 
     def _sync_empty_state(self, *_args) -> None:
@@ -411,6 +417,7 @@ class UnitManagerDialog(QDialog):
         id_item = self.table.item(row, 0) if row >= 0 else None
         if row < 0 or id_item is None:
             self._editing_id = None
+            self._loaded_snapshot = None
             self._clear_all_field_errors()
             self.lbl_mode_heading.setText(_t("unit_manager.new_title"))
             self.btn_save.setText(_t("unit_manager.save_new"))
@@ -425,11 +432,14 @@ class UnitManagerDialog(QDialog):
         is_active = True if raw_active is None else bool(raw_active)
 
         name = self.table.item(row, 1).text()
+        abbr = self.table.item(row, 2).text()
+        decimals = int(self.table.item(row, 3).text())
         self._editing_id = int(id_item.text())
+        self._loaded_snapshot = (name, abbr, decimals)
         self._clear_all_field_errors()
         self.txt_name.setText(name)
-        self.txt_abbr.setText(self.table.item(row, 2).text())
-        self.spin_decimals.setValue(int(self.table.item(row, 3).text()))
+        self.txt_abbr.setText(abbr)
+        self.spin_decimals.setValue(decimals)
         self.lbl_mode_heading.setText(_t("unit_manager.edit_title", name=name))
         self.btn_save.setText(_t("common.update"))
 
@@ -501,12 +511,16 @@ class UnitManagerDialog(QDialog):
 
         try:
             if is_edit:
-                UnitService.update(
-                    unit_id=self._editing_id,
-                    name=name,
-                    abbreviation=abbr,
-                    decimal_places=decimals,
-                )
+                snap = self._loaded_snapshot
+                patch_kwargs: dict = {}
+                if snap is None or name != snap[0]:
+                    patch_kwargs["name"] = name
+                if snap is None or abbr != snap[1]:
+                    patch_kwargs["abbreviation"] = abbr
+                if snap is None or decimals != snap[2]:
+                    patch_kwargs["decimal_places"] = decimals
+                if patch_kwargs:
+                    UnitService.update(unit_id=self._editing_id, **patch_kwargs)
             else:
                 UnitService.create(name=name, abbreviation=abbr, decimal_places=decimals)
         except (ValueError, PermissionError, CatalogReadOnlyError) as e:
@@ -588,6 +602,7 @@ class UnitManagerDialog(QDialog):
         if catalog_is_read_only():
             return
         self._editing_id = None
+        self._loaded_snapshot = None
         self._clear_all_field_errors()
         self.txt_name.clear()
         self.txt_abbr.clear()

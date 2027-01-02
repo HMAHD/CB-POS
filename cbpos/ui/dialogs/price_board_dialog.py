@@ -185,6 +185,7 @@ class PriceBoardDialog(QDialog):
         self.acting_user_id = acting_user_id
         self.service = PriceBoardService()
         self.items: list[PriceBoardItem] = []
+        self._changed_ids: set[int] = set()
         self._print_labels_after_save = False
         self._is_saving = False
 
@@ -390,6 +391,7 @@ class PriceBoardDialog(QDialog):
 
     def _populate_table(self) -> None:
         """Populate table widget with loaded items."""
+        self._changed_ids.clear()
         with batch_table_update(self.table):
             self.table.setRowCount(0)
             no_edit = ~Qt.ItemFlag.ItemIsEditable
@@ -443,8 +445,15 @@ class PriceBoardDialog(QDialog):
             return
 
         new_val = cell.data(Qt.ItemDataRole.UserRole)
-        if new_val is not None and isinstance(new_val, Decimal):
-            if new_val != item.current_price:
+        is_changed = new_val is not None and isinstance(new_val, Decimal) and new_val != item.current_price
+        if is_changed:
+            self._changed_ids.add(item.id)
+        else:
+            self._changed_ids.discard(item.id)
+
+        was_blocked = self.table.blockSignals(True)
+        try:
+            if is_changed:
                 theme = "Dark" if ThemeService.current_theme.lower() == "dark" else "Light"
                 cell.setForeground(QColor(THEME_TOKENS[theme]["ACCENT"]))
                 f = cell.font()
@@ -455,24 +464,15 @@ class PriceBoardDialog(QDialog):
                 f = cell.font()
                 f.setBold(False)
                 cell.setFont(f)
-        else:
-            cell.setData(Qt.ItemDataRole.ForegroundRole, None)
-            f = cell.font()
-            f.setBold(False)
-            cell.setFont(f)
+        finally:
+            self.table.blockSignals(was_blocked)
 
         self._update_summary()
 
     def _update_summary(self) -> None:
-        """Update header item count and changed count."""
+        """Update header item count and changed count in O(1) using _changed_ids (OPT-32)."""
         total = len(self.items)
-        changed = 0
-        for row in range(min(total, self.table.rowCount())):
-            cell = self.table.item(row, 3)
-            if cell:
-                val = cell.data(Qt.ItemDataRole.UserRole)
-                if val is not None and val != self.items[row].current_price:
-                    changed += 1
+        changed = len(self._changed_ids)
 
         if changed > 0:
             self.lbl_summary.setText(
@@ -542,11 +542,11 @@ class PriceBoardDialog(QDialog):
         if has_error:
             return
 
-        # Check if there are any actual changes
+        # Check if there are any actual changes in O(N) without rescanning items (OPT-31)
         actual_changes = [
             up
-            for up in updates
-            if any(it.id == up["product_id"] and it.current_price != up["new_price"] for it in self.items)
+            for row, up in enumerate(updates)
+            if row < len(self.items) and self.items[row].current_price != up["new_price"]
         ]
         if not actual_changes:
             QMessageBox.information(self, _t("price_board.title"), _t("price_board.no_changes"))

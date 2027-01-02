@@ -1,15 +1,19 @@
 """Dialog for creating or editing a price list's name and validity dates."""
 
+from datetime import date, datetime, time, timedelta
+
 from PyQt6.QtCore import QDate, Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDateEdit,
     QDialog,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from cbpos.core.utils.date_ranges import range_for
@@ -25,6 +29,10 @@ class PriceListDialog(QDialog):
         """Build the form and pre-fill fields when editing an existing price list."""
         super().__init__(parent)
         self.price_list = price_list
+        self._orig_start: datetime | None = price_list.start_date if price_list else None
+        self._orig_end: datetime | None = price_list.end_date if price_list else None
+        self._orig_start_date: date | None = None
+        self._orig_end_date: date | None = None
         self.init_ui()
         self.retranslate_ui()
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
@@ -32,14 +40,26 @@ class PriceListDialog(QDialog):
         if price_list:
             self.name_input.setText(price_list.name)
             if price_list.start_date:
+                self._orig_start_date = price_list.start_date.date()
+                self.chk_start_enabled.setChecked(True)
                 self.start_date.setDate(
                     QDate(price_list.start_date.year, price_list.start_date.month, price_list.start_date.day)
                 )
+            else:
+                self.chk_start_enabled.setChecked(False)
             if price_list.end_date:
-                self.end_date.setDate(
-                    QDate(price_list.end_date.year, price_list.end_date.month, price_list.end_date.day)
-                )
+                display_end = _inclusive_end_date(price_list.end_date)
+                self._orig_end_date = display_end
+                self.chk_end_enabled.setChecked(True)
+                self.end_date.setDate(QDate(display_end.year, display_end.month, display_end.day))
+            else:
+                self.chk_end_enabled.setChecked(False)
             self.active_check.setChecked(bool(price_list.is_active))
+        else:
+            self.chk_start_enabled.setChecked(True)
+            self.chk_end_enabled.setChecked(True)
+        self.start_date.setEnabled(self.chk_start_enabled.isChecked())
+        self.end_date.setEnabled(self.chk_end_enabled.isChecked())
 
     def init_ui(self):
         """Build the name and date-range form with Save/Cancel buttons."""
@@ -51,13 +71,30 @@ class PriceListDialog(QDialog):
         form.setSpacing(12)
 
         self.name_input = QLineEdit()
+
+        self.chk_start_enabled = QCheckBox()
         self.start_date = QDateEdit()
         self.start_date.setDate(QDate.currentDate())
         self.start_date.setCalendarPopup(True)
+        self.chk_start_enabled.toggled.connect(self.start_date.setEnabled)
+        start_row = QWidget()
+        start_layout = QHBoxLayout(start_row)
+        start_layout.setContentsMargins(0, 0, 0, 0)
+        start_layout.setSpacing(8)
+        start_layout.addWidget(self.chk_start_enabled)
+        start_layout.addWidget(self.start_date, 1)
 
+        self.chk_end_enabled = QCheckBox()
         self.end_date = QDateEdit()
         self.end_date.setDate(QDate.currentDate().addYears(1))
         self.end_date.setCalendarPopup(True)
+        self.chk_end_enabled.toggled.connect(self.end_date.setEnabled)
+        end_row = QWidget()
+        end_layout = QHBoxLayout(end_row)
+        end_layout.setContentsMargins(0, 0, 0, 0)
+        end_layout.setSpacing(8)
+        end_layout.addWidget(self.chk_end_enabled)
+        end_layout.addWidget(self.end_date, 1)
 
         self.active_check = QCheckBox()
         self.active_check.setChecked(True)
@@ -68,8 +105,8 @@ class PriceListDialog(QDialog):
         self.lbl_active = QLabel()
 
         form.addRow(self.lbl_name, self.name_input)
-        form.addRow(self.lbl_start, self.start_date)
-        form.addRow(self.lbl_end, self.end_date)
+        form.addRow(self.lbl_start, start_row)
+        form.addRow(self.lbl_end, end_row)
         form.addRow(self.lbl_active, self.active_check)
 
         layout.addLayout(form)
@@ -104,19 +141,36 @@ class PriceListDialog(QDialog):
             )
             return
 
-        start = self.start_date.date()
-        end = self.end_date.date()
-        if start > end:
-            QMessageBox.warning(
-                self,
-                _t("common.validation_error"),
-                _t("pricelist.start_before_end"),
-            )
-            return
+        if self.chk_start_enabled.isChecked() and self.chk_end_enabled.isChecked():
+            start = self.start_date.date()
+            end = self.end_date.date()
+            if start > end:
+                QMessageBox.warning(
+                    self,
+                    _t("common.validation_error"),
+                    _t("pricelist.start_before_end"),
+                )
+                return
 
         self.accept()
 
     def get_data(self):
-        """Return the entered (name, start, end, is_active)."""
-        start, end = range_for(self.start_date.date().toPyDate(), self.end_date.date().toPyDate())
+        """Return the entered (name, start, end, is_active), preserving open bounds and explicit times (A01, A02)."""
+        d_start = self.start_date.date().toPyDate() if self.chk_start_enabled.isChecked() else None
+        d_end = self.end_date.date().toPyDate() if self.chk_end_enabled.isChecked() else None
+
+        start, end = range_for(d_start, d_end)
+        # Preserve explicit timestamps when the user kept the same calendar day (e.g. noon cutoff)
+        if d_start is not None and self._orig_start is not None and d_start == self._orig_start_date:
+            start = self._orig_start
+        if d_end is not None and self._orig_end is not None and d_end == self._orig_end_date:
+            end = self._orig_end
+
         return self.name_input.text().strip(), start, end, self.active_check.isChecked()
+
+
+def _inclusive_end_date(end_dt: datetime) -> date:
+    """Convert an exclusive midnight bound back to its inclusive calendar day for UI display/edit (A01)."""
+    if end_dt.time() == time.min:
+        return end_dt.date() - timedelta(days=1)
+    return end_dt.date()

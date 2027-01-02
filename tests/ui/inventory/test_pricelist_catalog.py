@@ -131,9 +131,7 @@ def test_large_catalog_keeps_exact_barcode_price_read_only(qtbot, qapp):
         view.on_activated()
         with (
             patch.object(ProductService, "get_all_products", return_value=products),
-            patch.object(
-                PriceListService, "get_items", return_value=[SimpleNamespace(product_id=9999, price=Decimal("17.83"))]
-            ),
+            patch.object(PriceListService, "get_override_prices", return_value={9999: Decimal("17.83")}),
         ):
             qtbot.keyClick(view.catalog_search, Qt.Key.Key_Return)
         assert view.current_list.id == key

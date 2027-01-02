@@ -29,3 +29,5 @@ class TestSaveDraftMessageIsHonestAboutAutosave:
         args, _ = mock_info.call_args
         message = args[2]
         assert "already" in message.lower() or "automatically" in message.lower()
+        assert "rejected" in message.lower()
+        assert "previous" in message.lower()

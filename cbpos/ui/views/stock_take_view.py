@@ -35,9 +35,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus, Precision
+from cbpos.core.services.auth_service import AuthService
+from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.product_service import ProductService
-from cbpos.core.services.stock_count_service import StockCountService, VarianceTotals
+from cbpos.core.services.stock_count_service import OverrideCancelled, StockCountService, VarianceTotals
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.destroy_hooks import call_on_destroyed
@@ -48,6 +51,7 @@ from cbpos.core.utils.formatters import (
     format_quantity,
     format_signed,
 )
+from cbpos.core.utils.permission_helper import has_override_handler
 from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
 from cbpos.ui.components.activation import Activatable
@@ -86,6 +90,7 @@ _HISTORY_STATUS_MEANINGS = {
 class StockCountItemModel(QAbstractTableModel):
     """Table model for stock count items with editable Counted column."""
 
+    edit_refused = pyqtSignal(str)
     COL_COUNTED = 3
     # Expected, Counted, Variance, Value -- cells and headers right-align.
     FIRST_NUMERIC_COL = 2
@@ -97,6 +102,7 @@ class StockCountItemModel(QAbstractTableModel):
         """Initialize the model with the given stock count items."""
         super().__init__()
         self.items = items or []
+        self.override_parent = None
         self._headers = [
             _t("stock_take.col_barcode"),
             _t("stock_take.col_product"),
@@ -190,7 +196,13 @@ class StockCountItemModel(QAbstractTableModel):
             return False
 
         try:
-            updated = StockCountService.update_count(item.id, counted)
+            with StockCountService.authorize_draft(
+                self.override_parent() if self.override_parent else None
+            ) as authorization:
+                if not authorization:
+                    self.edit_refused.emit(_t("errors.permission_denied"))
+                    return False
+                updated = StockCountService.update_count(item.id, counted, authorization=authorization)
             item.expected_qty = updated.expected_qty
             item.counted_qty = updated.counted_qty
             item.variance_qty = updated.variance_qty
@@ -200,6 +212,9 @@ class StockCountItemModel(QAbstractTableModel):
                 self.index(index.row(), self.columnCount() - 1),
             )
             return True
+        except PermissionError:
+            self.edit_refused.emit(_t("errors.permission_denied"))
+            return False
         except Exception as e:
             logger.error("Error updating count: %s", e)
             return False
@@ -304,6 +319,10 @@ class CountedDelegate(QStyledItemDelegate):
         editor.setProperty(BarcodeScanner.SCAN_PASSTHROUGH_PROPERTY, True)
         return editor
 
+    def setModelData(self, editor, model, index):
+        """Keep the prior cell value and selection when the write was refused."""
+        editor.setProperty("count_saved", model.setData(index, editor.text()))
+
     def eventFilter(self, editor, event):
         """Commit on Enter and move down instead of only closing the editor."""
         if event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -311,8 +330,10 @@ class CountedDelegate(QStyledItemDelegate):
                 return True  # e.g. "." alone -- keep editing
             if editor.text():
                 self.commitData.emit(editor)
+            advance = not editor.text() or editor.property("count_saved")
             self.closeEditor.emit(editor, QAbstractItemDelegate.EndEditHint.NoHint)
-            self.next_row_requested.emit()
+            if advance:
+                self.next_row_requested.emit()
             return True
         return super().eventFilter(editor, event)
 
@@ -714,6 +735,8 @@ class StockTakeView(QWidget, Activatable):
     @staticmethod
     def _translate_service_error(error: Exception | str) -> str:
         """Translate raw ValueError messages from StockCountService to localized strings."""
+        if isinstance(error, PermissionError):
+            return _t("errors.permission_denied")
         msg = str(error)
         mapping = {
             "stock_count_tracking_changed": _t("stock_take.tracking_changed"),
@@ -730,29 +753,29 @@ class StockTakeView(QWidget, Activatable):
                 return trans
         return msg
 
+    def _ensure_draft(self, authorization):
+        if not self.current_stock_count:
+            self.current_stock_count = StockCountService.create_stock_count(
+                user_id=authorization.operator_id,
+                note=self.note_input.text().strip() or None,
+                authorization=authorization,
+            )
+
     def load_products(self) -> None:
         """Create stock count and load products."""
-        if not hasattr(self, "user") or not self.user:
-            QMessageBox.warning(self, _t("common.error"), _t("stock_take.user_not_logged_in"))
-            return
-
-        if not self.current_stock_count:
-            from cbpos.core.constants.permissions import Permissions
-            from cbpos.core.utils.permission_helper import check_permission_with_override
-
-            user = check_permission_with_override(Permissions.STOCK_TAKE_CREATE, self)
-            if not user:
-                return
-
-            note = self.note_input.text().strip() or None
-            self.current_stock_count = StockCountService.create_stock_count(user_id=user.id, note=note)
-
-        category_id = self.category_combo.currentData()
         try:
-            count = StockCountService.add_all_products(self.current_stock_count.id, category_id=category_id)
+            with StockCountService.authorize_draft(self) as authorization:
+                if not authorization:
+                    return
+                self._ensure_draft(authorization)
+                count = StockCountService.add_all_products(
+                    self.current_stock_count.id,
+                    category_id=self.category_combo.currentData(),
+                    authorization=authorization,
+                )
             QMessageBox.information(self, _t("stock_take.loaded_title"), _t("stock_take.products_loaded", count=count))
             self._reload_items()
-        except ValueError as e:
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
 
     def add_single_product(self) -> None:
@@ -788,21 +811,6 @@ class StockTakeView(QWidget, Activatable):
         Returns:
             True if the product was found and added/counted.
         """
-        if not self.current_stock_count:
-            if not hasattr(self, "user") or not self.user:
-                QMessageBox.warning(self, _t("common.error"), _t("stock_take.user_not_logged_in"))
-                return False
-
-            from cbpos.core.constants.permissions import Permissions
-            from cbpos.core.utils.permission_helper import check_permission_with_override
-
-            user = check_permission_with_override(Permissions.STOCK_TAKE_CREATE, self)
-            if not user:
-                return False
-
-            note = self.note_input.text().strip() or None
-            self.current_stock_count = StockCountService.create_stock_count(user_id=user.id, note=note)
-
         # Exact barcode first: a LIKE search can match a longer barcode first.
         product = ProductService.get_by_barcode(query)
         if product is None:
@@ -815,11 +823,17 @@ class StockTakeView(QWidget, Activatable):
         measured = _is_measured(product)
         item_id = next((i.id for i in self.item_model.items if i.product_id == product.id), None)
         try:
-            if item_id is None:
-                item_id = StockCountService.add_single_item(self.current_stock_count.id, product.id).id
-            if not measured:
-                StockCountService.increment_count(item_id, Decimal("1"))
-        except ValueError as e:
+            with StockCountService.authorize_draft(self) as authorization:
+                if not authorization:
+                    return False
+                self._ensure_draft(authorization)
+                if item_id is None:
+                    item_id = StockCountService.add_single_item(
+                        self.current_stock_count.id, product.id, authorization=authorization
+                    ).id
+                if not measured:
+                    StockCountService.increment_count(item_id, Decimal("1"), authorization=authorization)
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
             return False
 
@@ -858,6 +872,7 @@ class StockTakeView(QWidget, Activatable):
 
     def _set_item_model(self, model: StockCountItemModel) -> None:
         """Show ``model`` in the items table, keeping the current cell on Counted."""
+        model.override_parent = weakref.ref(self)
         self.item_model = model
         self.item_table.setModel(model)
         # setModel() makes a new selection model, so reconnect every time.
@@ -865,6 +880,7 @@ class StockTakeView(QWidget, Activatable):
         # A saved count must update progress and enable Finalize right away,
         # not only after the next reload.
         model.dataChanged.connect(self._update_stats)
+        model.edit_refused.connect(self._show_scan_feedback)
         model.rowsInserted.connect(self._update_empty_state)
         model.rowsRemoved.connect(self._update_empty_state)
         model.modelReset.connect(self._update_empty_state)
@@ -889,6 +905,15 @@ class StockTakeView(QWidget, Activatable):
             self.item_table.scrollTo(index)
             self.item_table.edit(index)
 
+    @staticmethod
+    def _can_request(permission: str, *buttons: QPushButton) -> bool:
+        user = AuthService.get_current_user()
+        granted = bool(user and PermissionService.user_has_permission(user, permission))
+        override = bool(user and not granted and has_override_handler())
+        for button in buttons:
+            button.setToolTip(_t("manager_override.title") if override else "")
+        return granted or override
+
     def _update_stats(self) -> None:
         """Update the stats bar labels."""
         if not self.current_stock_count:
@@ -899,7 +924,7 @@ class StockTakeView(QWidget, Activatable):
             # No count yet: only starting one makes sense. Without this the
             # buttons kept the last count's state, so Load Products stayed
             # disabled after a Void/Approve even past "New Count" (#615).
-            self.btn_load.setEnabled(True)
+            self.btn_load.setEnabled(self._can_request(Permissions.STOCK_TAKE_CREATE, self.btn_load))
             for btn in (self.btn_save_draft, self.btn_finalize, self.btn_approve, self.btn_void):
                 btn.setEnabled(False)
             return
@@ -918,11 +943,13 @@ class StockTakeView(QWidget, Activatable):
         # Button state
         is_draft = self.current_stock_count.status == DocumentStatus.DRAFT
         is_counted = self.current_stock_count.status == DocumentStatus.COUNTED
-        self.btn_load.setEnabled(is_draft)
+        can_edit = self._can_request(Permissions.STOCK_TAKE_CREATE, self.btn_load, self.btn_finalize)
+        self.btn_load.setEnabled(is_draft and can_edit)
         self.btn_save_draft.setEnabled(is_draft)
-        self.btn_finalize.setEnabled(is_draft and counted == total and total > 0)
-        self.btn_approve.setEnabled(is_counted)
-        self.btn_void.setEnabled(is_draft or is_counted)
+        self.btn_finalize.setEnabled(can_edit and is_draft and counted == total and total > 0)
+        can_approve = self._can_request(Permissions.STOCK_TAKE_APPROVE, self.btn_approve, self.btn_void)
+        self.btn_approve.setEnabled(is_counted and can_approve)
+        self.btn_void.setEnabled((is_draft or is_counted) and can_approve)
 
     def _show_variance_totals(self, totals: VarianceTotals) -> None:
         """Show net variance (coloured by sign) and total discrepancy on the stats bar."""
@@ -948,7 +975,12 @@ class StockTakeView(QWidget, Activatable):
             return
 
         try:
-            self.current_stock_count = StockCountService.finalize_count(self.current_stock_count.id)
+            with StockCountService.authorize_draft(self) as authorization:
+                if not authorization:
+                    return
+                self.current_stock_count = StockCountService.finalize_count(
+                    self.current_stock_count.id, authorization=authorization
+                )
             self._reload_items()
             QMessageBox.information(
                 self,
@@ -959,7 +991,7 @@ class StockTakeView(QWidget, Activatable):
                     totals=_totals_block(StockCountService.variance_totals(self.item_model.items)),
                 ),
             )
-        except ValueError as e:
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
 
     def approve_and_apply(self) -> None:
@@ -983,7 +1015,9 @@ class StockTakeView(QWidget, Activatable):
             return
 
         try:
-            self.current_stock_count = StockCountService.approve_and_apply(self.current_stock_count.id, self.user.id)
+            self.current_stock_count = StockCountService.approve_and_apply(
+                self.current_stock_count.id, self.user.id, override_parent=self
+            )
             QMessageBox.information(
                 self,
                 _t("stock_take.applied_title"),
@@ -992,17 +1026,13 @@ class StockTakeView(QWidget, Activatable):
             # The count is finished (it stays in History); clear the form so
             # the next count can start straight away (#615).
             self.reset_form()
-        except ValueError as e:
+        except OverrideCancelled:
+            return
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
 
     def void_count(self) -> None:
         """Void the current stock count."""
-        from cbpos.core.constants.permissions import Permissions
-        from cbpos.core.utils.permission_helper import check_permission_with_override
-
-        if not check_permission_with_override(Permissions.STOCK_TAKE_APPROVE, self):
-            return
-
         if not self.current_stock_count:
             return
 
@@ -1016,10 +1046,14 @@ class StockTakeView(QWidget, Activatable):
             return
 
         try:
-            self.current_stock_count = StockCountService.void_stock_count(self.current_stock_count.id)
+            self.current_stock_count = StockCountService.void_stock_count(
+                self.current_stock_count.id, override_parent=self
+            )
             QMessageBox.information(self, _t("stock_take.voided_title"), _t("stock_take.voided_message"))
             self.reset_form()  # Same as after Approve: ready for a new count (#615)
-        except ValueError as e:
+        except OverrideCancelled:
+            return
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
 
     def reset_form(self) -> None:
@@ -1149,7 +1183,9 @@ class StockTakeView(QWidget, Activatable):
         is_draft = row is not None and self._history_row_status(row) == DocumentStatus.DRAFT
         self.btn_hist_open.setEnabled(row is not None)
         self.btn_hist_resume.setEnabled(is_draft)
-        self.btn_hist_discard.setEnabled(is_draft)
+        self.btn_hist_discard.setEnabled(
+            is_draft and self._can_request(Permissions.STOCK_TAKE_APPROVE, self.btn_hist_discard)
+        )
 
     def open_history_report(self, stock_count_id: int) -> None:
         """Show the read-only report for a stock count."""
@@ -1214,6 +1250,7 @@ class StockTakeView(QWidget, Activatable):
                     icon=Icons.DELETE,
                     danger=True,
                     visible=is_draft,
+                    enabled=self._can_request(Permissions.STOCK_TAKE_APPROVE),
                     callback=lambda: self.discard_draft_count(stock_count_id),
                 ),
             ],
@@ -1245,16 +1282,20 @@ class StockTakeView(QWidget, Activatable):
             return
 
         try:
-            StockCountService.void_stock_count(stock_count_id)
+            StockCountService.void_stock_count(stock_count_id, override_parent=self)
             if self.current_stock_count and self.current_stock_count.id == stock_count_id:
                 self.reset_form()
             self.refresh_history()
-        except ValueError as e:
+        except OverrideCancelled:
+            return
+        except (ValueError, PermissionError) as e:
             QMessageBox.warning(self, _t("common.error"), self._translate_service_error(e))
 
     def set_user(self, user) -> None:
         """Store the logged-in user for permission checks and count creation."""
         self.user = user
+        self._update_stats()
+        self._update_history_actions()
 
     def on_activated(self) -> None:
         """Reload when this view is shown again, so the user never sees stale data."""

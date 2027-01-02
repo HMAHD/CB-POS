@@ -71,3 +71,8 @@ def check_permission_with_override(permission_code: str, parent_widget=None) -> 
             permission_code,
         )
     return authorized_user
+
+
+def has_override_handler() -> bool:
+    """Whether the UI can request manager approval."""
+    return _override_handler is not None

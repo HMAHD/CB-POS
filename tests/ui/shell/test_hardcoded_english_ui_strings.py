@@ -136,6 +136,9 @@ def test_stock_take_duplicate_product_message_localized(db_session, monkeypatch)
 
     view = StockTakeView()
     try:
+        from tests.helpers.stock_take import stock_user
+
+        view.set_user(stock_user(db_session, "stock_localization"))
         view.current_stock_count = MagicMock()
         view.current_stock_count.id = 1
         view.item_model = MagicMock()

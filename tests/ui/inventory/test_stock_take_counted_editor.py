@@ -19,11 +19,12 @@ from PyQt6.QtGui import QValidator
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QMessageBox
 
-from cbpos.core.models import Product, StockCountItem, Unit, User
+from cbpos.core.models import Product, StockCountItem, Unit
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.i18n import _t
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
 from cbpos.ui.views.stock_take_view import StockCountItemModel, StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -54,7 +55,7 @@ def view(db_session, monkeypatch, fresh_reads):
         monkeypatch.setattr(QMessageBox, name, lambda *a, **k: None)
 
     kg = Unit(name="Kilogram (editor test)", abbreviation="kg", decimal_places=3)
-    user = User(username="stk_editor_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_editor_user")
     products = [
         Product(barcode="4790000000011", name_en="Soap", price=Decimal("50"), stock_qty=Decimal("4")),
         Product(barcode="4790000000028", name_en="Tea", price=Decimal("90"), stock_qty=Decimal("6")),
@@ -200,3 +201,16 @@ class TestStockCountItemModelExpectedWhenCounted:
         tooltip = model.data(index, Qt.ItemDataRole.ToolTipRole)
         assert "3" in tooltip
         assert "sold or received" in tooltip
+
+
+def test_denied_count_keeps_previous_quantity_and_selection(view, db_session, monkeypatch):
+    assert view.item_model.setData(view.item_model.index(0, COUNTED), "3")
+    stock_user(db_session, "viewer", ["stock_take.view"])
+    monkeypatch.setattr("cbpos.core.utils.permission_helper._override_handler", None)
+    editor = _open_editor(view, 0)
+    editor.setText("7")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    assert view.lbl_scan_feedback.text() == _t("errors.permission_denied")
+    assert view.item_table.currentIndex().row() == 0
+    assert view.item_model.data(view.item_model.index(0, COUNTED), Qt.ItemDataRole.DisplayRole) == "3"
+    assert _counted(db_session, view, 0) == Decimal("3")

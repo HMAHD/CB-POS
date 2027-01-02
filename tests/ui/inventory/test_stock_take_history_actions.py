@@ -18,17 +18,18 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QMessageBox
 
 from cbpos.core.constants.status import DocumentStatus
-from cbpos.core.models import StockCount, User
+from cbpos.core.models import StockCount
 from cbpos.core.services.stock_count_service import StockCountService
 from cbpos.ui.views import stock_take_view
 from cbpos.ui.views.stock_take_view import StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
 
 @pytest.fixture
 def user(db_session):
-    user = User(username="stk_history_actions_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_history_actions_user")
     db_session.add(user)
     db_session.flush()
     return user

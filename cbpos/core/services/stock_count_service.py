@@ -3,17 +3,20 @@
 import logging
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import func, update
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
-from cbpos.core.models import Product, ProductBatch, Role, StockCount, StockCountItem, User
+from cbpos.core.models import AuditLog, Product, ProductBatch, Role, StockCount, StockCountItem, User
+from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.document_service import DocumentService
 from cbpos.core.services.permission_service import PermissionService
 from cbpos.core.services.stock_service import StockService
@@ -37,6 +40,20 @@ class VarianceTotals:
 
     net: Decimal
     discrepancy: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class _Authorization:
+    operator_id: int
+    approver_id: int
+    permission: str
+
+
+_draft_grant: ContextVar[_Authorization | None] = ContextVar("stock_count_draft", default=None)
+
+
+class OverrideCancelled(PermissionError):
+    """The operator dismissed or failed the manager prompt."""
 
 
 class StockCountService:
@@ -63,7 +80,85 @@ class StockCountService:
         return VarianceTotals(net=round_money(net), discrepancy=round_money(discrepancy))
 
     @staticmethod
-    def create_stock_count(user_id: int, note: str | None = None) -> StockCount:
+    @contextmanager
+    def authorize_draft(parent):
+        """Share one manager prompt across the writes made by a single scan or edit."""
+        grant = StockCountService._request_authorization(Permissions.STOCK_TAKE_CREATE, parent)
+        token = _draft_grant.set(grant)
+        try:
+            yield grant
+        finally:
+            _draft_grant.reset(token)
+
+    @staticmethod
+    def _approval(parent) -> _Authorization | None:
+        if parent is None:
+            return None
+        grant = StockCountService._request_authorization(Permissions.STOCK_TAKE_APPROVE, parent)
+        if not grant:
+            raise OverrideCancelled
+        return grant
+
+    @staticmethod
+    def _request_authorization(permission: str, parent) -> _Authorization | None:
+        """Prompt for a manager if necessary, retaining the identity of the logged-in operator."""
+        from cbpos.core.utils.permission_helper import check_permission_with_override
+
+        operator = AuthService.get_current_user()
+        if not operator:
+            return None
+        operator_id = operator.id
+        approver = check_permission_with_override(permission, parent)
+        return _Authorization(operator_id, approver.id, permission) if approver else None
+
+    @staticmethod
+    def _authorize(
+        session: Session, permission: str, authorization: _Authorization | None, user_id: int | None = None
+    ) -> tuple[int, int]:
+        """Recheck the operator and authorizing account in the write transaction."""
+        current = AuthService.get_current_user()
+        if current is None or (user_id is not None and user_id != current.id):
+            raise PermissionError("Stock count requires the signed-in operator")
+        operator_id = current.id
+        if (
+            permission == Permissions.STOCK_TAKE_CREATE
+            and authorization is not None
+            and authorization is not _draft_grant.get()
+        ):
+            raise PermissionError("Draft authorization is invalid or has expired")
+        if authorization and (authorization.operator_id != operator_id or authorization.permission != permission):
+            raise PermissionError("Stock count authorization does not match this action")
+        actor_id = authorization.approver_id if authorization else operator_id
+        actor = session.get(
+            User, actor_id, options=[joinedload(User.role).joinedload(Role.permissions)], populate_existing=True
+        )
+        operator = actor if operator_id == actor_id else session.get(User, operator_id, populate_existing=True)
+        if (
+            not operator
+            or not operator.is_active
+            or not operator.role_id
+            or not actor
+            or not actor.is_active
+            or not PermissionService.user_has_permission(actor, permission)
+        ):
+            raise PermissionError(f"Permission denied: {permission} required")
+        return operator_id, actor_id
+
+    @staticmethod
+    def _audit(session: Session, count_id: int, operator_id: int, approver_id: int, action: str) -> None:
+        session.add(
+            AuditLog(
+                user_id=operator_id,
+                action=action,
+                event_type="TRANSACTION",
+                details=f"stock_count_id={count_id}, operator_id={operator_id}, approver_id={approver_id}",
+            )
+        )
+
+    @staticmethod
+    def create_stock_count(
+        user_id: int, note: str | None = None, *, authorization: _Authorization | None = None
+    ) -> StockCount:
         """
         Create a new stock count document in DRAFT status.
 
@@ -74,28 +169,25 @@ class StockCountService:
         Returns:
             The created StockCount document.
         """
-        document_number = DocumentService.generate_number("STOCK_COUNT")
-
         db = Database()
         with db.get_session() as session:
-            user = session.get(User, user_id, options=[joinedload(User.role).joinedload(Role.permissions)])
-            if (
-                user
-                and user.role_id is not None
-                and not PermissionService.user_has_permission(user, Permissions.STOCK_TAKE_CREATE)
-            ):
-                raise PermissionError("Permission denied: stock_take.create required")
-
+            operator_id, actor_id = StockCountService._authorize(
+                session, Permissions.STOCK_TAKE_CREATE, authorization, user_id
+            )
+            document_number = DocumentService.generate_number("STOCK_COUNT", session=session)
             stock_count = StockCount(
                 document_number=document_number,
                 type="stock_count",
                 date=datetime.now(),
-                user_id=user_id,
+                user_id=operator_id,
                 status=DocumentStatus.DRAFT,
                 note=note,
                 total_variance_value=Decimal("0.00"),
             )
             session.add(stock_count)
+            if actor_id != operator_id:
+                session.flush()
+                StockCountService._audit(session, stock_count.id, operator_id, actor_id, "STOCK_COUNT_CREATE")
             session.commit()
             session.refresh(stock_count)
             return stock_count
@@ -114,7 +206,9 @@ class StockCountService:
             lots.add(item.batch_id)
 
     @staticmethod
-    def add_all_products(stock_count_id: int, category_id: int | None = None) -> int:
+    def add_all_products(
+        stock_count_id: int, category_id: int | None = None, *, authorization: _Authorization | None = None
+    ) -> int:
         """
         Snapshot current stock for all active products as expected quantities.
 
@@ -127,6 +221,7 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             stock_count = session.get(StockCount, stock_count_id)
             if not stock_count or stock_count.status != DocumentStatus.DRAFT:
                 raise ValueError("Stock count not found or not in DRAFT status.")
@@ -200,10 +295,17 @@ class StockCountService:
             return count
 
     @staticmethod
-    def add_single_item(stock_count_id: int, product_id: int, batch_id: int | None = None) -> StockCountItem:
+    def add_single_item(
+        stock_count_id: int,
+        product_id: int,
+        batch_id: int | None = None,
+        *,
+        authorization: _Authorization | None = None,
+    ) -> StockCountItem:
         """Add a single product (or specific batch) to the stock count (e.g. via barcode scan)."""
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             stock_count = session.get(StockCount, stock_count_id)
             if not stock_count or stock_count.status != DocumentStatus.DRAFT:
                 raise ValueError("Stock count not found or not in DRAFT status.")
@@ -286,7 +388,9 @@ class StockCountService:
             return item
 
     @staticmethod
-    def update_count(item_id: int, counted_qty: Decimal) -> StockCountItem:
+    def update_count(
+        item_id: int, counted_qty: Decimal, *, authorization: _Authorization | None = None
+    ) -> StockCountItem:
         """
         Set the counted quantity for an item and calculate variance.
 
@@ -299,6 +403,7 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             item = session.get(StockCountItem, item_id)
             if not item:
                 raise ValueError("Stock count item not found.")
@@ -312,8 +417,6 @@ class StockCountService:
             # #861: Snapshot expected_qty when the line is first counted
             if item.counted_qty is None:
                 if item.batch_id:
-                    from cbpos.core.models import ProductBatch
-
                     batch = session.get(ProductBatch, item.batch_id)
                     if batch:
                         item.expected_qty = batch.qty_on_hand
@@ -334,7 +437,7 @@ class StockCountService:
             return item
 
     @staticmethod
-    def increment_count(item_id: int, by: Decimal) -> StockCountItem:
+    def increment_count(item_id: int, by: Decimal, *, authorization: _Authorization | None = None) -> StockCountItem:
         """
         Add ``by`` to an item's counted quantity (uncounted counts as 0).
 
@@ -356,6 +459,7 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             item = session.get(StockCountItem, item_id)
             if not item:
                 raise ValueError("Stock count item not found.")
@@ -369,8 +473,6 @@ class StockCountService:
             # #861: Snapshot expected_qty when the line is first counted
             if item.counted_qty is None:
                 if item.batch_id:
-                    from cbpos.core.models import ProductBatch
-
                     batch = session.get(ProductBatch, item.batch_id)
                     if batch:
                         item.expected_qty = batch.qty_on_hand
@@ -400,7 +502,7 @@ class StockCountService:
             return item
 
     @staticmethod
-    def remove_item(item_id: int) -> bool:
+    def remove_item(item_id: int, *, authorization: _Authorization | None = None) -> bool:
         """
         Remove an uncounted item from the stock count.
 
@@ -412,6 +514,7 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             item = session.get(StockCountItem, item_id)
             if not item:
                 raise ValueError("Stock count item not found.")
@@ -425,7 +528,7 @@ class StockCountService:
             return True
 
     @staticmethod
-    def finalize_count(stock_count_id: int) -> StockCount:
+    def finalize_count(stock_count_id: int, *, authorization: _Authorization | None = None) -> StockCount:
         """
         Finalize the count: validate all items are counted, calculate variances,
         and set status to COUNTED.
@@ -441,6 +544,7 @@ class StockCountService:
         """
         db = Database()
         with db.get_session() as session:
+            StockCountService._authorize(session, Permissions.STOCK_TAKE_CREATE, authorization)
             stock_count = session.get(
                 StockCount,
                 stock_count_id,
@@ -482,20 +586,24 @@ class StockCountService:
             return stock_count
 
     @staticmethod
-    def approve_and_apply(stock_count_id: int, user_id: int) -> StockCount:
+    def approve_and_apply(stock_count_id: int, user_id: int, *, override_parent=None) -> StockCount:
         """
         Approve the count and apply stock adjustments.
         For each item with variance != 0, record a stock movement (ADJUSTMENT).
 
         Args:
             stock_count_id: Stock count document ID.
-            user_id: User approving the count.
+            user_id: Signed-in operator initiating the approval.
 
         Returns:
             The completed StockCount.
         """
+        authorization = StockCountService._approval(override_parent)
         db = Database()
         with db.get_session() as session:
+            operator_id, approver_id = StockCountService._authorize(
+                session, Permissions.STOCK_TAKE_APPROVE, authorization, user_id
+            )
             stock_count = session.get(
                 StockCount,
                 stock_count_id,
@@ -513,7 +621,7 @@ class StockCountService:
                         product_id=item.product_id,
                         qty_change=item.variance_qty,
                         movement_type="ADJUSTMENT",
-                        user_id=user_id,
+                        user_id=approver_id,
                         document_id=stock_count.id,
                         session=session,
                         enforce_non_negative=False,
@@ -523,17 +631,18 @@ class StockCountService:
             stock_count.total_variance_value = StockCountService.variance_totals(stock_count.items).discrepancy
             stock_count.status = DocumentStatus.COMPLETED
 
+            StockCountService._audit(session, stock_count.id, operator_id, approver_id, "STOCK_COUNT_APPROVE")
             session.commit()
             session.refresh(stock_count)
             logger.info(
                 "Stock count %s approved and applied by user %d.",
                 stock_count.document_number,
-                user_id,
+                approver_id,
             )
             return stock_count
 
     @staticmethod
-    def void_stock_count(stock_count_id: int) -> StockCount:
+    def void_stock_count(stock_count_id: int, *, override_parent=None) -> StockCount:
         """
         Void a stock count. Only DRAFT or COUNTED counts can be voided.
 
@@ -543,8 +652,12 @@ class StockCountService:
         Returns:
             The voided StockCount.
         """
+        authorization = StockCountService._approval(override_parent)
         db = Database()
         with db.get_session() as session:
+            operator_id, approver_id = StockCountService._authorize(
+                session, Permissions.STOCK_TAKE_APPROVE, authorization
+            )
             stock_count = session.get(StockCount, stock_count_id)
             if not stock_count:
                 raise ValueError("Stock count not found.")
@@ -555,6 +668,7 @@ class StockCountService:
                 raise ValueError("Only DRAFT or COUNTED counts can be voided.")
 
             stock_count.status = DocumentStatus.VOID
+            StockCountService._audit(session, stock_count.id, operator_id, approver_id, "STOCK_COUNT_VOID")
             session.commit()
             session.refresh(stock_count)
             return stock_count

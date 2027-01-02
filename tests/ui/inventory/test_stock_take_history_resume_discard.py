@@ -16,8 +16,9 @@ import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from cbpos.core.constants.status import DocumentStatus
-from cbpos.core.models import StockCount, User
+from cbpos.core.models import StockCount
 from cbpos.ui.views.stock_take_view import StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -32,7 +33,7 @@ def _next_username() -> str:
 
 @pytest.fixture
 def test_user(db_session):
-    user = User(username=_next_username(), pin_hash="hash")
+    user = stock_user(db_session, _next_username())
     db_session.add(user)
     db_session.flush()
     return user
@@ -116,3 +117,16 @@ class TestDiscardDraftCount:
         view.discard_draft_count(stock_count_id)
 
         assert view.current_stock_count is None
+
+
+def test_discard_requires_approval_even_after_confirmation(db_session, monkeypatch):
+    from cbpos.core.services.stock_count_service import StockCountService
+
+    viewer = stock_user(db_session, "viewer", ["stock_take.view"])
+    count_id = _make_draft_stock_count(db_session, viewer, "STK-DENIED")
+    view = StockTakeView()
+    view.set_user(viewer)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr("cbpos.core.utils.permission_helper._override_handler", lambda *a: None)
+    view.discard_draft_count(count_id)
+    assert StockCountService.get_stock_count(count_id).status == DocumentStatus.DRAFT

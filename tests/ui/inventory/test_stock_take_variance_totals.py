@@ -16,11 +16,12 @@ import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from cbpos.core.constants.status import DocumentStatus
-from cbpos.core.models import Product, User
+from cbpos.core.models import Product
 from cbpos.core.services.stock_count_service import StockCountService, VarianceTotals
 from cbpos.core.utils.formatters import format_currency
 from cbpos.i18n import _t
 from cbpos.ui.views.stock_take_view import StockCountReportDialog, StockTakeView
+from tests.helpers.stock_take import stock_user
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -63,7 +64,7 @@ def fresh_reads(db_session, monkeypatch):
 @pytest.fixture
 def balanced_count(db_session, fresh_reads):
     """A DRAFT count with one Rs. 500 surplus and one Rs. 500 shortage, all counted."""
-    user = User(username="stk_variance_totals_user", pin_hash="hash")
+    user = stock_user(db_session, "stk_variance_totals_user")
     over = Product(barcode="STK-VAR-OVER", name_en="Over", price=Decimal("150"), cost=Decimal("100"))
     over.stock_qty = Decimal("5")
     under = Product(barcode="STK-VAR-UNDER", name_en="Under", price=Decimal("150"), cost=Decimal("100"))
@@ -165,7 +166,7 @@ class TestSignedColour:
     def test_shortage_net_is_painted_danger(self, db_session, fresh_reads):
         from cbpos.ui.resources.status_colors import DANGER, status_hex
 
-        user = User(username="stk_variance_colour_user", pin_hash="hash")
+        user = stock_user(db_session, "stk_variance_colour_user")
         product = Product(barcode="STK-VAR-SHORT", name_en="Short", price=Decimal("10"), cost=Decimal("4"))
         product.stock_qty = Decimal("3")
         db_session.add_all([user, product])

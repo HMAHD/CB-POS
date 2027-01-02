@@ -15,6 +15,7 @@ from cbpos.core.models import (
     Role,
     Sale,
     SaleItem,
+    Unit,
     User,
 )
 from cbpos.core.models.tax_invoice import TaxInvoiceSequence
@@ -302,7 +303,8 @@ def test_record_print_lifecycle(test_db):
     assert inv.original_printed_at == first_printed_at
 
 
-def test_checkout_atomic_issuance(test_db):
+@pytest.mark.parametrize("assigned", [False, True])
+def test_checkout_atomic_issuance(test_db, assigned):
     """Test process_sale with tax_invoice_details commits Sale and TaxInvoice in one transaction."""
     from cbpos.core.models import PaymentMethod
     from cbpos.core.services.cart_service import CartService
@@ -316,6 +318,7 @@ def test_checkout_atomic_issuance(test_db):
     product = Product(
         barcode=f"BC-ATOMIC-{datetime.now().timestamp()}",
         name_en="Atomic Item",
+        unit=Unit(name="Each", abbreviation="ea") if assigned else None,
         price=Decimal("1000.00"),
         cost=Decimal("600.00"),
         stock_qty=Decimal("100.000"),
@@ -341,8 +344,24 @@ def test_checkout_atomic_issuance(test_db):
 
     inv = TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id)
     assert inv is not None
+    assert inv.lines[0].unit_snapshot == ("ea" if assigned else "pcs")
     assert inv.buyer_name == "Atomic Corp"
     assert inv.total_amount == Decimal("1000.00")
+
+
+@pytest.mark.parametrize(("abbreviation", "expected"), [("ea", "ea"), ("", "Each")])
+def test_issue_later_snapshots_the_selling_unit(test_db, abbreviation, expected):
+    sale = _create_sample_sale(test_db)
+    product = test_db.get(Product, sale.items[0].product_id)
+    product.unit = Unit(name="Each", abbreviation=abbreviation)
+    test_db.commit()
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    invoice = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, user_id=sale.user_id)
+    assert invoice.lines[0].unit_snapshot == expected
+    product.unit.abbreviation = "pc"
+    test_db.commit()
+    test_db.expire_all()
+    assert TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id).lines[0].unit_snapshot == expected
 
 
 def test_backward_vat_calculation_from_inclusive_mrp(test_db):

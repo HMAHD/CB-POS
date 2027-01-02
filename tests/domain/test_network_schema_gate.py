@@ -87,3 +87,102 @@ def test_network_ignores_broken_local_db(tmp_path, monkeypatch):
     monkeypatch.setattr(main.Config, "DB_URI", f"sqlite:///{tmp_path / 'cbpos.db'}")
     monkeypatch.setattr(ConfigService, "get", {"db_mode": "network"}.get)
     assert main.run_migrations() is None
+
+
+def test_issue_1115_r21_owner_upgrade_handles_failed_pin_without_unpack_error(qapp, monkeypatch):
+    """Failed/None PIN response shows warning and returns False instead of raising TypeError."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "0000")
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: None))
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+
+    assert NetworkSchemaGate._run_owner_upgrade("postgresql://u:p@host/db") is False
+    assert len(warnings) == 1
+
+
+def test_issue_1115_r21_owner_upgrade_rejects_non_admin_user(qapp, monkeypatch):
+    """Valid PIN for a non-admin role is rejected without launching the upgrade worker."""
+    from types import SimpleNamespace
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+
+    cashier = SimpleNamespace(id=9, role=SimpleNamespace(name="Cashier", access_level=1))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "1234")
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: cashier))
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+
+    assert NetworkSchemaGate._run_owner_upgrade("postgresql://u:p@host/db") is False
+    assert len(warnings) == 1
+
+
+def test_issue_1115_t07_upgrade_failure_exits_modal_cleanly_while_blocking_escape(qapp, monkeypatch):
+    """Upgrade failure closes modal programmatically and returns False, while Escape stays blocked."""
+    from types import SimpleNamespace
+
+    from PyQt6.QtWidgets import QDialog, QMessageBox
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.core.services.schema_migration_service import SchemaMigrationService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+
+    admin = SimpleNamespace(id=1, role=SimpleNamespace(name="Admin", access_level=10))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "9999")
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: admin))
+    monkeypatch.setattr(
+        SchemaMigrationService,
+        "upgrade_with_lock",
+        classmethod(lambda cls, uri, user_id=None: (_ for _ in ()).throw(RuntimeError("boom upgrade"))),
+    )
+
+    escape_blocked = []
+    orig_exec = QDialog.exec
+
+    def bounded_exec(self):
+        # Attempt Escape/reject while upgrade is running — must NOT close the dialog
+        self.reject()
+        escape_blocked.append(self.result() == 0)
+        # Run with a safety timer so a broken modal never hangs the test runner
+        from PyQt6.QtCore import QTimer
+
+        timed_out = []
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+
+        def on_timeout():
+            timed_out.append(True)
+            QDialog.reject(self)
+
+        timer.timeout.connect(on_timeout)
+        timer.start(1500)
+        try:
+            res = orig_exec(self)
+        finally:
+            timer.stop()
+        assert not timed_out, "Progress modal was trapped after upgrade failure!"
+        return res
+
+    monkeypatch.setattr(QDialog, "exec", bounded_exec)
+    criticals = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: criticals.append(a))
+
+    assert NetworkSchemaGate._run_owner_upgrade("postgresql://u:p@host/db") is False
+    assert escape_blocked == [True]
+    assert len(criticals) == 1
+    assert "boom upgrade" in criticals[0][2]

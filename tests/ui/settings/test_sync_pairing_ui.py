@@ -127,3 +127,39 @@ def test_issue_800_sync_pairing_dialog_pairing(qapp, tmp_path, db_session, monke
     logs = db_session.query(AuditLog).filter_by(action="SYNC_PAIRED", event_type="SECURITY").all()
     assert len(logs) == 1
     assert canonical_fp in logs[0].details
+
+
+def test_issue_1115_r21_sync_pairing_re_pair_handles_failed_and_non_admin_pin(qapp, tmp_path, monkeypatch):
+    """re_pair handles None PIN and non-admin User without raising TypeError or saving cert."""
+    from types import SimpleNamespace
+
+    from cbpos.core.services.auth_service import AuthService
+    from cbpos.ui.dialogs.admin_pin_dialog import AdminPinDialog
+
+    monkeypatch.setattr(ConfigService, "SETTINGS_FILE", os.path.join(tmp_path, "settings.json"))
+    monkeypatch.setattr(ConfigService, "_settings", {})
+    ConfigService.load()
+
+    monkeypatch.setattr(SyncPairingDialog, "_start_fetch", lambda self: None)
+    monkeypatch.setattr(AdminPinDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(AdminPinDialog, "pin", lambda self: "0000")
+
+    warnings = []
+    monkeypatch.setattr("cbpos.ui.dialogs.sync_pairing_dialog.QMessageBox.warning", lambda *a, **k: warnings.append(a))
+
+    dlg = SyncPairingDialog(host="127.0.0.1", port=5555, re_pair=True)
+    dlg._presented_pem = "FAKE-PEM"
+    dlg._presented_fp = "AA:BB"
+
+    # 1. Failed PIN -> authenticate_pin returns None
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: None))
+    dlg._on_pair_clicked()
+    assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
+    assert len(warnings) == 1
+
+    # 2. Non-admin PIN -> authenticate_pin returns cashier User
+    cashier = SimpleNamespace(id=3, role=SimpleNamespace(name="Cashier", access_level=1))
+    monkeypatch.setattr(AuthService, "authenticate_pin", staticmethod(lambda pin: cashier))
+    dlg._on_pair_clicked()
+    assert ConfigService.get("sync_pinned_cert_fp") in (None, "")
+    assert len(warnings) == 2

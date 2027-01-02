@@ -365,6 +365,25 @@ class AuthService:
             return user
 
     @staticmethod
+    def is_admin_user(user: User | None) -> bool:
+        """Return True if the user exists and holds an admin role."""
+        role = user.role if user is not None else None
+        return role is not None and (role.access_level >= 9 or role.name == "Admin")
+
+    @staticmethod
+    def verify_admin_pin(pin: str) -> User | None:
+        """Authenticate a PIN without switching session and require admin privileges.
+
+        Delegates to ``authenticate_pin`` so brute-force lockout and OVERRIDE_AUTH
+        audit logging still apply. Returns the detached ``User`` (with ``role``
+        loaded) if authentication succeeds and the user is an admin, else ``None``.
+        """
+        user = AuthService.authenticate_pin(pin)
+        if not AuthService.is_admin_user(user):
+            return None
+        return user
+
+    @staticmethod
     def check_own_pin(user_id: int, pin: str) -> bool:
         """Verify the PIN for a specific user without altering the active session.
 

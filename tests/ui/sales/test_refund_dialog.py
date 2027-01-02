@@ -2,13 +2,14 @@
 Tests for RefundDialog (UI master-detail and partial refund interactions) (#812).
 """
 
+from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from PyQt6.QtWidgets import QDialog, QMessageBox
+from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
-from cbpos.core.models import Customer, Permission, Product, Role, User
+from cbpos.core.models import Customer, Permission, Product, Role, Sale, User
 from cbpos.core.services.cart_service import CartService
 from cbpos.core.services.refund_service import RefundService
 from cbpos.core.services.transaction_service import TransactionService
@@ -240,3 +241,132 @@ class TestRefundDialogUI:
             assert called_lines[0].selected_serials == ["SN-B"]
 
         dialog.deleteLater()
+
+
+@pytest.fixture
+def similar_receipts(db_session, manager_user):
+    product = Product(name_en="Milk", barcode=f"MILK-{_uid_seq}", price=Decimal("100"), stock_qty=Decimal("10"))
+    db_session.add(product)
+    db_session.flush()
+    ids = []
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=manager_user):
+        for number, qty in (("INV-10", 1), ("INV-100", 3)):
+            cart = CartService()
+            cart.add_item(product, qty=Decimal(qty))
+            sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal(100 * qty)}])
+            db_session.get(Sale, sale.id).document_number = number
+            db_session.flush()
+            ids.append(sale.id)
+    return ids
+
+
+def test_exact_receipt_wins(qtbot, db_session, similar_receipts, manager_user):
+    original, newer = similar_receipts
+    dialog = RefundDialog()
+    qtbot.addWidget(dialog)
+    dialog.search_input.setText("INV-10")
+    dialog.btn_lookup.click()
+    assert dialog.found_sale.id == original
+
+    dialog.btn_return_all.click()
+    with (
+        patch("cbpos.ui.dialogs.refund_dialog.check_permission_with_override", return_value=manager_user),
+        patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+        patch.object(QMessageBox, "information"),
+    ):
+        dialog.btn_refund.click()
+    returned = db_session.query(Sale).filter(Sale.refund_of_sale_id.isnot(None)).one()
+    assert returned.refund_of_sale_id == original
+    assert RefundService.refund_state(newer) == "NONE"
+
+
+def test_ambiguous_partial_requires_choice(qtbot, similar_receipts):
+    dialog = RefundDialog()
+    qtbot.addWidget(dialog)
+    dialog.search_input.setText("INV-1")
+    with patch.object(QInputDialog, "getItem", return_value=("", False)) as choose:
+        dialog.btn_lookup.click()
+        assert dialog.found_sale is None
+        assert not dialog.btn_refund.isEnabled()
+        assert set(choose.call_args.args[3]) == {"INV-10", "INV-100"}
+        choose.return_value = ("INV-10", True)
+        dialog.btn_lookup.click()
+    assert dialog.found_sale.id == similar_receipts[0]
+    assert dialog.search_input.text() == "INV-10"
+
+
+def test_edit_invalidates_refund_until_successful_lookup(qtbot, similar_receipts):
+    dialog = RefundDialog()
+    qtbot.addWidget(dialog)
+    dialog.search_input.setText("INV-100")
+    dialog.btn_lookup.click()
+    dialog.btn_return_all.click()
+    assert dialog.btn_refund.isEnabled()
+
+    dialog.search_input.backspace()
+    assert dialog.search_input.text() == "INV-10"
+    assert dialog.found_sale is None
+    assert dialog.items_table.rowCount() == 0
+    assert not dialog.btn_refund.isEnabled()
+    assert not dialog.btn_return_all.isEnabled()
+    assert not dialog.btn_change_tender.isEnabled()
+
+    dialog.search_input.setText("NO-SUCH-RECEIPT")
+    with patch.object(QMessageBox, "warning") as warning:
+        dialog.btn_lookup.click()
+        warning.assert_called_once()
+    assert dialog.found_sale is None
+    assert not dialog.btn_refund.isEnabled()
+
+    dialog.search_input.setText("-100")
+    dialog.btn_lookup.click()
+    assert dialog.found_sale.id == similar_receipts[1]
+    dialog.btn_return_all.click()
+    assert dialog.btn_refund.isEnabled()
+
+
+def test_reason_survives_refresh_but_not_switching_sales(qtbot, db_session, similar_receipts):
+    original, newer = similar_receipts
+    dialog = RefundDialog(sale=db_session.get(Sale, original))
+    qtbot.addWidget(dialog)
+    dialog.txt_reason.setText("Wrong size")
+    dialog.btn_lookup.click()
+    assert dialog.txt_reason.text() == "Wrong size"
+
+    dialog.load_sale(db_session.get(Sale, newer))
+    assert dialog.found_sale.id == newer
+    assert dialog.txt_reason.text() == ""
+
+
+@pytest.mark.parametrize(
+    "failure", ["SaleQueryService.find_receipts", "SaleQueryService.get_sale_details", "RefundService.refundable_lines"]
+)
+def test_refresh_failure_clears_enabled_refund(qtbot, sample_sale, failure):
+    dialog = RefundDialog(sale=sample_sale)
+    qtbot.addWidget(dialog)
+    dialog.btn_return_all.click()
+    assert dialog.btn_refund.isEnabled()
+
+    with (
+        patch(f"cbpos.ui.dialogs.refund_dialog.{failure}", side_effect=RuntimeError("database unavailable")),
+        patch.object(QMessageBox, "warning") as warning,
+    ):
+        dialog.lookup_sale()
+        warning.assert_called_once()
+    assert dialog.found_sale is None
+    assert dialog.items_table.rowCount() == 0
+    assert not dialog.btn_refund.isEnabled()
+    assert not dialog.btn_return_all.isEnabled()
+
+
+def test_expired_receipt_cannot_match_newer_partial_in_different_case(qtbot, db_session, similar_receipts):
+    db_session.get(Sale, similar_receipts[0]).date = datetime.now() - timedelta(days=366)
+    db_session.flush()
+    dialog = RefundDialog()
+    qtbot.addWidget(dialog)
+    dialog.search_input.setText("inv-10")
+    with patch.object(QMessageBox, "warning") as warning:
+        dialog.btn_lookup.click()
+        assert dialog.found_sale is None
+        warning.assert_called_once()
+    assert not dialog.btn_return_all.isEnabled()

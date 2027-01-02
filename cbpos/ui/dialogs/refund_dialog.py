@@ -12,7 +12,7 @@ Master-detail view of original sale items with:
 import logging
 from decimal import ROUND_HALF_UP, Decimal
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSignalBlocker, Qt
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -172,6 +173,7 @@ class RefundDialog(QDialog):
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(_t("refund.receipt_placeholder"))
+        self.search_input.textChanged.connect(self._on_receipt_changed)
         self.search_input.returnPressed.connect(self.lookup_sale)
         search_layout.addWidget(self.search_input, 1)
 
@@ -327,30 +329,46 @@ class RefundDialog(QDialog):
         align_numeric_headers(self.items_table, (1, 2, 3, 4))
         self._recalculate()
 
+    def _on_receipt_changed(self) -> None:
+        if self.found_sale is not None:
+            self._clear_loaded_sale()
+
     def lookup_sale(self) -> None:
         """Look up original sale by document number."""
         search = self.search_input.text().strip()
         if not search:
             return
 
+        try:
+            self._lookup_receipt(search)
+        except Exception:
+            self._clear_loaded_sale()
+            logger.exception("Failed to load receipt for refund")
+            QMessageBox.warning(self, _t("common.error"), _t("receipt_reprint.search_failed"))
+
+    def _lookup_receipt(self, search: str) -> None:
         from datetime import datetime, timedelta
 
         to_dt = datetime.now()
         from_dt = to_dt - timedelta(days=365)
 
-        results = SaleQueryService.get_sales_history(
-            from_date=from_dt,
-            to_date=to_dt,
-            search_term=search,
-            limit=1,
-        )
-
-        if not results:
-            QMessageBox.warning(self, _t("refund.not_found_title"), _t("refund.not_found_message"))
+        receipts = SaleQueryService.find_receipts(search, from_dt, to_dt)
+        if len(receipts) > 1:
+            number, accepted = QInputDialog.getItem(
+                self, _t("refund.title"), _t("refund.receipt_label"), list(receipts), 0, False
+            )
+            if not accepted:
+                self._clear_loaded_sale()
+                return
+        else:
+            number = next(iter(receipts), None)
+        sale = SaleQueryService.get_sale_details(receipts[number]) if number else None
+        if not sale:
             self._clear_loaded_sale()
+            QMessageBox.warning(self, _t("refund.not_found_title"), _t("refund.not_found_message"))
             return
 
-        self.load_sale(results[0])
+        self.load_sale(sale)
 
     def _clear_loaded_sale(self) -> None:
         """Reset table, banners, preview, and controls when lookup fails."""
@@ -381,13 +399,16 @@ class RefundDialog(QDialog):
         """Load a sale instance into the dialog and initialize rows."""
         if not sale:
             return
+        if self.found_sale is None or self.found_sale.id != sale.id:
+            self.txt_reason.clear()
         self.found_sale = sale
         self._tender_override = None
         self._override_reason = None
         self._override_approver_id = None
 
         if getattr(sale, "document_number", None):
-            self.search_input.setText(str(sale.document_number))
+            with QSignalBlocker(self.search_input):
+                self.search_input.setText(str(sale.document_number))
 
         # Check document validity & status
         is_void = getattr(sale, "status", "") == DocumentStatus.VOID

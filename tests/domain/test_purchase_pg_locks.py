@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
-import cbpos
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.models import (
@@ -56,8 +55,6 @@ def grn_env(db_session):
 @pytest.mark.domain
 def test_purchase_for_update_pg_sql_has_no_outer_join(db_session, grn_env):
     """All with_for_update sites in receive_goods and commit_purchase emit PG-safe FOR UPDATE SQL."""
-    assert ".worktrees/p5-purchase-pg-grn/cbpos/__init__.py" in cbpos.__file__
-
     user, supplier, product = grn_env
     pg_dialect = postgresql.dialect()
     real_get = db_session.get
@@ -66,7 +63,7 @@ def test_purchase_for_update_pg_sql_has_no_outer_join(db_session, grn_env):
     phase = {"name": ""}
 
     def mock_get(entity, ident, **kwargs):
-        if kwargs.get("with_for_update") is True:
+        if kwargs.get("with_for_update"):
             stmt = select(entity).where(entity.id == ident).with_for_update()
             if kwargs.get("options"):
                 stmt = stmt.options(*kwargs["options"])
@@ -185,6 +182,11 @@ def test_direct_and_draft_grn_batch_posting_parity_and_existing_batch_update(db_
         )
     )
 
+    sentinel_received_at = datetime(2020, 1, 1, 0, 0, 0)
+    direct_batch = db_session.query(ProductBatch).filter_by(product_id=product.id, batch_no="SAME-LOT").one()
+    direct_batch.received_at = sentinel_received_at
+    db_session.commit()
+
     draft = PurchaseService.create_purchase(
         supplier_id=supplier.id,
         reference_external="PARITY-C1",
@@ -210,6 +212,7 @@ def test_direct_and_draft_grn_batch_posting_parity_and_existing_batch_update(db_
     assert direct.status == DocumentStatus.COMPLETED
     assert committed.status == DocumentStatus.COMPLETED
     assert direct.total_cost == Decimal("500.00")
+    assert direct.input_vat == Decimal("10.00")
     assert committed.total_cost == Decimal("600.00")
     assert committed.input_vat == Decimal("12.00")
 
@@ -220,6 +223,7 @@ def test_direct_and_draft_grn_batch_posting_parity_and_existing_batch_update(db_
     batches = db_session.query(ProductBatch).filter_by(product_id=product.id).all()
     assert len(batches) == 1
     assert batches[0].qty_on_hand == Decimal("10.000")
+    assert batches[0].received_at > sentinel_received_at
 
     refreshed_supplier = db_session.get(Supplier, supplier.id)
     assert refreshed_supplier.current_payable == Decimal("1100.00")

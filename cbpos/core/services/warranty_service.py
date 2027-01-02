@@ -623,7 +623,10 @@ class WarrantyService:
 
     @classmethod
     def get_active_serials_for_sale_item(cls, sale_item_id: int, session: Session | None = None) -> list[str]:
-        """Return list of active serial numbers for a given sale item (#823, #824)."""
+        """Return active serial slots for a sale item, preserving blanks when partially serialized (#823, #824).
+
+        Returns ``[]`` if no active unit on the line has a serial number.
+        """
 
         def _get(s: Session) -> list[str]:
             stmt = (
@@ -631,11 +634,13 @@ class WarrantyService:
                 .where(
                     Warranty.sale_item_id == sale_item_id,
                     Warranty.status == "ACTIVE",
-                    Warranty.serial_number.is_not(None),
                 )
                 .order_by(Warranty.unit_index.asc())
             )
-            return [str(sn).strip().upper() for sn in s.scalars(stmt).all() if sn and str(sn).strip()]
+            slots = [str(sn).strip().upper() if sn and str(sn).strip() else "" for sn in s.scalars(stmt).all()]
+            if not any(slots):
+                return []
+            return slots
 
         if session is not None:
             return _get(session)
@@ -650,13 +655,16 @@ class WarrantyService:
         refund_sale: Sale,
         refund_lines: list[tuple[int, Decimal]],  # (sale_item_id, qty)
         actor_id: int,
-        selected_serials: dict[int, list[str]] | None = None,
+        selected_serials: dict[int, list[str | None]] | None = None,
         claim_id: int | None = None,
+        warranty_id: int | None = None,
     ) -> list[Warranty]:
         """Cancel ACTIVE warranties per refunded line item.
 
-        If selected_serials is provided for a line, cancels exactly those matching active
-        warranties. Otherwise cancels highest unit_index first.
+        Selection precedence per line:
+        1. ``selected_serials`` if provided (preserving blank slots for partially serialized lines).
+        2. Explicit ``warranty_id`` (or the warranty linked to ``claim_id`` if it belongs to this line).
+        3. Highest ``unit_index`` first.
         """
         from cbpos.core.models.warranty_claim import WarrantyClaimEvent
 
@@ -786,14 +794,35 @@ class WarrantyService:
                     f"insufficient_active_warranties: {len(active_units)} active warranties available for line {sale_item_id}, {units_to_cancel} requested"
                 )
 
+            resolved_warranty_id = warranty_id
+            if resolved_warranty_id is None and claim_id is not None:
+                from cbpos.core.models.warranty_claim import WarrantyClaim
+
+                claim_row = session.get(WarrantyClaim, claim_id)
+                if claim_row and claim_row.warranty_id is not None:
+                    claimed_w = session.get(Warranty, claim_row.warranty_id)
+                    if claimed_w and claimed_w.sale_item_id == sale_item_id:
+                        if any(w.id == claimed_w.id for w in active_units):
+                            resolved_warranty_id = claimed_w.id
+                        elif claimed_w.covers_warranty_id and any(
+                            w.id == claimed_w.covers_warranty_id for w in active_units
+                        ):
+                            resolved_warranty_id = claimed_w.covers_warranty_id
+                        else:
+                            raise ValueError(
+                                f"Claimed warranty {claimed_w.id} is not an active warranty for line {sale_item_id}"
+                            )
+
             line_serials = (selected_serials or {}).get(sale_item_id)
             if line_serials is not None:
-                clean_serials = [str(s).strip().upper() for s in line_serials if str(s).strip()]
-                if len(clean_serials) != units_to_cancel:
+                normalized_slots = ["" if s is None else str(s).strip().upper() for s in line_serials]
+                if len(normalized_slots) != units_to_cancel:
                     raise ValueError(
-                        f"refund quantity mismatch: {len(clean_serials)} serials provided for {units_to_cancel} units"
+                        f"refund quantity mismatch: {len(normalized_slots)} serials provided for {units_to_cancel} units"
                     )
-                if len(set(clean_serials)) != len(clean_serials):
+                named_serials = [sn for sn in normalized_slots if sn]
+                blank_count = len(normalized_slots) - len(named_serials)
+                if len(set(named_serials)) != len(named_serials):
                     raise ValueError("Duplicate serial numbers selected for refund")
 
                 active_by_sn = {
@@ -801,13 +830,37 @@ class WarrantyService:
                     for w in active_units
                     if w.serial_number and str(w.serial_number).strip()
                 }
+                active_blanks = [w for w in active_units if not w.serial_number or not str(w.serial_number).strip()]
 
-                chosen_units = []
-                for sn in clean_serials:
-                    if sn not in active_by_sn:
-                        raise ValueError(f"Serial '{sn}' is not an active warranty for line {sale_item_id}")
-                    chosen_units.append(active_by_sn[sn])
+                chosen_units: list[Warranty] = []
+                blank_idx = 0
+                for sn in normalized_slots:
+                    if sn:
+                        if sn not in active_by_sn:
+                            raise ValueError(f"Serial '{sn}' is not an active warranty for line {sale_item_id}")
+                        chosen_units.append(active_by_sn[sn])
+                    else:
+                        if blank_idx >= len(active_blanks):
+                            raise ValueError(
+                                f"Requested {blank_count} blank unit(s) for line {sale_item_id}, "
+                                f"but only {len(active_blanks)} blank active warranties exist"
+                            )
+                        chosen_units.append(active_blanks[blank_idx])
+                        blank_idx += 1
+
+                if resolved_warranty_id is not None and not any(w.id == resolved_warranty_id for w in chosen_units):
+                    raise ValueError(
+                        f"Warranty ID {resolved_warranty_id} does not match selected serials for line {sale_item_id}"
+                    )
                 to_cancel = chosen_units
+            elif resolved_warranty_id is not None:
+                target_w = next((w for w in active_units if w.id == resolved_warranty_id), None)
+                if target_w is None:
+                    raise ValueError(
+                        f"Warranty ID {resolved_warranty_id} is not an active warranty for line {sale_item_id}"
+                    )
+                remaining = [w for w in active_units if w.id != resolved_warranty_id]
+                to_cancel = [target_w, *remaining[: max(0, units_to_cancel - 1)]]
             else:
                 to_cancel = active_units[:units_to_cancel]
 

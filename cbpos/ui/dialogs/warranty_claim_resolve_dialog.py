@@ -73,6 +73,18 @@ class WarrantyClaimResolveDialog(QDialog):
         self.cmb_resolution.addItem(
             _t("warranty_claim.res_rejected", default="Rejected (Uncovered)"), "REJECTED_UNCOVERED"
         )
+        if self.claim.claim_status == "SUPPLIER_DISPATCHED":
+            # While the defective unit is at the supplier, only advance replacement or refund is valid
+            model = self.cmb_resolution.model()
+            for res_code in ("REPAIRED", "REJECTED_UNCOVERED"):
+                idx = self.cmb_resolution.findData(res_code)
+                if idx >= 0 and hasattr(model, "item"):
+                    item = model.item(idx)
+                    if item is not None:
+                        item.setEnabled(False)
+            rep_same_idx = self.cmb_resolution.findData("REPLACED_SAME")
+            if rep_same_idx >= 0:
+                self.cmb_resolution.setCurrentIndex(rep_same_idx)
         self.cmb_resolution.currentIndexChanged.connect(self._on_resolution_changed)
         form.addRow(_t("warranty_claim.resolution", default="Resolution") + "*:", self.cmb_resolution)
 
@@ -132,13 +144,18 @@ class WarrantyClaimResolveDialog(QDialog):
             primary_object_name="BtnResolveClaim",
         )
         layout.addLayout(footer_layout)
+        self._on_resolution_changed()
 
     def _load_replacement_products(self) -> None:
-        """Populate replacement product dropdown with active products and stock levels."""
+        """Populate replacement product dropdown with active different-model products and stock levels."""
         try:
             products = ProductService().get_all_products()
             self.cmb_replacement_product.clear()
             for p in products:
+                if not getattr(p, "is_active", True):
+                    continue
+                if self.claim.product_id is not None and p.id == self.claim.product_id:
+                    continue
                 name = p.name_en or f"Product #{p.id}"
                 stock = p.stock_qty or Decimal("0.000")
                 self.cmb_replacement_product.addItem(f"{name} (Stock: {stock:g})", p.id)

@@ -21,6 +21,7 @@ from cbpos.core.models import (
     Product,
     Purchase,
     PurchaseItem,
+    SaleItem,
     Supplier,
     Warranty,
     WarrantyClaim,
@@ -589,7 +590,7 @@ class WarrantyClaimService:
             clean_sn = new_serial.strip().upper() if new_serial else None
             new_w = Warranty(
                 code=rep_code,
-                unit_index=1,
+                unit_index=old_w.unit_index,
                 sale_id=old_w.sale_id,
                 sale_item_id=old_w.sale_item_id,
                 product_id=replacement_product_id,
@@ -620,7 +621,7 @@ class WarrantyClaimService:
             claim.replacement_cost_snapshot = Decimal(str(rep_prod.cost)) if rep_prod.cost is not None else None
             if from_status == "SUPPLIER_DISPATCHED":
                 claim.defective_unit_status = "SENT_TO_SUPPLIER"
-            else:
+            elif claim.defective_unit_status not in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER", "SCRAPPED"):
                 claim.defective_unit_status = "HELD"
             claim.resolved_by_user_id = user_id
             claim.resolved_at = now
@@ -694,7 +695,8 @@ class WarrantyClaimService:
             # Pre-set claim resolution to "REFUNDED" so WarrantyService.cancel_units_for_refund_in_session
             # recognizes this claim as authorized for refund and transitions matching_claim.claim_status = "COLLECTED"
             claim.resolution = "REFUNDED"
-            claim.defective_unit_status = "HELD"
+            if claim.defective_unit_status not in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER", "SCRAPPED"):
+                claim.defective_unit_status = "HELD"
             claim.resolved_by_user_id = user_id
             claim.resolved_at = now
             claim.resolution_notes = reason.strip() if reason else None
@@ -724,16 +726,19 @@ class WarrantyClaimService:
                 session=s,
             )
 
-            # Neutralize stock: RefundService recorded MovementType.RETURN (+1).
-            # Because the defective unit is broken and cannot be sold, offset with MovementType.ADJUSTMENT (-1).
-            preferred_bid = old_w.sale_item.batch_id if getattr(old_w, "sale_item", None) else None
+            # Neutralize stock: RefundService recorded MovementType.RETURN (+1) on the financial sale line's product.
+            # Because the defective unit is broken and cannot be sold, offset with MovementType.ADJUSTMENT (-1)
+            # on that same sale-line product (critical when old_w is a different-model replacement B on A's line).
+            refunded_sale_item = getattr(old_w, "sale_item", None) or s.get(SaleItem, old_w.sale_item_id)
+            refunded_product_id = refunded_sale_item.product_id if refunded_sale_item else old_w.product_id
+            preferred_bid = refunded_sale_item.batch_id if refunded_sale_item else None
             neutralize_batch_id = BatchService.resolve_fallback_batch_id(
-                old_w.product_id,
+                refunded_product_id,
                 s,
                 preferred_batch_id=preferred_bid,
             )
             StockService.record_movement(
-                product_id=old_w.product_id,
+                product_id=refunded_product_id,
                 qty_change=Decimal("-1.000"),
                 movement_type=MovementType.ADJUSTMENT,
                 user_id=user_id,
@@ -742,6 +747,13 @@ class WarrantyClaimService:
                 enforce_non_negative=False,
                 batch_id=neutralize_batch_id,
             )
+
+            sku_note = ""
+            if old_w.product_id != refunded_product_id:
+                sku_note = (
+                    f" [Replaced unit product_id={old_w.product_id} held; "
+                    f"sale-line product_id={refunded_product_id} neutralized]"
+                )
 
             # Update claim with refund document linkage
             claim.refund_sale_id = refund_result.refund_sale_id
@@ -773,7 +785,7 @@ class WarrantyClaimService:
                     event_type=WARRANTY_EVENT,
                     details=(
                         f"Warranty claim {claim.document_number} (ID {claim.id}) resolved via refund "
-                        f"{refund_result.refund_document_number} (Sale ID {refund_result.refund_sale_id})"
+                        f"{refund_result.refund_document_number} (Sale ID {refund_result.refund_sale_id}){sku_note}"
                     ),
                 )
             )
@@ -1406,6 +1418,7 @@ class WarrantyClaimService:
                 joinedload(WarrantyClaim.warranty).joinedload(Warranty.policy),
                 joinedload(WarrantyClaim.warranty).joinedload(Warranty.product),
                 joinedload(WarrantyClaim.warranty).joinedload(Warranty.customer),
+                joinedload(WarrantyClaim.warranty).joinedload(Warranty.sale_item),
                 joinedload(WarrantyClaim.product),
                 joinedload(WarrantyClaim.customer),
                 joinedload(WarrantyClaim.resolved_by_user),

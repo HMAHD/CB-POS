@@ -408,3 +408,134 @@ class TestWarrantyClaimsBoardSupplierRMA:
         finally:
             ThemeService.apply_theme(original_theme)
             qapp.processEvents()
+
+    def test_issue_t17_board_customer_first_and_supplier_first_actions(self, qtbot, sample_claim_dto):
+        with patch(
+            "cbpos.core.services.warranty_claim_service.WarrantyClaimService.list_claims",
+            return_value=[],
+        ):
+            view = WarrantyClaimsBoardView()
+            qtbot.addWidget(view)
+
+        def _make(**overrides):
+            return WarrantyClaimDTO(**{**sample_claim_dto.__dict__, **overrides})
+
+        # Customer-first: RESOLVED + HELD (replacement/refund, no outcome) allows dispatch & collect
+        view._update_action_buttons(
+            _make(claim_status="RESOLVED", defective_unit_status="HELD", resolution="REPLACED_SAME")
+        )
+        assert view.btn_dispatch_supplier.isHidden() is False
+        assert view.btn_collect.isHidden() is False
+        assert view.btn_supplier_returned.isHidden() is True
+        assert view.btn_supplier_outcome.isHidden() is True
+
+        # Customer-first: COLLECTED + HELD (replacement/refund, no outcome) allows dispatch
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="HELD", resolution="REFUNDED")
+        )
+        assert view.btn_dispatch_supplier.isHidden() is False
+        assert view.btn_supplier_returned.isHidden() is True
+        assert view.btn_supplier_outcome.isHidden() is True
+
+        # Customer-first: COLLECTED + HELD resolved as REPAIRED hides dispatch (customer took unit back)
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="HELD", resolution="REPAIRED")
+        )
+        assert view.btn_dispatch_supplier.isHidden() is True
+
+        # Customer-first: COLLECTED + HELD after REPAIRED outcome hides dispatch
+        view._update_action_buttons(
+            _make(
+                claim_status="COLLECTED",
+                defective_unit_status="HELD",
+                resolution="REPLACED_SAME",
+                supplier_outcome="REPAIRED",
+            )
+        )
+        assert view.btn_dispatch_supplier.isHidden() is True
+
+        # Customer-first: COLLECTED + SENT_TO_SUPPLIER allows receive & outcome
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="SENT_TO_SUPPLIER", supplier_id=5)
+        )
+        assert view.btn_dispatch_supplier.isHidden() is True
+        assert view.btn_supplier_returned.isHidden() is False
+        assert view.btn_supplier_outcome.isHidden() is False
+
+        # Customer-first: COLLECTED + RETURNED_FROM_SUPPLIER allows outcome only
+        view._update_action_buttons(
+            _make(claim_status="COLLECTED", defective_unit_status="RETURNED_FROM_SUPPLIER", supplier_id=5)
+        )
+        assert view.btn_supplier_returned.isHidden() is True
+        assert view.btn_supplier_outcome.isHidden() is False
+
+        # Supplier-first: SUPPLIER_DISPATCHED + SENT_TO_SUPPLIER allows return, outcome, AND advance resolve
+        view._update_action_buttons(
+            _make(claim_status="SUPPLIER_DISPATCHED", defective_unit_status="SENT_TO_SUPPLIER", supplier_id=5)
+        )
+        assert view.btn_supplier_returned.isHidden() is False
+        assert view.btn_supplier_outcome.isHidden() is False
+        assert view.btn_resolve.isHidden() is False
+
+        # Inconsistent state: IN_INSPECTION + HELD with supplier_id set hides outcome
+        view._update_action_buttons(_make(claim_status="IN_INSPECTION", defective_unit_status="HELD", supplier_id=5))
+        assert view.btn_dispatch_supplier.isHidden() is False
+        assert view.btn_supplier_outcome.isHidden() is True
+
+        # SUPPLIER_DISPATCHED + HELD hides return & outcome (service requires SENT_TO_SUPPLIER)
+        view._update_action_buttons(
+            _make(claim_status="SUPPLIER_DISPATCHED", defective_unit_status="HELD", supplier_id=5)
+        )
+        assert view.btn_supplier_returned.isHidden() is True
+        assert view.btn_supplier_outcome.isHidden() is True
+
+        # SUPPLIER_RETURNED + RETURNED_FROM_SUPPLIER allows inspect, outcome, resolve
+        view._update_action_buttons(
+            _make(claim_status="SUPPLIER_RETURNED", defective_unit_status="RETURNED_FROM_SUPPLIER", supplier_id=5)
+        )
+        assert view.btn_inspect.isHidden() is False
+        assert view.btn_supplier_returned.isHidden() is True
+        assert view.btn_supplier_outcome.isHidden() is False
+        assert view.btn_resolve.isHidden() is False
+
+    def test_issue_t15_resolve_dialog_excludes_same_product_for_different_model(self, qtbot, sample_claim_dto):
+        from unittest.mock import MagicMock
+
+        same_prod = MagicMock(
+            id=sample_claim_dto.product_id, name_en="Same Model A", stock_qty=Decimal("5.000"), is_active=True
+        )
+        other_prod = MagicMock(id=999, name_en="Different Model B", stock_qty=Decimal("3.000"), is_active=True)
+        inactive_prod = MagicMock(id=1000, name_en="Inactive Model C", stock_qty=Decimal("2.000"), is_active=False)
+
+        dialog = WarrantyClaimResolveDialog(claim=sample_claim_dto, user_id=2)
+        qtbot.addWidget(dialog)
+
+        with patch(
+            "cbpos.ui.dialogs.warranty_claim_resolve_dialog.ProductService.get_all_products",
+            return_value=[same_prod, other_prod, inactive_prod],
+        ):
+            dialog.cmb_resolution.setCurrentIndex(dialog.cmb_resolution.findData("REPLACED_DIFFERENT"))
+
+        data_ids = [dialog.cmb_replacement_product.itemData(i) for i in range(dialog.cmb_replacement_product.count())]
+        assert data_ids == [999]
+
+    def test_issue_t17_resolve_dialog_supplier_dispatched_disables_direct_repair_and_rejection(
+        self, qtbot, sample_claim_dto
+    ):
+        dispatched_claim = WarrantyClaimDTO(**{**sample_claim_dto.__dict__, "claim_status": "SUPPLIER_DISPATCHED"})
+        dialog = WarrantyClaimResolveDialog(claim=dispatched_claim, user_id=2)
+        qtbot.addWidget(dialog)
+
+        model = dialog.cmb_resolution.model()
+        repaired_idx = dialog.cmb_resolution.findData("REPAIRED")
+        rejected_idx = dialog.cmb_resolution.findData("REJECTED_UNCOVERED")
+        rep_same_idx = dialog.cmb_resolution.findData("REPLACED_SAME")
+        rep_diff_idx = dialog.cmb_resolution.findData("REPLACED_DIFFERENT")
+        refund_idx = dialog.cmb_resolution.findData("REFUNDED")
+
+        assert model.item(repaired_idx).isEnabled() is False
+        assert model.item(rejected_idx).isEnabled() is False
+        assert model.item(rep_same_idx).isEnabled() is True
+        assert model.item(rep_diff_idx).isEnabled() is True
+        assert model.item(refund_idx).isEnabled() is True
+        assert dialog.cmb_resolution.currentData() == "REPLACED_SAME"

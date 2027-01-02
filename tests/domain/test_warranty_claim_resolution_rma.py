@@ -782,3 +782,456 @@ def test_issue_926_warranty_claim_flows_on_batch_tracked_product(db_session, rma
     # Net stock change is +1 return - 1 scrap neutralization = 0
     assert b_orig.qty_on_hand == Decimal("6.000")
     assert prod.stock_qty == Decimal("6.000")
+
+
+def _make_two_unit_unserialized_sale(db_session, rma_setup, doc_no: str):
+    """Helper to create a 2-unit unserialized sale line with two active warranties."""
+    admin = rma_setup["admin"]
+    product = rma_setup["product"]
+    customer = rma_setup["customer"]
+    policy = rma_setup["policy"]
+
+    sale = Sale(
+        document_number=doc_no,
+        date=datetime.now() - timedelta(days=5),
+        total_amount=Decimal("90000.00"),
+        tax_vat=Decimal("0.00"),
+        tax_sscl=Decimal("0.00"),
+        net_revenue=Decimal("90000.00"),
+        payment_method="CASH",
+        status="COMPLETED",
+        user_id=admin.id,
+        customer_id=customer.id,
+    )
+    db_session.add(sale)
+    db_session.flush()
+
+    sale_item = SaleItem(
+        sale_id=sale.id,
+        product_id=product.id,
+        qty=Decimal("2.000"),
+        unit_price=Decimal("45000.00"),
+        original_price=Decimal("45000.00"),
+        subtotal=Decimal("90000.00"),
+    )
+    db_session.add(sale_item)
+    db_session.flush()
+
+    w1 = Warranty(
+        code=f"{doc_no}-01",
+        unit_index=1,
+        sale_id=sale.id,
+        sale_item_id=sale_item.id,
+        product_id=product.id,
+        customer_id=customer.id,
+        policy_id=policy.id,
+        warranty_type="MANUFACTURER",
+        duration=12,
+        duration_unit="MONTHS",
+        remedy="REPLACE_ONLY",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=360),
+        serial_number=None,
+        status="ACTIVE",
+    )
+    w2 = Warranty(
+        code=f"{doc_no}-02",
+        unit_index=2,
+        sale_id=sale.id,
+        sale_item_id=sale_item.id,
+        product_id=product.id,
+        customer_id=customer.id,
+        policy_id=policy.id,
+        warranty_type="MANUFACTURER",
+        duration=12,
+        duration_unit="MONTHS",
+        remedy="REPLACE_ONLY",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=360),
+        serial_number=None,
+        status="ACTIVE",
+    )
+    db_session.add_all([w1, w2])
+    db_session.flush()
+    return sale, sale_item, w1, w2
+
+
+class TestIssueU01ExactWarrantyRefund:
+    """U01: Refunding an unserialized claimed unit cancels ONLY the exact claimed warranty."""
+
+    def test_issue_u01_refund_claim_cancels_exact_unserialized_unit_first(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        _, _, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-U01-A")
+
+        c1 = WarrantyClaimService.create_claim(
+            defect_description="Unit 1 dead speaker",
+            user_id=admin.id,
+            warranty_id=w1.id,
+            session=db_session,
+        )
+        WarrantyClaimService.refund_claim(claim_id=c1.id, user_id=admin.id, reason="Refund unit 1", session=db_session)
+
+        db_session.expire_all()
+        assert db_session.get(Warranty, w1.id).status == "CANCELLED"
+        assert db_session.get(Warranty, w2.id).status == "ACTIVE"
+        assert db_session.get(WarrantyClaim, c1.id).claim_status == "COLLECTED"
+
+    def test_issue_u01_refund_claim_cancels_exact_unserialized_unit_second(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        _, _, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-U01-B")
+
+        c2 = WarrantyClaimService.create_claim(
+            defect_description="Unit 2 dead mic",
+            user_id=admin.id,
+            warranty_id=w2.id,
+            session=db_session,
+        )
+        WarrantyClaimService.refund_claim(claim_id=c2.id, user_id=admin.id, reason="Refund unit 2", session=db_session)
+
+        db_session.expire_all()
+        assert db_session.get(Warranty, w1.id).status == "ACTIVE"
+        assert db_session.get(Warranty, w2.id).status == "CANCELLED"
+        assert db_session.get(WarrantyClaim, c2.id).claim_status == "COLLECTED"
+
+    def test_issue_u01_refund_claim_with_other_unit_open_claim_succeeds(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        _, _, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-U01-C")
+
+        c1 = WarrantyClaimService.create_claim(
+            defect_description="Unit 1 screen dead",
+            user_id=admin.id,
+            warranty_id=w1.id,
+            session=db_session,
+        )
+        c2 = WarrantyClaimService.create_claim(
+            defect_description="Unit 2 battery swollen",
+            user_id=admin.id,
+            warranty_id=w2.id,
+            session=db_session,
+        )
+        WarrantyClaimService.refund_claim(claim_id=c1.id, user_id=admin.id, reason="Refund unit 1", session=db_session)
+
+        db_session.expire_all()
+        assert db_session.get(Warranty, w1.id).status == "CANCELLED"
+        assert db_session.get(Warranty, w2.id).status == "ACTIVE"
+        assert db_session.get(WarrantyClaim, c1.id).claim_status == "COLLECTED"
+        assert db_session.get(WarrantyClaim, c2.id).claim_status == "INTAKE"
+
+    def test_issue_u01_cancel_units_explicit_warranty_id_and_fail_closed(self, db_session, rma_setup):
+        from cbpos.core.services.warranty_service import WarrantyService
+
+        admin = rma_setup["admin"]
+        _, sale_item, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-U01-D")
+
+        refund_sale = Sale(
+            document_number="CN-U01-D",
+            date=datetime.now(),
+            total_amount=Decimal("-45000.00"),
+            tax_vat=Decimal("0.00"),
+            tax_sscl=Decimal("0.00"),
+            net_revenue=Decimal("-45000.00"),
+            payment_method="CASH",
+            status="COMPLETED",
+            user_id=admin.id,
+        )
+        db_session.add(refund_sale)
+        db_session.flush()
+
+        with pytest.raises(ValueError, match="not an active warranty"):
+            WarrantyService.cancel_units_for_refund_in_session(
+                session=db_session,
+                refund_sale=refund_sale,
+                refund_lines=[(sale_item.id, Decimal("1.000"))],
+                actor_id=admin.id,
+                warranty_id=999999,
+            )
+
+        cancelled = WarrantyService.cancel_units_for_refund_in_session(
+            session=db_session,
+            refund_sale=refund_sale,
+            refund_lines=[(sale_item.id, Decimal("1.000"))],
+            actor_id=admin.id,
+            warranty_id=w1.id,
+        )
+        assert [w.id for w in cancelled] == [w1.id]
+        db_session.expire_all()
+        assert db_session.get(Warranty, w1.id).status == "CANCELLED"
+        assert db_session.get(Warranty, w2.id).status == "ACTIVE"
+
+    def test_issue_u01_claim_id_resolution_fails_closed(self, db_session, rma_setup):
+        from cbpos.core.services.warranty_service import WarrantyService
+
+        admin = rma_setup["admin"]
+        policy = rma_setup["policy"]
+        customer = rma_setup["customer"]
+        sale, sale_item, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-U01-FC")
+
+        refund_sale = Sale(
+            document_number="CN-U01-FC",
+            date=datetime.now(),
+            total_amount=Decimal("-45000.00"),
+            tax_vat=Decimal("0.00"),
+            tax_sscl=Decimal("0.00"),
+            net_revenue=Decimal("-45000.00"),
+            payment_method="CASH",
+            status="COMPLETED",
+            user_id=admin.id,
+        )
+        db_session.add(refund_sale)
+        db_session.flush()
+
+        # 1. Missing claim_id fails closed
+        with pytest.raises(ValueError, match="Warranty claim 999999 not found"):
+            WarrantyService.cancel_units_for_refund_in_session(
+                session=db_session,
+                refund_sale=refund_sale,
+                refund_lines=[(sale_item.id, Decimal("1.000"))],
+                actor_id=admin.id,
+                claim_id=999999,
+            )
+
+        # 2. Claim with dangling warranty_id fails closed (simulated without disabling FK checks)
+        from unittest.mock import MagicMock, patch
+
+        dangling_claim_stub = MagicMock(warranty_id=999998)
+        real_get = db_session.get
+
+        def _fake_get(model, ident, *args, **kwargs):
+            if model is WarrantyClaim and ident == 999997:
+                return dangling_claim_stub
+            return real_get(model, ident, *args, **kwargs)
+
+        with (
+            patch.object(db_session, "get", side_effect=_fake_get),
+            pytest.raises(ValueError, match="Claimed warranty 999998 not found"),
+        ):
+            WarrantyService.cancel_units_for_refund_in_session(
+                session=db_session,
+                refund_sale=refund_sale,
+                refund_lines=[(sale_item.id, Decimal("1.000"))],
+                actor_id=admin.id,
+                claim_id=999997,
+            )
+
+        # 3. Inactive extended warranty pointing to an active base warranty fails closed
+        ext_w = Warranty(
+            code="INV-U01-FC-EXT",
+            unit_index=1,
+            sale_id=sale.id,
+            sale_item_id=sale_item.id,
+            product_id=w1.product_id,
+            customer_id=customer.id,
+            policy_id=policy.id,
+            covers_warranty_id=w1.id,
+            warranty_type="EXTENDED",
+            duration=12,
+            duration_unit="MONTHS",
+            remedy="REPLACE_ONLY",
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=365),
+            status="CANCELLED",
+        )
+        db_session.add(ext_w)
+        db_session.flush()
+        ext_claim = WarrantyClaim(
+            document_number="WC-U01-EXT",
+            user_id=admin.id,
+            warranty_id=ext_w.id,
+            product_id=w1.product_id,
+            customer_id=customer.id,
+            defect_description="Inactive extended warranty claim",
+            claim_status="INTAKE",
+        )
+        db_session.add(ext_claim)
+        db_session.flush()
+        with pytest.raises(ValueError, match="is not an active warranty for line"):
+            WarrantyService.cancel_units_for_refund_in_session(
+                session=db_session,
+                refund_sale=refund_sale,
+                refund_lines=[(sale_item.id, Decimal("1.000"))],
+                actor_id=admin.id,
+                claim_id=ext_claim.id,
+            )
+
+        db_session.expire_all()
+        assert db_session.get(Warranty, w1.id).status == "ACTIVE"
+        assert db_session.get(Warranty, w2.id).status == "ACTIVE"
+
+
+class TestIssueT15DifferentModelReplacement:
+    """T15: Different-model replacement A -> B reconciles stock across both SKUs and preserves unit_index."""
+
+    def test_issue_t15_different_model_replacement_and_refund_reconciles_skus(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        prod_a = rma_setup["product"]
+        prod_b = rma_setup["replacement_product"]
+        w1 = rma_setup["warranty"]
+        c1 = rma_setup["claim_dto"]
+
+        initial_a = prod_a.stock_qty  # 10.000
+        initial_b = prod_b.stock_qty  # 5.000
+
+        # Replace A with different model B -> B drops by 1, A unchanged
+        resolved = WarrantyClaimService.replace_from_stock(
+            claim_id=c1.id,
+            replacement_product_id=prod_b.id,
+            user_id=admin.id,
+            new_serial="MODEL-B-SN1",
+            resolution_notes="Upgraded to model B",
+            session=db_session,
+        )
+        assert resolved.resolution == "REPLACED_DIFFERENT"
+        new_w = db_session.get(Warranty, resolved.replacement_warranty_id)
+        assert new_w is not None
+        assert new_w.product_id == prod_b.id
+        assert new_w.sale_item_id == w1.sale_item_id
+        assert new_w.unit_index == w1.unit_index
+
+        db_session.refresh(prod_a)
+        db_session.refresh(prod_b)
+        assert prod_a.stock_qty == initial_a
+        assert prod_b.stock_qty == initial_b - Decimal("1.000")
+
+        WarrantyClaimService.mark_collected(
+            claim_id=c1.id, collected_by_name="Kamal", user_id=admin.id, session=db_session
+        )
+
+        # Now replacement B also fails and is refunded through claim
+        c2 = WarrantyClaimService.create_claim(
+            defect_description="Replacement B dead on arrival",
+            user_id=admin.id,
+            warranty_id=new_w.id,
+            session=db_session,
+        )
+        WarrantyClaimService.refund_claim(
+            claim_id=c2.id,
+            user_id=admin.id,
+            reason="Replacement B defective",
+            session=db_session,
+        )
+
+        db_session.expire_all()
+        # RefundService returned +1 to sale_item.product_id (A); neutralization MUST offset A (-1), NOT B (-1).
+        assert db_session.get(Product, prod_a.id).stock_qty == initial_a
+        assert db_session.get(Product, prod_b.id).stock_qty == initial_b - Decimal("1.000")
+        assert db_session.get(Warranty, new_w.id).status == "CANCELLED"
+        assert db_session.get(WarrantyClaim, c2.id).claim_status == "COLLECTED"
+        assert db_session.get(WarrantyClaim, c2.id).defective_unit_status == "HELD"
+
+    def test_issue_t15_different_model_replacement_on_multi_unit_sale_preserves_unit_index(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        prod_b = rma_setup["replacement_product"]
+        _, _, w1, w2 = _make_two_unit_unserialized_sale(db_session, rma_setup, "INV-T15-MULTI")
+
+        c2 = WarrantyClaimService.create_claim(
+            defect_description="Unit 2 bad display",
+            user_id=admin.id,
+            warranty_id=w2.id,
+            session=db_session,
+        )
+        WarrantyClaimService.transition_status(
+            claim_id=c2.id, to_status="IN_INSPECTION", user_id=admin.id, session=db_session
+        )
+        resolved = WarrantyClaimService.replace_from_stock(
+            claim_id=c2.id,
+            replacement_product_id=prod_b.id,
+            user_id=admin.id,
+            session=db_session,
+        )
+
+        db_session.expire_all()
+        new_w = db_session.get(Warranty, resolved.replacement_warranty_id)
+        assert new_w.unit_index == 2
+        assert new_w.product_id == prod_b.id
+        assert db_session.get(Warranty, w1.id).status == "ACTIVE"
+        assert db_session.get(Warranty, w2.id).status == "REPLACED"
+
+
+class TestIssueT17DefectiveUnitStatusPreservation:
+    """T17: Resolving a supplier-dispatched/returned claim preserves defective_unit_status for RMA completion."""
+
+    def test_issue_t17_replace_from_supplier_returned_preserves_status_for_outcome(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        supplier = rma_setup["supplier"]
+        prod_b = rma_setup["replacement_product"]
+        claim = rma_setup["claim_dto"]
+
+        WarrantyClaimService.send_to_supplier(
+            claim_id=claim.id,
+            supplier_id=supplier.id,
+            user_id=admin.id,
+            supplier_rma_ref="RMA-T17-1",
+            session=db_session,
+        )
+        WarrantyClaimService.receive_from_supplier(
+            claim_id=claim.id, user_id=admin.id, to_status="SUPPLIER_RETURNED", session=db_session
+        )
+
+        resolved = WarrantyClaimService.replace_from_stock(
+            claim_id=claim.id,
+            replacement_product_id=prod_b.id,
+            user_id=admin.id,
+            session=db_session,
+        )
+        assert resolved.defective_unit_status == "RETURNED_FROM_SUPPLIER"
+
+        outcome = WarrantyClaimService.record_supplier_outcome(
+            claim_id=claim.id,
+            outcome="CREDIT_NOTE",
+            user_id=admin.id,
+            credit_amount=Decimal("20000.00"),
+            session=db_session,
+        )
+        assert outcome.supplier_outcome == "CREDIT_NOTE"
+        assert outcome.defective_unit_status == "SCRAPPED"
+
+    def test_issue_t17_refund_from_supplier_dispatched_preserves_status_for_return(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        supplier = rma_setup["supplier"]
+        claim = rma_setup["claim_dto"]
+
+        WarrantyClaimService.send_to_supplier(
+            claim_id=claim.id,
+            supplier_id=supplier.id,
+            user_id=admin.id,
+            supplier_rma_ref="RMA-T17-2",
+            session=db_session,
+        )
+        refunded, _ = WarrantyClaimService.refund_claim(
+            claim_id=claim.id, user_id=admin.id, reason="Customer cannot wait", session=db_session
+        )
+        assert refunded.claim_status == "COLLECTED"
+        assert refunded.defective_unit_status == "SENT_TO_SUPPLIER"
+
+        returned = WarrantyClaimService.receive_from_supplier(claim_id=claim.id, user_id=admin.id, session=db_session)
+        assert returned.defective_unit_status == "RETURNED_FROM_SUPPLIER"
+        assert returned.claim_status == "COLLECTED"
+
+    def test_issue_t17_repaired_collected_claim_cannot_dispatch_to_supplier(self, db_session, rma_setup):
+        admin = rma_setup["admin"]
+        supplier = rma_setup["supplier"]
+        claim = rma_setup["claim_dto"]
+
+        WarrantyClaimService.resolve_claim(
+            claim_id=claim.id,
+            resolution="REPAIRED",
+            user_id=admin.id,
+            resolution_notes="Fixed in-house",
+            session=db_session,
+        )
+        collected = WarrantyClaimService.mark_collected(
+            claim_id=claim.id,
+            collected_by_name="Kamal",
+            user_id=admin.id,
+            session=db_session,
+        )
+        assert collected.claim_status == "COLLECTED"
+        assert collected.resolution == "REPAIRED"
+
+        with pytest.raises(ValueError, match="did not retain a defective unit"):
+            WarrantyClaimService.send_to_supplier(
+                claim_id=claim.id,
+                supplier_id=supplier.id,
+                user_id=admin.id,
+                session=db_session,
+            )

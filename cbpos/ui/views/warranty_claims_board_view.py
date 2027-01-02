@@ -716,19 +716,21 @@ class WarrantyClaimsBoardView(QWidget, Activatable):
         def_st = getattr(claim, "defective_unit_status", "HELD")
 
         self.btn_inspect.setVisible(st in ("INTAKE", "SUPPLIER_RETURNED"))
-        self.btn_dispatch_supplier.setVisible(
-            st in ("INTAKE", "IN_INSPECTION") and def_st not in ("SCRAPPED", "RESTOCKED", "SENT_TO_SUPPLIER")
-        )
-        self.btn_supplier_returned.setVisible(def_st == "SENT_TO_SUPPLIER" or st == "SUPPLIER_DISPATCHED")
-        self.btn_supplier_outcome.setVisible(
-            (
-                def_st in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER")
-                or st in ("SUPPLIER_DISPATCHED", "SUPPLIER_RETURNED")
-                or bool(claim.supplier_id)
-            )
+        can_dispatch_supplier = (
+            st in ("INTAKE", "IN_INSPECTION")
+            and def_st not in ("SCRAPPED", "RESTOCKED", "SENT_TO_SUPPLIER", "RETURNED_TO_CUSTOMER")
+        ) or (
+            st in ("RESOLVED", "COLLECTED")
+            and def_st == "HELD"
+            and claim.resolution in ("REPLACED_SAME", "REPLACED_DIFFERENT", "REFUNDED")
             and not claim.supplier_outcome
         )
-        self.btn_resolve.setVisible(st in ("IN_INSPECTION", "SUPPLIER_RETURNED"))
+        self.btn_dispatch_supplier.setVisible(can_dispatch_supplier)
+        self.btn_supplier_returned.setVisible(def_st == "SENT_TO_SUPPLIER")
+        self.btn_supplier_outcome.setVisible(
+            def_st in ("SENT_TO_SUPPLIER", "RETURNED_FROM_SUPPLIER") and not claim.supplier_outcome
+        )
+        self.btn_resolve.setVisible(st in ("IN_INSPECTION", "SUPPLIER_RETURNED", "SUPPLIER_DISPATCHED"))
         self.btn_collect.setVisible(st == "RESOLVED")
 
         # Rejection & Voiding allowed on active non-final states

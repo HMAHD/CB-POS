@@ -185,3 +185,20 @@ class TestSerialEntryDialogUI:
 
         assert dlg._line_edits[0].text() == "SN01"
         assert dlg._line_edits[1].text() == ""
+
+    def test_issue_t16_optional_partial_serial_preserves_slot_positions(self, qtbot):
+        product = _make_product(serial_mode="OPTIONAL")
+        dlg1 = SerialEntryDialog(product=product, unit_count=2, serial_mode="OPTIONAL")
+        qtbot.addWidget(dlg1)
+        dlg1._line_edits[0].setText("SN-FIRST")
+        dlg1._line_edits[1].setText("   ")
+        dlg1._on_confirm()
+        assert dlg1.result() == dlg1.DialogCode.Accepted
+        assert dlg1.get_serials() == ["SN-FIRST", None]
+
+        dlg2 = SerialEntryDialog(product=product, unit_count=2, serial_mode="OPTIONAL")
+        qtbot.addWidget(dlg2)
+        dlg2._line_edits[1].setText("SN-SECOND")
+        dlg2._on_skip()
+        assert dlg2.result() == dlg2.DialogCode.Accepted
+        assert dlg2.get_serials() == [None, "SN-SECOND"]

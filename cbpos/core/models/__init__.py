@@ -258,6 +258,15 @@ class Purchase(Document):
     """A goods-received transaction from a supplier; updates stock and the supplier's payable balance."""
 
     __tablename__ = "purchases"
+    __table_args__ = (
+        UniqueConstraint(
+            "supplier_id",
+            "invoice_key",
+            "delivery_ordinal",
+            name="uq_purchases_supplier_invoice_ordinal",
+        ),
+        UniqueConstraint("submission_id", name="uq_purchases_submission_id"),
+    )
 
     id: Mapped[int] = mapped_column(ForeignKey("documents.id"), primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
@@ -266,6 +275,9 @@ class Purchase(Document):
         Numeric(12, 2), default=0
     )  # VAT paid to supplier, from their invoice -- deductible against Output VAT
     purchase_order_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_orders.id"), nullable=True)
+    invoice_key: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    delivery_ordinal: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    submission_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     supplier: Mapped["Supplier"] = relationship(back_populates="purchases")
     items: Mapped[list["PurchaseItem"]] = relationship(back_populates="purchase", cascade="all, delete-orphan")

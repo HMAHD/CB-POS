@@ -29,9 +29,14 @@ def test_user(db_session):
     create_po_perm = db_session.query(Permission).filter_by(code=Permissions.PURCHASE_CREATE_PO).first() or Permission(
         code=Permissions.PURCHASE_CREATE_PO
     )
-    role = Role(name=f"POTestRole_{suffix}", permissions=[permission, create_po_perm])
+    grn_perm = db_session.query(Permission).filter_by(code=Permissions.PURCHASE_CREATE_GRN).first() or Permission(
+        code=Permissions.PURCHASE_CREATE_GRN,
+        description="Create GRN",
+        group="Purchase",
+    )
+    role = Role(name=f"POTestRole_{suffix}", permissions=[permission, create_po_perm, grn_perm])
     user = User(username=f"po_test_user_{suffix}", pin_hash="hash", role=role)
-    db_session.add_all([permission, create_po_perm, role, user])
+    db_session.add_all([permission, create_po_perm, grn_perm, role, user])
     db_session.flush()
     return user
 

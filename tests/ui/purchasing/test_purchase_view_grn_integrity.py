@@ -146,3 +146,263 @@ def test_issue_895_back_dated_grn_stores_date(db_session, test_user, test_suppli
 def test_issue_895_max_date_is_today():
     view = PurchaseView()
     assert view.date_input.maximumDate() == QDate.currentDate()
+
+
+# --- #1108 Duplicate GRN UI + R11 supplier lock ---
+
+
+def test_r11_supplier_combo_locked_when_receiving_po(db_session, test_user, test_supplier, test_product):
+    from types import SimpleNamespace
+
+    view = PurchaseView()
+    view.set_user(test_user)
+    view.supplier_combo.addItem(test_supplier.company_name, test_supplier.id)
+    fake_po = SimpleNamespace(
+        id=42,
+        document_number="PO-2027-0042",
+        supplier_id=test_supplier.id,
+        items=[
+            SimpleNamespace(
+                product=test_product,
+                qty_ordered=Decimal("5.000"),
+                qty_received=Decimal("0.000"),
+                expected_cost=Decimal("50.00"),
+            )
+        ],
+    )
+    view._populate_grn_from_order(fake_po)
+    assert view.supplier_combo.currentData() == test_supplier.id
+    assert not view.supplier_combo.isEnabled()
+
+    # Busy toggle must keep supplier locked while PO is linked
+    view._set_grn_busy(True)
+    view._set_grn_busy(False)
+    assert not view.supplier_combo.isEnabled()
+
+    # Unlinking restores supplier selection
+    view._unlink_purchase_order()
+    assert view.supplier_combo.isEnabled()
+
+
+def test_duplicate_commit_preserves_draft_and_submission_id_across_retry(
+    db_session, test_user, test_supplier, test_product, monkeypatch
+):
+    from cbpos.core.services.purchase_service import PurchaseService
+
+    view = PurchaseView()
+    view.set_user(test_user)
+    view.supplier_combo.addItem(test_supplier.company_name, test_supplier.id)
+    view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(test_supplier.id))
+    view.invoice_input.setText("INV-SUB-UI-1")
+    view._add_grn_row(test_product, Decimal("4"), Decimal("50.00"))
+
+    captured_ids = []
+    real_receive = PurchaseService.receive_goods
+    fail_once = [True]
+
+    def flaky_receive(req):
+        captured_ids.append(req.submission_id)
+        if fail_once[0]:
+            fail_once[0] = False
+            raise RuntimeError("Simulated timeout after send")
+        return real_receive(req)
+
+    monkeypatch.setattr(PurchaseService, "receive_goods", staticmethod(flaky_receive))
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.QMessageBox.critical", lambda *a, **k: None)
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.QMessageBox.information", lambda *a, **k: None)
+
+    view.commit_grn()
+    assert len(captured_ids) == 1
+    first_sub_id = captured_ids[0]
+    assert first_sub_id
+    # Draft & submission_id preserved after uncertain outcome
+    assert view.grn_model.rowCount() == 1
+    assert view.invoice_input.text() == "INV-SUB-UI-1"
+    assert view._grn_submission_id == first_sub_id
+
+    # Retry uses the exact same submission_id
+    view.commit_grn()
+    assert captured_ids[1] == first_sub_id
+    # After success, form resets and clears submission_id so the next GRN mints a new one
+    assert view.grn_model.rowCount() == 0
+    assert view._grn_submission_id is None
+
+    view.invoice_input.setText("INV-SUB-UI-2")
+    view._add_grn_row(test_product, Decimal("2"), Decimal("50.00"))
+    view.commit_grn()
+    assert captured_ids[2] != first_sub_id
+
+
+def test_duplicate_conflict_dialog_defaults_open_existing_and_supports_split(
+    db_session, test_user, test_supplier, test_product, monkeypatch
+):
+    from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
+    from cbpos.ui.views.purchase_view import DuplicateReceiptConflictDialog
+
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=test_supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no="INV-CONFLICT-UI",
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(test_product.id, Decimal("3"), Decimal("50.00"))],
+            user_id=test_user.id,
+        )
+    )
+    matches = [m.to_dict() for m in PurchaseService.find_duplicate_invoices(test_supplier.id, "INV-CONFLICT-UI")]
+    assert len(matches) == 1
+
+    dlg = DuplicateReceiptConflictDialog(
+        {
+            "supplier_id": test_supplier.id,
+            "reference": "INV-CONFLICT-UI",
+            "match_ids": [first.id],
+            "matches": matches,
+        }
+    )
+    # Default action must be Open existing
+    assert dlg.btn_open_existing.isDefault()
+    # Record another delivery requires a nonblank split reason
+    assert not dlg.btn_record_another.isEnabled()
+    dlg.reason_input.setText("Second truck")
+    assert dlg.btn_record_another.isEnabled()
+    assert dlg.split_reason == "Second truck"
+    assert dlg.reviewed_purchase_ids == [first.id]
+
+    opened_ids = []
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.GRNDetailDialog",
+        lambda purchase_id, parent=None: type("FakeDlg", (), {"exec": lambda self: opened_ids.append(purchase_id)})(),
+    )
+    dlg.btn_open_existing.click()
+    assert opened_ids == [first.id]
+
+    # Cancel (Back to draft) keeps draft & submission_id intact on PurchaseView
+    view = PurchaseView()
+    view.set_user(test_user)
+    view.supplier_combo.addItem(test_supplier.company_name, test_supplier.id)
+    view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(test_supplier.id))
+    view.invoice_input.setText("inv-conflict-ui")
+    view._add_grn_row(test_product, Decimal("2"), Decimal("50.00"))
+
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.DuplicateReceiptConflictDialog.exec",
+        lambda self: DuplicateReceiptConflictDialog.ACTION_BACK_TO_DRAFT,
+    )
+    view.commit_grn()
+    assert view.grn_model.rowCount() == 1
+    assert view._grn_submission_id is not None
+    saved_sub_id = view._grn_submission_id
+
+    # Permission denied on Record another delivery keeps draft & submission_id
+    def fake_split_exec(self):
+        self.reason_input.setText("Second truck")
+        self.chosen_action = DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+        return DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.DuplicateReceiptConflictDialog.exec",
+        fake_split_exec,
+    )
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.check_permission_with_override",
+        lambda perm, parent=None: None,
+    )
+    view._on_grn_duplicate_conflict(
+        {
+            "supplier_id": test_supplier.id,
+            "reference": "inv-conflict-ui",
+            "match_ids": [first.id],
+            "matches": matches,
+        }
+    )
+    assert view.grn_model.rowCount() == 1
+    assert view._grn_submission_id == saved_sub_id
+    db_session.expire_all()
+    assert db_session.query(Purchase).filter_by(supplier_id=test_supplier.id).count() == 1
+
+
+def test_split_delivery_prompts_override_once_and_clears_review_context(
+    db_session, test_user, test_supplier, test_product, monkeypatch
+):
+    from cbpos.core.services.purchase_service import GrnLine, GrnRequest, PurchaseService
+    from cbpos.ui.views.purchase_view import DuplicateReceiptConflictDialog
+
+    first = PurchaseService.receive_goods(
+        GrnRequest(
+            supplier_id=test_supplier.id,
+            date_received=datetime.now(),
+            supplier_invoice_no="INV-SINGLE-PIN",
+            input_vat=Decimal("0.00"),
+            lines=[GrnLine(test_product.id, Decimal("3"), Decimal("50.00"))],
+            user_id=test_user.id,
+        )
+    )
+    matches = [m.to_dict() for m in PurchaseService.find_duplicate_invoices(test_supplier.id, "INV-SINGLE-PIN")]
+
+    view = PurchaseView()
+    view.set_user(test_user)
+    view.supplier_combo.addItem(test_supplier.company_name, test_supplier.id)
+    view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(test_supplier.id))
+    view.invoice_input.setText("INV-SINGLE-PIN")
+    view._add_grn_row(test_product, Decimal("2"), Decimal("50.00"))
+
+    override_calls = []
+
+    def fake_override(perm, parent=None):
+        override_calls.append(perm)
+        return test_user
+
+    def fake_split_exec(self):
+        self.reason_input.setText("Second truck")
+        self.chosen_action = DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+        return DuplicateReceiptConflictDialog.ACTION_RECORD_ANOTHER
+
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.DuplicateReceiptConflictDialog.exec", fake_split_exec)
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.check_permission_with_override", fake_override)
+    monkeypatch.setattr("cbpos.ui.views.purchase_view.QMessageBox.information", lambda *a, **k: None)
+
+    view._on_grn_duplicate_conflict(
+        {
+            "supplier_id": test_supplier.id,
+            "reference": "INV-SINGLE-PIN",
+            "match_ids": [first.id],
+            "matches": matches,
+        }
+    )
+
+    # Split approval must prompt override exactly ONCE, not twice
+    assert len(override_calls) == 1
+    assert view._grn_review_context is None
+
+    db_session.expire_all()
+    assert db_session.query(Purchase).filter_by(supplier_id=test_supplier.id, invoice_key="inv-single-pin").count() == 2
+
+    # Declining PO discrepancy clears any stale _grn_review_context
+    view._grn_review_context = {
+        "reviewed_purchase_ids": [first.id],
+        "split_reason": "stale",
+        "approved_by_user_id": test_user.id,
+        "preauthorized": True,
+    }
+    view._pending_grn_commit = {"gen": 99}
+    monkeypatch.setattr(
+        "cbpos.ui.views.purchase_view.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.No,
+    )
+    from PyQt6.QtWidgets import QMessageBox
+
+    view._on_grn_discrepancy_checked(
+        99,
+        [
+            {
+                "kind": "under",
+                "product_name": "X",
+                "outstanding": Decimal("5"),
+                "received": Decimal("2"),
+                "decimal_places": 0,
+            }
+        ],
+        "",
+    )
+    assert view._grn_review_context is None

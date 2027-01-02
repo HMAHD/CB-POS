@@ -162,3 +162,37 @@ def test_issue_896_supplier_crud_requires_suppliers_manage(db_session, unprivile
             acting_user_id=unprivileged_user.id,
         )
     assert "suppliers.manage" in str(exc_info.value)
+
+
+def test_receive_goods_fails_closed_when_user_id_is_none(db_session, supplier, product):
+    """receive_goods must deny requests with no acting/approving user."""
+    req = GrnRequest(
+        supplier_id=supplier.id,
+        date_received=datetime.now(),
+        supplier_invoice_no=f"INV-NONE-{_uid()}",
+        input_vat=Decimal("0.00"),
+        lines=[GrnLine(product_id=product.id, qty=Decimal("2"), unit_cost=Decimal("50.00"))],
+        user_id=None,  # type: ignore[arg-type]
+    )
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.receive_goods(req)
+
+
+def test_commit_purchase_requires_grn_permission_even_without_duplicates(
+    db_session, supplier, product, unprivileged_user, privileged_user
+):
+    """Legacy commit_purchase must reject unauthorized users even when no duplicate exists."""
+    draft = PurchaseService.create_purchase(supplier.id, f"INV-LEG-PERM-{_uid()}", unprivileged_user.id)
+    with pytest.raises(PermissionError, match=Permissions.PURCHASE_CREATE_GRN):
+        PurchaseService.commit_purchase(
+            draft.id,
+            [{"product_id": product.id, "qty": Decimal("3"), "cost": Decimal("50.00")}],
+        )
+
+    # Succeeds when an authorized approver is explicitly supplied
+    committed = PurchaseService.commit_purchase(
+        draft.id,
+        [{"product_id": product.id, "qty": Decimal("3"), "cost": Decimal("50.00")}],
+        approved_by_user_id=privileged_user.id,
+    )
+    assert committed.status == "COMPLETED"

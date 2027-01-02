@@ -1737,10 +1737,44 @@ class PurchaseGrnDiscrepancyWorker(QThread):
             self.finished_result.emit(self.generation, None, str(e))
 
 
+class PurchaseDuplicateInvoiceCheckWorker(QThread):
+    """Look up completed receipts for ``(supplier_id, invoice_key)`` off the Qt UI thread (#1108)."""
+
+    finished_result = pyqtSignal(int, int, str, object, str)
+
+    def __init__(
+        self,
+        generation: int,
+        supplier_id: int,
+        reference: str,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.finished.connect(self.deleteLater)
+        self.generation = generation
+        self.supplier_id = supplier_id
+        self.reference = reference
+
+    def run(self) -> None:
+        """Query matching completed receipts off the UI thread."""
+        from cbpos.core.services.purchase_service import PurchaseService, invoice_key
+
+        key = invoice_key(self.reference)
+        try:
+            matches = PurchaseService.find_duplicate_invoices(self.supplier_id, self.reference)
+            payload = [m.to_dict() for m in matches]
+            self.finished_result.emit(self.generation, self.supplier_id, key, payload, "")
+        except Exception as e:
+            logger.exception("PurchaseDuplicateInvoiceCheckWorker failed: %s", e)
+            self.finished_result.emit(self.generation, self.supplier_id, key, [], str(e))
+
+
 class PurchaseGrnCommitWorker(QThread):
-    """Execute ``PurchaseService.receive_goods`` from an immutable ``GrnRequest`` (#1059)."""
+    """Execute ``PurchaseService.receive_goods`` from an immutable ``GrnRequest`` (#1059, #1108)."""
 
     finished_result = pyqtSignal(bool, object, str)
+    conflict_detected = pyqtSignal(object)
+    retryable_error = pyqtSignal(str, str)
 
     def __init__(self, request: Any, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -1749,12 +1783,20 @@ class PurchaseGrnCommitWorker(QThread):
 
     def run(self) -> None:
         """Commit GRN stock receipt, AVCO, and payable in background transaction."""
-        from cbpos.core.services.purchase_service import PurchaseService
+        from cbpos.core.services.purchase_service import DuplicateSupplierInvoice, PurchaseService
 
         try:
             purchase = PurchaseService.receive_goods(self.request)
             self.finished_result.emit(True, purchase, "")
+        except DuplicateSupplierInvoice as dup:
+            logger.info("PurchaseGrnCommitWorker duplicate conflict: %s", dup)
+            self.conflict_detected.emit(dup.to_payload())
         except Exception as e:
+            if getattr(e, "retryable", False):
+                sub_id = getattr(e, "submission_id", None) or getattr(self.request, "submission_id", None) or ""
+                logger.warning("PurchaseGrnCommitWorker retryable lock error (submission_id=%s): %s", sub_id, e)
+                self.retryable_error.emit(str(sub_id), str(e))
+                return
             logger.exception("PurchaseGrnCommitWorker failed: %s", e)
             self.finished_result.emit(False, None, str(e))
 

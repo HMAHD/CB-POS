@@ -1329,7 +1329,21 @@
     "empty_grn_items_subtitle": "මේ GRN එකට භාණ්ඩ දාන්න උඩින් සොයන්න නැත්නම් ස්කෑන් කරන්න",
     "empty_history_subtitle": "ලැබුණු තොග සටහන් කරන්න ඉහත '+ අලුත් GRN' ක්ලික් කරන්න",
     "suppliers_subtitle": "සැපයුම්කරුවන්ගේ විස්තර, ගෙවීම් කාලසීමා සහ සක්‍රිය තත්ත්වය කළමනාකරණය කරන්න.",
-    "grn_history_subtitle": "ලැබුණු තොග සටහන්, සැපයුම්කරු බිල්පත් සහ පෙර GRN බලන්න."
+    "grn_history_subtitle": "ලැබුණු තොග සටහන්, සැපයුම්කරු බිල්පත් සහ පෙර GRN බලන්න.",
+    "dup_banner_msg": "'{ref}' බිල්පත කලින් භාර අරන් තියෙනවා (GRN {count}ක්). ඉදිරියට යන්න කලින් බලන්න.",
+    "dup_open_existing": "කලින් GRN එක බලන්න",
+    "dup_back_to_draft": "කෙටුම්පතට ආපසු යන්න",
+    "dup_record_another": "තවත් බෙදාහැරීමක් සටහන් කරන්න",
+    "dup_dialog_title": "මේ බිල්පත කලින් භාර අරන් තියෙනවා",
+    "dup_dialog_intro": "මේ සැපයුම්කරුගේ '{ref}' බිල්පතට GRN {count}ක් කලින් සටහන් කරලා තියෙනවා. තීරණයක් ගන්න කලින් කලින් එක බලන්න.",
+    "dup_split_reason_label": "තවත් බෙදාහැරීමක් සටහන් කරන්න හේතුව (අවශ්‍යයි):",
+    "dup_split_reason_placeholder": "උදා: දෙවෙනි ලොරියෙන් ආපු කොටස",
+    "dup_col_grn": "GRN #",
+    "dup_col_date": "දිනය",
+    "dup_col_items": "භාණ්ඩ සහ ප්‍රමාණ",
+    "dup_col_total": "මුළු මුදල",
+    "grn_retry_locked_msg": "දත්ත ගබඩාව දැන් කාර්යබහුලයි. ඔබේ කෙටුම්පත ආරක්ෂිතයි — මොහොතකින් නැවත උත්සාහ කරන්න.",
+    "grn_po_supplier_locked": "සැපයුම්කරු අදාළ Purchase Order එකට අනුව අගුළු දාලා තියෙනවා."
   },
   "void_reason_dialog": {
     "reason": "හේතුව",

@@ -6,6 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
@@ -18,6 +19,17 @@ from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.money import round_money
 
 logger = logging.getLogger(__name__)
+
+
+def acquire_sqlite_write_lock(session: Session) -> None:
+    """Acquire SQLite RESERVED write lock at transaction start to avoid read->write deadlocks."""
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return
+    conn = session.connection()
+    driver_conn = getattr(conn.connection, "driver_connection", None)
+    if driver_conn is not None and not driver_conn.in_transaction:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 class SupplierPayableService:
@@ -53,6 +65,27 @@ class SupplierPayableService:
             raise PermissionError(f"Permission denied: {Permissions.PURCHASE_MAKE_PAYMENT} required")
 
         return acting_user, approver
+
+    @staticmethod
+    def apply_payable_delta_in_session(session: Session, supplier_id: int, delta: Decimal) -> Decimal:
+        """Atomically increment/decrement ``suppliers.current_payable`` and return the fresh balance."""
+        normalized_delta = round_money(Decimal(str(delta)))
+        expr = func.coalesce(Supplier.current_payable, Decimal("0.00")) + normalized_delta
+        bind = session.get_bind()
+        if bind is not None and bind.dialect.name == "sqlite":
+            # Avoid IEEE 754 binary float noise (e.g. 0.10 + 0.20 -> 0.30000000000000004) in SQLite.
+            expr = func.round(expr, 2)
+        result = session.execute(sa.update(Supplier).where(Supplier.id == supplier_id).values(current_payable=expr))
+        if result.rowcount == 0:
+            raise ValueError(f"Supplier {supplier_id} not found.")
+        session.flush()
+        fresh_balance = session.execute(
+            sa.select(Supplier.current_payable).where(Supplier.id == supplier_id)
+        ).scalar_one()
+        supplier_obj = session.identity_map.get(session.identity_key(Supplier, supplier_id))
+        if supplier_obj is not None:
+            session.expire(supplier_obj, ["current_payable"])
+        return round_money(Decimal(str(fresh_balance if fresh_balance is not None else "0.00")))
 
     @staticmethod
     def record_payment(
@@ -109,6 +142,7 @@ class SupplierPayableService:
 
         db = Database()
         with db.get_session() as session:
+            acquire_sqlite_write_lock(session)
             _acting_user, approver = SupplierPayableService._require_payment_permission(
                 session,
                 user_id,
@@ -119,7 +153,6 @@ class SupplierPayableService:
                 raise ValueError("Supplier not found.")
 
             current_balance = round_money(supplier.current_payable or Decimal("0.00"))
-            new_balance = round_money(current_balance - normalized_amount)
             entry_ts = (
                 datetime.now()
                 if resolved_date == date.today()
@@ -138,7 +171,11 @@ class SupplierPayableService:
             session.add(payment)
             session.flush()
 
-            supplier.current_payable = new_balance
+            new_balance = SupplierPayableService.apply_payable_delta_in_session(
+                session,
+                supplier_id,
+                -normalized_amount,
+            )
 
             entry = SupplierLedgerEntry(
                 supplier_id=supplier_id,
@@ -234,13 +271,13 @@ class SupplierPayableService:
             raise ValueError(f"Supplier {supplier_id} not found.")
 
         # Decrement payable (credit note reduces shop liability to supplier)
-        supplier.current_payable -= amount
+        new_balance = SupplierPayableService.apply_payable_delta_in_session(session, supplier_id, -amount)
 
         entry = SupplierLedgerEntry(
             supplier_id=supplier_id,
             entry_type="CREDIT_NOTE",
             amount=-amount,
-            balance_after=supplier.current_payable,
+            balance_after=new_balance,
             reference_id=claim_id,
             reference_doc=claim_number,
             note=note or f"Credit note for claim {claim_number}",
@@ -277,17 +314,18 @@ class SupplierPayableService:
 
         db = Database()
         with db.get_session() as session:
+            acquire_sqlite_write_lock(session)
             supplier = session.get(Supplier, supplier_id, with_for_update=True)
             if not supplier:
                 raise ValueError("Supplier not found.")
 
-            supplier.current_payable += amount
+            new_balance = SupplierPayableService.apply_payable_delta_in_session(session, supplier_id, amount)
 
             entry = SupplierLedgerEntry(
                 supplier_id=supplier_id,
                 entry_type="ADJUSTMENT",
                 amount=amount,
-                balance_after=supplier.current_payable,
+                balance_after=new_balance,
                 note=note,
                 user_id=user_id,
             )
@@ -297,7 +335,7 @@ class SupplierPayableService:
                 "Supplier adjustment: Supplier %d, Amount %s, New Payable %s, Note: %s",
                 supplier_id,
                 amount,
-                supplier.current_payable,
+                new_balance,
                 note,
             )
             return True

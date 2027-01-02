@@ -538,3 +538,115 @@ def test_issue_1059_view_destroyed_mid_flight_does_not_crash(qtbot, monkeypatch)
     release.set()
     qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
     QApplication.processEvents()
+
+
+def test_duplicate_invoice_lookup_debounced_and_ignores_stale_supplier_response(qtbot, monkeypatch):
+    from cbpos.ui.workers import PurchaseDuplicateInvoiceCheckWorker
+
+    # Ensure real worker runs off UI thread
+    saved = PurchaseDuplicateInvoiceCheckWorker.__dict__.get("start")
+    if saved is not None:
+        del PurchaseDuplicateInvoiceCheckWorker.start
+
+    sup1 = _sample_supplier(1, "Supplier One")
+    sup2 = _sample_supplier(2, "Supplier Two")
+    monkeypatch.setattr(SupplierService, "get_all_suppliers", staticmethod(lambda: [sup1, sup2]))
+    monkeypatch.setattr(ProductService, "get_all_products", lambda self: [])
+
+    sup1_entered, sup1_release = threading.Event(), threading.Event()
+    match_for_sup1 = [
+        SimpleNamespace(
+            id=501,
+            document_number="GRN-501",
+            reference_external="D-100",
+            date=datetime(2027, 1, 1, 9, 0),
+            total_cost=Decimal("400.00"),
+            status="COMPLETED",
+            delivery_ordinal=1,
+            items=(),
+            to_dict=lambda: {
+                "id": 501,
+                "document_number": "GRN-501",
+                "reference_external": "D-100",
+                "date": "2027-01-01T09:00:00",
+                "total_cost": "400.00",
+                "status": "COMPLETED",
+                "delivery_ordinal": 1,
+                "items": [],
+            },
+        )
+    ]
+
+    def fake_find(supplier_id: int, reference: str):
+        if supplier_id == 1:
+            sup1_entered.set()
+            assert sup1_release.wait(timeout=5)
+            return match_for_sup1
+        return []
+
+    monkeypatch.setattr(PurchaseService, "find_duplicate_invoices", staticmethod(fake_find))
+
+    view = PurchaseView()
+    qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
+
+    try:
+        view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(1))
+        view.invoice_input.setText("D-100")
+        qtbot.waitUntil(sup1_entered.is_set, timeout=5000)
+
+        # Operator switches to supplier 2 before supplier 1's lookup returns
+        view.supplier_combo.setCurrentIndex(view.supplier_combo.findData(2))
+        qtbot.waitUntil(lambda: view._dup_check_gen >= 2, timeout=3000)
+        qtbot.waitUntil(lambda: view._dup_matches == [], timeout=3000)
+
+        # Release stale supplier 1 result; banner must stay hidden for supplier 2
+        sup1_release.set()
+        qtbot.waitUntil(lambda: not running_background_jobs(), timeout=3000)
+        QApplication.processEvents()
+
+        assert view._dup_matches == []
+        assert not view.grn_duplicate_banner.isVisible()
+    finally:
+        sup1_release.set()
+        if saved is not None:
+            PurchaseDuplicateInvoiceCheckWorker.start = saved
+        wait_for_background_jobs(3000)
+        view.deleteLater()
+        QApplication.processEvents()
+
+
+def test_grn_commit_worker_emits_structured_duplicate_conflict_payload(qtbot, monkeypatch):
+    from PyQt6 import sip
+
+    from cbpos.core.services.purchase_service import DuplicateReceiptMatch, DuplicateSupplierInvoice
+
+    match = DuplicateReceiptMatch(
+        id=77,
+        document_number="GRN-0077",
+        reference_external="D-100",
+        date=datetime(2027, 1, 1, 12, 0),
+        total_cost=Decimal("400.00"),
+        status="COMPLETED",
+        delivery_ordinal=1,
+        items=({"product_name": "Mango", "qty": "10.000", "unit": "kg", "line_total": "400.00"},),
+    )
+
+    def raise_dup(_req):
+        raise DuplicateSupplierInvoice(1, "D-100", "d-100", [match])
+
+    monkeypatch.setattr(PurchaseService, "receive_goods", staticmethod(raise_dup))
+
+    worker = PurchaseGrnCommitWorker(MagicMock())
+    conflicts = []
+    finished = []
+    worker.conflict_detected.connect(conflicts.append)
+    worker.finished_result.connect(lambda ok, p, err: finished.append((ok, p, err)))
+
+    worker.start()
+    qtbot.waitUntil(lambda: len(conflicts) == 1, timeout=3000)
+    qtbot.waitUntil(lambda: sip.isdeleted(worker) or not worker.isRunning(), timeout=3000)
+
+    assert len(finished) == 0
+    assert conflicts[0]["match_ids"] == [77]
+    assert conflicts[0]["matches"][0]["document_number"] == "GRN-0077"
+    assert conflicts[0]["matches"][0]["items"][0]["unit"] == "kg"

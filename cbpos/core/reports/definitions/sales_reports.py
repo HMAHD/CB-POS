@@ -107,7 +107,7 @@ class SalesByCategoryReport(BaseReport):
                 items = list(sale.items or [])
                 if not items:
                     continue
-                is_refund = sale.refund_of_sale_id is not None
+                is_refund = sale.refund_of_sale_id is not None or sale.payment_method == "REFUND"
                 net_by_item = (
                     {}
                     if (is_refund or sale.total_amount is None)

@@ -17,9 +17,9 @@ def normalize_phone_lk(phone: str | None) -> str:
 
 def is_valid_phone_lk(phone: str | None) -> bool:
     """Return True if phone is empty/None (optional) or matches +94XXXXXXXXX / 0XXXXXXXXX."""
-    normalized = normalize_phone_lk(phone)
-    if not normalized:
+    if not phone or not phone.strip():
         return True
+    normalized = normalize_phone_lk(phone)
     return bool(_RE_PHONE_LK.match(normalized))
 
 

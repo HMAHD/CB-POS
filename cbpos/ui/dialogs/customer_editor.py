@@ -86,6 +86,7 @@ class CustomerEditor(QDialog):
         self._initial_is_active = bool(getattr(self.customer, "is_active", True)) if self.customer else True
         self._initial_contacts: list[dict[str, str]] = []
         self._points_history_loaded = False
+        self._price_lists_loaded = False
         self._history_page = 0
         self._history_page_size = 20
         self._history_total = 0
@@ -208,7 +209,8 @@ class CustomerEditor(QDialog):
 
         self.price_list_combo = QComboBox()
         self.price_list_combo.setMinimumWidth(COMMERCIAL_FIELD_MIN_WIDTH)
-        self._populate_price_lists()
+        if not self.customer:
+            self._populate_price_lists()
 
         form.addRow(self._lbl_vat, self.vat_input)
         form.addRow(self._lbl_tin, self.tax_id_input)
@@ -674,14 +676,23 @@ class CustomerEditor(QDialog):
         self._update_tax_fields_visibility()
 
     def _populate_price_lists(self, selected_id: int | None = None) -> None:
-        """Populate price list combo with Default (None) and stored price lists (Y08)."""
+        """Populate price list combo with Default (None) and stored price lists (Y08).
+
+        Fails closed (Rule 9): if loading price lists raises, disables the combo and marks
+        ``_price_lists_loaded = False`` so saving unrelated edits omits ``price_list_id``
+        instead of overwriting the customer's stored assignment with None.
+        """
         self.price_list_combo.clear()
         self.price_list_combo.addItem(_t("customer_editor.price_list_default"), None)
         try:
             lists = self.price_list_service.get_all_lists()
         except Exception:
             logger.exception("Failed to load price lists for customer editor")
-            lists = []
+            self._price_lists_loaded = False
+            self.price_list_combo.setEnabled(False)
+            return
+        self._price_lists_loaded = True
+        self.price_list_combo.setEnabled(True)
         now_selected = 0
         for pl in lists:
             if not getattr(pl, "is_active", True) and pl.id != selected_id:
@@ -828,13 +839,15 @@ class CustomerEditor(QDialog):
             "tax_id": (self.tax_id_input.text().strip() or None) if is_company else None,
             "credit_limit": credit_limit,
             "payment_terms": self._parse_payment_terms(self.payment_terms_input.text()),
-            "price_list_id": self.price_list_combo.currentData(),
             "loyalty_card_code": (
                 self.loyalty_code_input.text().strip() or None
                 if hasattr(self, "loyalty_code_input")
                 else (getattr(self.customer, "loyalty_card_code", None) if self.customer else None)
             ),
         }
+        # Y08 / Rule 9: only write price_list_id when price lists actually loaded
+        if self._price_lists_loaded:
+            data["price_list_id"] = self.price_list_combo.currentData()
         # Y11: only send contacts when changed (or creating a new customer)
         if not self.customer or contacts_changed:
             data["contacts"] = contacts_data

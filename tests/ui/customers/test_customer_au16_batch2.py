@@ -17,7 +17,6 @@ from cbpos.core.models import Customer, CustomerContact, PriceList, Role, Sale, 
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.loyalty_service import LoyaltyService
-from cbpos.core.services.pricing_service import PricingService
 from cbpos.ui.dialogs.customer_editor import CustomerEditor
 from cbpos.ui.dialogs.customer_quick_add import CustomerQuickAddDialog
 from cbpos.ui.dialogs.customer_selection_dialog import CustomerSelectionDialog
@@ -53,8 +52,72 @@ def test_issue_1130_y08_customer_editor_loads_assigns_and_removes_price_list(db_
     editor2.save()
     db_session.expire_all()
     assert db_session.get(Customer, cust.id).price_list_id == pl.id
-    # Unused import guard: PricingService stays consistent with stored list id
-    assert PricingService is not None
+
+
+def test_issue_1130_y08_price_list_load_failure_preserves_existing_id(db_session, qtbot):
+    """Y08/Rule 9: If get_all_lists() fails, combo is disabled and saving phone preserves price_list_id."""
+    suffix = uuid.uuid4().hex[:6]
+    pl = PriceList(name=f"Preserve_{suffix}", is_active=True)
+    cust = Customer(name=f"Y08Fail_{suffix}", is_active=True)
+    db_session.add_all([pl, cust])
+    db_session.flush()
+    cust.price_list_id = pl.id
+    db_session.commit()
+
+    with patch(
+        "cbpos.core.services.price_list_service.PriceListService.get_all_lists",
+        side_effect=RuntimeError("db error"),
+    ):
+        editor = CustomerEditor(customer=cust)
+        qtbot.addWidget(editor)
+        assert not editor.price_list_combo.isEnabled()
+        assert editor._price_lists_loaded is False
+
+        editor.phone_input.setText("0771234567")
+        editor.save()
+
+    db_session.expire_all()
+    reloaded = db_session.get(Customer, cust.id)
+    assert reloaded.phone == "0771234567"
+    assert reloaded.price_list_id == pl.id
+
+
+def test_issue_1130_y11_concurrent_contact_error_translates_all_locales():
+    """Y11/Rule 7: Concurrent contact error maps to errors.concurrent_modification in en, si, and ta."""
+    from cbpos.core.utils.error_messages import translate_error
+    from cbpos.i18n import _t, set_language
+
+    raw = "Contacts were modified by another user."
+    try:
+        for lang in ("en", "si", "ta"):
+            set_language(lang)
+            expected = _t("errors.concurrent_modification")
+            assert expected != "errors.concurrent_modification"
+            assert translate_error(raw) == expected
+    finally:
+        set_language("en")
+
+
+def test_issue_1130_y11_normalize_contacts_is_order_independent():
+    """Y11: Reordered identical contact lists do not trigger spurious conflict errors."""
+    a = [
+        {"name": "B", "role": "", "phone": "0771111111", "email": ""},
+        {"name": "A", "role": "", "phone": "0772222222", "email": ""},
+    ]
+    b = list(reversed(a))
+    assert CustomerService._normalize_contacts(a) == CustomerService._normalize_contacts(b)
+
+
+def test_issue_1130_y13_punctuation_only_phone_is_rejected():
+    """Y13: Formatting-only phone strings like '-' or '()' are rejected, while blank/None pass."""
+    from cbpos.core.utils.validators import is_valid_phone_lk
+
+    assert is_valid_phone_lk(None) is True
+    assert is_valid_phone_lk("") is True
+    assert is_valid_phone_lk("   ") is True
+    assert is_valid_phone_lk("-") is False
+    assert is_valid_phone_lk("()") is False
+    assert is_valid_phone_lk("077-123 4567") is True
 
 
 def test_issue_1130_y09_credit_limit_handles_grouped_ungrouped_blank_and_invalid(db_session, qtbot):

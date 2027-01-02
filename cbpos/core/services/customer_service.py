@@ -109,7 +109,7 @@ class CustomerService:
                 phone = (getattr(c, "phone", None) or "").strip()
                 email = (getattr(c, "email", None) or "").strip()
             normalized.append((name, role, phone, email))
-        return normalized
+        return sorted(normalized)
 
     def update_customer(
         self,

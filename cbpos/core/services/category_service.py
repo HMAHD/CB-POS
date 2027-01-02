@@ -4,6 +4,7 @@ Service for managing product categories.
 
 import json
 import logging
+from collections import deque
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -202,9 +203,9 @@ class CategoryService:
 
             # BFS
             result: set[int] = set()
-            queue = list(children_map.get(category_id, []))
+            queue = deque(children_map.get(category_id, []))
             while queue:
-                current = queue.pop(0)
+                current = queue.popleft()
                 result.add(current)
                 queue.extend(children_map.get(current, []))
             return result
@@ -260,9 +261,9 @@ class CategoryService:
 
             # BFS to get all descendant IDs
             all_ids = {category_id}
-            queue = list(children_map.get(category_id, []))
+            queue = deque(children_map.get(category_id, []))
             while queue:
-                current = queue.pop(0)
+                current = queue.popleft()
                 all_ids.add(current)
                 queue.extend(children_map.get(current, []))
 

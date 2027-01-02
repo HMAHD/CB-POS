@@ -1060,13 +1060,18 @@ class DocumentBrowserView(QWidget, Activatable):
             acting_user_id=authorized_user_id,
         )
         if not cart_data:
-            QMessageBox.critical(
-                self,
-                _t("common.error"),
-                _t("document_browser.convert_failed"),
-            )
+            expiry_date = self.current_doc.get("expiry_date")
+            status = self.current_doc.get("status")
+            if expiry_date is not None and expiry_date < date.today():
+                error_msg = _t("document_browser.convert_expired_tooltip")
+            elif status and status != DocumentStatus.QUOTE:
+                error_msg = _t("document_browser.convert_not_quote_msg")
+            else:
+                error_msg = _t("document_browser.convert_failed")
+            QMessageBox.critical(self, _t("common.error"), error_msg)
             return
 
+        escaped_doc_num = html.escape(str(self.current_doc["document_number"]))
         price_diffs = cart_data.get("price_differences") or []
         if price_diffs:
             diff_lines = "<br>".join(
@@ -1075,20 +1080,21 @@ class DocumentBrowserView(QWidget, Activatable):
                 f"({d['price_difference']:+.2f})"
                 for d in price_diffs
             )
+            # T14 (main_window.py) is deferred, so checkout currently loads live prices only.
             reply = QMessageBox.question(
                 self,
                 _t("document_browser.convert_title"),
                 _t(
                     "document_browser.convert_price_diff_question",
-                    doc_number=self.current_doc["document_number"],
+                    doc_number=escaped_doc_num,
                     diffs=diff_lines,
                 ),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
-            if reply == QMessageBox.StandardButton.Cancel:
+            if reply != QMessageBox.StandardButton.Yes:
                 return
-            cart_data["preserve_quoted_terms"] = reply == QMessageBox.StandardButton.Yes
+            cart_data["preserve_quoted_terms"] = False
             self.convert_to_sale_requested.emit(cart_data)
             return
 
@@ -1097,7 +1103,7 @@ class DocumentBrowserView(QWidget, Activatable):
             _t("document_browser.convert_title"),
             _t(
                 "document_browser.convert_question",
-                doc_number=self.current_doc["document_number"],
+                doc_number=escaped_doc_num,
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,

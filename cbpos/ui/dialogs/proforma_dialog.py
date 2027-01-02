@@ -1,7 +1,7 @@
 import logging
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from PyQt6.QtCore import QStringListModel, Qt
+from PyQt6.QtCore import QModelIndex, QStringListModel, Qt
 from PyQt6.QtGui import QColor, QIntValidator
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -59,6 +59,7 @@ class ProformaDialog(QDialog):
         self._customer_ids_by_name: dict[str, list[int]] = {}
         self.selected_customer_id: int | None = None
         self._customer_text_dirty = False
+        self._customer_signals_connected = False
         self._updating_table = False
         self.init_ui()
         self.refresh_table()
@@ -230,21 +231,65 @@ class ProformaDialog(QDialog):
         """Load active customer choices without eager-loading contacts."""
         customers = ProformaService.get_active_customer_choices()
         self._customer_ids_by_name.clear()
-        for cid, name in customers:
-            self.customer_combo.addItem(name, cid)
-            self._customer_ids_by_name.setdefault(name, []).append(cid)
+        prev_block = self.customer_combo.blockSignals(True)
+        try:
+            self.customer_combo.clear()
+            self.customer_combo.addItem(_t("proforma.no_customer"), None)
+            for cid, name in customers:
+                self.customer_combo.addItem(name, cid)
+                self._customer_ids_by_name.setdefault(name, []).append(cid)
+            self.customer_combo.setCurrentIndex(0)
+        finally:
+            self.customer_combo.blockSignals(prev_block)
+        self.selected_customer_id = None
+        self._customer_text_dirty = False
 
         line_edit = self.customer_combo.lineEdit()
         line_edit.setPlaceholderText(_t("proforma.search_customer_placeholder"))
-        names = [_t("proforma.no_customer")] + [name for _cid, name in customers]
-        completer = QCompleter(names, self)
+        completer = QCompleter(self.customer_combo.model(), self)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.activated[QModelIndex].connect(self._on_customer_completer_activated)
         self.customer_combo.setCompleter(completer)
 
-        self.customer_combo.currentIndexChanged.connect(self._on_customer_index_changed)
-        line_edit.textEdited.connect(self._on_customer_text_edited)
-        line_edit.editingFinished.connect(self._on_customer_editing_finished)
+        if not self._customer_signals_connected:
+            self.customer_combo.currentIndexChanged.connect(self._on_customer_index_changed)
+            self.customer_combo.activated.connect(self._on_customer_combo_activated)
+            self.customer_combo.view().pressed.connect(self._on_customer_view_pressed)
+            line_edit.textEdited.connect(self._on_customer_text_edited)
+            line_edit.editingFinished.connect(self._on_customer_editing_finished)
+            self._customer_signals_connected = True
+
+    def _select_customer_row(self, row: int) -> None:
+        """Commit an explicit customer selection by combo model row."""
+        if row < 0 or row >= self.customer_combo.count():
+            return
+        self._customer_text_dirty = False
+        self.selected_customer_id = self.customer_combo.itemData(row)
+        prev_block = self.customer_combo.blockSignals(True)
+        try:
+            self.customer_combo.setCurrentIndex(row)
+        finally:
+            self.customer_combo.blockSignals(prev_block)
+
+    def _on_customer_completer_activated(self, index: QModelIndex) -> None:
+        """Commit an explicit pick from the QCompleter popup (safe for duplicate names)."""
+        if not index.isValid():
+            return
+        model = index.model()
+        source_row = model.mapToSource(index).row() if hasattr(model, "mapToSource") else index.row()
+        self._select_customer_row(source_row)
+
+    def _on_customer_combo_activated(self, index: int) -> None:
+        """Commit an explicit dropdown popup pick without letting Qt's editingFinished bind duplicates."""
+        if self._customer_text_dirty and not self.customer_combo.view().isVisible():
+            return
+        self._select_customer_row(index)
+
+    def _on_customer_view_pressed(self, index: QModelIndex) -> None:
+        """Commit an explicit click inside the combo dropdown view."""
+        if index.isValid():
+            self._select_customer_row(index.row())
 
     def _on_customer_index_changed(self, index: int) -> None:
         """Track the explicitly selected customer ID from combo index changes."""
@@ -505,6 +550,10 @@ class ProformaDialog(QDialog):
 
         if not qty.is_finite() or qty <= 0:
             _revert(_t("proforma.invalid_qty_positive"))
+            return
+
+        if qty > Decimal("99999.000"):
+            _revert(_t("proforma.invalid_qty_max"))
             return
 
         quantum = Decimal(1).scaleb(-decimals)

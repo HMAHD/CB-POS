@@ -1467,8 +1467,9 @@
     "no_user_msg": "No user logged in.",
     "convert_title": "Convert to Sale",
     "convert_question": "Convert quotation <b>{doc_number}</b> to a sale?<br><br>The items will be loaded into the POS cart for checkout.",
-    "convert_price_diff_question": "Prices have changed since quotation <b>{doc_number}</b> was created:<br><br>{diffs}<br><br>Click <b>Yes</b> to keep the quoted terms, <b>No</b> to use current prices, or <b>Cancel</b> to stop.",
+    "convert_price_diff_question": "Prices have changed since quotation <b>{doc_number}</b> was created:<br><br>{diffs}<br><br>Continue to load these items into the POS cart at current live prices?",
     "convert_expired_tooltip": "This quotation has expired and cannot be converted.",
+    "convert_not_quote_msg": "Only active quotations can be converted to a sale.",
     "convert_failed": "Failed to prepare proforma for conversion.",
     "confirm_void_title": "Confirm Void",
     "void_question": "Void document {doc_number}?",
@@ -3254,7 +3255,8 @@
     "invalid_qty_title": "Invalid Quantity",
     "invalid_qty_whole": "Quantity for {name} must be a whole number.",
     "invalid_qty_precision": "Quantity for {name} supports at most {decimals} decimal places.",
-    "invalid_qty_positive": "Quantity must be a positive number."
+    "invalid_qty_positive": "Quantity must be a positive number.",
+    "invalid_qty_max": "Quantity cannot exceed 99,999."
   },
   "receipt_preview": {
     "title": "Receipt Preview",

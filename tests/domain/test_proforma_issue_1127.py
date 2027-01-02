@@ -14,6 +14,7 @@ from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
 from cbpos.core.models import (
+    AuditLog,
     Customer,
     CustomerContact,
     Permission,
@@ -349,6 +350,94 @@ def test_issue_1127_c07_discounts_use_cart_service_rounding_policy(db_session):
     # Capped at gross (100.00)
     assert line_fixed["discount_amount"] == Decimal("100.00")
     assert line_fixed["line_total"] == Decimal("0.00")
+
+
+def test_issue_1127_c07_rejects_unknown_discount_type_and_preserves_pct_precision(db_session):
+    user = _make_user(db_session, [Permissions.DOCUMENTS_CREATE_PROFORMA])
+    prod = _make_product(db_session, price="1000.00")
+
+    with pytest.raises(ValueError, match="Invalid discount_type"):
+        ProformaService.calculate_line_total(
+            quantity=Decimal("1"),
+            unit_price=Decimal("100.00"),
+            discount_type="BOGUS",
+            discount_value=Decimal("10"),
+        )
+
+    with pytest.raises(ValueError, match="Invalid discount_type"):
+        ProformaService.create_proforma(
+            items=[
+                {
+                    "product_id": prod.id,
+                    "product_name": prod.name_en,
+                    "quantity": Decimal("1"),
+                    "unit_price": prod.price,
+                    "discount_type": "BOGUS",
+                    "discount_value": Decimal("10"),
+                }
+            ],
+            acting_user_id=user.id,
+        )
+
+    # 1000.00 * 12.555% = 125.55 (if pre-rounded to 12.56%, it would wrongly be 125.60)
+    line_pct = ProformaService.calculate_line_total(
+        quantity=Decimal("1"),
+        unit_price=Decimal("1000.00"),
+        discount_type="PERCENTAGE",
+        discount_value=Decimal("12.555"),
+    )
+    assert line_pct["discount_amount"] == Decimal("125.55")
+    assert line_pct["line_total"] == Decimal("874.45")
+
+    pf = ProformaService.create_proforma(
+        items=[
+            {
+                "product_id": prod.id,
+                "product_name": prod.name_en,
+                "quantity": Decimal("1"),
+                "unit_price": Decimal("1000.00"),
+                "discount_type": "PERCENTAGE",
+                "discount_value": Decimal("12.555"),
+            }
+        ],
+        acting_user_id=user.id,
+    )
+    assert pf is not None
+    reloaded = ProformaService.get_proforma_details(pf.id)
+    assert reloaded is not None
+    assert reloaded.items[0].line_total == Decimal("874.45")
+    assert reloaded.total_amount == Decimal("874.45")
+
+
+def test_issue_1127_void_proforma_writes_audit_log(db_session):
+    user = _make_user(
+        db_session,
+        [Permissions.DOCUMENTS_CREATE_PROFORMA, Permissions.DOCUMENTS_VOID],
+    )
+    prod = _make_product(db_session, price="75.00")
+    pf = ProformaService.create_proforma(
+        items=[
+            {
+                "product_id": prod.id,
+                "product_name": prod.name_en,
+                "quantity": Decimal("1"),
+                "unit_price": prod.price,
+            }
+        ],
+        acting_user_id=user.id,
+    )
+    assert pf is not None
+
+    assert ProformaService.void_proforma(pf.id, acting_user_id=user.id) is True
+    audit = (
+        db_session.query(AuditLog)
+        .filter_by(action="VOID_PROFORMA", user_id=user.id)
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    assert audit is not None
+    assert audit.event_type == "TRANSACTION"
+    assert pf.document_number in (audit.details or "")
 
 
 # --- C08: product & unit precision enforced in service ---

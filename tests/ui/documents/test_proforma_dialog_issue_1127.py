@@ -7,7 +7,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QModelIndex, Qt
 from sqlalchemy import event
 
 from cbpos.core.database import Database
@@ -121,6 +121,45 @@ def test_issue_1127_c01_identical_customer_names_require_explicit_selection(db_s
     dialog.customer_combo.setCurrentIndex(indices[1])
     second_id = dialog.selected_customer_id
     assert {first_id, second_id} == {c1.id, c2.id}
+
+
+def test_issue_1127_c01_typing_then_picking_duplicate_from_completer_and_view(db_session):
+    c1 = Customer(name="Dup Picker Co", phone=f"075{_seq():07d}", is_active=True)
+    c2 = Customer(name="Dup Picker Co", phone=f"076{_seq():07d}", is_active=True)
+    db_session.add_all([c1, c2])
+    db_session.commit()
+
+    dialog = ProformaDialog()
+    # Calling load_customers again stays idempotent (no duplicate rows or signals)
+    count_before = dialog.customer_combo.count()
+    dialog.load_customers()
+    assert dialog.customer_combo.count() == count_before
+
+    indices = [i for i in range(dialog.customer_combo.count()) if dialog.customer_combo.itemText(i) == "Dup Picker Co"]
+    assert len(indices) == 2
+    expected_second_id = dialog.customer_combo.itemData(indices[1])
+
+    # Type to filter, then pick 2nd duplicate from QCompleter popup
+    dialog.customer_combo.lineEdit().setText("Dup")
+    dialog.customer_combo.lineEdit().textEdited.emit("Dup")
+    completer = dialog.customer_combo.completer()
+    completer.setCompletionPrefix("Dup")
+    proxy_model = completer.completionModel()
+    second_proxy_idx = proxy_model.index(1, 0)
+    completer.activated[QModelIndex].emit(second_proxy_idx)
+    assert dialog.selected_customer_id == expected_second_id
+
+    # Tabbing out right after explicit completer pick preserves selected ID
+    dialog.customer_combo.lineEdit().editingFinished.emit()
+    assert dialog.selected_customer_id == expected_second_id
+
+    # Type to filter, then pick 1st duplicate via dropdown view click
+    expected_first_id = dialog.customer_combo.itemData(indices[0])
+    dialog.customer_combo.lineEdit().setText("Dup")
+    dialog.customer_combo.lineEdit().textEdited.emit("Dup")
+    view_idx = dialog.customer_combo.model().index(indices[0], 0)
+    dialog.customer_combo.view().pressed.emit(view_idx)
+    assert dialog.selected_customer_id == expected_first_id
 
 
 # --- C02: lock derived cells & parity between keyboard edit and context menu ---
@@ -262,6 +301,13 @@ def test_issue_1127_c08_piece_vs_weight_precision_and_rounding(db_session, monke
     dialog.items_table.item(1, 1).setText("0.333")
     assert dialog.items[1]["quantity"] == Decimal("0.333")
     assert dialog.items[1]["line_total"] == Decimal("33.30")
+
+    # Reject inline qty above 99999 matching edit_item_qty dialog cap
+    warnings.clear()
+    dialog.items_table.item(1, 1).setText("100000")
+    assert dialog.items[1]["quantity"] == Decimal("0.333")
+    assert dialog.items_table.item(1, 1).text() == "0.333"
+    assert warnings
 
 
 # --- OPT-45: incremental row append/update/remove ---

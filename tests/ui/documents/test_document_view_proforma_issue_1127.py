@@ -87,25 +87,93 @@ def test_issue_1127_g04_convert_passes_authorized_actor_and_handles_price_diff(d
     )
     monkeypatch.setattr(document_view.ProformaService, "convert_to_sale", _fake_convert)
 
-    # Cancel on price difference dialog -> must NOT emit
-    with patch.object(document_view.QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel):
+    # Cancel on price difference warning -> must NOT emit
+    captured_msg: list[str] = []
+
+    def _capture_cancel(parent, title, text, buttons, default_btn):
+        captured_msg.append(text)
+        return QMessageBox.StandardButton.Cancel
+
+    with patch.object(document_view.QMessageBox, "question", side_effect=_capture_cancel):
         view.convert_proforma()
     assert captured_kwargs["acting_user_id"] == 77
     assert emitted == []
+    assert "current live prices" in captured_msg[0].lower()
+    assert "keep the quoted terms" not in captured_msg[0].lower()
 
-    # Yes -> keep quoted terms
+    # Yes -> confirm loading at current live prices (T14 deferred)
     with patch.object(document_view.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
         view.convert_proforma()
     assert len(emitted) == 1
-    assert emitted[0]["preserve_quoted_terms"] is True
+    assert emitted[0]["preserve_quoted_terms"] is False
     assert emitted[0]["authorized_by_user_id"] == 77
 
-    # No -> accept current prices
-    emitted.clear()
-    with patch.object(document_view.QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
-        view.convert_proforma()
-    assert len(emitted) == 1
-    assert emitted[0]["preserve_quoted_terms"] is False
+
+def test_issue_1127_convert_failure_distinguishes_expired_and_non_quote(db_session, monkeypatch):
+    view = DocumentBrowserView(load_on_init=False)
+    monkeypatch.setattr(
+        "cbpos.core.utils.permission_helper.check_permission_with_override",
+        lambda perm, parent: _fake_user(55),
+    )
+    monkeypatch.setattr(document_view.ProformaService, "convert_to_sale", lambda *a, **k: None)
+
+    shown: list[str] = []
+    monkeypatch.setattr(document_view.QMessageBox, "critical", lambda parent, title, msg: shown.append(msg))
+
+    # Expired quote
+    view.current_doc = {
+        "id": 12,
+        "type": "proforma",
+        "document_number": "PRO-EXP",
+        "status": DocumentStatus.QUOTE,
+        "expiry_date": date.today() - timedelta(days=1),
+    }
+    view.convert_proforma()
+    assert "expired" in shown[-1].lower()
+
+    # Non-QUOTE status
+    view.current_doc = {
+        "id": 13,
+        "type": "proforma",
+        "document_number": "PRO-VOID",
+        "status": DocumentStatus.VOID,
+        "expiry_date": date.today() + timedelta(days=5),
+    }
+    view.convert_proforma()
+    assert "active quotations" in shown[-1].lower()
+
+
+def test_issue_1127_convert_escapes_doc_number_in_html(db_session, monkeypatch):
+    view = DocumentBrowserView(load_on_init=False)
+    view.current_doc = {
+        "id": 14,
+        "type": "proforma",
+        "document_number": "PRO-<script>",
+        "status": DocumentStatus.QUOTE,
+    }
+    monkeypatch.setattr(
+        "cbpos.core.utils.permission_helper.check_permission_with_override",
+        lambda perm, parent: _fake_user(55),
+    )
+    monkeypatch.setattr(
+        document_view.ProformaService,
+        "convert_to_sale",
+        lambda proforma_id, acting_user_id=None: {
+            "proforma_id": proforma_id,
+            "document_number": "PRO-<script>",
+            "price_differences": [],
+            "items": [],
+        },
+    )
+    captured: list[str] = []
+    monkeypatch.setattr(
+        document_view.QMessageBox,
+        "question",
+        lambda parent, title, text, *a: (captured.append(text), QMessageBox.StandardButton.No)[1],
+    )
+    view.convert_proforma()
+    assert "&lt;script&gt;" in captured[0]
+    assert "<script>" not in captured[0]
 
 
 def test_issue_1127_c06_document_view_disables_convert_when_expired(db_session):

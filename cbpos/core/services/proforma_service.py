@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.database import Database
-from cbpos.core.models import Customer, Document, Product, Proforma, ProformaItem, Role, User
+from cbpos.core.models import AuditLog, Customer, Document, Product, Proforma, ProformaItem, Role, User
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.document_service import DocumentService
 from cbpos.core.services.permission_service import PermissionService
@@ -69,6 +69,8 @@ class ProformaService:
         gross_line = round_money(qty * price)
 
         disc_type = (discount_type or "NONE").upper()
+        if disc_type not in ("NONE", "PERCENTAGE", "FIXED"):
+            raise ValueError(f"Invalid discount_type: {disc_type}")
         disc_val = Decimal(str(discount_value or 0))
         discount_amount = Decimal("0.00")
         if disc_type == "PERCENTAGE":
@@ -195,7 +197,8 @@ class ProformaService:
                     qty = ProformaService.validate_quantity_precision(item_data["quantity"], product)
                     unit_price = round_money(item_data["unit_price"])
                     disc_type = (item_data.get("discount_type") or "NONE").upper()
-                    disc_val = round_money(item_data.get("discount_value", 0) or 0)
+                    raw_disc_val = Decimal(str(item_data.get("discount_value", 0) or 0))
+                    disc_val = round_money(raw_disc_val) if disc_type == "FIXED" else raw_disc_val
                     calc = ProformaService.calculate_line_total(
                         quantity=qty,
                         unit_price=unit_price,
@@ -448,9 +451,9 @@ class ProformaService:
             .execution_options(synchronize_session=False)
         )
         session.execute(link_stmt)
-        for obj in list(session.identity_map.values()):
-            if isinstance(obj, Proforma) and obj.id == proforma_id:
-                session.expire(obj, ["status", "converted_sale_id"])
+        loaded = session.identity_map.get(session.identity_key(Proforma, proforma_id))
+        if loaded is not None:
+            session.expire(loaded, ["status", "converted_sale_id"])
         logger.info("Proforma %s marked as CONVERTED (sale %s)", proforma_id, sale_id)
         return True
 
@@ -501,6 +504,14 @@ class ProformaService:
                 proforma.status = DocumentStatus.VOID
                 if reason_id:
                     proforma.void_reason_id = reason_id
+                session.add(
+                    AuditLog(
+                        user_id=effective_user_id,
+                        action="VOID_PROFORMA",
+                        event_type="TRANSACTION",
+                        details=f"Voided proforma {proforma.document_number} (id={proforma.id}, reason_id={reason_id})",
+                    )
+                )
                 session.commit()
                 logger.info("Proforma %s voided", proforma_id)
                 return True

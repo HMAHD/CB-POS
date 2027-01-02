@@ -581,6 +581,88 @@ class TestR04StockDeltaProtection:
             assert s.query(StockMovement).filter_by(synced=False).count() == 0
             assert s.get(Product, pid).stock_qty == Decimal("49.000")
 
+    def test_issue_1152_fresh_client_after_restart_reconciles_lost_ack(self, shop):
+        """A fresh SyncClient created after a lost-ack push (empty memory) still reconciles to 49.000."""
+        from cbpos.infrastructure.sync_client import SyncClient
+
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        # Simulate process restart: brand-new client with empty in-memory dict
+        restarted_client = SyncClient(TILL, "127.0.0.1:1", shared_secret="")
+        restarted_client._request = lambda method, endpoint, data=None, timeout=10: shop._serve(method, endpoint, data)
+        assert restarted_client._uncertain_push_movement_ids == {}
+
+        with shop.on(TILL):
+            restarted_client._pull_stock()
+
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+        with shop.session(TILL) as s:
+            assert s.query(StockMovement).filter_by(synced=False).count() == 0
+
+    def test_issue_1152_fresh_client_do_initial_sync_reconciles_lost_ack(self, shop):
+        """A fresh SyncClient calling _do_initial_sync() after lost-ack push reconciles both sides to 49.000."""
+        from cbpos.infrastructure.sync_client import SyncClient
+
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        restarted_client = SyncClient(TILL, "127.0.0.1:1", shared_secret="")
+        restarted_client._request = lambda method, endpoint, data=None, timeout=10: shop._serve(method, endpoint, data)
+
+        with shop.on(TILL):
+            restarted_client._do_initial_sync()
+
+        assert restarted_client._initial_sync_done is True
+        for machine in ("main", TILL):
+            with shop.session(machine) as s:
+                assert s.get(Product, pid).stock_qty == Decimal("49.000"), machine
+        with shop.session(TILL) as s:
+            assert s.query(StockMovement).filter_by(synced=False).count() == 0
+
+    def test_issue_1152_server_rejects_excess_and_ignores_non_ascii_or_huge_ids(self, shop):
+        """Server ignores Unicode digits / huge ints / >PG_INT_MAX and returns 400 for >500 IDs."""
+        cat = shop.seed_catalog()
+        pid = cat["product"]
+        mv_id = _record_local_sale_movement(shop, pid, cat["user"], Decimal("-1.000"))
+
+        shop.drop_responses = True
+        assert shop.push(TILL) == -1
+        shop.drop_responses = False
+
+        huge = "9" * 100
+        too_many = ",".join(str(i) for i in range(1, 502))
+        with shop.on(TILL):
+            from cbpos.core.services.local_identity_service import LocalIdentityService
+
+            db_id = LocalIdentityService.get()
+            resp = shop.client(TILL)._request(
+                "GET",
+                f"/sync/pull-stock?terminal_id={TILL}&db_instance_id={db_id}"
+                f"&pending_movement_ids=²,{huge},2147483648,0,{mv_id}",
+            )
+            assert resp["accepted_movement_ids"] == [mv_id]
+
+            overflow_resp = shop.client(TILL)._request(
+                "GET",
+                f"/sync/pull-stock?terminal_id={TILL}&db_instance_id={db_id}&pending_movement_ids={too_many}",
+            )
+            assert overflow_resp is None
+            assert shop.last_status == 400
+            assert "Too many" in shop.last_response["error"]
+
 
 class TestR14GrnAvcoSync:
     def test_issue_1119_grn_push_applies_avco_once_on_main(self, shop):

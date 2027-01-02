@@ -295,28 +295,56 @@ class TestLostAckReconciliation:
         assert client._push_transactions() == -1
         assert client._uncertain_push_movement_ids == {42: (7, 3)}
 
-        # 2. Explicit 4xx rejection -> cleared
+        # 2. Explicit 4xx rejection on retry does NOT clear already-uncertain IDs
         def reject_409(method, endpoint, data=None, timeout=10):
             client._last_request_status = 409
             return None
 
         monkeypatch.setattr(client, "_request", reject_409)
         assert client._push_transactions() == -1
-        assert client._uncertain_push_movement_ids == {}
+        assert client._uncertain_push_movement_ids == {42: (7, 3)}
 
-        # 3. Ambiguous 500 error -> uncertain again
+        # 3. Brand-new ID rejected with 4xx is NOT added to uncertain IDs
+        new_payload = {"stock_movements": [{"id": 99, "product_id": 8, "batch_id": None, "qty_change": "-2.000"}]}
+        monkeypatch.setattr(client, "_collect_unsynced", lambda: (new_payload, {}))
+        assert client._push_transactions() == -1
+        assert 99 not in client._uncertain_push_movement_ids
+
+        # 4. HTTP 408 timeout -> uncertain
+        def timeout_408(method, endpoint, data=None, timeout=10):
+            client._last_request_status = 408
+            return None
+
+        monkeypatch.setattr(client, "_request", timeout_408)
+        assert client._push_transactions() == -1
+        assert client._uncertain_push_movement_ids == {42: (7, 3), 99: (8, None)}
+
+        # 5. Ambiguous 500 error -> uncertain
+        monkeypatch.setattr(client, "_collect_unsynced", lambda: (sample_payload, {}))
+
         def error_500(method, endpoint, data=None, timeout=10):
             client._last_request_status = 500
             return None
 
         monkeypatch.setattr(client, "_request", error_500)
         assert client._push_transactions() == -1
-        assert client._uncertain_push_movement_ids == {42: (7, 3)}
+        assert 42 in client._uncertain_push_movement_ids
 
-        # 4. Acknowledgement -> cleared
+        # 6. Acknowledgement -> cleared
         monkeypatch.setattr(client, "_request", lambda *a, **k: {"status": "ok", "errors": []})
         assert client._push_transactions() == 1
-        assert client._uncertain_push_movement_ids == {}
+        assert 42 not in client._uncertain_push_movement_ids
+
+    def test_issue_1152_resolve_accepted_response_strict_int_check(self, client):
+        client._uncertain_push_movement_ids = {0: (1, None), 1: (2, None), 2: (3, None)}
+
+        accepted, has_key, _dp, _db = client._resolve_accepted_response(
+            {"accepted_movement_ids": [True, False, "2", 2]},
+            [0, 1, 2],
+            [],
+        )
+        assert has_key is True
+        assert accepted == {2}
 
     def test_issue_1152_legacy_response_omitting_accepted_ids_defers_all_sent(self, client):
         client._uncertain_push_movement_ids = {10: (5, 2)}

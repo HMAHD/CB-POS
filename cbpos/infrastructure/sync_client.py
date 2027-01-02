@@ -346,6 +346,10 @@ class SyncClient(QThread):
         # Maps uncertain pushed StockMovement id -> (product_id, batch_id) when
         # a push may have reached Main without an acknowledgement (R04 / #1152).
         self._uncertain_push_movement_ids: dict[int, tuple[int | None, int | None]] = {}
+        # After startup/crash/restart, in-memory uncertain IDs are empty; scan
+        # local unsynced StockMovements once on the first pull to reconcile any
+        # pre-crash lost-ack pushes (R04 / #1152).
+        self._needs_full_pending_reconcile = True
 
         # Sync is always over TLS — normalize to https:// regardless of
         # what was typed in (bare "host:port", or an old "http://" value
@@ -787,11 +791,14 @@ class SyncClient(QThread):
         if result is None:
             if pushed_movements:
                 status_code = self._last_request_status
-                if status_code is not None and 400 <= status_code < 500:
-                    # Explicit client-side rejection from server: never applied.
-                    self._clear_uncertain_movements(pushed_movements.keys())
+                if status_code is not None and 400 <= status_code < 500 and status_code != 408:
+                    # Explicit client-side rejection: do not mark brand-new IDs
+                    # uncertain, and keep any ID already uncertain from an
+                    # earlier ambiguous attempt (e.g. retry hit 409/400).
+                    pass
                 else:
-                    # Transport failure / dropped response / 5xx: server may have applied it.
+                    # Transport failure / dropped response / 408 timeout / 5xx:
+                    # server may have applied it.
                     self._uncertain_push_movement_ids.update(pushed_movements)
             self._push_error = self._error_code or "500"
             self._set_state(self.STATE_ERROR)
@@ -1056,12 +1063,39 @@ class SyncClient(QThread):
         for mid in movement_ids:
             self._uncertain_push_movement_ids.pop(int(mid), None)
 
+    def _load_pending_reconcile_movements(self) -> None:
+        """Scan local unsynced StockMovements once after startup to survive crash/restart."""
+        if not self._needs_full_pending_reconcile:
+            return
+        try:
+            db = Database()
+            with db.get_session() as session:
+                if not sa_inspect(session.get_bind()).has_table("stock_movements"):
+                    self._needs_full_pending_reconcile = False
+                    return
+                rows = (
+                    session.query(StockMovement.id, StockMovement.product_id, StockMovement.batch_id)
+                    .filter(StockMovement.synced.is_(False))
+                    .all()
+                )
+            for mid, pid, bid in rows:
+                self._uncertain_push_movement_ids.setdefault(
+                    int(mid),
+                    (int(pid) if pid is not None else None, int(bid) if bid is not None else None),
+                )
+            self._needs_full_pending_reconcile = False
+        except Exception as e:
+            logger.debug("Could not load pending stock movements for reconciliation: %s", e)
+
     def _pending_movement_query_params(self) -> tuple[str, list[int], list[int]]:
         """Build pull query parameters and optional pending_movement_ids chunk.
 
-        Returns ``(query_string, sent_ids, unsent_ids)``. Sends zero pending IDs
-        (and performs zero local DB queries) when no push is uncertain.
+        Returns ``(query_string, sent_ids, unsent_ids)``. Scans local unsynced
+        movements once on startup (when ``_needs_full_pending_reconcile`` is set),
+        then sends zero pending IDs and performs zero DB queries when no push is
+        uncertain.
         """
+        self._load_pending_reconcile_movements()
         parts = [f"terminal_id={urllib.parse.quote(self._terminal_id, safe='')}"]
         sent_ids: list[int] = []
         unsent_ids: list[int] = []
@@ -1106,9 +1140,9 @@ class SyncClient(QThread):
         if has_accepted_key:
             sent_set = set(sent_ids)
             accepted_ids = {
-                int(mid)
+                mid
                 for mid in (result.get("accepted_movement_ids") or [])
-                if str(mid).isdigit() and int(mid) in sent_set
+                if isinstance(mid, int) and not isinstance(mid, bool) and mid in sent_set
             }
             unresolved_ids = set(unsent_ids)
         else:

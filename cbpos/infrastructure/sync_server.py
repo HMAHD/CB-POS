@@ -20,6 +20,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 from PyQt6.QtCore import QThread, pyqtSignal
+from sqlalchemy import text
 from sqlalchemy.orm.exc import StaleDataError
 
 from cbpos.core.database import Database
@@ -54,19 +55,37 @@ logger = logging.getLogger(__name__)
 _DELETION_RETENTION_DAYS = 180
 _DELETION_PRUNE_INTERVAL_SECONDS = 24 * 60 * 60
 _QUERY_CHUNK_SIZE = 500
+_PG_INT_MAX = 2_147_483_647
 
 
-def _parse_pending_movement_ids(params: dict[str, list[str]]) -> list[int]:
-    """Parse optional comma-separated positive integer movement IDs from query params."""
+def _parse_pending_movement_ids(params: dict[str, list[str]]) -> tuple[list[int], str | None]:
+    """Parse optional comma-separated positive ASCII 32-bit integer movement IDs.
+
+    Ignores malformed or out-of-range tokens; returns an error message when more
+    than ``_QUERY_CHUNK_SIZE`` distinct valid IDs are requested.
+    """
     ids: set[int] = set()
     for raw_value in params.get("pending_movement_ids", []):
         for token in raw_value.split(","):
             token = token.strip()
-            if token.isdigit():
-                val = int(token)
-                if val > 0:
-                    ids.add(val)
-    return sorted(ids)
+            if not (token.isascii() and token.isdigit()):
+                continue
+            stripped = token.lstrip("0")
+            if not stripped or len(stripped) > 10:
+                continue
+            val = int(stripped)
+            if val <= _PG_INT_MAX:
+                ids.add(val)
+                if len(ids) > _QUERY_CHUNK_SIZE:
+                    return [], f"Too many pending_movement_ids (max {_QUERY_CHUNK_SIZE})"
+    return sorted(ids), None
+
+
+def _set_repeatable_read_if_postgres(session: Any) -> None:
+    """Use REPEATABLE READ on PostgreSQL so snapshot reads and SyncIdMap agree."""
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
 
 
 def _query_accepted_movement_ids(
@@ -428,7 +447,10 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
         since_str = params.get("since", [None])[0]
         terminal_id = params.get("terminal_id", [None])[0]
         db_instance_id = params.get("db_instance_id", [None])[0]
-        pending_movement_ids = _parse_pending_movement_ids(params)
+        pending_movement_ids, pending_err = _parse_pending_movement_ids(params)
+        if pending_err:
+            self._send_json({"error": pending_err}, 400)
+            return
         full_replace_req = params.get("full_replace", [None])[0] in ("1", "true", "True")
 
         since = None
@@ -460,6 +482,8 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
 
         db = Database()
         with db.get_session() as session:
+            if pending_movement_ids:
+                _set_repeatable_read_if_postgres(session)
             for table_name in CATALOG_TABLES:
                 model_class = get_model_for_table(table_name)
                 if model_class is None:
@@ -533,10 +557,15 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
         params = parse_qs(parsed.query)
         terminal_id = params.get("terminal_id", [None])[0]
         db_instance_id = params.get("db_instance_id", [None])[0]
-        pending_movement_ids = _parse_pending_movement_ids(params)
+        pending_movement_ids, pending_err = _parse_pending_movement_ids(params)
+        if pending_err:
+            self._send_json({"error": pending_err}, 400)
+            return
 
         db = Database()
         with db.get_session() as session:
+            if pending_movement_ids:
+                _set_repeatable_read_if_postgres(session)
             products = session.query(Product.id, Product.stock_qty, Product.version_id).all()
             stock_data = [
                 {

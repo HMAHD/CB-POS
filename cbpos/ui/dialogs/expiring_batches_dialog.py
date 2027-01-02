@@ -99,6 +99,9 @@ class ExpiringBatchesDialog(QDialog):
 
         self.btn_clearance = QPushButton(_t("expiring_batches.btn_clearance", default="Discount / Clearance"))
         self.btn_clearance.setObjectName("BtnClearancePriceBoard")
+        clearance_available = self._is_clearance_available()
+        self.btn_clearance.setEnabled(clearance_available)
+        self.btn_clearance.setVisible(clearance_available)
         self.btn_clearance.clicked.connect(self._on_clearance)
         action_layout.addWidget(self.btn_clearance)
 
@@ -212,12 +215,35 @@ class ExpiringBatchesDialog(QDialog):
         if dlg.exec():
             self._load_data()
 
-    def _on_clearance(self) -> None:
+    @staticmethod
+    def _is_clearance_available() -> bool:
         from cbpos.core.constants.features import Features
         from cbpos.core.services.feature_flags import feature_visible
+        from cbpos.core.utils.terminal_guard import catalog_is_read_only
 
-        if feature_visible(Features.PRICE_BOARD):
-            from cbpos.ui.dialogs.price_board_dialog import PriceBoardDialog
+        return bool(feature_visible(Features.PRICE_BOARD) and not catalog_is_read_only())
 
-            dlg = PriceBoardDialog(parent=self)
-            dlg.exec()
+    def _on_clearance(self) -> None:
+        if not self._is_clearance_available():
+            return
+
+        from cbpos.core.constants.permissions import Permissions
+        from cbpos.core.utils.permission_helper import check_permission_with_override
+        from cbpos.ui.dialogs.price_board_dialog import PriceBoardDialog
+
+        authorized_user = check_permission_with_override(Permissions.PRICING_MANAGE, self)
+        if not authorized_user:
+            return
+
+        selected_batch = self._get_selected_batch()
+        initial_query = ""
+        if selected_batch and selected_batch.product:
+            initial_query = (selected_batch.product.barcode or selected_batch.product.name_en or "").strip()
+
+        dlg = PriceBoardDialog(
+            acting_user_id=authorized_user.id,
+            parent=self,
+            initial_query=initial_query,
+        )
+        dlg.exec()
+        self._load_data()

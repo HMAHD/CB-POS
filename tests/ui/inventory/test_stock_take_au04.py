@@ -281,7 +281,68 @@ class TestHistoryReviewI18n:
                 labels = [a.label for a in captured_actions if a.visible]
                 assert "stock_take.hist_btn_review" not in labels
                 assert expected in labels
+
+                # Ensure all AU04 stock_take / stock_adjust / stock_history keys resolve cleanly
+                for key, kwargs in (
+                    ("stock_take.review_failed", {}),
+                    ("stock_take.select_batch_prompt", {"name": "Rice"}),
+                    ("stock_adjust.stock_changed_refresh", {}),
+                    ("stock_history.page_empty", {}),
+                    ("stock_history.page_range", {"start": 1, "end": 50, "total": 55}),
+                ):
+                    translated = _t(key, **kwargs)
+                    assert translated != key
+                    assert translated.strip() != ""
             finally:
                 view.deleteLater()
         finally:
             set_language(prev_lang)
+
+
+class TestMeasuredItemStatsRefresh:
+    def test_scanning_new_measured_item_updates_stats_and_disables_finalize(
+        self, db_session, fresh_reads, quiet_dialogs
+    ):
+        from cbpos.i18n import _t
+
+        user = stock_user(
+            db_session, "meas_stats_user", [Permissions.STOCK_TAKE_CREATE, Permissions.STOCK_TAKE_APPROVE]
+        )
+        unit_item = Product(
+            barcode="MEAS-UNIT-1",
+            name_en="Biscuit Pack",
+            price=Decimal("100.00"),
+            cost=Decimal("50.00"),
+            stock_qty=Decimal("5.000"),
+            is_weighted=False,
+        )
+        measured_item = Product(
+            barcode="MEAS-KG-1",
+            name_en="Loose Rice",
+            price=Decimal("250.00"),
+            cost=Decimal("200.00"),
+            stock_qty=Decimal("10.000"),
+            is_weighted=True,
+        )
+        db_session.add_all([unit_item, measured_item])
+        db_session.flush()
+
+        sc = StockCountService.create_stock_count(user.id)
+        item = StockCountService.add_single_item(sc.id, unit_item.id)
+        StockCountService.update_count(item.id, Decimal("5.000"))
+
+        view = StockTakeView()
+        try:
+            view.set_user(user)
+            view.resume_draft_count(sc.id)
+            assert view.lbl_items.text() == _t("stock_take.items_count", count=1)
+            assert view.lbl_counted.text() == _t("stock_take.counted_progress", counted=1, total=1)
+            assert view.btn_finalize.isEnabled()
+
+            # Scan a brand-new measured item (added uncounted; awaits manual weight entry)
+            assert view._count_product("MEAS-KG-1") is True
+            assert view.lbl_items.text() == _t("stock_take.items_count", count=2)
+            assert view.lbl_counted.text() == _t("stock_take.counted_progress", counted=1, total=2)
+            assert not view.btn_finalize.isEnabled()
+        finally:
+            view.deleteLater()

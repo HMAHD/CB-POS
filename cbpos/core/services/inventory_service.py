@@ -135,14 +135,18 @@ class InventoryService:
     ) -> list[tuple[int, Decimal]]:
         """Validate component quantities, existence, nesting, and cycles before any writes."""
         normalized: list[tuple[int, Decimal]] = []
+        seen_child_ids: set[int] = set()
         for comp_data in components_data:
             child_id = comp_data.get("child_product_id")
-            if not child_id:
+            if isinstance(child_id, bool) or not child_id:
                 raise ValueError("Component product is required.")
             try:
                 child_id_int = int(child_id)
             except (TypeError, ValueError) as exc:
                 raise ValueError("Component product ID must be a valid integer.") from exc
+            if child_id_int in seen_child_ids:
+                raise ValueError(f"Duplicate component product {child_id_int} is not allowed.")
+            seen_child_ids.add(child_id_int)
 
             raw_qty = comp_data.get("qty")
             if raw_qty is None or (isinstance(raw_qty, str) and not raw_qty.strip()):
@@ -377,10 +381,6 @@ class InventoryService:
                 category_id=effective_category_id,
             )
 
-        if data.get("price") is not None:
-            price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
-            LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
-
         # D19: Require explicit stock settlement before converting a stocked product into a service
         if data.get("is_service") is True and not product.is_service:
             current_stock = Decimal(str(product.stock_qty or 0))
@@ -389,19 +389,18 @@ class InventoryService:
                     f"Cannot convert '{product.name_en}' to a service while stock balance is {current_stock}. "
                     "Settle or adjust stock to zero first."
                 )
-            if getattr(product, "tracks_batches", False):
-                nonzero_batch = session.scalar(
-                    select(ProductBatch.id)
-                    .where(ProductBatch.product_id == product.id, ProductBatch.qty_on_hand != 0)
-                    .limit(1)
+            nonzero_batch = session.scalar(
+                select(ProductBatch.id)
+                .where(ProductBatch.product_id == product.id, ProductBatch.qty_on_hand != 0)
+                .limit(1)
+            )
+            if nonzero_batch is not None:
+                raise ValueError(
+                    f"Cannot convert '{product.name_en}' to a service while batch stock balance is non-zero. "
+                    "Settle or adjust all batches to zero first."
                 )
-                if nonzero_batch is not None:
-                    raise ValueError(
-                        f"Cannot convert '{product.name_en}' to a service while batch stock balance is non-zero. "
-                        "Settle or adjust all batches to zero first."
-                    )
 
-        # Extract and validate composite items BEFORE mutating the product or deleting rows (Z06/Z07/Z08/OPT-50)
+        # Extract and validate composite items BEFORE logging, mutating the product, or deleting rows (Z06/Z07/Z08/OPT-50)
         components_data = data.pop("components", None)
         normalized_components: list[tuple[int, Decimal]] | None = None
         if components_data is not None:
@@ -413,6 +412,10 @@ class InventoryService:
                 is not None
             )
             data["is_composite"] = has_recipe
+
+        if data.get("price") is not None:
+            price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
+            LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
 
         tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
 

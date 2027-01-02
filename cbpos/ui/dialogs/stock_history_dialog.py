@@ -90,7 +90,7 @@ class StockHistoryDialog(QDialog):
         self.btn_prev = QPushButton(_t("common.previous", default="Previous"))
         self.btn_prev.setProperty("class", "secondary")
         self.btn_prev.clicked.connect(self._prev_page)
-        self.lbl_range = QLabel("0 of 0")
+        self.lbl_range = QLabel(_t("stock_history.page_empty"))
         self.btn_next = QPushButton(_t("common.next", default="Next"))
         self.btn_next.setProperty("class", "secondary")
         self.btn_next.clicked.connect(self._next_page)
@@ -134,11 +134,11 @@ class StockHistoryDialog(QDialog):
             )
         self.total_count = total
         if total == 0:
-            self.lbl_range.setText("0 of 0")
+            self.lbl_range.setText(_t("stock_history.page_empty"))
         else:
             start = self.page_offset + 1
             end = self.page_offset + len(history)
-            self.lbl_range.setText(f"{start}-{end} of {total}")
+            self.lbl_range.setText(_t("stock_history.page_range", start=start, end=end, total=total))
         self.btn_prev.setEnabled(self.page_offset > 0)
         self.btn_next.setEnabled(self.page_offset + len(history) < total)
         with batch_table_update(self.table):

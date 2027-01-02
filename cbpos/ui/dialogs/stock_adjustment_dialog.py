@@ -21,7 +21,7 @@ from cbpos.core.models import Product
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.inventory_service import InventoryService
 from cbpos.core.utils.permission_helper import check_permission_with_override
-from cbpos.i18n import _t, t_or
+from cbpos.i18n import _t
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
@@ -285,10 +285,7 @@ class StockAdjustmentDialog(QDialog):
             QMessageBox.warning(
                 self,
                 _t("common.warning", default="Warning"),
-                t_or(
-                    "stock_adjust.stock_changed_refresh",
-                    "Stock changed since this dialog opened. The projected balance has been refreshed — please review and save again.",
-                ),
+                _t("stock_adjust.stock_changed_refresh"),
             )
             return
 

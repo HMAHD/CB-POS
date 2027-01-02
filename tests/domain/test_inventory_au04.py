@@ -206,6 +206,94 @@ class TestZ08ValidateComponentQuantities:
         assert items[0]["child_product_id"] == c1.id
         assert items[0]["qty"] == Decimal("3.000")
 
+    def test_z08_reject_duplicate_child_product_id_on_create(self, db_session):
+        svc = InventoryService()
+        c1 = _make_product(db_session, "Z08-DUP-1", "Flour")
+
+        with pytest.raises(ValueError, match=r"[Dd]uplicate"):
+            svc.create_product(
+                {
+                    "barcode": "Z08-DUP-NEW",
+                    "name_en": "Dup Bundle",
+                    "price": Decimal("200.00"),
+                    "components": [
+                        {"child_product_id": c1.id, "qty": Decimal("1.000")},
+                        {"child_product_id": c1.id, "qty": Decimal("2.000")},
+                    ],
+                }
+            )
+        assert db_session.query(Product).filter_by(barcode="Z08-DUP-NEW").first() is None
+
+    def test_z08_reject_duplicate_child_product_id_on_edit(self, db_session):
+        svc = InventoryService()
+        c1 = _make_product(db_session, "Z08-DUP-E1", "Flour")
+        c2 = _make_product(db_session, "Z08-DUP-E2", "Sugar")
+        bundle = svc.create_product(
+            {
+                "barcode": "Z08-DUP-EDIT",
+                "name_en": "Original",
+                "price": Decimal("200.00"),
+                "components": [{"child_product_id": c2.id, "qty": Decimal("1.000")}],
+            }
+        )
+        with pytest.raises(ValueError, match=r"[Dd]uplicate"):
+            svc.update_product(
+                bundle.id,
+                {
+                    "name_en": "Should Not Change",
+                    "components": [
+                        {"child_product_id": c1.id, "qty": Decimal("1.000")},
+                        {"child_product_id": c1.id, "qty": Decimal("2.000")},
+                    ],
+                },
+            )
+        db_session.expire_all()
+        assert db_session.get(Product, bundle.id).name_en == "Original"
+        items = svc.get_composite_items(bundle.id)
+        assert [(i["child_product_id"], i["qty"]) for i in items] == [(c2.id, Decimal("1.000"))]
+
+    @pytest.mark.parametrize("bad_child_id", [True, False])
+    def test_z08_reject_bool_child_product_id(self, db_session, bad_child_id):
+        svc = InventoryService()
+        _make_product(db_session, f"Z08-BOOL-ITEM-{bad_child_id}", "Item")
+        with pytest.raises(ValueError, match=r"Component product is required"):
+            svc.create_product(
+                {
+                    "barcode": f"Z08-BOOL-B-{bad_child_id}",
+                    "name_en": "Bool Child Bundle",
+                    "price": Decimal("100.00"),
+                    "components": [{"child_product_id": bad_child_id, "qty": Decimal("1.000")}],
+                }
+            )
+
+    def test_z08_failed_edit_with_external_session_adds_no_audit_log(self, db_session):
+        from cbpos.core.models import AuditLog
+
+        svc = InventoryService()
+        c1 = _make_product(db_session, "Z08-EXT-1", "Good")
+        bundle = svc.create_product(
+            {
+                "barcode": "Z08-EXT-B",
+                "name_en": "Ext Bundle",
+                "price": Decimal("150.00"),
+                "components": [{"child_product_id": c1.id, "qty": Decimal("1.000")}],
+            }
+        )
+        db_session.commit()
+
+        before_count = db_session.query(AuditLog).count()
+        with pytest.raises(ValueError, match=r"quantity|greater than zero|positive"):
+            svc.update_product(
+                bundle.id,
+                {
+                    "price": Decimal("999.00"),
+                    "components": [{"child_product_id": c1.id, "qty": Decimal("0")}],
+                },
+                session=db_session,
+            )
+        assert not any(isinstance(obj, AuditLog) for obj in db_session.new)
+        assert db_session.query(AuditLog).count() == before_count
+
 
 class TestD19ServiceConversionSettlement:
     def test_d19_blocks_converting_stocked_product_to_service(self, db_session):
@@ -235,6 +323,22 @@ class TestD19ServiceConversionSettlement:
 
         with pytest.raises(ValueError, match=r"stock|batch|settle|zero"):
             svc.update_product(p.id, {"is_service": True})
+
+    def test_d19_blocks_legacy_nonzero_batch_when_tracks_batches_false(self, db_session):
+        from cbpos.core.models import AuditLog
+
+        svc = InventoryService()
+        p = _make_product(
+            db_session, "D19-LEG", "Legacy Batch Item", stock="0.000", tracks_batches=False, is_service=False
+        )
+        db_session.add(ProductBatch(product_id=p.id, batch_no="LEG-1", qty_on_hand=Decimal("2.000"), is_active=True))
+        db_session.commit()
+
+        before_count = db_session.query(AuditLog).count()
+        with pytest.raises(ValueError, match=r"batch|zero"):
+            svc.update_product(p.id, {"is_service": True, "price": Decimal("250.00")}, session=db_session)
+        assert not any(isinstance(obj, AuditLog) for obj in db_session.new)
+        assert db_session.query(AuditLog).count() == before_count
 
     def test_d19_flags_existing_service_balances_for_reconciliation(self, db_session):
         svc = InventoryService()

@@ -53,7 +53,7 @@ from cbpos.core.utils.formatters import (
     format_signed,
 )
 from cbpos.core.utils.permission_helper import has_override_handler
-from cbpos.i18n import _t, register_language_callback, t_or
+from cbpos.i18n import _t, register_language_callback
 from cbpos.infrastructure.hardware.scanner import BarcodeScanner
 from cbpos.ui.components.activation import Activatable
 from cbpos.ui.components.context_menu import MenuAction, build_menu
@@ -854,13 +854,7 @@ class StockTakeView(QWidget, Activatable):
         dialog.setWindowTitle(_t("batch_picker.title", default="Select Batch / Lot"))
         dialog.setMinimumSize(460, 280)
         layout = QVBoxLayout(dialog)
-        prompt = QLabel(
-            t_or(
-                "stock_take.select_batch_prompt",
-                "Select the batch/lot scanned for '{name}':",
-                name=product.display_name,
-            )
-        )
+        prompt = QLabel(_t("stock_take.select_batch_prompt", name=product.display_name))
         prompt.setWordWrap(True)
         layout.addWidget(prompt)
 
@@ -1021,7 +1015,9 @@ class StockTakeView(QWidget, Activatable):
         model.dataChanged.connect(self._update_stats)
         model.edit_refused.connect(self._show_scan_feedback)
         model.rowsInserted.connect(self._update_empty_state)
+        model.rowsInserted.connect(self._update_stats)
         model.rowsRemoved.connect(self._update_empty_state)
+        model.rowsRemoved.connect(self._update_stats)
         model.modelReset.connect(self._update_empty_state)
         self._update_empty_state()
 
@@ -1355,14 +1351,7 @@ class StockTakeView(QWidget, Activatable):
             return
         sc = StockCountService.get_stock_count(stock_count_id)
         if not sc or sc.status != DocumentStatus.COUNTED:
-            QMessageBox.warning(
-                self,
-                _t("common.error"),
-                t_or(
-                    "stock_take.review_failed",
-                    "This finalized count could not be loaded — it may have already been approved or voided.",
-                ),
-            )
+            QMessageBox.warning(self, _t("common.error"), _t("stock_take.review_failed"))
             return
 
         self.current_stock_count = sc

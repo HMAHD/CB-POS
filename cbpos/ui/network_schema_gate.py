@@ -85,6 +85,31 @@ class UpgradeWorker(QThread):
             self.error.emit(str(e))
 
 
+class _UpgradeProgressDialog(QDialog):
+    """Modal progress dialog that blocks user Escape/close while allowing programmatic exit."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._allow_close = False
+
+    def reject(self) -> None:
+        if self._allow_close:
+            super().reject()
+
+    def closeEvent(self, event) -> None:
+        if self._allow_close:
+            super().closeEvent(event)
+        else:
+            event.ignore()
+
+    def finish(self, *, success: bool) -> None:
+        self._allow_close = True
+        if success:
+            self.accept()
+        else:
+            super().reject()
+
+
 class NetworkSchemaGate:
     """Coordinates network startup checks and migration dialogs."""
 
@@ -174,8 +199,8 @@ class NetworkSchemaGate:
             return False
 
         entered_pin = pin_dialog.pin()
-        user, role = AuthService.authenticate_pin(entered_pin)
-        if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+        user = AuthService.verify_admin_pin(entered_pin)
+        if not user:
             QMessageBox.warning(
                 parent,
                 _t("common.error"),
@@ -183,13 +208,11 @@ class NetworkSchemaGate:
             )
             return False
 
-        # Show progress dialog with indeterminate bar
-        progress = QDialog(parent)
+        # Show progress dialog with indeterminate bar (blocks user Esc/close)
+        progress = _UpgradeProgressDialog(parent)
         progress.setWindowTitle(_t("network_gate.update_title"))
         progress.setModal(True)
         progress.setFixedWidth(400)
-        # Disable Esc key
-        progress.reject = lambda: None
 
         vbox = QVBoxLayout(progress)
         lbl = QLabel(_t("network_gate.updating"))
@@ -203,18 +226,20 @@ class NetworkSchemaGate:
 
         def on_success():
             upgrade_result["success"] = True
-            progress.accept()
+            progress.finish(success=True)
 
         def on_error(err_str: str):
             upgrade_result["error"] = err_str
-            progress.reject()
+            progress.finish(success=False)
 
         worker.success.connect(on_success)
         worker.error.connect(on_error)
         worker.start()
 
-        progress.exec()
-        worker.wait()
+        try:
+            progress.exec()
+        finally:
+            worker.wait()
 
         if upgrade_result["success"]:
             # Record owner hostname in shop_meta

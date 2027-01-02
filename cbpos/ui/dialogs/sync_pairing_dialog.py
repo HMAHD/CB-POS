@@ -221,8 +221,8 @@ class SyncPairingDialog(QDialog):
             if not pin_dialog.exec():
                 return
             pin = pin_dialog.pin()
-            user, role = AuthService.authenticate_pin(pin)
-            if not user or not role or (role.access_level < 9 and role.name != "Admin"):
+            user = AuthService.verify_admin_pin(pin)
+            if not user:
                 QMessageBox.warning(
                     self,
                     _t("common.error"),

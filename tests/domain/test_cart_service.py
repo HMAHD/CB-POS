@@ -227,6 +227,65 @@ class TestCartLineDiscounts:
         assert cart.items[0]["total"] == Decimal("95.00")
 
 
+def test_issue_1126_opt24_set_customer_batches_reprice_in_one_call(db_session, monkeypatch):
+    """OPT-24: Repricing 20 cart lines on set_customer calls calculate_prices_batch once."""
+    from cbpos.core.models import Customer, PriceList, PriceListItem, Product
+    from cbpos.core.services.pricing_service import PricingService
+
+    pl = PriceList(name="OPT24 Wholesale", is_active=True)
+    db_session.add(pl)
+    db_session.flush()
+    customer = Customer(name="OPT24 Buyer", phone="0779990024", price_list_id=pl.id, is_active=True)
+    db_session.add(customer)
+
+    products = []
+    for i in range(20):
+        p = Product(
+            name_en=f"OPT24 Item {i}",
+            barcode=f"OPT24BC{i:03d}",
+            price=Decimal(f"{100 + i}.00"),
+            stock_qty=Decimal("10.000"),
+            is_active=True,
+        )
+        db_session.add(p)
+        products.append(p)
+    db_session.flush()
+
+    db_session.add(PriceListItem(price_list_id=pl.id, product_id=products[0].id, price=Decimal("88.00")))
+    db_session.commit()
+
+    cart = CartService()
+    for p in products:
+        cart.add_item(p, Decimal("1"))
+    # Mark line 1 as manual override so it must be excluded from batch repricing
+    cart.restore_line_override(1, Decimal("77.00"), approved_by=1)
+
+    batch_calls = []
+    single_calls = []
+    real_batch = PricingService.calculate_prices_batch
+    real_single = PricingService.calculate_price
+
+    def _spy_batch(items, cust=None, now=None):
+        batch_calls.append((list(items), cust, now))
+        return real_batch(items, cust, now=now)
+
+    def _spy_single(*args, **kwargs):
+        single_calls.append((args, kwargs))
+        return real_single(*args, **kwargs)
+
+    monkeypatch.setattr(PricingService, "calculate_prices_batch", staticmethod(_spy_batch))
+    monkeypatch.setattr(PricingService, "calculate_price", staticmethod(_spy_single))
+
+    cart.set_customer(customer)
+
+    assert len(batch_calls) == 1
+    assert len(batch_calls[0][0]) == 19  # 20 lines minus 1 manual override
+    assert single_calls == []
+    assert cart.items[0]["unit_price"] == Decimal("88.00")
+    assert cart.items[1]["unit_price"] == Decimal("77.00")
+    assert cart.items[1]["is_manual_price"] is True
+
+
 @patch("cbpos.core.services.cart_service.PricingService.calculate_price", side_effect=_mock_pricing)
 class TestUpdateQuantity:
     """update_quantity() must keep a line's discount applied, unlike setting

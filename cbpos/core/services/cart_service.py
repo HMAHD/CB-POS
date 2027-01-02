@@ -504,16 +504,17 @@ class CartService:
         item["total"] = net_line
 
     def _recalculate_all_prices(self):
-        """Recalculate prices for all items (e.g., when customer changes)."""
-        for item in self.items:
-            # Only update price if not manually overridden
-            if not item["is_manual_price"]:
-                product = item["product"]
-                pricing = PricingService.calculate_price(product, self._customer, batch_mrp=item.get("batch_mrp"))
+        """Recalculate prices for all items in one batch query (e.g., when customer changes)."""
+        non_manual_items = [item for item in self.items if not item["is_manual_price"]]
+        if non_manual_items:
+            batch_inputs = [(item["product"], item.get("batch_mrp")) for item in non_manual_items]
+            pricing_results = PricingService.calculate_prices_batch(batch_inputs, self._customer)
+            for item, pricing in zip(non_manual_items, pricing_results, strict=True):
                 item["unit_price"] = pricing["final_price"]
                 item["original_price"] = pricing["original_price"]
                 item["applied_rule"] = pricing["applied_rule"]
 
+        for item in self.items:
             self._recalculate_line(item)
 
     @staticmethod

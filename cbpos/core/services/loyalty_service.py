@@ -427,30 +427,44 @@ class LoyaltyService:
     @staticmethod
     def adjust_points(
         customer_id: int,
-        points_delta: int,
-        reason: str,
-        user_id: int,
+        points_delta: int | None = None,
+        reason: str = "",
+        user_id: int | None = None,
         session: Session | None = None,
+        *,
+        expected_points: int | None = None,
+        target_points: int | None = None,
     ) -> LoyaltyLedgerEntry:
         """Manually adjust a customer's loyalty points balance with an audited reason.
 
         Args:
             customer_id: ID of the customer.
-            points_delta: Positive (add) or negative (remove) points change.
+            points_delta: Positive (add) or negative (remove) points change (ignored
+                when ``target_points`` is supplied).
             reason: Required explanation for the manual adjustment.
-            user_id: ID of the user performing the adjustment.
+            user_id: Required ID of the user performing the adjustment.
             session: Optional existing SQLAlchemy session. If None, manages its own transaction.
+            expected_points: Optional balance originally reviewed; raises ValueError if
+                the locked row changed before saving.
+            target_points: Optional target balance (``>= 0``) to set against the locked row.
 
         Returns:
             The created LoyaltyLedgerEntry.
 
         Raises:
-            ValueError: If reason is missing, delta is zero/invalid, or balance drops below zero.
+            ValueError: If reason or user_id is missing, delta is zero/invalid, balance changed
+                concurrently, or balance drops below zero.
         """
+        if user_id is None:
+            raise ValueError("user_id is required.")
+
         if not reason or not reason.strip():
             raise ValueError("Adjustment reason is required.")
 
-        if not isinstance(points_delta, int) or points_delta == 0:
+        if target_points is not None:
+            if not isinstance(target_points, int) or isinstance(target_points, bool) or target_points < 0:
+                raise ValueError("Target points must be a non-negative integer.")
+        elif not isinstance(points_delta, int) or isinstance(points_delta, bool) or points_delta == 0:
             raise ValueError("Points adjustment must be a non-zero integer.")
 
         def _do_adjust(sess: Session) -> LoyaltyLedgerEntry:
@@ -459,16 +473,28 @@ class LoyaltyService:
                 raise ValueError(f"Customer {customer_id} not found.")
 
             old_points = customer.loyalty_points or 0
-            new_points = old_points + points_delta
-            if new_points < 0:
-                raise ValueError("Points adjustment cannot take customer balance below zero.")
+            if expected_points is not None and old_points != expected_points:
+                raise ValueError(
+                    f"Loyalty points balance changed before saving (expected {expected_points}, current {old_points})."
+                )
+
+            if target_points is not None:
+                effective_delta = target_points - old_points
+                if effective_delta == 0:
+                    raise ValueError("Points adjustment must be a non-zero integer.")
+                new_points = target_points
+            else:
+                effective_delta = points_delta
+                new_points = old_points + effective_delta
+                if new_points < 0:
+                    raise ValueError("Points adjustment cannot take customer balance below zero.")
 
             customer.loyalty_points = new_points
 
             entry = LoyaltyLedgerEntry(
                 customer_id=customer.id,
                 entry_type="ADJUSTMENT",
-                points=points_delta,
+                points=effective_delta,
                 balance_after=new_points,
                 reference_id=None,
                 note=reason.strip(),
@@ -476,31 +502,22 @@ class LoyaltyService:
             )
             sess.add(entry)
 
-            effective_user_id = user_id
-            if effective_user_id is None:
-                from cbpos.core.services.auth_service import AuthService
-
-                current_user = AuthService.get_current_user()
-                if current_user:
-                    effective_user_id = current_user.id
-
-            if effective_user_id is not None:
-                audit_details = json.dumps(
-                    {
-                        "customer": customer.name,
-                        "old": old_points,
-                        "new": new_points,
-                        "points_delta": points_delta,
-                        "reason": reason.strip(),
-                    }
-                )
-                audit = AuditLog(
-                    user_id=effective_user_id,
-                    action="LOYALTY_ADJUSTMENT",
-                    event_type="LOYALTY",
-                    details=audit_details,
-                )
-                sess.add(audit)
+            audit_details = json.dumps(
+                {
+                    "customer": customer.name,
+                    "old": old_points,
+                    "new": new_points,
+                    "points_delta": effective_delta,
+                    "reason": reason.strip(),
+                }
+            )
+            audit = AuditLog(
+                user_id=user_id,
+                action="LOYALTY_ADJUSTMENT",
+                event_type="LOYALTY",
+                details=audit_details,
+            )
+            sess.add(audit)
             return entry
 
         if session is not None:

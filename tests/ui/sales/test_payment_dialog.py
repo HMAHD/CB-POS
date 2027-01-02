@@ -12,6 +12,7 @@ engine plugin being present, and to match the established convention.
 from decimal import Decimal
 
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QPushButton
 
 from cbpos.core.models import PaymentMethod
@@ -191,3 +192,232 @@ def test_issue_852_same_name_customers_charged_by_id(qapp, db_session):
     _payments, customer_id = dlg.payment_data
     assert customer_id == c2.id
     dlg.deleteLater()
+
+
+def test_issue_1116_r07_credit_selector_starts_unselected_clears_on_edit_and_locks(qapp, db_session, monkeypatch):
+    """R07: Editable Credit selector starts unselected, clears ID on editing 'Nobody', and locks while credit rows exist."""
+    from unittest.mock import patch
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.constants.status import PaymentMethodKind
+    from cbpos.core.models import Customer
+    from cbpos.core.models.feature_flag import FeatureFlag
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
+    db_session.merge(FeatureFlag(name="credit_book", enabled=True))
+
+    c1 = Customer(name="First Customer", phone="0771000001", is_active=True)
+    c2 = Customer(name="Second Customer", phone="0771000002", is_active=True)
+    credit = db_session.query(PaymentMethod).filter_by(name="Credit").first()
+    if not credit:
+        credit = PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_cash=False, is_active=True)
+        db_session.add(credit)
+    db_session.add_all([c1, c2])
+    db_session.commit()
+
+    dlg = PaymentDialog(Decimal("100.00"), customer=None)
+    dlg.show()
+    try:
+        credit_method, credit_btn = next((m, b) for b, m in dlg._method_buttons if m.name == "Credit")
+        dlg.select_method(credit_method, credit_btn)
+
+        # Must start unselected — never silently defaulting to customer ID 1
+        assert dlg.cmb_customer.currentIndex() == -1
+        assert dlg.cmb_customer.currentText() == ""
+
+        # Typing "Nobody" must be rejected and NOT add Rs 100 against customer ID 1
+        dlg.cmb_customer.setEditText("Nobody")
+        dlg.txt_amount.setText("100.00")
+        with patch.object(QMessageBox, "warning") as warn:
+            dlg.add_payment()
+        assert warn.called
+        assert dlg.payments == []
+        assert dlg.customer_id is None
+
+        # Select c2 then edit text to "Nobody" — stored ID must clear immediately
+        idx2 = dlg.cmb_customer.findData(c2.id)
+        assert idx2 >= 0
+        dlg.cmb_customer.setCurrentIndex(idx2)
+        dlg.cmb_customer.setEditText("Nobody")
+        assert dlg.customer_id is None
+        with patch.object(QMessageBox, "warning") as warn2:
+            dlg.add_payment()
+        assert warn2.called
+        assert dlg.payments == []
+
+        # Valid selection locks the selector while credit payment rows exist
+        dlg.cmb_customer.setCurrentIndex(idx2)
+        dlg.txt_amount.setText("40.00")
+        dlg.add_payment()
+        assert dlg.customer_id == c2.id
+        assert not dlg.cmb_customer.isEnabled()
+
+        # Switching away and back to Credit keeps the selector locked
+        cash_method, cash_btn = next((m, b) for b, m in dlg._method_buttons if m.is_cash)
+        dlg.select_method(cash_method, cash_btn)
+        dlg.select_method(credit_method, credit_btn)
+        assert not dlg.cmb_customer.isEnabled()
+
+        # Removing the last credit row unlocks the selector again
+        item0 = dlg.list_payments.item(0)
+        widget0 = dlg.list_payments.itemWidget(item0)
+        widget0.findChild(QPushButton, "BtnRemovePayment").click()
+        assert dlg.customer_id is None
+        assert dlg.cmb_customer.isEnabled()
+    finally:
+        dlg.deleteLater()
+
+
+def test_issue_1116_r07_duplicate_customer_names_require_exact_model_selection(qapp, db_session):
+    """R07: Duplicate customer names cannot be resolved by free-typed name alone."""
+    from unittest.mock import patch
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.constants.status import PaymentMethodKind
+    from cbpos.core.models import Customer
+    from cbpos.core.models.feature_flag import FeatureFlag
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
+    db_session.merge(FeatureFlag(name="credit_book", enabled=True))
+
+    c1 = Customer(name="Duplicate Joe", phone=None, is_active=True)
+    c2 = Customer(name="Duplicate Joe", phone=None, is_active=True)
+    credit = db_session.query(PaymentMethod).filter_by(name="Credit").first()
+    if not credit:
+        credit = PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_cash=False, is_active=True)
+        db_session.add(credit)
+    db_session.add_all([c1, c2])
+    db_session.commit()
+
+    dlg = PaymentDialog(Decimal("100.00"), customer=None)
+    dlg.show()
+    try:
+        credit_method, credit_btn = next((m, b) for b, m in dlg._method_buttons if m.name == "Credit")
+        dlg.select_method(credit_method, credit_btn)
+
+        # Free-typing the ambiguous name must be rejected
+        dlg.cmb_customer.setEditText("Duplicate Joe")
+        dlg.txt_amount.setText("50.00")
+        with patch.object(QMessageBox, "warning") as warn:
+            dlg.add_payment()
+        assert warn.called
+        assert dlg.payments == []
+
+        # Choosing the second row by model index resolves to c2 specifically
+        idx2 = dlg.cmb_customer.findData(c2.id)
+        assert idx2 >= 0
+        dlg.cmb_customer.setCurrentIndex(idx2)
+        dlg.txt_amount.setText("50.00")
+        dlg.add_payment()
+        assert dlg.customer_id == c2.id
+        assert dlg.cmb_customer.itemText(idx2) != dlg.cmb_customer.itemText(dlg.cmb_customer.findData(c1.id))
+    finally:
+        dlg.deleteLater()
+
+
+def test_issue_1116_y17_payment_dialog_rejects_inactive_customer_for_credit(qapp, db_session):
+    """Y17: PaymentDialog rejects adding a Credit row for a customer deactivated after loading."""
+    from unittest.mock import patch
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from cbpos.core.constants.status import PaymentMethodKind
+    from cbpos.core.models import Customer
+    from cbpos.core.models.feature_flag import FeatureFlag
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
+    db_session.merge(FeatureFlag(name="credit_book", enabled=True))
+
+    c1 = Customer(name="Going Inactive", phone="0779990001", is_active=True)
+    credit = db_session.query(PaymentMethod).filter_by(name="Credit").first()
+    if not credit:
+        credit = PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_cash=False, is_active=True)
+        db_session.add(credit)
+    db_session.add(c1)
+    db_session.commit()
+
+    dlg = PaymentDialog(Decimal("100.00"), customer=None)
+    dlg.show()
+    try:
+        credit_method, credit_btn = next((m, b) for b, m in dlg._method_buttons if m.name == "Credit")
+        dlg.select_method(credit_method, credit_btn)
+        idx = dlg.cmb_customer.findData(c1.id)
+        dlg.cmb_customer.setCurrentIndex(idx)
+
+        # Deactivate after selection
+        db_session.query(Customer).filter_by(id=c1.id).update({"is_active": False})
+        db_session.commit()
+
+        dlg.txt_amount.setText("100.00")
+        with patch.object(QMessageBox, "warning") as warn:
+            dlg.add_payment()
+        assert warn.called
+        assert dlg.payments == []
+        assert dlg.customer_id is None
+    finally:
+        dlg.deleteLater()
+
+
+def test_issue_1116_r07_switch_credit_customer_via_index_and_completer(qapp, qtbot, db_session):
+    """R07: Switching an already-selected customer c1 -> c2 via setCurrentIndex or QCompleter succeeds."""
+    from cbpos.core.constants.status import PaymentMethodKind
+    from cbpos.core.models import Customer
+    from cbpos.core.models.feature_flag import FeatureFlag
+    from cbpos.core.services.feature_flags import FeatureFlags
+
+    FeatureFlags.invalidate_cache()
+    db_session.merge(FeatureFlag(name="credit_book", enabled=True))
+
+    c1 = Customer(name="Switch Alpha", phone="0778880001", is_active=True)
+    c2 = Customer(name="Switch Beta", phone="0778880002", is_active=True)
+    credit = db_session.query(PaymentMethod).filter_by(name="Credit").first()
+    if not credit:
+        credit = PaymentMethod(name="Credit", kind=PaymentMethodKind.CREDIT, is_cash=False, is_active=True)
+        db_session.add(credit)
+    db_session.add_all([c1, c2])
+    db_session.commit()
+
+    # 1. Switch via setCurrentIndex
+    dlg = PaymentDialog(Decimal("100.00"), customer=None)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    credit_method, credit_btn = next((m, b) for b, m in dlg._method_buttons if m.name == "Credit")
+    dlg.select_method(credit_method, credit_btn)
+    idx1 = dlg.cmb_customer.findData(c1.id)
+    idx2 = dlg.cmb_customer.findData(c2.id)
+    dlg.cmb_customer.setCurrentIndex(idx1)
+    dlg.cmb_customer.setCurrentIndex(idx2)
+    dlg.txt_amount.setText("50.00")
+    dlg.add_payment()
+    assert dlg.customer_id == c2.id
+    assert len(dlg.payments) == 1
+    assert dlg.payments[0]["amount"] == Decimal("50.00")
+
+    # 2. Switch via QCompleter activated popup
+    dlg2 = PaymentDialog(Decimal("100.00"), customer=None)
+    qtbot.addWidget(dlg2)
+    dlg2.show()
+    credit_method2, credit_btn2 = next((m, b) for b, m in dlg2._method_buttons if m.name == "Credit")
+    dlg2.select_method(credit_method2, credit_btn2)
+    idx1_b = dlg2.cmb_customer.findData(c1.id)
+    dlg2.cmb_customer.setCurrentIndex(idx1_b)
+    completer = dlg2.cmb_customer.completer()
+    editor = dlg2.cmb_customer.lineEdit()
+    editor.selectAll()
+    qtbot.keyClicks(editor, "Switch Beta")
+    completer.complete()
+    popup = completer.popup()
+    qtbot.waitUntil(popup.isVisible)
+    first_match = popup.model().index(0, 0)
+    qtbot.mouseClick(popup.viewport(), Qt.MouseButton.LeftButton, pos=popup.visualRect(first_match).center())
+    qapp.processEvents()
+    dlg2.txt_amount.setText("60.00")
+    dlg2.add_payment()
+    assert dlg2.customer_id == c2.id
+    assert len(dlg2.payments) == 1
+    assert dlg2.payments[0]["amount"] == Decimal("60.00")

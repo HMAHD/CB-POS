@@ -660,8 +660,8 @@ class CreditBookView(QWidget, Activatable):
     # ========== Customer List Methods ==========
 
     def load_customers(self) -> None:
-        """Load all active customers into the table."""
-        customers = self.customer_service.get_all_customers()
+        """Load active customers plus inactive accounts with outstanding debt for collection."""
+        customers = self.customer_service.get_all_customers(include_inactive_with_debt=True)
         self.populate_customer_table(customers)
 
     def _on_search_text_changed(self, text: str) -> None:
@@ -677,11 +677,11 @@ class CreditBookView(QWidget, Activatable):
         self.filter_customers(self.search_input.text())
 
     def filter_customers(self, text: str) -> None:
-        """Filter customers by search text."""
+        """Filter customers by search text, keeping inactive debtors visible."""
         if not text:
             self.load_customers()
             return
-        customers = self.customer_service.search_customers(text)
+        customers = self.customer_service.search_customers(text, include_inactive_with_debt=True)
         self.populate_customer_table(customers)
 
     def populate_customer_table(self, customers: list) -> None:
@@ -721,7 +721,10 @@ class CreditBookView(QWidget, Activatable):
                 insert_row(row)
 
                 set_item(row, 0, TableItem(str(customer.id)))
-                name_item = TableItem(customer.name)
+                display_name = customer.name
+                if not getattr(customer, "is_active", True):
+                    display_name = f"{display_name}{_t('common.inactive_suffix')}"
+                name_item = TableItem(display_name)
                 name_item.setToolTip(hint_text)
                 set_item(row, 1, name_item)
                 set_item(row, 2, TableItem(customer.phone or ""))
@@ -868,7 +871,7 @@ class CreditBookView(QWidget, Activatable):
         self.date_from.blockSignals(True)
         self.date_to.blockSignals(True)
         if preset == "30d":
-            self.date_from.setDate(today.addDays(-30))
+            self.date_from.setDate(today.addDays(-29))
             self.date_to.setDate(today)
         elif preset == "month":
             self.date_from.setDate(QDate(today.year(), today.month(), 1))
@@ -901,7 +904,10 @@ class CreditBookView(QWidget, Activatable):
         if not self.selected_customer:
             return
 
-        self._showing_all_dates = False
+        if self._showing_all_dates:
+            self.show_all_dates()
+            return
+
         date_from, date_to = range_for(
             self.date_from.date().toPyDate(),
             self.date_to.date().toPyDate(),

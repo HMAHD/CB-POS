@@ -21,8 +21,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from cbpos.core.services.customer_credit_service import CustomerCreditService
-from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.statement_service import StatementService
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.date_ranges import range_for
@@ -67,6 +65,7 @@ class CustomerStatementDialog(QDialog):
         super().__init__(parent)
         self.customer = customer
         self.statement_data = None
+        self._statement_dirty = False
         self._print_job_id: str | None = None
         PrintWorker.instance().job_result.connect(self._on_print_job_result)
 
@@ -141,7 +140,8 @@ class CustomerStatementDialog(QDialog):
 
         self.date_from = QDateEdit()
         self.date_from.setCalendarPopup(True)
-        self.date_from.setDate(QDate.currentDate().addMonths(-1))
+        self.date_from.setDate(QDate.currentDate().addDays(-29))
+        self.date_from.dateChanged.connect(self._on_date_filter_changed)
         filter_layout.addWidget(self.date_from)
 
         lbl_to = QLabel(_t("common.to"))
@@ -151,6 +151,7 @@ class CustomerStatementDialog(QDialog):
         self.date_to = QDateEdit()
         self.date_to.setCalendarPopup(True)
         self.date_to.setDate(QDate.currentDate())
+        self.date_to.dateChanged.connect(self._on_date_filter_changed)
         filter_layout.addWidget(self.date_to)
 
         # Preset buttons
@@ -260,6 +261,7 @@ class CustomerStatementDialog(QDialog):
         btn_print.setProperty("class", "accent")
         _set_button_icon(btn_print, "fa5s.print", tokens["ON_ACCENT"], pad_right=8, size=13)
         btn_print.clicked.connect(self._print_thermal)
+        self.btn_print = btn_print
         btn_layout.addWidget(btn_print)
 
         btn_close = QPushButton(_t("common.close"))
@@ -270,22 +272,45 @@ class CustomerStatementDialog(QDialog):
 
         layout.addLayout(btn_layout)
 
+    def _on_date_filter_changed(self) -> None:
+        """Disable printing until the displayed statement matches the edited dates (W14)."""
+        self._statement_dirty = True
+        if hasattr(self, "btn_print"):
+            self.btn_print.setEnabled(False)
+
     def _set_preset_this_month(self) -> None:
         today = QDate.currentDate()
+        self.date_from.blockSignals(True)
+        self.date_to.blockSignals(True)
         self.date_from.setDate(QDate(today.year(), today.month(), 1))
         self.date_to.setDate(today)
+        self.date_from.blockSignals(False)
+        self.date_to.blockSignals(False)
         self._load_statement()
 
     def _set_preset_last_30d(self) -> None:
         today = QDate.currentDate()
-        self.date_from.setDate(today.addDays(-30))
+        self.date_from.blockSignals(True)
+        self.date_to.blockSignals(True)
+        self.date_from.setDate(today.addDays(-29))
         self.date_to.setDate(today)
+        self.date_from.blockSignals(False)
+        self.date_to.blockSignals(False)
         self._load_statement()
 
     def _set_preset_all_time(self) -> None:
         today = QDate.currentDate()
-        self.date_from.setDate(today.addYears(-5))
+        first_date = StatementService.get_first_entry_date(self.customer.id)
+        if first_date is not None:
+            start_qdate = min(QDate(first_date.year, first_date.month, first_date.day), today)
+        else:
+            start_qdate = today
+        self.date_from.blockSignals(True)
+        self.date_to.blockSignals(True)
+        self.date_from.setDate(start_qdate)
         self.date_to.setDate(today)
+        self.date_from.blockSignals(False)
+        self.date_to.blockSignals(False)
         self._load_statement()
 
     def _get_date_range(self) -> tuple:
@@ -305,11 +330,18 @@ class CustomerStatementDialog(QDialog):
             )
         except Exception as e:
             logger.error("Failed to load statement: %s", e)
+            self.statement_data = None
+            self._statement_dirty = True
+            if hasattr(self, "btn_print"):
+                self.btn_print.setEnabled(False)
             QMessageBox.critical(
                 self, _t("common.error"), _t("customer_statement.load_failed", error=translate_error(str(e)))
             )
             return
 
+        self._statement_dirty = False
+        if hasattr(self, "btn_print"):
+            self.btn_print.setEnabled(True)
         data = self.statement_data
 
         # Update 5-way summaries
@@ -376,21 +408,11 @@ class CustomerStatementDialog(QDialog):
                 set_item(row, 5, item_balance)
 
     def _print_thermal(self) -> None:
-        """Print statement on thermal printer."""
-        from_dt, to_dt = self._get_date_range()
+        """Print the currently displayed classified statement snapshot on thermal printer."""
+        if self.statement_data is None or self._statement_dirty:
+            return
 
-        entries = CustomerCreditService.get_ledger(
-            self.customer.id,
-            date_from=from_dt,
-            date_to=to_dt,
-        )
-
-        commands = ReceiptBuilder.build_customer_statement(
-            customer=self.customer,
-            entries=entries,
-            period_from=from_dt,
-            period_to=to_dt,
-        )
+        commands = StatementService.build_thermal_commands(self.statement_data)
 
         worker = PrintWorker.instance()
         self._print_job_id = worker.add_job("print_commands", commands)

@@ -82,6 +82,7 @@ class CustomerEditor(QDialog):
             refreshed = self.customer_service.get_customer(customer.id)
             if refreshed:
                 self.customer = refreshed
+        self._initial_is_active = bool(getattr(self.customer, "is_active", True)) if self.customer else True
         self.price_list_service = (
             PriceListService() if hasattr(self, "price_list_service") else None
         )  # Mock if not exists
@@ -727,7 +728,6 @@ class CustomerEditor(QDialog):
                 if hasattr(self, "loyalty_code_input")
                 else (getattr(self.customer, "loyalty_card_code", None) if self.customer else None)
             ),
-            "is_active": True,
             "contacts": contacts_data,
         }
 
@@ -750,8 +750,40 @@ class CustomerEditor(QDialog):
 
         try:
             if self.customer:
-                self.customer_service.update_customer(self.customer.id, data)
+                current = self.customer_service.get_customer(self.customer.id)
+                if current is None:
+                    QMessageBox.warning(
+                        self,
+                        _t("common.error"),
+                        _t("payment.credit_customer_not_found", name=data["name"]),
+                    )
+                    return
+
+                current_is_active = bool(getattr(current, "is_active", True))
+                if current_is_active != self._initial_is_active:
+                    status_label = _t("common.active") if current_is_active else _t("common.inactive")
+                    reply = QMessageBox.question(
+                        self,
+                        _t("common.warning"),
+                        f"{current.name} is now {status_label}. Save changes without changing status?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No,
+                    )
+                    if reply != QMessageBox.StandardButton.Yes:
+                        return
+                    self._initial_is_active = current_is_active
+
+                updated = self.customer_service.update_customer(self.customer.id, data)
+                if updated is None:
+                    QMessageBox.warning(
+                        self,
+                        _t("common.error"),
+                        _t("payment.credit_customer_not_found", name=data["name"]),
+                    )
+                    return
+                self.customer = updated
             else:
+                data["is_active"] = True
                 self.customer_service.create_customer(data)
             self.accept()
         except Exception as e:

@@ -55,6 +55,8 @@ class PaymentDialog(QDialog):
         self.customer = customer
         self._initial_customer = customer
         self.customer_id = customer.id if customer else None
+        self._credit_combo_customer_id: int | None = self.customer_id
+        self._credit_signals_connected = False
         self._on_finish = on_finish
         self._committing = False
         self._loyalty_points_redeemed = 0
@@ -501,36 +503,105 @@ class PaymentDialog(QDialog):
         if not self._customers_loaded:
             self.load_customers()
 
+    @staticmethod
+    def _format_customer_label(customer) -> str:
+        """Format a unique, disambiguated customer label for the Credit selector."""
+        parts = [f"#{customer.id} · {customer.name}"]
+        if getattr(customer, "company_name", None):
+            parts[0] += f" · {customer.company_name}"
+        if getattr(customer, "phone", None):
+            return f"{parts[0]} — {customer.phone}"
+        return parts[0]
+
+    def _has_credit_payments(self) -> bool:
+        """Return True if any applied payment row is a Credit payment."""
+        from cbpos.core.constants.status import PaymentMethodKind
+        from cbpos.core.services.payment_service import classify_method_name
+
+        methods_by_name = {m.name: m for m in self.payment_methods}
+        return any(
+            (getattr(methods_by_name.get(p["method"]), "kind", None) or classify_method_name(p["method"]))
+            == PaymentMethodKind.CREDIT
+            for p in self.payments
+        )
+
+    def _on_credit_customer_index_changed(self, index: int) -> None:
+        """Track the model-backed customer ID selected from the combo box."""
+        if index >= 0:
+            self._credit_combo_customer_id = self.cmb_customer.itemData(index)
+        else:
+            self._credit_combo_customer_id = None
+
+    def _on_credit_customer_activated(self, index: int) -> None:
+        """Record the explicitly activated customer from dropdown or completer."""
+        self._credit_combo_customer_id = self.cmb_customer.itemData(index) if index >= 0 else None
+
+    def _on_credit_customer_text_edited(self, text: str) -> None:
+        """Clear the stored credit customer ID as soon as free text diverges from the selected item."""
+        cur_idx = self.cmb_customer.currentIndex()
+        if cur_idx >= 0 and text == self.cmb_customer.itemText(cur_idx):
+            self._credit_combo_customer_id = self.cmb_customer.itemData(cur_idx)
+            return
+        if self._credit_combo_customer_id is None:
+            return
+        idx = self.cmb_customer.findData(self._credit_combo_customer_id)
+        if idx < 0 or text != self.cmb_customer.itemText(idx):
+            self._credit_combo_customer_id = None
+            line_edit = self.cmb_customer.lineEdit()
+            cursor_pos = line_edit.cursorPosition() if line_edit is not None else 0
+            self.cmb_customer.blockSignals(True)
+            self.cmb_customer.setCurrentIndex(-1)
+            if line_edit is not None:
+                line_edit.setText(text)
+                line_edit.setCursorPosition(min(cursor_pos, len(text)))
+            self.cmb_customer.blockSignals(False)
+
     def load_customers(self):
         """Populate the customer combo used for CREDIT payments.
 
-        Items store customer.id as userData. Text is formatted as '{name} — {phone}'
-        when a phone number is available, allowing distinct display for same-name
-        customers (#852).
+        Items store customer.id as userData and start unselected when no customer
+        is attached to the cart (R07). Labels include the customer ID, company
+        name, and phone number so duplicate names are always distinguishable.
         """
         self._customers_loaded = True
+        self.cmb_customer.blockSignals(True)
         self.cmb_customer.clear()
         customers = CustomerService().get_all_customers()
-        display_texts = []
         for c in customers:
-            text = f"{c.name} — {c.phone}" if c.phone else c.name
-            self.cmb_customer.addItem(text, userData=c.id)
-            display_texts.append(text)
+            self.cmb_customer.addItem(self._format_customer_label(c), userData=c.id)
 
         if self.customer_id:
             idx = self.cmb_customer.findData(self.customer_id)
             if idx >= 0:
                 self.cmb_customer.setCurrentIndex(idx)
+                self._credit_combo_customer_id = self.customer_id
+            else:
+                self.cmb_customer.setCurrentIndex(-1)
+                self._credit_combo_customer_id = None
+        else:
+            self.cmb_customer.setCurrentIndex(-1)
+            self._credit_combo_customer_id = None
 
-        # Make searchable — type to filter
+        # Make searchable — type to filter without auto-inserting arbitrary text
         self.cmb_customer.setEditable(True)
         self.cmb_customer.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        if self.cmb_customer.lineEdit():
-            self.cmb_customer.lineEdit().setPlaceholderText(_t("payment.credit_pick_customer"))
-        completer = QCompleter(display_texts, self)
+        line_edit = self.cmb_customer.lineEdit()
+        if line_edit is not None:
+            if not self.customer_id:
+                line_edit.clear()
+            line_edit.setPlaceholderText(_t("payment.credit_pick_customer"))
+        completer = QCompleter(self.cmb_customer.model(), self)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.cmb_customer.setCompleter(completer)
+        self.cmb_customer.blockSignals(False)
+
+        if not self._credit_signals_connected:
+            self.cmb_customer.currentIndexChanged.connect(self._on_credit_customer_index_changed)
+            self.cmb_customer.activated.connect(self._on_credit_customer_activated)
+            self.cmb_customer.editTextChanged.connect(self._on_credit_customer_text_edited)
+            self._credit_signals_connected = True
 
     def _clear_amount_note(self):
         """Clear inline amount note on text change or method change."""
@@ -569,8 +640,7 @@ class PaymentDialog(QDialog):
                 if not self._customers_loaded and self.cmb_customer.findData(self.customer_id) < 0:
                     cust = self.customer or CustomerService().get_customer(self.customer_id)
                     if cust is not None:
-                        text = f"{cust.name} — {cust.phone}" if getattr(cust, "phone", None) else cust.name
-                        self.cmb_customer.addItem(text, userData=cust.id)
+                        self.cmb_customer.addItem(self._format_customer_label(cust), userData=cust.id)
                 idx = self.cmb_customer.findData(self.customer_id)
                 if idx >= 0:
                     self.cmb_customer.setCurrentIndex(idx)
@@ -784,24 +854,50 @@ class PaymentDialog(QDialog):
                 refresh_style(self.lbl_amount_note)
 
         if kind == PaymentMethodKind.CREDIT or self.current_method.name.upper() == PaymentMethodType.CREDIT.upper():
-            if not self.customer_id:
-                cust_id = self.cmb_customer.currentData()
-                if cust_id is None:
-                    cust_name = self.cmb_customer.currentText().strip()
-                    if not cust_name:
-                        QMessageBox.warning(self, _t("common.error"), _t("payment.credit_no_customer"))
-                        return
-                    idx = self.cmb_customer.findText(cust_name, Qt.MatchFlag.MatchExactly)
-                    if idx >= 0:
-                        cust_id = self.cmb_customer.itemData(idx)
-                    if cust_id is None:
-                        QMessageBox.warning(
-                            self,
-                            _t("common.error"),
-                            _t("payment.credit_customer_not_found", name=cust_name),
-                        )
-                        return
-                self.customer_id = cust_id
+            cust_id = self.customer_id
+            if not cust_id:
+                cust_name = self.cmb_customer.currentText().strip()
+                if not cust_name:
+                    QMessageBox.warning(self, _t("common.error"), _t("payment.credit_no_customer"))
+                    return
+                candidate_id = self._credit_combo_customer_id
+                idx = self.cmb_customer.findData(candidate_id) if candidate_id is not None else -1
+                if (
+                    candidate_id is None
+                    or idx < 0
+                    or self.cmb_customer.currentText() != self.cmb_customer.itemText(idx)
+                ):
+                    self._credit_combo_customer_id = None
+                    QMessageBox.warning(
+                        self,
+                        _t("common.error"),
+                        _t("payment.credit_customer_not_found", name=cust_name),
+                    )
+                    return
+                cust_id = candidate_id
+
+            customer_record = CustomerService().get_customer(cust_id)
+            if customer_record is None or not getattr(customer_record, "is_active", True):
+                label = (
+                    f"{customer_record.name}{_t('common.inactive_suffix')}"
+                    if customer_record is not None
+                    else self.cmb_customer.currentText().strip() or str(cust_id)
+                )
+                QMessageBox.warning(
+                    self,
+                    _t("common.error"),
+                    _t("payment.credit_customer_not_found", name=label),
+                )
+                if self._initial_customer is None and not self._has_credit_payments():
+                    self.customer_id = None
+                    self._credit_combo_customer_id = None
+                    self.load_customers()
+                    self.cmb_customer.setEnabled(True)
+                return
+
+            self.customer_id = cust_id
+            self._credit_combo_customer_id = cust_id
+            self.cmb_customer.setEnabled(False)
 
         self.payments.append({"method": self.current_method.name, "amount": amount})
         self._add_payment_list_item(
@@ -884,17 +980,9 @@ class PaymentDialog(QDialog):
         self.list_payments.takeItem(row)
 
         if self._initial_customer is None:
-            from cbpos.core.constants.status import PaymentMethodKind
-            from cbpos.core.services.payment_service import classify_method_name
-
-            methods_by_name = {m.name: m for m in self.payment_methods}
-            has_credit = any(
-                (getattr(methods_by_name.get(p["method"]), "kind", None) or classify_method_name(p["method"]))
-                == PaymentMethodKind.CREDIT
-                for p in self.payments
-            )
-            if not has_credit:
+            if not self._has_credit_payments():
                 self.customer_id = None
+                self.cmb_customer.setEnabled(True)
 
         self.update_balance()
 

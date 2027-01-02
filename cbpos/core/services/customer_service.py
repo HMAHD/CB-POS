@@ -181,20 +181,29 @@ class CustomerService:
             session.commit()
             return points_to_add
 
-    def search_customers(self, query: str) -> list[Customer]:
-        """Search active customers by name, phone, company name, or exact loyalty card code."""
+    def search_customers(self, query: str, *, include_inactive_with_debt: bool = False) -> list[Customer]:
+        """Search customers by name, phone, company name, or exact loyalty card code.
+
+        By default returns active customers only. Pass ``include_inactive_with_debt=True``
+        for collection views that must still show inactive accounts with outstanding debt.
+        """
         with self.db.get_session() as session:
             safe_query = escape_like(query)
+            status_filter = (
+                or_(Customer.is_active.is_(True), Customer.current_debt > 0)
+                if include_inactive_with_debt
+                else Customer.is_active.is_(True)
+            )
             stmt = (
                 select(Customer)
                 .where(
                     or_(
-                        Customer.name.ilike(f"%{safe_query}%"),
-                        Customer.phone.ilike(f"%{safe_query}%"),
-                        Customer.company_name.ilike(f"%{safe_query}%"),
+                        Customer.name.ilike(f"%{safe_query}%", escape="\\"),
+                        Customer.phone.ilike(f"%{safe_query}%", escape="\\"),
+                        Customer.company_name.ilike(f"%{safe_query}%", escape="\\"),
                         Customer.loyalty_card_code == query,
                     ),
-                    Customer.is_active.is_(True),
+                    status_filter,
                 )
                 .options(selectinload(Customer.contacts))
             )
@@ -213,10 +222,19 @@ class CustomerService:
                 session.expunge(customer)
             return customer
 
-    def get_all_customers(self) -> list[Customer]:
-        """Return all active customers, with contacts eager-loaded."""
+    def get_all_customers(self, *, include_inactive_with_debt: bool = False) -> list[Customer]:
+        """Return active customers, with contacts eager-loaded.
+
+        Pass ``include_inactive_with_debt=True`` for collection views that must
+        still show inactive accounts with outstanding debt.
+        """
         with self.db.get_session() as session:
-            stmt = select(Customer).where(Customer.is_active.is_(True)).options(selectinload(Customer.contacts))
+            status_filter = (
+                or_(Customer.is_active.is_(True), Customer.current_debt > 0)
+                if include_inactive_with_debt
+                else Customer.is_active.is_(True)
+            )
+            stmt = select(Customer).where(status_filter).options(selectinload(Customer.contacts))
             customers = list(session.scalars(stmt).all())
             for customer in customers:
                 session.expunge(customer)

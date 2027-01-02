@@ -369,21 +369,28 @@ class CustomerCreditService:
         amount: Decimal,
         note: str,
         user_id: int,
+        *,
+        expected_balance: Decimal | None = None,
+        target_balance: Decimal | None = None,
     ) -> bool:
         """
         Record a balance adjustment (correction).
 
         Args:
             customer_id: Customer to adjust.
-            amount: Positive increases debt, negative decreases debt.
+            amount: Positive increases debt, negative decreases debt (ignored when
+                ``target_balance`` is supplied).
             note: Reason for adjustment (required).
             user_id: User making the adjustment.
+            expected_balance: Optional balance the caller originally reviewed; if
+                the locked row no longer matches, raises ValueError without mutating.
+            target_balance: Optional final target balance to set against the locked row.
 
         Returns:
             True if successful.
 
         Raises:
-            ValueError: If validation fails.
+            ValueError: If validation fails or the balance changed concurrently.
         """
         if not note:
             raise ValueError("Adjustment note is required.")
@@ -394,12 +401,31 @@ class CustomerCreditService:
             if not customer:
                 raise ValueError("Customer not found.")
 
-            customer.current_debt += amount
+            current_debt = round_money(Decimal(str(customer.current_debt or "0.00")))
+            if expected_balance is not None:
+                expected = round_money(Decimal(str(expected_balance)))
+                if current_debt != expected:
+                    raise ValueError(
+                        f"Customer balance changed before saving (expected {expected:.2f}, current {current_debt:.2f})."
+                    )
+
+            if target_balance is not None:
+                target = round_money(Decimal(str(target_balance)))
+                delta = target - current_debt
+                new_debt = target
+            else:
+                delta = round_money(Decimal(str(amount)))
+                new_debt = current_debt + delta
+
+            if delta == Decimal("0.00"):
+                raise ValueError("Adjustment amount cannot be zero.")
+
+            customer.current_debt = new_debt
 
             entry = CustomerLedgerEntry(
                 customer_id=customer_id,
                 entry_type="ADJUSTMENT",
-                amount=amount,
+                amount=delta,
                 balance_after=customer.current_debt,
                 note=note,
                 user_id=user_id,
@@ -409,7 +435,7 @@ class CustomerCreditService:
             logger.info(
                 "Balance adjustment: Customer %d, Amount %s, New Debt %s, Note: %s",
                 customer_id,
-                amount,
+                delta,
                 customer.current_debt,
                 note,
             )
@@ -419,7 +445,7 @@ class CustomerCreditService:
                 action="CREDIT_ADJUSTMENT",
                 event_type="CREDIT",
                 details=(
-                    f"Adjusted {customer.name}'s balance by {amount:.2f}. "
+                    f"Adjusted {customer.name}'s balance by {delta:.2f}. "
                     f"New balance: {customer.current_debt:.2f}. Note: {note}"
                 ),
             )
@@ -454,7 +480,9 @@ class CustomerCreditService:
                 query = query.filter(CustomerLedgerEntry.timestamp < end_dt)
 
             entries = []
-            for entry in query.order_by(CustomerLedgerEntry.timestamp.asc()).yield_per(500):
+            for entry in query.order_by(CustomerLedgerEntry.timestamp.asc(), CustomerLedgerEntry.id.asc()).yield_per(
+                500
+            ):
                 session.expunge(entry)
                 entries.append(entry)
             return entries
@@ -482,7 +510,7 @@ class CustomerCreditService:
                     CustomerLedgerEntry.customer_id == customer_id,
                     CustomerLedgerEntry.timestamp < at_dt,
                 )
-                .order_by(CustomerLedgerEntry.timestamp.desc())
+                .order_by(CustomerLedgerEntry.timestamp.desc(), CustomerLedgerEntry.id.desc())
                 .first()
             )
             if last_entry and last_entry.balance_after is not None:
@@ -518,12 +546,8 @@ class CustomerCreditService:
         """
         db = Database()
         with db.get_session() as session:
-            # Customers with debt > 0 and payment_terms > 0
-            customers = (
-                session.query(Customer)
-                .filter(Customer.current_debt > 0, Customer.payment_terms > 0, Customer.is_active.is_(True))
-                .all()
-            )
+            # Customers with debt > 0 and payment_terms > 0 (include inactive debtors for collection - D03)
+            customers = session.query(Customer).filter(Customer.current_debt > 0, Customer.payment_terms > 0).all()
             if not customers:
                 return []
 
@@ -533,7 +557,7 @@ class CustomerCreditService:
             all_entries = (
                 session.query(CustomerLedgerEntry)
                 .filter(CustomerLedgerEntry.customer_id.in_(customer_ids))
-                .order_by(CustomerLedgerEntry.timestamp.asc())
+                .order_by(CustomerLedgerEntry.timestamp.asc(), CustomerLedgerEntry.id.asc())
                 .all()
             )
             entries_by_customer: dict[int, list[CustomerLedgerEntry]] = defaultdict(list)
@@ -617,7 +641,7 @@ class CustomerCreditService:
                     CustomerLedgerEntry.customer_id == customer_id,
                     CustomerLedgerEntry.entry_type == "PAYMENT",
                 )
-                .order_by(CustomerLedgerEntry.timestamp.desc())
+                .order_by(CustomerLedgerEntry.timestamp.desc(), CustomerLedgerEntry.id.desc())
                 .first()
             )
 

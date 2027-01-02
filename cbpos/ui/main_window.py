@@ -355,8 +355,9 @@ class MainWindow(QMainWindow):
 
         # 4. Clear window state
         self.user = None
-        if self._settings_view is not None and hasattr(self._settings_view, "set_user"):
-            self._settings_view.set_user(None)
+        settings_view = getattr(self, "_settings_view", None)
+        if settings_view is not None and hasattr(settings_view, "set_user"):
+            settings_view.set_user(None)
         if (
             hasattr(self, "sales_view")
             and hasattr(self.sales_view, "side_menu")

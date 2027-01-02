@@ -87,6 +87,11 @@ class NetworkPage(SettingsPage):
         self._pin_verify_seq += 1
         super().closeEvent(event)
 
+    def hideEvent(self, event) -> None:
+        """Invalidate any in-flight admin PIN verification when leaving the page."""
+        self._pin_verify_seq += 1
+        super().hideEvent(event)
+
     @property
     def _is_destroyed(self) -> bool:
         """Whether the page's underlying QObject has emitted ``destroyed``."""

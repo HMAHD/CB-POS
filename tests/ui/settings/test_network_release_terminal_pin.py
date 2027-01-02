@@ -165,3 +165,23 @@ def test_issue_1153_release_terminal_ignores_stale_result_after_close_or_session
     assert release_mock.call_count == 0
     assert question_mock.call_count == 0
     assert page2.tbl_registered_terminals.isEnabled() is True
+
+    # Case 3: Page hidden (switching QStackedWidget tab / leaving Settings) mid-flight
+    page3 = NetworkPage()
+    page3.show()
+    entered3 = threading.Event()
+    release3 = threading.Event()
+    monkeypatch.setattr(
+        AuthService,
+        "verify_admin_pin",
+        staticmethod(lambda pin: (entered3.set(), release3.wait(timeout=5), admin)[2]),
+    )
+    page3._release_terminal_id("TERM-04")
+    assert entered3.wait(timeout=5)
+    page3.hide()
+    release3.set()
+    qtbot.waitUntil(lambda: not page3._pin_worker_running, timeout=3000)
+    wait_for_background_jobs(3000)
+    assert release_mock.call_count == 0
+    assert question_mock.call_count == 0
+    assert page3.tbl_registered_terminals.isEnabled() is True

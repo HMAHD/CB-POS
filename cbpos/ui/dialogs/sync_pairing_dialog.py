@@ -3,6 +3,7 @@
 import json
 import logging
 
+from PyQt6 import sip
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
@@ -92,6 +93,12 @@ class SyncPairingDialog(QDialog):
         self._init_ui()
         install_wheel_guard(self)
         self._start_fetch()
+
+    def done(self, result: int) -> None:
+        """Mark dialog closed and invalidate any in-flight PIN verification."""
+        self._closed = True
+        self._pin_verify_seq += 1
+        super().done(result)
 
     def reject(self) -> None:
         """Mark dialog closed and invalidate any in-flight PIN verification."""
@@ -268,7 +275,7 @@ class SyncPairingDialog(QDialog):
         self._pin_worker_running = False
         pending = self._pending_pin
         self._pending_pin = None
-        if self._closed or self._destroyed_flag[0] or pending is None:
+        if self._closed or self._destroyed_flag[0] or sip.isdeleted(self) or pending is None:
             return
 
         req_seq, expected_user_id = pending

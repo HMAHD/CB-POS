@@ -9,6 +9,7 @@ Other terminals refuse to start against mismatched schemas with clear guidance.
 import logging
 from enum import Enum
 
+from PyQt6 import sip
 from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
@@ -212,7 +213,7 @@ class NetworkSchemaGate:
             progress.exec()
         finally:
             active[0] = False
-            if worker.isRunning():
+            if not sip.isdeleted(worker) and worker.isRunning():
                 worker.wait(3000)
 
         return result["user"], str(result["error"] or "")

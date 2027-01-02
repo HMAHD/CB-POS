@@ -4,13 +4,14 @@ from PyQt6.QtWidgets import (
     QDialog,
     QHeaderView,
     QLineEdit,
+    QMessageBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
 )
 
 from cbpos.core.services.customer_service import CustomerService
-from cbpos.i18n import _t
+from cbpos.i18n import _t, t_or
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.table_helpers import (
@@ -28,7 +29,7 @@ class CustomerSelectionDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("CustomerSelectionDialog")
         self.setWindowTitle(_t("customer_selection.title"))
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(680)
         self.setMinimumHeight(400)
         self.customer_service = CustomerService()
         self.selected_customer = None
@@ -96,12 +97,14 @@ class CustomerSelectionDialog(QDialog):
         # Table
         self.table = QTableWidget()
         self.table.setObjectName("CustomerSelectTable")
-        self.table.setColumnCount(3)
+        self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels(
             [
                 _t("customer_selection.header_id"),
                 _t("customer_selection.header_name"),
                 _t("customer_selection.header_phone"),
+                t_or("customer_selection.header_company", "Company"),
+                t_or("customer_selection.header_reference", "Reference"),
             ]
         )
         configure_table_columns(
@@ -110,9 +113,11 @@ class CustomerSelectionDialog(QDialog):
                 0: QHeaderView.ResizeMode.ResizeToContents,  # ID (hidden)
                 1: QHeaderView.ResizeMode.Stretch,  # Name - needs the room
                 2: QHeaderView.ResizeMode.ResizeToContents,  # Phone
+                3: QHeaderView.ResizeMode.ResizeToContents,  # Company
+                4: QHeaderView.ResizeMode.ResizeToContents,  # Reference
             },
         )
-        for col in (1, 2):
+        for col in (1, 2, 3, 4):
             self.table.horizontalHeaderItem(col).setTextAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
@@ -178,6 +183,14 @@ class CustomerSelectionDialog(QDialog):
                 phone_item.setTextAlignment(align_left)
                 set_item(row, 2, phone_item)
 
+                company_item = TableItem(getattr(customer, "company_name", None) or "")
+                company_item.setTextAlignment(align_left)
+                set_item(row, 3, company_item)
+
+                ref_item = TableItem(f"#CUST-{customer.id:04d}" if isinstance(customer.id, int) else str(customer.id))
+                ref_item.setTextAlignment(align_left)
+                set_item(row, 4, ref_item)
+
         if self.table.rowCount() > 0:
             self.table.selectRow(0)
 
@@ -190,5 +203,16 @@ class CustomerSelectionDialog(QDialog):
             item = self.table.item(row, 1)
             if item is not None:
                 customer_id = item.data(Qt.ItemDataRole.UserRole)
-                self.selected_customer = self.customer_service.get_customer(customer_id)
+                customer = self.customer_service.get_customer(customer_id)
+                if customer is None or not getattr(customer, "is_active", True):
+                    label = f"{customer.name}{_t('common.inactive_suffix')}" if customer is not None else item.text()
+                    QMessageBox.warning(
+                        self,
+                        _t("common.error"),
+                        _t("payment.credit_customer_not_found", name=label),
+                    )
+                    self.selected_customer = None
+                    self.filter_customers(self.search_input.text())
+                    return
+                self.selected_customer = customer
                 self.accept()

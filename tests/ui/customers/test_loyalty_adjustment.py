@@ -366,3 +366,52 @@ def test_cashier_cannot_adjust_points_without_permission(qapp, db_session, custo
     editor.adjust_points()
     assert called_override is True
     assert customer.loyalty_points == 20
+
+
+def test_issue_1116_y06_adjust_points_expected_and_target_conflict(db_session, test_user):
+    """Y06: LoyaltyService.adjust_points rejects stale expected_points and applies target against locked row."""
+    c = Customer(name="Y06 Points Cust", phone="0781116006", loyalty_points=120)
+    db_session.add(c)
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="changed"):
+        LoyaltyService.adjust_points(
+            customer_id=c.id,
+            reason="Set points to 50",
+            user_id=test_user.id,
+            expected_points=100,
+            target_points=50,
+        )
+    db_session.refresh(c)
+    assert c.loyalty_points == 120
+
+    entry = LoyaltyService.adjust_points(
+        customer_id=c.id,
+        reason="Set points to 50 after review",
+        user_id=test_user.id,
+        expected_points=120,
+        target_points=50,
+    )
+    assert entry.points == -70
+    assert entry.balance_after == 50
+    db_session.refresh(c)
+    assert c.loyalty_points == 50
+
+
+def test_issue_1116_y07_adjust_points_target_zero_leaves_zero_residue(db_session, test_user):
+    """Y07: Setting loyalty points target to 0 leaves zero residue."""
+    c = Customer(name="Y07 Points Cust", phone="0781116007", loyalty_points=45)
+    db_session.add(c)
+    db_session.commit()
+
+    entry = LoyaltyService.adjust_points(
+        customer_id=c.id,
+        reason="Clear points to zero",
+        user_id=test_user.id,
+        expected_points=45,
+        target_points=0,
+    )
+    assert entry.points == -45
+    assert entry.balance_after == 0
+    db_session.refresh(c)
+    assert c.loyalty_points == 0

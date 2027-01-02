@@ -207,3 +207,137 @@ class TestStatementService:
         # Must show 250.00, NOT today's 750.00
         assert "750" not in full_text
         assert "250.00" in full_text
+
+    def test_issue_1116_d04_statement_tie_break_yesterday_closing_equals_today_opening(self, db_session):
+        """D04: Yesterday's closing and today's opening both equal 75 when entries share timestamp."""
+        customer = self._create_customer(db_session, debt=Decimal("75.00"))
+        user = self._create_user(db_session)
+        today = datetime.now().date()
+        yesterday = today - timedelta(days=1)
+        shared_ts = datetime.combine(yesterday, datetime.min.time()).replace(hour=15)
+
+        e_sale = CustomerLedgerEntry(
+            customer_id=customer.id,
+            entry_type="SALE",
+            amount=Decimal("100.00"),
+            balance_after=Decimal("100.00"),
+            user_id=user.id,
+            timestamp=shared_ts,
+            reference_doc="SALE-Y-1",
+        )
+        db_session.add(e_sale)
+        db_session.flush()
+        e_pmt = CustomerLedgerEntry(
+            customer_id=customer.id,
+            entry_type="PAYMENT",
+            amount=Decimal("-25.00"),
+            balance_after=Decimal("75.00"),
+            user_id=user.id,
+            timestamp=shared_ts,
+            reference_doc="PMT-Y-1",
+        )
+        db_session.add(e_pmt)
+        db_session.commit()
+
+        with patch("cbpos.core.services.statement_service.ConfigService") as mock_config:
+            mock_config.get.return_value = "Test Shop"
+            stmt_yesterday = StatementService.generate_statement(customer.id, yesterday, yesterday)
+            stmt_today = StatementService.generate_statement(customer.id, today, today)
+
+        assert stmt_yesterday["closing_balance"] == Decimal("75.00")
+        assert stmt_today["opening_balance"] == Decimal("75.00")
+        assert stmt_today["closing_balance"] == Decimal("75.00")
+
+    def test_issue_1116_w13_classified_statement_rows_match_thermal_output(self, db_session):
+        """W13: Visible and thermal statement outputs share identical classified totals."""
+        customer = self._create_customer(db_session, debt=Decimal("370.00"))
+        user = self._create_user(db_session)
+        now = datetime.now()
+
+        entries = [
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="SALE",
+                amount=Decimal("500.00"),
+                balance_after=Decimal("500.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=4),
+                reference_doc="INV-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="PAYMENT",
+                amount=Decimal("-100.00"),
+                balance_after=Decimal("400.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=3),
+                reference_doc="PMT-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="ADJUSTMENT",
+                amount=Decimal("20.00"),
+                balance_after=Decimal("420.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=2),
+                reference_doc="ADJ-PLUS",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="REFUND",
+                amount=Decimal("-30.00"),
+                balance_after=Decimal("390.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=1),
+                reference_doc="REF-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="VOID",
+                amount=Decimal("-20.00"),
+                balance_after=Decimal("370.00"),
+                user_id=user.id,
+                timestamp=now,
+                reference_doc="VOID-1",
+            ),
+        ]
+        db_session.add_all(entries)
+        db_session.commit()
+
+        with patch("cbpos.core.services.statement_service.ConfigService") as mock_config:
+            mock_config.get.return_value = "Test Shop"
+            stmt = StatementService.generate_statement(customer.id, (now - timedelta(days=5)).date(), now.date())
+            assert stmt["opening_balance"] == Decimal("0.00")
+            assert stmt["total_sales"] == Decimal("500.00")
+            assert stmt["total_payments"] == Decimal("100.00")
+            assert stmt["net_adjustments"] == Decimal("-30.00")
+            assert stmt["closing_balance"] == Decimal("370.00")
+
+            commands = StatementService.build_thermal_commands(stmt)
+            full_text = "\n".join(c["val"] for c in commands if c.get("type") == "text")
+            assert "500.00" in full_text
+            assert "100.00" in full_text
+            assert "30.00" in full_text
+            assert "370.00" in full_text
+            assert "520.00" not in full_text
+            assert "150.00" not in full_text
+
+    def test_issue_1116_w15_get_first_entry_date_supports_six_year_old_entry(self, db_session):
+        """W15: All-Time start date is derived from the first ledger entry even if 6 years old."""
+        customer = self._create_customer(db_session, debt=Decimal("100.00"))
+        user = self._create_user(db_session)
+        six_years_ago = datetime.now().date().replace(year=datetime.now().year - 6)
+        db_session.add(
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="SALE",
+                amount=Decimal("100.00"),
+                balance_after=Decimal("100.00"),
+                user_id=user.id,
+                timestamp=datetime.combine(six_years_ago, datetime.min.time()).replace(hour=9),
+                reference_doc="INV-6YR",
+            )
+        )
+        db_session.commit()
+
+        assert StatementService.get_first_entry_date(customer.id) == six_years_ago

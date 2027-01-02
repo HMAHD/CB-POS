@@ -424,3 +424,169 @@ def test_issue_883_partial_payment_ages_remaining(db_session, test_user):
     matching = [c for c in overdue if c["id"] == customer.id]
     assert len(matching) == 1
     assert matching[0]["days_overdue"] >= 29
+
+
+def test_issue_1116_d03_inactive_debtor_visible_in_overdue_and_settleable(db_session, test_user):
+    """D03: Inactive customer with overdue debt stays visible in overdue list and can settle without reactivation."""
+    now = datetime.now()
+    customer = Customer(
+        name="Inactive Debtor",
+        phone="0771116003",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("100.00"),
+        payment_terms=7,
+        is_active=False,
+    )
+    db_session.add(customer)
+    db_session.flush()
+    db_session.add(
+        CustomerLedgerEntry(
+            customer_id=customer.id,
+            entry_type="SALE",
+            amount=Decimal("100.00"),
+            balance_after=Decimal("100.00"),
+            user_id=test_user.id,
+            timestamp=now - timedelta(days=20),
+            reference_doc="INV-D03-1",
+        )
+    )
+    db_session.commit()
+
+    overdue = CustomerCreditService.get_overdue_customers()
+    matching = [c for c in overdue if c["id"] == customer.id]
+    assert len(matching) == 1
+    assert matching[0]["outstanding"] == Decimal("100.00")
+
+    # Can settle without reactivating
+    CustomerCreditService.record_payment(
+        customer_id=customer.id,
+        amount=Decimal("100.00"),
+        payment_method="Cash",
+        user_id=test_user.id,
+    )
+    db_session.refresh(customer)
+    assert customer.current_debt == Decimal("0.00")
+    assert customer.is_active is False
+
+
+def test_issue_1116_d04_ledger_and_balance_at_break_timestamp_ties_by_id(db_session, test_user):
+    """D04: Shared timestamp entries break ties deterministically by posting ID in both directions."""
+    yesterday = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    today_start = (yesterday + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    customer = Customer(
+        name="Tie Break Customer",
+        phone="0771116004",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("75.00"),
+    )
+    db_session.add(customer)
+    db_session.flush()
+
+    e_sale = CustomerLedgerEntry(
+        customer_id=customer.id,
+        entry_type="SALE",
+        amount=Decimal("100.00"),
+        balance_after=Decimal("100.00"),
+        user_id=test_user.id,
+        timestamp=yesterday,
+        reference_doc="SALE-TIE-1",
+    )
+    db_session.add(e_sale)
+    db_session.flush()
+
+    e_pmt = CustomerLedgerEntry(
+        customer_id=customer.id,
+        entry_type="PAYMENT",
+        amount=Decimal("-25.00"),
+        balance_after=Decimal("75.00"),
+        user_id=test_user.id,
+        timestamp=yesterday,
+        reference_doc="PMT-TIE-1",
+    )
+    db_session.add(e_pmt)
+    db_session.commit()
+
+    ledger = CustomerCreditService.get_ledger(customer.id)
+    assert [e.id for e in ledger] == [e_sale.id, e_pmt.id]
+    assert ledger[-1].balance_after == Decimal("75.00")
+    assert CustomerCreditService.balance_at(customer.id, today_start) == Decimal("75.00")
+
+
+def test_issue_1116_y05_record_adjustment_expected_balance_conflict_and_target_balance(db_session, test_user):
+    """Y05: record_adjustment verifies expected_balance against locked row and computes target delta from it."""
+    customer = Customer(
+        name="Y05 Customer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("120.00"),  # intervening +20 happened after dialog opened at 100
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    # Stale expected_balance must be rejected with zero mutation
+    with pytest.raises(ValueError, match="changed"):
+        CustomerCreditService.record_adjustment(
+            customer_id=customer.id,
+            amount=Decimal("-50.00"),
+            note="Set balance to 50",
+            user_id=test_user.id,
+            expected_balance=Decimal("100.00"),
+            target_balance=Decimal("50.00"),
+        )
+    db_session.refresh(customer)
+    assert customer.current_debt == Decimal("120.00")
+    assert db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).count() == 0
+
+    # Once reviewed and confirmed with current expected_balance=120, target=50 posts -70 and ends at 50
+    CustomerCreditService.record_adjustment(
+        customer_id=customer.id,
+        amount=Decimal("0.00"),
+        note="Set balance to 50 after review",
+        user_id=test_user.id,
+        expected_balance=Decimal("120.00"),
+        target_balance=Decimal("50.00"),
+    )
+    db_session.refresh(customer)
+    assert customer.current_debt == Decimal("50.00")
+    entry = db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).one()
+    assert entry.amount == Decimal("-70.00")
+    assert entry.balance_after == Decimal("50.00")
+
+
+def test_issue_1116_y07_record_adjustment_target_zero_leaves_zero_residue(db_session, test_user):
+    """Y07: Setting target balance to exact 0.00 leaves zero residue."""
+    customer = Customer(
+        name="Y07 Balance Customer",
+        credit_limit=Decimal("5000.00"),
+        current_debt=Decimal("87.50"),
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    CustomerCreditService.record_adjustment(
+        customer_id=customer.id,
+        amount=Decimal("0.00"),
+        note="Write off to zero",
+        user_id=test_user.id,
+        expected_balance=Decimal("87.50"),
+        target_balance=Decimal("0.00"),
+    )
+    db_session.refresh(customer)
+    assert customer.current_debt == Decimal("0.00")
+    entry = db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).one()
+    assert entry.amount == Decimal("-87.50")
+    assert entry.balance_after == Decimal("0.00")
+
+
+def test_issue_1116_y15_customer_search_escapes_percent_underscore_backslash(db_session):
+    """Y15: Customer search treats %, _, and \\ literally using SQL LIKE ESCAPE."""
+    from cbpos.core.services.customer_service import CustomerService
+
+    literal = Customer(name=r"Demo_100%\Shop", phone="0771116015", is_active=True)
+    similar = Customer(name="DemoX100999Shop", phone="0771116016", is_active=True)
+    db_session.add_all([literal, similar])
+    db_session.commit()
+
+    svc = CustomerService()
+    for term in ("100%", "Demo_", "Demo_100%", r"%\Shop"):
+        results = svc.search_customers(term)
+        assert [c.id for c in results] == [literal.id], f"Failed literal search for {term!r}"

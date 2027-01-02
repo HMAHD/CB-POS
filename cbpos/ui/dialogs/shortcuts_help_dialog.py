@@ -1,4 +1,5 @@
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
     QDialog,
     QHeaderView,
@@ -9,7 +10,9 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t
+from cbpos.ui.styles.tokens import THEME_TOKENS
 
 
 class ShortcutsHelpDialog(QDialog):
@@ -83,33 +86,64 @@ class ShortcutsHelpDialog(QDialog):
 
         shortcuts = self._get_shortcuts()
         table = QTableWidget()
+        self.table = table
         table.setColumnCount(2)
         table.setHorizontalHeaderLabels([_t("shortcuts.col_shortcut"), _t("shortcuts.col_action")])
         table.setRowCount(len(shortcuts))
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        table.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         table.setShowGrid(False)
         table.setAlternatingRowColors(True)
 
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        table.setColumnWidth(0, 100)
+        table.setColumnWidth(0, 120)
+
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        key_color = QColor(tokens["ACCENT"] if ThemeService.current_theme == "Dark" else tokens["TEXT"])
+        text_color = QColor(tokens["TEXT"])
+        key_brush = QBrush(key_color)
+        text_brush = QBrush(text_color)
 
         for row, (key, action) in enumerate(shortcuts):
             key_item = QTableWidgetItem(key)
             key_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            key_item.setForeground(Qt.GlobalColor.cyan)
+            key_item.setForeground(key_brush)
             table.setItem(row, 0, key_item)
 
             action_item = QTableWidgetItem(action)
+            action_item.setForeground(text_brush)
             table.setItem(row, 1, action_item)
+
+        if shortcuts:
+            table.selectRow(0)
+        table.installEventFilter(self)
 
         layout.addWidget(table)
 
         btn_close = QPushButton(_t("shortcuts.close_esc"))
+        self.btn_close = btn_close
         btn_close.setObjectName("BtnCancel")
         btn_close.setFixedHeight(35)
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close)
+
+        table.setFocus()
+
+    def eventFilter(self, obj, event):
+        """Make Home and End jump to the first and last shortcut rows cleanly."""
+        if obj is getattr(self, "table", None) and event.type() == QEvent.Type.KeyPress:
+            count = self.table.rowCount()
+            if count > 0:
+                if event.key() == Qt.Key.Key_End:
+                    self.table.selectRow(count - 1)
+                    self.table.scrollToBottom()
+                    return True
+                if event.key() == Qt.Key.Key_Home:
+                    self.table.selectRow(0)
+                    self.table.scrollToTop()
+                    return True
+        return super().eventFilter(obj, event)

@@ -166,13 +166,16 @@ class ProductService:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         limit: int = 100,
+        offset: int = 0,
     ) -> list[Product]:
         """Search active products applying text, category, supplier, and price filters in SQL."""
         from sqlalchemy.orm import joinedload
 
         clean_query = (query or "").strip()
         with self.db.get_session() as session:
-            stmt = select(Product).options(joinedload(Product.category)).where(Product.is_active)
+            stmt = (
+                select(Product).options(joinedload(Product.category), joinedload(Product.unit)).where(Product.is_active)
+            )
             if clean_query:
                 stmt = stmt.where(build_product_search_filter(clean_query))
             if category_id is not None:
@@ -183,11 +186,15 @@ class ProductService:
                 stmt = stmt.where(Product.price >= min_price)
             if max_price is not None:
                 stmt = stmt.where(Product.price <= max_price)
-            stmt = stmt.order_by(Product.name_en).limit(limit)
+            stmt = stmt.order_by(Product.name_en, Product.id)
+            if offset > 0:
+                stmt = stmt.offset(offset)
+            stmt = stmt.limit(limit)
 
             results = list(session.scalars(stmt).unique().all())
             for p in results:
                 _ = p.category
+                _ = p.unit
                 session.expunge(p)
             return results
 

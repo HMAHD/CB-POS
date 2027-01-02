@@ -181,6 +181,7 @@ def _autocomplete_preload_runs_inline():
     test_dashboard_periodic_date_bounds.py.
     """
     from cbpos.core.services.scheduler_service import AutoReportWorker
+    from cbpos.ui.dialogs.advanced_search_dialog import _FilteredSearchWorker
     from cbpos.ui.dialogs.price_board_dialog import PriceBoardLoaderWorker, PriceBoardSaveWorker
     from cbpos.ui.views.dashboard_view import _PeriodicWorker, _WarrantyTileWorker, _YearlyWorker
     from cbpos.ui.views.reports.report_viewer import ReportWorker
@@ -232,6 +233,7 @@ def _autocomplete_preload_runs_inline():
         ReceiptPdfSaveWorker,
         OrderBarLoadWorker,
         AdvancedSearchWorker,
+        _FilteredSearchWorker,
         PurchaseSuppliersLoadWorker,
         PurchaseProductsLoadWorker,
         PurchaseOpenOrdersLoadWorker,
@@ -262,6 +264,7 @@ def _autocomplete_preload_runs_inline():
             ReceiptPdfSaveWorker,
             CartAutosaveDeleteWorker,
             AdvancedSearchWorker,
+            _FilteredSearchWorker,
             ReportWorker,
         ):
 

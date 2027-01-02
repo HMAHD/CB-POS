@@ -1,4 +1,4 @@
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QKeySequence, QShortcut
@@ -10,7 +10,9 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from cbpos.core.utils.formatters import quantity_decimals
 from cbpos.i18n import _t
+from cbpos.ui.dialogs.input_parsing import QTY_MAX_VALUE, make_decimal_validator, parse_strict_decimal
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 
 
@@ -39,22 +41,26 @@ class QuantityDialog(QDialog):
         self.lbl_product.setWordWrap(True)
         layout.addWidget(self.lbl_product)
 
-        # Quantity input with unit hint
-        unit_abbr = ""
-        if hasattr(product, "unit") and product.unit:
-            unit_abbr = product.unit.abbreviation or ""
+        # Quantity input with unit hint and consistent C-locale precision/range rules
+        unit = getattr(product, "unit", None)
+        unit_abbr = (unit.abbreviation or "") if unit else ""
+        self._max_decimals = quantity_decimals(unit)
+        self._min_qty = Decimal("1") if self._max_decimals == 0 else Decimal(1).scaleb(-self._max_decimals)
+        self._max_qty = QTY_MAX_VALUE
 
-        initial_text = format(initial_qty.quantize(Decimal("0.001")), "f") if initial_qty is not None else "1"
+        if initial_qty is not None:
+            step = Decimal(1).scaleb(-self._max_decimals)
+            initial_text = format(initial_qty.quantize(step, rounding=ROUND_HALF_UP), "f")
+        else:
+            initial_text = "1"
         self.qty_input = QLineEdit(initial_text)
         self.qty_input.setObjectName("QtyInput")
         self.qty_input.setMinimumHeight(44)
         self.qty_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if unit_abbr:
             self.qty_input.setPlaceholderText(_t("quantity.placeholder_example", abbr=unit_abbr))
-        from PyQt6.QtGui import QDoubleValidator
-
-        validator = QDoubleValidator(0.001, 999999999.0, 3, self)
-        self.qty_input.setValidator(validator)
+        self.qty_input.setValidator(make_decimal_validator(self._min_qty, self._max_qty, self._max_decimals, self))
+        self.qty_input.returnPressed.connect(self.accept)
         self.qty_input.selectAll()
         layout.addWidget(self.qty_input)
 
@@ -96,17 +102,17 @@ class QuantityDialog(QDialog):
         self._disabled_shortcuts.clear()
         super().done(result)
 
-    def _parsed_quantity(self):
-        """Return the entered quantity as Decimal, or None if not a positive number."""
-        text = self.qty_input.text().strip()
-        try:
-            qty = Decimal(text)
-        except (InvalidOperation, ValueError):
-            return None
-        return qty if qty > 0 else None
+    def _parsed_quantity(self) -> Decimal | None:
+        """Return the entered quantity as Decimal if finite, in range, and within unit precision."""
+        return parse_strict_decimal(
+            self.qty_input.text(),
+            min_value=self._min_qty,
+            max_value=self._max_qty,
+            max_decimals=self._max_decimals,
+        )
 
     def accept(self):
-        """Reject the input with a warning if the quantity isn't a positive number, else accept."""
+        """Reject the input with a warning if the quantity violates precision, finite, or range rules."""
         if self._parsed_quantity() is None:
             QMessageBox.warning(
                 self,

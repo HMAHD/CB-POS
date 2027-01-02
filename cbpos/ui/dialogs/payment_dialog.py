@@ -1,11 +1,13 @@
+import itertools
 import logging
 from collections.abc import Callable
 from decimal import Decimal
 
-from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QDoubleValidator, QKeySequence, QShortcut
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QCompleter,
@@ -19,6 +21,7 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -28,7 +31,14 @@ from cbpos.core.services.customer_service import CustomerService
 from cbpos.core.services.payment_service import RESERVED_SHORTCUTS, PaymentService, normalize_shortcut
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.formatters import format_currency
+from cbpos.core.utils.money import round_money
 from cbpos.i18n import _t
+from cbpos.ui.dialogs.input_parsing import (
+    PRICE_MAX_VALUE,
+    PRICE_MIN_VALUE,
+    make_decimal_validator,
+    parse_strict_decimal,
+)
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.utils.style_helpers import refresh_style
@@ -143,11 +153,20 @@ class PaymentDialog(QDialog):
         # ── Top Banner ───────────────────────────────────────────
         self.lbl_remaining = QLabel("")
         self.lbl_remaining.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_remaining.setWordWrap(True)
         self.lbl_remaining.setObjectName("PaymentRemainingLabel")
         main_layout.addWidget(self.lbl_remaining)
 
-        # ── Content Area (Left: Methods + List | Right: Numpad) ──
-        content_layout = QHBoxLayout()
+        # ── Scrollable Content Area (Left: Methods + List | Right: Numpad) ──
+        # Pinning top balance banner and bottom action bar outside the scroll area
+        # keeps Balance and Finish always visible on narrow screens / si / ta (#1123 U13).
+        self._content_scroll = QScrollArea()
+        self._content_scroll.setWidgetResizable(True)
+        self._content_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._content_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content_container = QWidget()
+        content_layout = QHBoxLayout(content_container)
+        content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(16)
 
         # --- LEFT COLUMN: Method Tiles + Applied Payments ---
@@ -173,7 +192,7 @@ class PaymentDialog(QDialog):
             btn = QPushButton()
             btn.setFixedHeight(56)
             btn.setObjectName("PayMethodBtn")
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
             if method.is_cash:
@@ -231,55 +250,57 @@ class PaymentDialog(QDialog):
         self.lbl_loyalty_header.setObjectName("PaymentMethodsHeader")
         loyalty_layout.addWidget(self.lbl_loyalty_header)
 
-        loyalty_row = QHBoxLayout()
-        loyalty_row.setSpacing(8)
+        self._loyalty_row_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._loyalty_row_layout.setSpacing(8)
 
         self.lbl_loyalty_info = QLabel("")
         self.lbl_loyalty_info.setObjectName("PaymentLoyaltyInfo")
-        loyalty_row.addWidget(self.lbl_loyalty_info, stretch=1)
+        self.lbl_loyalty_info.setWordWrap(True)
+        self._loyalty_row_layout.addWidget(self.lbl_loyalty_info, stretch=1)
 
         self.lbl_redeemed = QLabel("")
         self.lbl_redeemed.setObjectName("PaymentLoyaltyRedeemed")
+        self.lbl_redeemed.setWordWrap(True)
         self.lbl_redeemed.setVisible(False)
-        loyalty_row.addWidget(self.lbl_redeemed)
+        self._loyalty_row_layout.addWidget(self.lbl_redeemed)
 
         self.btn_redeem = QPushButton(_t("payment.loyalty_redeem_btn"))
         self.btn_redeem.setObjectName("BtnRedeemLoyalty")
-        self.btn_redeem.setFixedHeight(34)
-        self.btn_redeem.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_redeem.setMinimumHeight(34)
+        self.btn_redeem.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_redeem.clicked.connect(self._on_redeem_clicked)
-        loyalty_row.addWidget(self.btn_redeem)
+        self._loyalty_row_layout.addWidget(self.btn_redeem)
 
         self.btn_cancel_redeem = QPushButton(_t("payment.loyalty_cancel_redeem"))
         self.btn_cancel_redeem.setObjectName("BtnCancelLoyalty")
-        self.btn_cancel_redeem.setFixedHeight(34)
-        self.btn_cancel_redeem.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_cancel_redeem.setMinimumHeight(34)
+        self.btn_cancel_redeem.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_cancel_redeem.setVisible(False)
         self.btn_cancel_redeem.clicked.connect(self.cancel_loyalty_redemption)
-        loyalty_row.addWidget(self.btn_cancel_redeem)
+        self._loyalty_row_layout.addWidget(self.btn_cancel_redeem)
 
-        loyalty_layout.addLayout(loyalty_row)
+        loyalty_layout.addLayout(self._loyalty_row_layout)
         left_layout.addWidget(self.loyalty_frame)
         self._update_loyalty_display()
 
         # Tax Invoice Section (#814)
-        tax_invoice_row = QHBoxLayout()
-        tax_invoice_row.setSpacing(8)
+        self._tax_invoice_row_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._tax_invoice_row_layout.setSpacing(8)
         self.chk_tax_invoice = QCheckBox(_t("tax_invoice.issue_tax_invoice_checkbox"))
         self.chk_tax_invoice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.chk_tax_invoice.toggled.connect(self._on_tax_invoice_toggled)
 
         self.btn_tax_invoice_details = QPushButton(_t("tax_invoice.edit_buyer_details"))
         self.btn_tax_invoice_details.setObjectName("BtnTaxInvoiceDetails")
-        self.btn_tax_invoice_details.setFixedHeight(28)
+        self.btn_tax_invoice_details.setMinimumHeight(28)
         self.btn_tax_invoice_details.setVisible(False)
-        self.btn_tax_invoice_details.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_tax_invoice_details.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_tax_invoice_details.clicked.connect(self._edit_buyer_details)
 
-        tax_invoice_row.addWidget(self.chk_tax_invoice)
-        tax_invoice_row.addWidget(self.btn_tax_invoice_details)
-        tax_invoice_row.addStretch()
-        left_layout.addLayout(tax_invoice_row)
+        self._tax_invoice_row_layout.addWidget(self.chk_tax_invoice)
+        self._tax_invoice_row_layout.addWidget(self.btn_tax_invoice_details)
+        self._tax_invoice_row_layout.addStretch()
+        left_layout.addLayout(self._tax_invoice_row_layout)
 
         self._check_tax_invoice_eligibility()
 
@@ -298,8 +319,11 @@ class PaymentDialog(QDialog):
         # makes it the thing that grows into freed-up space, up to the cap.
         self.list_payments = QListWidget()
         self.list_payments.setObjectName("PaymentList")
+        self.list_payments.setAccessibleName(_t("payment.applied_label"))
+        self.list_payments.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.list_payments.setMaximumHeight(280)
         self.list_payments.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.list_payments.installEventFilter(self)
         left_layout.addWidget(self.list_payments, 1)
 
         content_layout.addWidget(left_widget, stretch=4)
@@ -316,12 +340,12 @@ class PaymentDialog(QDialog):
         self.lbl_selected_method.setAlignment(Qt.AlignmentFlag.AlignCenter)
         right_layout.addWidget(self.lbl_selected_method)
 
-        # Amount Input
+        # Amount Input (single C-locale policy matching add_payment validation)
         self.txt_amount = QLineEdit()
         self.txt_amount.setObjectName("PaymentAmountInput")
         self.txt_amount.setPlaceholderText("")
         self.txt_amount.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.txt_amount.setValidator(QDoubleValidator(0.00, 999999999.99, 2))
+        self.txt_amount.setValidator(make_decimal_validator(PRICE_MIN_VALUE, PRICE_MAX_VALUE, 2, self))
         self.txt_amount.textEdited.connect(self._clear_amount_note)
         right_layout.addWidget(self.txt_amount)
 
@@ -396,20 +420,28 @@ class PaymentDialog(QDialog):
         self.btn_add = QPushButton("")
         self.btn_add.setObjectName("BtnAddPayment")
         self.btn_add.setFixedHeight(44)
-        self.btn_add.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_add.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_add.clicked.connect(self.add_payment)
         right_layout.addWidget(self.btn_add)
 
         right_layout.addStretch()
         content_layout.addWidget(right_widget, stretch=5)
 
-        main_layout.addLayout(content_layout, stretch=1)
+        self._content_scroll.setWidget(content_container)
+        main_layout.addWidget(self._content_scroll, stretch=1)
 
         # ── Bottom Action Bar ────────────────────────────────────
         separator = QFrame()
         separator.setFrameShape(QFrame.Shape.HLine)
         separator.setObjectName("PaymentSeparator")
         main_layout.addWidget(separator)
+
+        self.lbl_f12_hint = QLabel("")
+        self.lbl_f12_hint.setObjectName("PaymentF12Hint")
+        self.lbl_f12_hint.setProperty("class", "muted")
+        self.lbl_f12_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_f12_hint.setWordWrap(True)
+        main_layout.addWidget(self.lbl_f12_hint)
 
         action_layout = QHBoxLayout()
         action_layout.setSpacing(12)
@@ -432,6 +464,24 @@ class PaymentDialog(QDialog):
         action_layout.addWidget(self.btn_cancel, stretch=1)
         main_layout.addLayout(action_layout)
 
+        # Explicit keyboard tab sequence (#1123 U09)
+        tab_chain: list[QWidget] = [self.txt_amount, self.btn_add]
+        tab_chain.extend(btn for btn, _ in self._method_buttons)
+        tab_chain.extend(
+            [
+                self.cmb_customer,
+                self.btn_redeem,
+                self.btn_cancel_redeem,
+                self.chk_tax_invoice,
+                self.btn_tax_invoice_details,
+                self.list_payments,
+                self.btn_finish,
+                self.btn_cancel,
+            ]
+        )
+        for prev_w, next_w in itertools.pairwise(tab_chain):
+            QWidget.setTabOrder(prev_w, next_w)
+
         # Auto-select first method
         self.current_method = None
         self._active_btn = None
@@ -442,13 +492,104 @@ class PaymentDialog(QDialog):
         # Apply translations and sync initial button state (enables Finish for 0.00 carts)
         self.retranslate_ui()
         self.update_balance()
+        self._update_responsive_layouts()
+        if self.get_remaining_amount() > 0:
+            self.txt_amount.setFocus()
+            self.txt_amount.selectAll()
+
+    def _is_quick_pay_enabled(self) -> bool:
+        from cbpos.core.services.config_service import ConfigService
+
+        return bool(ConfigService.get("quick_pay_enabled"))
+
+    def _update_responsive_layouts(self) -> None:
+        """Stack loyalty and buyer-details rows vertically on narrow widths or long translations."""
+        if not hasattr(self, "_loyalty_row_layout"):
+            return
+        narrow = self.width() < 780
+        loyalty_needed = (
+            self.lbl_loyalty_info.fontMetrics().horizontalAdvance(self.lbl_loyalty_info.text())
+            + (self.btn_redeem.sizeHint().width() if not self.btn_redeem.isHidden() else 0)
+            + (self.btn_cancel_redeem.sizeHint().width() if not self.btn_cancel_redeem.isHidden() else 0)
+            + 48
+        )
+        left_w = max(240, int((self.width() - 48) * 4 / 9) - 24)
+        loyalty_dir = (
+            QBoxLayout.Direction.TopToBottom if narrow or loyalty_needed > left_w else QBoxLayout.Direction.LeftToRight
+        )
+        self._loyalty_row_layout.setDirection(loyalty_dir)
+
+        tax_needed = (
+            self.chk_tax_invoice.sizeHint().width()
+            + (self.btn_tax_invoice_details.sizeHint().width() if not self.btn_tax_invoice_details.isHidden() else 0)
+            + 24
+        )
+        tax_dir = (
+            QBoxLayout.Direction.TopToBottom if narrow or tax_needed > left_w else QBoxLayout.Direction.LeftToRight
+        )
+        self._tax_invoice_row_layout.setDirection(tax_dir)
+
+    def resizeEvent(self, event) -> None:
+        """Reflow loyalty and tax invoice rows when dialog width changes."""
+        super().resizeEvent(event)
+        self._update_responsive_layouts()
+
+    def eventFilter(self, obj, event):
+        """Support keyboard selection and Delete key removal on the applied payments list."""
+        if obj is getattr(self, "list_payments", None):
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Delete:
+                item = self.list_payments.currentItem()
+                if item is not None:
+                    self._remove_payment(item)
+                    return True
+            if event.type() == QEvent.Type.FocusIn:
+                if self.list_payments.count() > 0 and self.list_payments.currentRow() < 0:
+                    self.list_payments.setCurrentRow(0)
+        return super().eventFilter(obj, event)
 
     def _on_enter_pressed(self) -> None:
-        """Enter adds entered payment, or finishes sale when covered and amount box is empty."""
+        """Enter activates focused action button, adds payment, or finishes covered sale."""
+        focus = self.focusWidget()
+        if isinstance(focus, QPushButton) and focus.isEnabled():
+            method_btns = {b for b, _ in self._method_buttons}
+            if (
+                focus in method_btns
+                or focus
+                in (
+                    self.btn_finish,
+                    self.btn_add,
+                    self.btn_cancel,
+                    self.btn_redeem,
+                    self.btn_cancel_redeem,
+                    self.btn_tax_invoice_details,
+                )
+                or focus.objectName() == "BtnRemovePayment"
+            ):
+                focus.click()
+                return
         if self.txt_amount.text().strip():
             self.add_payment()
         elif self.btn_finish.isEnabled():
             self._finish_sale()
+
+    def _sync_f12_labels(self, remaining: Decimal) -> None:
+        """Keep Finish button text, tooltip, and F12 hint accurate for bill state and setting."""
+        if self.btn_finish.isEnabled():
+            self.btn_finish.setText(_t("payment.finish_sale"))
+            self.btn_finish.setToolTip("")
+            self.lbl_f12_hint.setText(_t("payment.f12_hint_finish"))
+        elif remaining > 0:
+            self.btn_finish.setText(_t("payment.finish_sale_no_shortcut"))
+            amt = format_currency(remaining)
+            if self._is_quick_pay_enabled():
+                self.btn_finish.setToolTip(_t("payment.finish_tooltip_remaining_quick_cash", amount=amt))
+                self.lbl_f12_hint.setText(_t("payment.f12_hint_quick_cash", amount=amt))
+            else:
+                self.btn_finish.setToolTip(_t("payment.finish_tooltip_remaining", amount=amt))
+                self.lbl_f12_hint.setText(_t("payment.f12_hint_disabled"))
+        else:
+            self.btn_finish.setText(_t("payment.finish_sale_no_shortcut"))
+            self.lbl_f12_hint.setText("")
 
     def retranslate_ui(self) -> None:
         """Set all translatable text using _t()."""
@@ -457,12 +598,14 @@ class PaymentDialog(QDialog):
         self.lbl_methods.setText(_t("payment.method_label"))
         self.lbl_customer.setText(_t("payment.customer_label"))
         self.lbl_applied.setText(_t("payment.applied_label"))
+        self.list_payments.setAccessibleName(_t("payment.applied_label"))
         self.txt_amount.setPlaceholderText(_t("payment.enter_amount_placeholder"))
         self.btn_add.setText(_t("payment.add_payment"))
         self.btn_cancel.setText(_t("payment.cancel"))
-        self.btn_finish.setText(_t("payment.finish_sale"))
         self.chk_tax_invoice.setText(_t("tax_invoice.issue_tax_invoice_checkbox"))
         self.btn_tax_invoice_details.setText(_t("tax_invoice.edit_buyer_details"))
+        self._sync_f12_labels(self.get_remaining_amount())
+        self._update_responsive_layouts()
 
     def setup_shortcuts(self):
         """Wire the Enter key, F12 quick-cash shortcut, and each payment method's configured shortcut key."""
@@ -667,7 +810,18 @@ class PaymentDialog(QDialog):
             self.txt_amount.selectAll()
 
     def quick_pay_cash(self):
-        """Find Cash method, auto-fill exact amount, and submit."""
+        """F12 invokes enabled Finish; auto-cash runs only when quick_pay_enabled is ON (#1123 U02)."""
+        if self._committing:
+            return
+        if self.btn_finish.isEnabled():
+            self._finish_sale()
+            return
+        if not self._is_quick_pay_enabled():
+            return
+        remaining = self.get_remaining_amount()
+        if remaining <= Decimal("0.00"):
+            return
+
         cash_method = None
         cash_btn = None
         for btn, method in self._method_buttons:
@@ -678,12 +832,10 @@ class PaymentDialog(QDialog):
 
         if cash_method:
             self.select_method(cash_method, cash_btn)
-            remaining = self.get_remaining_amount()
-            if remaining > 0:
-                self.txt_amount.setText(f"{remaining:.2f}")
-                self.add_payment()
-                if self.get_remaining_amount() <= 0:
-                    self._finish_sale()
+            self.txt_amount.setText(f"{round_money(remaining):.2f}")
+            self.add_payment()
+            if self.get_remaining_amount() <= Decimal("0.00") and self.btn_finish.isEnabled():
+                self._finish_sale()
 
     def _update_loyalty_display(self):
         """Update loyalty card display based on attached customer and points."""
@@ -830,13 +982,14 @@ class PaymentDialog(QDialog):
         if not text:
             return
 
-        try:
-            amount = Decimal(text)
-        except (ValueError, ArithmeticError):
+        amount = parse_strict_decimal(
+            text,
+            min_value=PRICE_MIN_VALUE,
+            max_value=PRICE_MAX_VALUE,
+            max_decimals=2,
+        )
+        if amount is None:
             QMessageBox.warning(self, _t("payment.invalid_amount_title"), _t("payment.invalid_amount_message"))
-            return
-
-        if amount <= 0:
             return
 
         kind = getattr(self.current_method, "kind", None) or classify_method_name(self.current_method.name)
@@ -953,8 +1106,11 @@ class PaymentDialog(QDialog):
         btn_remove.setIcon(Icons.get(Icons.CANCEL, color=tokens["DANGER"]))
         btn_remove.setIconSize(QSize(18, 18))
         btn_remove.setFixedSize(44, 44)
-        btn_remove.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        btn_remove.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         btn_remove.setToolTip(_t("payment.remove_tooltip"))
+        btn_remove.setAccessibleName(
+            _t("payment.remove_payment_accessible", method=method_name, amount=format_currency(amount))
+        )
         btn_remove.clicked.connect(lambda: self._remove_payment(item))
         item_layout.addWidget(btn_remove)
 
@@ -985,6 +1141,11 @@ class PaymentDialog(QDialog):
                 self.cmb_customer.setEnabled(True)
 
         self.update_balance()
+        if self.list_payments.count() > 0:
+            new_row = min(row, self.list_payments.count() - 1)
+            self.list_payments.setCurrentRow(new_row)
+        else:
+            self.txt_amount.setFocus()
 
     def update_balance(self):
         """Refresh the remaining/change label and enable Finish once the total is fully covered."""
@@ -1001,8 +1162,8 @@ class PaymentDialog(QDialog):
             self.lbl_remaining.setProperty("state", "remaining")
             refresh_style(self.lbl_remaining)
             self.btn_finish.setEnabled(False)
-            self.btn_finish.setToolTip(_t("payment.finish_tooltip_remaining", amount=format_currency(remaining)))
-            self.txt_amount.setText(str(remaining))
+            self.txt_amount.setText(f"{round_money(remaining):.2f}")
+            self._sync_f12_labels(remaining)
         else:
             from cbpos.core.constants.status import PaymentMethodKind
             from cbpos.core.services.payment_service import classify_method_name
@@ -1023,7 +1184,7 @@ class PaymentDialog(QDialog):
                 self.lbl_remaining.setProperty("state", "change")
                 refresh_style(self.lbl_remaining)
                 self.btn_finish.setEnabled(True)
-                self.btn_finish.setToolTip("")
+                self._sync_f12_labels(remaining)
                 self.btn_finish.setFocus()
             else:
                 self.lbl_remaining.setText(
@@ -1036,6 +1197,7 @@ class PaymentDialog(QDialog):
                 self.lbl_remaining.setProperty("state", "remaining")
                 refresh_style(self.lbl_remaining)
                 self.btn_finish.setEnabled(False)
+                self._sync_f12_labels(remaining)
                 self.btn_finish.setToolTip(_t("payment.non_cash_capped", amount=format_currency(effective_total)))
 
     # ── Numpad Helpers ─────────────────────────────────────────

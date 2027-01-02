@@ -1,20 +1,25 @@
 import logging
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QRect, QSize, Qt
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtPrintSupport import QPrinterInfo
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOptionToolButton,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -22,12 +27,114 @@ from PyQt6.QtWidgets import (
 
 from cbpos.core.constants.features import ShopTypes
 from cbpos.core.constants.hardware import PrinterType
+from cbpos.core.services.theme_service import ThemeService
 from cbpos.i18n import _t
 from cbpos.ui.dialogs.admin_pin_dialog import validate_pin
 from cbpos.ui.resources.icons import Icons
+from cbpos.ui.styles.tokens import THEME_TOKENS
 from cbpos.ui.widgets.wheel_guard import install_wheel_guard
 
 logger = logging.getLogger(__name__)
+
+
+class ShopTypeTileButton(QToolButton):
+    """QToolButton tile that wraps long localized shop-type labels without clipping."""
+
+    def __init__(self, parent=None):
+        """Initialize a checkable shop-type tile with wrapped label rendering."""
+        super().__init__(parent)
+        self._tile_inner_padding = 12
+        self._tile_spacing = 6
+        self._tile_text_width = 110
+
+    def set_text_width_hint(self, width: int) -> None:
+        """Record the available text width used to compute wrapped tile height."""
+        self._tile_text_width = max(60, width)
+        self.updateGeometry()
+
+    def _wrapped_text_rect(self, width: int) -> QRect:
+        text = self.text() or ""
+        return self.fontMetrics().boundingRect(
+            QRect(0, 0, max(40, width), 1000),
+            Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
+            text,
+        )
+
+    def sizeHint(self) -> QSize:
+        """Return size accommodating the icon plus full wrapped label text."""
+        text_rect = self._wrapped_text_rect(self._tile_text_width)
+        icon_h = self.iconSize().height() if not self.icon().isNull() else 0
+        min_w = max(110, self._tile_text_width + self._tile_inner_padding * 2)
+        min_h = max(88, self._tile_inner_padding * 2 + icon_h + self._tile_spacing + text_rect.height() + 4)
+        return QSize(min_w, min_h)
+
+    def minimumSizeHint(self) -> QSize:
+        """Ensure layouts never crush the wrapped label vertically."""
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:
+        """Paint QSS button chrome, centered icon, wrapped label, and checked mark."""
+        opt = QStyleOptionToolButton()
+        self.initStyleOption(opt)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.style().drawComplexControl(QStyle.ComplexControl.CC_ToolButton, opt, painter, self)
+
+        pad = self._tile_inner_padding
+        rect = self.rect().adjusted(pad, pad, -pad, -pad)
+        icon_size = self.iconSize()
+        text_w = max(40, rect.width())
+        text_h = self._wrapped_text_rect(text_w).height()
+        total_h = icon_size.height() + self._tile_spacing + text_h
+        top = rect.top() + max(0, (rect.height() - total_h) // 2)
+
+        if not self.icon().isNull():
+            icon_x = rect.left() + (rect.width() - icon_size.width()) // 2
+            mode = opt.state & QStyle.StateFlag.State_Enabled
+            self.icon().paint(
+                painter,
+                QRect(icon_x, top, icon_size.width(), icon_size.height()),
+                Qt.AlignmentFlag.AlignCenter,
+                mode=self.icon().Mode.Normal if mode else self.icon().Mode.Disabled,
+            )
+
+        text_rect = QRect(
+            rect.left(),
+            top + icon_size.height() + self._tile_spacing,
+            rect.width(),
+            rect.bottom() - (top + icon_size.height() + self._tile_spacing) + 1,
+        )
+        tokens = THEME_TOKENS.get(ThemeService.current_theme, THEME_TOKENS["Dark"])
+        painter.setPen(QColor(tokens["TEXT"] if self.isChecked() else tokens["TEXT_SOFT"]))
+        painter.setFont(self.font())
+        painter.drawText(
+            text_rect,
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+            self.text(),
+        )
+
+        # Clear non-color selected marker in the top-right corner
+        if self.isChecked():
+            badge_r = 9
+            cx = self.width() - badge_r - 8
+            cy = badge_r + 8
+            painter.setBrush(QColor(tokens["ACCENT"]))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(QRect(cx - badge_r, cy - badge_r, badge_r * 2, badge_r * 2))
+            painter.setPen(QColor(tokens["ON_ACCENT"]))
+            check_font = painter.font()
+            check_font.setBold(True)
+            if check_font.pointSize() > 0:
+                check_font.setPointSize(max(7, check_font.pointSize() - 2))
+            elif check_font.pixelSize() > 0:
+                check_font.setPixelSize(max(9, check_font.pixelSize() - 2))
+            painter.setFont(check_font)
+            painter.drawText(
+                QRect(cx - badge_r, cy - badge_r, badge_r * 2, badge_r * 2),
+                Qt.AlignmentFlag.AlignCenter,
+                "✓",
+            )
+        painter.end()
 
 
 class SetupWizard(QDialog):
@@ -118,45 +225,52 @@ class SetupWizard(QDialog):
         self.lbl_preset_subtitle.setWordWrap(True)
         preset_layout.addWidget(self.lbl_preset_subtitle)
 
-        grid = QGridLayout()
-        grid.setSpacing(12)
-
-        shop_types = [
-            (ShopTypes.GROCERY, Icons.GROCERY, 0, 0),
-            (ShopTypes.PHARMACY, Icons.PHARMACY, 0, 1),
-            (ShopTypes.HARDWARE, Icons.HARDWARE, 0, 2),
-            (ShopTypes.CLOTHING, Icons.CLOTHING, 0, 3),
-            (ShopTypes.PHONE_ELECTRONICS, Icons.PHONE, 1, 0),
-            (ShopTypes.BOOKSHOP, Icons.BOOKSHOP, 1, 1),
-            (ShopTypes.BAKERY, Icons.BAKERY, 1, 2),
-            (ShopTypes.OTHER, Icons.STORE, 1, 3),
+        self._shop_type_order = [
+            (ShopTypes.GROCERY, Icons.GROCERY),
+            (ShopTypes.PHARMACY, Icons.PHARMACY),
+            (ShopTypes.HARDWARE, Icons.HARDWARE),
+            (ShopTypes.CLOTHING, Icons.CLOTHING),
+            (ShopTypes.PHONE_ELECTRONICS, Icons.PHONE),
+            (ShopTypes.BOOKSHOP, Icons.BOOKSHOP),
+            (ShopTypes.BAKERY, Icons.BAKERY),
+            (ShopTypes.OTHER, Icons.STORE),
         ]
+        self._shop_type_cols = 4
+
+        self.shop_type_scroll = QScrollArea()
+        self.shop_type_scroll.setWidgetResizable(True)
+        self.shop_type_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.shop_type_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self._shop_type_container = QWidget()
+        self.shop_type_grid = QGridLayout(self._shop_type_container)
+        self.shop_type_grid.setContentsMargins(2, 2, 2, 2)
+        self.shop_type_grid.setSpacing(12)
 
         self.btn_group_shop_types = QButtonGroup(self)
         self.btn_group_shop_types.setExclusive(True)
         self.shop_type_buttons: dict[str, QToolButton] = {}
 
-        for st_name, icon_name, r, c in shop_types:
-            btn = QToolButton()
+        for st_name, icon_name in self._shop_type_order:
+            btn = ShopTypeTileButton()
             btn.setObjectName("ShopTypeTile")
             btn.setCheckable(True)
-            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             btn.setIcon(Icons.get(icon_name))
-            btn.setIconSize(QSize(36, 36))
+            btn.setIconSize(QSize(34, 34))
             btn.setText(_t(f"presets.shop_type.{st_name}"))
             btn.setToolTip(_t(f"presets.shop_type.{st_name}_desc"))
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-            btn.setMinimumSize(120, 80)
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            btn.setMinimumSize(110, 88)
             btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             btn.clicked.connect(lambda checked=False, s=st_name: self.select_shop_type(s))
 
             self.btn_group_shop_types.addButton(btn)
             self.shop_type_buttons[st_name] = btn
-            grid.addWidget(btn, r, c)
 
-        preset_layout.addLayout(grid)
-        preset_layout.addStretch()
+        self.shop_type_scroll.setWidget(self._shop_type_container)
+        preset_layout.addWidget(self.shop_type_scroll, 1)
+        self._relayout_shop_type_grid()
         self.stack.addWidget(self.page_preset)
 
         # Select default
@@ -291,6 +405,66 @@ class SetupWizard(QDialog):
             if not btn.isChecked():
                 btn.setChecked(True)
 
+    def _choose_shop_type_columns(self, available_width: int) -> int:
+        """Choose 4, 3, 2, or 1 columns so every localized shop-type name fits cleanly."""
+        spacing = self.shop_type_grid.spacing()
+        padding = 28
+        for cols in (4, 3, 2):
+            tile_w = (available_width - spacing * (cols - 1)) // cols
+            text_w = tile_w - padding
+            if text_w < 90:
+                continue
+            fits_all = True
+            for btn in self.shop_type_buttons.values():
+                fm = btn.fontMetrics()
+                text = btn.text() or ""
+                # Any single unbreakable word wider than text_w requires fewer columns
+                if any(fm.horizontalAdvance(word) > text_w for word in text.split()):
+                    fits_all = False
+                    break
+                # Limit wrapping to at most 2 comfortable lines when choosing higher column counts
+                wrapped_h = fm.boundingRect(
+                    QRect(0, 0, text_w, 1000),
+                    Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
+                    text,
+                ).height()
+                if wrapped_h > fm.lineSpacing() * 2 + 4:
+                    fits_all = False
+                    break
+            if fits_all:
+                return cols
+        return 1
+
+    def _relayout_shop_type_grid(self) -> None:
+        """Reflow shop-type tiles into a column count suited to current width and label lengths."""
+        if not hasattr(self, "shop_type_grid") or not self.shop_type_buttons:
+            return
+        vp_w = self.shop_type_scroll.viewport().width() if self.shop_type_scroll.isVisible() else 0
+        available_w = max(220, vp_w if vp_w > 120 else self.width() - 120)
+        cols = self._choose_shop_type_columns(available_w)
+        self._shop_type_cols = cols
+
+        while self.shop_type_grid.count():
+            self.shop_type_grid.takeAt(0)
+
+        spacing = self.shop_type_grid.spacing()
+        tile_w = max(110, (available_w - spacing * (cols - 1)) // cols)
+        text_w = max(60, tile_w - 28)
+
+        for idx, (st_name, _icon_name) in enumerate(self._shop_type_order):
+            btn = self.shop_type_buttons[st_name]
+            if isinstance(btn, ShopTypeTileButton):
+                btn.set_text_width_hint(text_w)
+            self.shop_type_grid.addWidget(btn, idx // cols, idx % cols)
+
+        for col in range(4):
+            self.shop_type_grid.setColumnStretch(col, 1 if col < cols else 0)
+
+    def resizeEvent(self, event) -> None:
+        """Reflow shop-type tiles when the wizard is resized."""
+        super().resizeEvent(event)
+        self._relayout_shop_type_grid()
+
     def retranslate_ui(self) -> None:
         """Set all translatable text using _t()."""
         self.setWindowTitle(_t("setup_wizard.title"))
@@ -320,6 +494,7 @@ class SetupWizard(QDialog):
             for st_name, btn in self.shop_type_buttons.items():
                 btn.setText(_t(f"presets.shop_type.{st_name}"))
                 btn.setToolTip(_t(f"presets.shop_type.{st_name}_desc"))
+            self._relayout_shop_type_grid()
 
         self.lbl_sec_info.setText(_t("setup_wizard.security_info"))
         self.btn_back.setText(_t("setup_wizard.btn_back"))

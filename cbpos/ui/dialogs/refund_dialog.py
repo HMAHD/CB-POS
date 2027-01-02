@@ -40,6 +40,7 @@ from cbpos.core.services.refund_breakdown import RefundBreakdown
 from cbpos.core.services.refund_service import (
     RefundLineRequest,
     RefundPreview,
+    RefundResult,
     RefundService,
 )
 from cbpos.core.services.sale_query_service import SaleQueryService
@@ -47,7 +48,7 @@ from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime
 from cbpos.core.utils.permission_helper import check_permission_with_override
 from cbpos.i18n import _t
-from cbpos.ui.refund_messages import refund_confirm_text, refund_done_text
+from cbpos.ui.refund_messages import refund_done_text
 from cbpos.ui.resources.icons import Icons
 from cbpos.ui.widgets.dialog_footer import make_dialog_footer
 from cbpos.ui.widgets.table_helpers import (
@@ -134,6 +135,7 @@ class RefundDialog(QDialog):
 
         self.found_sale = None
         self._refundable_lines: list = []
+        self._plans_by_covered_item: dict[int, list[int]] = {}
         self._spinboxes: list[QSpinBox | QDoubleSpinBox] = []
         self._combos: list[QComboBox] = []
         self._val_labels: list[QLabel] = []
@@ -142,7 +144,9 @@ class RefundDialog(QDialog):
         self._refunding: bool = False
         self._closed: bool = False
         self._pending_doc_number: str = ""
+        self._pending_customer_name: str = ""
         self._pending_breakdown: RefundBreakdown | None = None
+        self._pending_tenders: list = []
         self._destroyed_flag = [False]
 
         from cbpos.core.utils.destroy_hooks import call_on_destroyed
@@ -374,6 +378,7 @@ class RefundDialog(QDialog):
         """Reset table, banners, preview, and controls when lookup fails."""
         self.found_sale = None
         self._refundable_lines = []
+        self._plans_by_covered_item.clear()
         self._spinboxes.clear()
         self._combos.clear()
         self._val_labels.clear()
@@ -437,8 +442,13 @@ class RefundDialog(QDialog):
         else:
             self.lbl_status_banner.setVisible(False)
 
-        # Fetch refundable lines
+        # Fetch refundable lines and index extended plans by covered item (OPT-12)
         self._refundable_lines = RefundService.refundable_lines(sale.id)
+        self._plans_by_covered_item = {}
+        for idx, ln in enumerate(self._refundable_lines):
+            covered_id = getattr(ln, "covered_item_id", None)
+            if covered_id is not None and ln.remaining_qty > Decimal("0"):
+                self._plans_by_covered_item.setdefault(covered_id, []).append(idx)
         self._populate_table()
 
         can_refund = not is_void and not is_refund_doc and refund_state != "FULL"
@@ -577,25 +587,114 @@ class RefundDialog(QDialog):
                 requests.append(RefundLineRequest(sale_item_id=line.sale_item_id, qty=qty, reason=reason))
         return requests
 
+    def _format_tender_lines(self, tenders: list, customer_name: str, *, done: bool = False) -> list[str]:
+        """Format every tender and required action using existing i18n keys (D09)."""
+        lines: list[str] = []
+        if not tenders:
+            return lines
+        customer = customer_name or _t("refund.walk_in")
+        only_credit = all(t.kind == PaymentMethodKind.CREDIT for t in tenders)
+        if only_credit:
+            lines.append(_t("refund_split.nothing_to_hand_back"))
+        for t in tenders:
+            amt = format_currency(t.amount)
+            if t.kind == PaymentMethodKind.CASH:
+                label = _t("refund_split.cash_back", amount=amt)
+                if t.payment_method and t.payment_method.casefold() != "cash":
+                    label = f"{t.payment_method}: {label}"
+                lines.append(label)
+            elif t.kind == PaymentMethodKind.CREDIT:
+                key = "refund_split.credit_reversed" if done else "refund_split.credit_will_reverse"
+                lines.append(_t(key, amount=amt, customer=customer))
+            elif t.kind == PaymentMethodKind.CARD:
+                lines.append(f"{t.payment_method}: {_t('refund.tender_card_note', amount=amt)}")
+            elif t.kind == PaymentMethodKind.QR:
+                lines.append(f"{t.payment_method}: {_t('refund.tender_qr_note', amount=amt)}")
+            else:
+                lines.append(f"{t.payment_method}: {amt}")
+        return lines
+
+    def _build_confirm_text(self, doc_number: str, preview: RefundPreview, reason: str, customer_name: str) -> str:
+        parts = [
+            _t(
+                "refund_split.confirm_question",
+                doc_number=doc_number,
+                amount=format_currency(preview.total_refund_amount),
+            )
+        ]
+        tender_lines = self._format_tender_lines(preview.tenders, customer_name, done=False)
+        if tender_lines:
+            parts.append("\n".join(tender_lines))
+        if reason:
+            parts.append(_t("refund_split.reason", reason=reason))
+        return "\n\n".join(p for p in parts if p)
+
+    def _build_done_text(self, doc_number: str, tenders: list, customer_name: str) -> str:
+        tender_lines = self._format_tender_lines(tenders, customer_name, done=True)
+        return "\n\n".join([_t("refund_split.done", doc_number=doc_number), "\n".join(tender_lines)]).strip()
+
+    def _apply_preview_to_ui(self, preview: RefundPreview) -> None:
+        """Render a computed RefundPreview onto the table and summary labels."""
+        req_index = 0
+        for i, sb in enumerate(self._spinboxes):
+            item = self.items_table.item(i, 4)
+            if sb is not None and item is not None:
+                if sb.value() > 0:
+                    line_val = preview.lines[req_index].refund_value
+                    item.setText(format_currency(line_val))
+                    req_index += 1
+                else:
+                    item.setText(format_currency(Decimal("0.00")))
+
+        vat_note = (
+            _t("refund.vat_incl_note", amount=format_currency(preview.refund_vat)) if preview.refund_vat > 0 else ""
+        )
+        self.lbl_refund_total.setText(f"{_t('refund.total')}  {format_currency(preview.total_refund_amount)}{vat_note}")
+
+        give_back_parts = []
+        for t in preview.tenders:
+            amt = format_currency(t.amount)
+            if t.kind == PaymentMethodKind.CASH:
+                label = f"{_t('refund.tender_cash')} {amt}"
+                if t.payment_method and t.payment_method.casefold() != "cash":
+                    label = f"{t.payment_method} {amt}"
+                give_back_parts.append(label)
+            elif t.kind == PaymentMethodKind.CREDIT:
+                give_back_parts.append(f"{_t('refund.tender_credit')} -{amt}")
+            elif t.kind == PaymentMethodKind.CARD:
+                give_back_parts.append(f"{t.payment_method}: {_t('refund.tender_card_note', amount=amt)}")
+            elif t.kind == PaymentMethodKind.QR:
+                give_back_parts.append(f"{t.payment_method}: {_t('refund.tender_qr_note', amount=amt)}")
+            elif t.note:
+                give_back_parts.append(t.note)
+            else:
+                give_back_parts.append(f"{t.payment_method} {amt}")
+
+        give_back_text = " · ".join(give_back_parts) if give_back_parts else "—"
+        if self._tender_override:
+            give_back_text += f" {_t('refund.overridden_badge', tender=self._tender_override)}"
+        self.lbl_give_back.setText(f"{_t('refund.give_back')}:  {give_back_text}")
+
+        self.btn_refund.setText(_t("refund.primary", amount=format_currency(preview.total_refund_amount)))
+        self.btn_refund.setEnabled(bool(preview.lines))
+
     def _recalculate(self) -> None:
         """Recalculate preview values from current spinbox quantities."""
         if not self.found_sale:
             return
 
-        # Check for unselected linked extended plans to suggest
+        # Check for unselected linked extended plans using pre-built index (OPT-12)
         suggested_plans = []
         for i, sb in enumerate(self._spinboxes):
             if sb is not None and sb.value() > 0:
                 line = self._refundable_lines[i]
-                for j, other in enumerate(self._refundable_lines):
-                    if getattr(other, "covered_item_id", None) == line.sale_item_id and other.remaining_qty > Decimal(
-                        "0"
-                    ):
-                        other_sb = self._spinboxes[j]
-                        if other_sb is not None and other_sb.value() == 0:
-                            suggested_plans.append(
-                                f"{other.product_name} ({_t('cart.covers', default='covers')} {line.product_name})"
-                            )
+                for j in self._plans_by_covered_item.get(line.sale_item_id, ()):
+                    other_sb = self._spinboxes[j]
+                    if other_sb is not None and other_sb.value() == 0:
+                        other = self._refundable_lines[j]
+                        suggested_plans.append(
+                            f"{other.product_name} ({_t('cart.covers', default='covers')} {line.product_name})"
+                        )
 
         if hasattr(self, "lbl_plan_suggestion"):
             if suggested_plans:
@@ -637,47 +736,7 @@ class RefundDialog(QDialog):
                 self._tender_override,
                 self._override_reason,
             )
-
-            # Update line value cells
-            req_index = 0
-            for i, sb in enumerate(self._spinboxes):
-                item = self.items_table.item(i, 4)
-                if sb is not None and item is not None:
-                    if sb.value() > 0:
-                        line_val = preview.lines[req_index].refund_value
-                        item.setText(format_currency(line_val))
-                        req_index += 1
-                    else:
-                        item.setText(format_currency(Decimal("0.00")))
-
-            # Summary strip
-            vat_note = (
-                _t("refund.vat_incl_note", amount=format_currency(preview.refund_vat)) if preview.refund_vat > 0 else ""
-            )
-            self.lbl_refund_total.setText(
-                f"{_t('refund.total')}  {format_currency(preview.total_refund_amount)}{vat_note}"
-            )
-
-            # Tender give back display
-            give_back_parts = []
-            for t in preview.tenders:
-                if t.kind == PaymentMethodKind.CASH:
-                    give_back_parts.append(f"{_t('refund.tender_cash')} {format_currency(t.amount)}")
-                elif t.kind == PaymentMethodKind.CREDIT:
-                    give_back_parts.append(f"{_t('refund.tender_credit')} -{format_currency(t.amount)}")
-                elif t.note:
-                    give_back_parts.append(t.note)
-                else:
-                    give_back_parts.append(f"{t.payment_method} {format_currency(t.amount)}")
-
-            give_back_text = " · ".join(give_back_parts) if give_back_parts else "—"
-            if self._tender_override:
-                give_back_text += f" {_t('refund.overridden_badge', tender=self._tender_override)}"
-            self.lbl_give_back.setText(f"{_t('refund.give_back')}:  {give_back_text}")
-
-            # Primary button
-            self.btn_refund.setText(_t("refund.primary", amount=format_currency(preview.total_refund_amount)))
-            self.btn_refund.setEnabled(preview.total_refund_amount > Decimal("0.00"))
+            self._apply_preview_to_ui(preview)
 
         except Exception as e:
             logger.error("Preview failed: %s", e)
@@ -723,17 +782,22 @@ class RefundDialog(QDialog):
         self.txt_reason.setEnabled(enabled)
         self.btn_cancel.setEnabled(enabled)
 
-    def _on_refund_done(self, ok: bool, _result: object, err_kind: str, err_msg: str) -> None:
+    def _on_refund_done(self, ok: bool, result: object, err_kind: str, err_msg: str) -> None:
         """Handle background RefundExecuteWorker completion safely on UI thread."""
         self._refunding = False
         if self._closed or self._destroyed_flag[0]:
             return
         if ok:
-            QMessageBox.information(
-                self,
-                _t("refund.success_title"),
-                refund_done_text(self._pending_doc_number, self._pending_breakdown),
-            )
+            # Build success text from committed result when available (D09, D10)
+            if isinstance(result, RefundResult):
+                done_msg = self._build_done_text(self._pending_doc_number, result.tenders, self._pending_customer_name)
+            elif self._pending_tenders:
+                done_msg = self._build_done_text(
+                    self._pending_doc_number, self._pending_tenders, self._pending_customer_name
+                )
+            else:
+                done_msg = refund_done_text(self._pending_doc_number, self._pending_breakdown)
+            QMessageBox.information(self, _t("refund.success_title"), done_msg)
             self._closed = True
             self.accept()
         elif err_kind == "value_error":
@@ -751,12 +815,6 @@ class RefundDialog(QDialog):
         if not self.found_sale or self._refunding:
             return
 
-        reason = self.txt_reason.text().strip()
-        if not reason:
-            # Check table combos
-            first_combo = next((c.currentText() for c in self._combos if c), None)
-            reason = first_combo or _t("refund.reason_other")
-
         # Permission check
         authorized_user = check_permission_with_override(Permissions.SALES_REFUND, self)
         if not authorized_user:
@@ -765,9 +823,10 @@ class RefundDialog(QDialog):
         requests = self._collect_requests()
         if not requests:
             # Fallback for callers setting found_sale without spinbox interaction
+            fallback_reason = self.txt_reason.text().strip() or _t("refund.reason_other")
             refundable = RefundService.refundable_lines(self.found_sale.id)
             requests = [
-                RefundLineRequest(sale_item_id=line.sale_item_id, qty=line.remaining_qty, reason=reason)
+                RefundLineRequest(sale_item_id=line.sale_item_id, qty=line.remaining_qty, reason=fallback_reason)
                 for line in refundable
                 if line.remaining_qty > Decimal("0.000")
             ]
@@ -775,12 +834,18 @@ class RefundDialog(QDialog):
             QMessageBox.warning(self, _t("common.warning"), _t("refund.fully_refunded"))
             return
 
-        # Check if any requested lines require serial selection (#823, #824)
-        from cbpos.core.services.warranty_service import WarrantyService
+        # D08: Derive reason summary strictly from selected lines when free text is empty
+        reason = self.txt_reason.text().strip()
+        if not reason:
+            selected_reasons = list(dict.fromkeys(r.reason.strip() for r in requests if r.reason and r.reason.strip()))
+            reason = ", ".join(selected_reasons) if selected_reasons else _t("refund.reason_other")
+
+        # Bulk-fetch active serials for all selected rows in a single query (OPT-48)
         from cbpos.ui.dialogs.serial_refund_selection_dialog import SerialRefundSelectionDialog
 
+        serials_by_item = RefundService.get_active_serials_by_sale_item([r.sale_item_id for r in requests])
         for req in requests:
-            active_serials = WarrantyService.get_active_serials_for_sale_item(req.sale_item_id)
+            active_serials = serials_by_item.get(req.sale_item_id, [])
             if active_serials:
                 int_qty = int(req.qty)
                 if int_qty >= len(active_serials):
@@ -805,24 +870,61 @@ class RefundDialog(QDialog):
                         return
                     req.selected_serials = dlg.get_selected_serials()
 
-        # Confirmation question built from the actual partial/full preview (#1100 P0 #3a)
+        # Always compute fresh preview and re-confirm if state changes (D09, D10)
         doc_number = self.found_sale.document_number
+        customer_name = self.found_sale.customer.name if self.found_sale.customer else ""
         preview_key = (
             tuple((r.sale_item_id, r.qty) for r in requests),
             self._tender_override,
             self._override_reason,
         )
-        if self._current_preview is not None and self._current_preview_key == preview_key:
-            preview = self._current_preview
-        else:
-            preview = RefundService.preview(
-                self.found_sale.id,
-                requests,
-                tender_override=self._tender_override,
-                override_reason=self._override_reason,
-            )
+
+        def _preview_sig(p: RefundPreview) -> tuple:
+            return (p.total_refund_amount, tuple((t.payment_method, str(t.kind), t.amount) for t in p.tenders))
+
+        while True:
+            try:
+                preview = RefundService.preview(
+                    self.found_sale.id,
+                    requests,
+                    tender_override=self._tender_override,
+                    override_reason=self._override_reason,
+                )
+            except ValueError as e:
+                QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
+                self._recalculate()
+                return
+
             self._current_preview = preview
             self._current_preview_key = preview_key
+            self._apply_preview_to_ui(preview)
+
+            reply = QMessageBox.question(
+                self,
+                _t("refund.confirm_title"),
+                self._build_confirm_text(doc_number, preview, reason, customer_name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+            # Recheck right before dispatch; re-confirm if an intervening return changed totals/tenders (D10)
+            try:
+                recheck = RefundService.preview(
+                    self.found_sale.id,
+                    requests,
+                    tender_override=self._tender_override,
+                    override_reason=self._override_reason,
+                )
+            except ValueError as e:
+                QMessageBox.warning(self, _t("common.validation_error"), translate_error(str(e)))
+                self._recalculate()
+                return
+
+            if _preview_sig(recheck) == _preview_sig(preview):
+                preview = recheck
+                break
+
         credit_rev = sum(
             (t.amount for t in preview.tenders if t.kind == PaymentMethodKind.CREDIT),
             Decimal("0.00"),
@@ -835,21 +937,14 @@ class RefundDialog(QDialog):
             total=preview.total_refund_amount,
             cash_back=cash_back,
             credit_reversed=credit_rev,
-            customer_name=self.found_sale.customer.name if self.found_sale.customer else "",
+            customer_name=customer_name,
         )
-
-        reply = QMessageBox.question(
-            self,
-            _t("refund.confirm_title"),
-            refund_confirm_text(doc_number, breakdown, reason),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
 
         self._refunding = True
         self._pending_doc_number = doc_number
+        self._pending_customer_name = customer_name
         self._pending_breakdown = breakdown
+        self._pending_tenders = list(preview.tenders)
         self._set_refund_controls_enabled(False)
         self.btn_refund.setEnabled(False)
         self.btn_refund.setText(_t("refund.processing"))

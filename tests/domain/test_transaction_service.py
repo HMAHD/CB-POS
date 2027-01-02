@@ -871,3 +871,154 @@ def test_issue_813_sale_stores_bill_discount(db_session, test_user, test_product
         assert db_sale.additional_discount_type == "PERCENTAGE"
         assert db_sale.additional_discount_value == Decimal("10.00")
         assert db_sale.total_amount == Decimal("180.00")
+
+
+def test_r06_effective_tax_exempt_flags_snapshotted_at_sale(db_session, test_user, test_product, monkeypatch):
+    """R06: SaleItem stores effective vat_exempt/sscl_exempt applied at sale time."""
+    from cbpos.core.models import Category
+    from cbpos.core.services.config_service import ConfigService
+
+    monkeypatch.setattr(
+        ConfigService,
+        "get",
+        lambda k, *a: {
+            "vat_registered": True,
+            "sscl_registered": True,
+            "tax_vat_rate": 18.0,
+            "tax_sscl_rate": 2.5,
+            "sscl_turnover_preset": "RETAIL",
+            "item_tax_exemptions": False,
+        }.get(k, ConfigService.DEFAULTS.get(k)),
+    )
+    monkeypatch.setattr(
+        ConfigService,
+        "get_all",
+        lambda: {
+            **ConfigService.DEFAULTS,
+            "vat_registered": True,
+            "sscl_registered": True,
+            "tax_vat_rate": 18.0,
+            "tax_sscl_rate": 2.5,
+            "sscl_turnover_preset": "RETAIL",
+            "item_tax_exemptions": False,
+        },
+    )
+    cat = Category(name="ExemptR06", tax_exempt=True, sscl_exempt=True)
+    db_session.add(cat)
+    db_session.flush()
+    test_product.price = Decimal("118.00")
+    test_product.category_id = cat.id
+    test_product.category = cat
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(test_product)
+        sale = TransactionService.process_sale(
+            cart.snapshot_for_checkout(), [{"method": "Cash", "amount": Decimal("118.00")}]
+        )
+
+    si = db_session.query(SaleItem).filter(SaleItem.sale_id == sale.id).one()
+    assert sale.tax_vat == Decimal("18.00")
+    assert si.vat_exempt is False
+    assert si.sscl_exempt is False
+
+
+def test_d28_fefo_split_fixed_discount_nonnegative_and_exact_void(db_session, test_user):
+    """D28: Four lots supplying 4 units at 1.00 with 0.02 fixed line discount never yield negative split discount."""
+    from cbpos.core.models import ProductBatch
+
+    prod = Product(
+        name_en="LotItemD28",
+        barcode="D28-LOT",
+        price=Decimal("1.00"),
+        cost=Decimal("0.50"),
+        stock_qty=Decimal("4.000"),
+        tracks_batches=True,
+    )
+    db_session.add(prod)
+    db_session.flush()
+    for i in range(4):
+        db_session.add(
+            ProductBatch(
+                product_id=prod.id,
+                batch_no=f"B-{i}",
+                qty_on_hand=Decimal("1.000"),
+                is_active=True,
+            )
+        )
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("4.000"))
+        cart.apply_line_discount(0, "FIXED", Decimal("0.02"))
+        sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("3.98")}])
+
+    items = db_session.query(SaleItem).filter(SaleItem.sale_id == sale.id).order_by(SaleItem.id).all()
+    assert len(items) == 4
+    assert all(it.discount_value >= Decimal("0.00") for it in items)
+    assert sum((it.discount_value for it in items), Decimal("0.00")) == Decimal("0.02")
+    assert sum((it.subtotal for it in items), Decimal("0.00")) == Decimal("3.98")
+    for it in items:
+        assert (it.unit_price * it.qty) - it.discount_value == it.subtotal
+
+    assert TransactionService.void_sale(sale.id, test_user.id, "D28 void check") is True
+    db_session.expire_all()
+    assert db_session.get(Product, prod.id).stock_qty == Decimal("4.000")
+
+
+def test_d18_void_after_product_converted_to_service_restores_stock(db_session, test_user):
+    """D18: Voiding a sale after converting the sold stocked product to a service restores stock once."""
+    prod = Product(
+        name_en="SvcConvVoid",
+        barcode="D18-VOID",
+        price=Decimal("100.00"),
+        cost=Decimal("50.00"),
+        stock_qty=Decimal("100.000"),
+        is_service=False,
+    )
+    db_session.add(prod)
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("1.000"))
+        sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+
+    db_session.expire_all()
+    assert db_session.get(Product, prod.id).stock_qty == Decimal("99.000")
+
+    prod = db_session.get(Product, prod.id)
+    prod.is_service = True
+    db_session.commit()
+
+    assert TransactionService.void_sale(sale.id, test_user.id, "Void after conversion") is True
+    db_session.expire_all()
+    assert db_session.get(Product, prod.id).stock_qty == Decimal("100.000")
+
+
+def test_d18_void_service_only_sale_flipped_to_stocked_invents_no_stock(db_session, test_user):
+    """D18: Voiding a service-only sale after flipping the product to stocked never invents stock."""
+    prod = Product(
+        name_en="SvcOnlyVoid",
+        barcode="D18-SVC-VOID",
+        price=Decimal("50.00"),
+        cost=Decimal("0.00"),
+        stock_qty=Decimal("0.000"),
+        is_service=True,
+    )
+    db_session.add(prod)
+    db_session.commit()
+
+    with patch("cbpos.core.services.auth_service.AuthService.get_current_user", return_value=test_user):
+        cart = CartService()
+        cart.add_item(prod, qty=Decimal("2.000"))
+        sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("100.00")}])
+
+    db_session.get(Product, prod.id).is_service = False
+    db_session.commit()
+
+    assert TransactionService.void_sale(sale.id, test_user.id, "Void after flip to stocked") is True
+    db_session.expire_all()
+    assert db_session.get(Product, prod.id).stock_qty == Decimal("0.000")

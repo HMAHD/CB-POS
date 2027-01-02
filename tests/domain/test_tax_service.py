@@ -550,3 +550,35 @@ class TestIssue811HistoricalVatRateOnReprint:
         assert TaxService.format_rate(Decimal("0.00")) == "0"
         assert TaxService.format_rate(Decimal("0.0000001")) == "0.0000001"
         assert TaxService.format_rate("invalid") == "invalid"
+
+
+class TestAuditR19DistributeBillDiscount:
+    """R19: Integer-cent largest-remainder allocation respecting line capacity."""
+
+    def test_r19_five_one_cent_lines_two_cent_discount(self):
+        lines = [Decimal("0.01")] * 5
+        net = TaxService.distribute_bill_discount(lines, Decimal("0.02"))
+        assert sum(net, Decimal("0.00")) == Decimal("0.03")
+        assert all(n >= Decimal("0.00") for n in net)
+        assert all(n <= orig for n, orig in zip(net, lines, strict=True))
+
+    def test_r19_free_and_weighed_lines_preserve_exact_sum(self):
+        lines = [Decimal("0.00"), Decimal("0.33"), Decimal("0.33"), Decimal("0.34")]
+        net = TaxService.distribute_bill_discount(lines, Decimal("0.05"))
+        assert net[0] == Decimal("0.00")
+        assert sum(net, Decimal("0.00")) == Decimal("0.95")
+        assert all(n >= Decimal("0.00") for n in net)
+        assert all(n <= orig for n, orig in zip(net, lines, strict=True))
+
+    def test_r19_discount_exceeding_subtotal_returns_zeros(self):
+        lines = [Decimal("0.01"), Decimal("0.02")]
+        net = TaxService.distribute_bill_discount(lines, Decimal("1.00"))
+        assert net == [Decimal("0.00"), Decimal("0.00")]
+
+    def test_r19_zero_weight_positive_capacity_receives_residual(self):
+        result = TaxService.allocate_cents(
+            [Decimal("5.00"), Decimal("5.00")],
+            Decimal("8.00"),
+            weights=[Decimal("10"), Decimal("0")],
+        )
+        assert result == [Decimal("5.00"), Decimal("3.00")]

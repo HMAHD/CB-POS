@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from cbpos.core.constants.status import DocumentStatus, PaymentMethodType, ShiftStatus
+from cbpos.core.constants.status import DocumentStatus, MovementType, PaymentMethodType, ShiftStatus
 from cbpos.core.database import Database
 from cbpos.core.interfaces.transaction_peripherals import (
     NullPeripherals,
@@ -20,10 +20,12 @@ from cbpos.core.models import (
     Customer,
     PaymentMethod,
     Product,
+    ProductBatch,
     Sale,
     SaleItem,
     SalePayment,
     Shift,
+    StockMovement,
     User,
     VoidReason,
 )
@@ -405,6 +407,164 @@ class TransactionService:
             )
 
     @staticmethod
+    def _fetch_sale_movements(session: Session, sale_id: int) -> list[StockMovement]:
+        """Return recorded SALE StockMovement rows for a sale document, deterministically ordered (D18)."""
+        return (
+            session.query(StockMovement)
+            .filter(
+                StockMovement.document_id == sale_id,
+                StockMovement.type == MovementType.SALE,
+            )
+            .order_by(StockMovement.id.asc())
+            .all()
+        )
+
+    @staticmethod
+    def _is_persisted_real_sale(sale: Sale) -> bool:
+        """Return True for sales created through TransactionService (which always snapshots tax config)."""
+        return sale.vat_registered is not None and sale.vat_rate is not None
+
+    @staticmethod
+    def _restore_single_stock(
+        session: Session,
+        product_id: int,
+        qty_change: Decimal,
+        movement_type: str,
+        document_id: int,
+        user_id: int,
+        batch_id: int | None = None,
+    ) -> None:
+        """Restore stock for a previously recorded SALE movement even if product is now a service (D18)."""
+        product = session.get(Product, product_id, with_for_update=True)
+        if not product:
+            raise ValueError(f"Product {product_id} not found")
+
+        if not product.is_service:
+            if batch_id is None:
+                batch_id = BatchService.resolve_fallback_batch_id(product_id, session)
+            StockService.record_movement(
+                product_id=product_id,
+                qty_change=qty_change,
+                movement_type=movement_type,
+                document_id=document_id,
+                user_id=user_id,
+                session=session,
+                batch_id=batch_id,
+            )
+            return
+
+        if batch_id is not None:
+            batch = session.get(ProductBatch, batch_id, with_for_update=True)
+            if batch and batch.product_id == product_id:
+                batch.qty_on_hand += qty_change
+                if qty_change > 0 and not batch.is_active:
+                    batch.is_active = True
+
+        product.stock_qty += qty_change
+        session.add(
+            StockMovement(
+                product_id=product_id,
+                user_id=user_id,
+                qty_change=qty_change,
+                balance_after=product.stock_qty,
+                document_id=document_id,
+                type=movement_type,
+                terminal_id=ConfigService.get("terminal_id") or "TERM-01",
+                batch_id=batch_id,
+            )
+        )
+        session.flush()
+
+    @staticmethod
+    def _restore_stock_for_sale(
+        session: Session,
+        composite_map: dict[int, list[CompositeItem]],
+        product_id: int,
+        qty_change: Decimal,
+        movement_type: str,
+        document_id: int,
+        user_id: int,
+        sale_movements: list[StockMovement],
+        is_real_sale: bool,
+        batch_id: int | None = None,
+    ) -> None:
+        """Restore stock using the original sale's recorded StockMovement rows (D18)."""
+        if not sale_movements:
+            if is_real_sale:
+                # Real sale had zero SALE stock movements (service-only sale): never invent stock
+                return
+            TransactionService._move_stock(
+                session,
+                composite_map,
+                product_id,
+                qty_change,
+                movement_type,
+                document_id,
+                user_id,
+                batch_id=batch_id,
+            )
+            return
+
+        sold_by_pair: dict[tuple[int, int | None], Decimal] = {}
+        sold_batches_by_pid: dict[int, list[tuple[int | None, Decimal]]] = {}
+        for mv in sale_movements:
+            pair = (mv.product_id, mv.batch_id)
+            qty_abs = abs(mv.qty_change)
+            sold_by_pair[pair] = sold_by_pair.get(pair, Decimal("0.000")) + qty_abs
+        for (pid, bid), qty_abs in sold_by_pair.items():
+            sold_batches_by_pid.setdefault(pid, []).append((bid, qty_abs))
+
+        def _restore_from_recorded(target_pid: int, target_qty: Decimal, preferred_batch_id: int | None) -> None:
+            if (target_pid, preferred_batch_id) in sold_by_pair:
+                TransactionService._restore_single_stock(
+                    session,
+                    target_pid,
+                    target_qty,
+                    movement_type,
+                    document_id,
+                    user_id,
+                    batch_id=preferred_batch_id,
+                )
+                return
+            recorded_batches = sold_batches_by_pid.get(target_pid, [])
+            if not recorded_batches:
+                return
+            if len(recorded_batches) == 1:
+                TransactionService._restore_single_stock(
+                    session,
+                    target_pid,
+                    target_qty,
+                    movement_type,
+                    document_id,
+                    user_id,
+                    batch_id=recorded_batches[0][0],
+                )
+                return
+            remaining = target_qty
+            for idx_b, (rec_bid, rec_qty) in enumerate(recorded_batches):
+                if remaining <= Decimal("0.000"):
+                    break
+                take = remaining if idx_b == len(recorded_batches) - 1 else min(remaining, rec_qty)
+                TransactionService._restore_single_stock(
+                    session,
+                    target_pid,
+                    take,
+                    movement_type,
+                    document_id,
+                    user_id,
+                    batch_id=rec_bid,
+                )
+                remaining -= take
+
+        if product_id in sold_batches_by_pid:
+            _restore_from_recorded(product_id, qty_change, batch_id)
+            return
+
+        for comp in composite_map.get(product_id, []):
+            if comp.child_product_id in sold_batches_by_pid:
+                _restore_from_recorded(comp.child_product_id, comp.qty * qty_change, None)
+
+    @staticmethod
     def _insert_numbered(session: Session, sale: Sale, doc_type: str) -> None:
         """Give ``sale`` the next ``doc_type`` number and flush it, in ``session``'s transaction.
 
@@ -544,7 +704,9 @@ class TransactionService:
             list[SaleItem]: The created sale items.
         """
         from cbpos.core.services.batch_service import BatchService
+        from cbpos.core.services.tax_service import TaxService
 
+        tax_exemptions_enabled = bool(ConfigService.get("item_tax_exemptions"))
         written_items: list[SaleItem] = []
         line_map: dict[str, list[SaleItem]] = {}
         for item in cart_items:
@@ -553,8 +715,10 @@ class TransactionService:
 
             cost = getattr(product, "cost", None)
             unit_cost = round_money(cost) if cost is not None else Decimal("0.00")
-            vat_exempt = bool(item.get("vat_exempt", item.get("tax_exempt", False)))
-            sscl_exempt = bool(item.get("sscl_exempt", False))
+            vat_exempt = (
+                bool(item.get("vat_exempt", item.get("tax_exempt", False))) if tax_exemptions_enabled else False
+            )
+            sscl_exempt = bool(item.get("sscl_exempt", False)) if tax_exemptions_enabled else False
             explicit_batch_id = item.get("batch_id")
             allow_expired = item.get("allow_expired", False)
             serials = item.get("serials", [])
@@ -641,27 +805,25 @@ class TransactionService:
                         batch_id=alloc_batch_id,
                     )
                 else:
-                    # Line split across batches
-                    orig_subtotal = item["total"]
-                    accum_subtotal = Decimal("0.00")
+                    # Line split across batches (D28: exact cent allocation, never negative discounts)
+                    orig_subtotal = round_money(item["total"])
                     disc_type = item.get("discount_type", "NONE")
                     disc_val = item.get("discount_value", Decimal("0.00"))
-                    accum_disc = Decimal("0.00")
+                    alloc_qtys = [alloc_q for _, alloc_q in allocations]
+                    if disc_type == "FIXED":
+                        gross_total = round_money(item.get("subtotal", qty * item["unit_price"]))
+                        split_gross = TaxService.allocate_proportional(gross_total, alloc_qtys)
+                        effective_disc = min(round_money(disc_val), sum(split_gross, Decimal("0.00")))
+                        split_disc_vals = TaxService.allocate_cents(split_gross, effective_disc, weights=split_gross)
+                        split_subtotals = [g - d for g, d in zip(split_gross, split_disc_vals, strict=True)]
+                    else:
+                        split_subtotals = TaxService.allocate_proportional(orig_subtotal, alloc_qtys)
+                        split_disc_vals = [disc_val] * len(allocations)
                     serial_offset = 0
 
                     for idx_alloc, (alloc_b, alloc_q) in enumerate(allocations):
-                        if idx_alloc == len(allocations) - 1:
-                            line_subtotal = orig_subtotal - accum_subtotal
-                            line_disc_val = (disc_val - accum_disc) if disc_type == "FIXED" else disc_val
-                        else:
-                            ratio = alloc_q / qty
-                            line_subtotal = round_money(orig_subtotal * ratio)
-                            accum_subtotal += line_subtotal
-                            if disc_type == "FIXED":
-                                line_disc_val = round_money(disc_val * ratio)
-                                accum_disc += line_disc_val
-                            else:
-                                line_disc_val = disc_val
+                        line_subtotal = split_subtotals[idx_alloc]
+                        line_disc_val = split_disc_vals[idx_alloc]
 
                         split_item = SaleItem(
                             sale=sale,
@@ -1127,22 +1289,34 @@ class TransactionService:
                 if reason_id:
                     sale.void_reason_id = reason_id
 
-                # Pre-fetch composite items for all products in sale
-                product_ids = [item.product_id for item in sale.items]
-                composite_map = TransactionService._fetch_composite_map(session, product_ids)
-
-                # Reverse Stock via StockService
-                for item in sale.items:
-                    TransactionService._move_stock(
-                        session,
-                        composite_map,
-                        item.product_id,
-                        item.qty,
-                        "VOID",
-                        sale.id,
-                        user_id,
-                        batch_id=item.batch_id,
-                    )
+                # Restore recorded SALE StockMovement rows directly (D18, batch/BOM fidelity)
+                sale_movements = TransactionService._fetch_sale_movements(session, sale.id)
+                if sale_movements:
+                    for mv in sale_movements:
+                        TransactionService._restore_single_stock(
+                            session,
+                            mv.product_id,
+                            abs(mv.qty_change),
+                            "VOID",
+                            sale.id,
+                            user_id,
+                            batch_id=mv.batch_id,
+                        )
+                elif not TransactionService._is_persisted_real_sale(sale):
+                    # Legacy/synthetic sale created without StockMovement rows
+                    product_ids = [item.product_id for item in sale.items]
+                    composite_map = TransactionService._fetch_composite_map(session, product_ids)
+                    for item in sale.items:
+                        TransactionService._move_stock(
+                            session,
+                            composite_map,
+                            item.product_id,
+                            item.qty,
+                            "VOID",
+                            sale.id,
+                            user_id,
+                            batch_id=item.batch_id,
+                        )
 
                 # Give back any credit this sale put on the customer's book,
                 # in this same transaction (#715).

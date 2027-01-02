@@ -1125,6 +1125,7 @@ class PaymentMethod(Base):
         index=True,
     )
     is_cash: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     open_drawer: Mapped[bool] = mapped_column(Boolean, default=False)
     shortcut: Mapped[str | None] = mapped_column(String(10), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

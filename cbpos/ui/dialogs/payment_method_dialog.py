@@ -114,6 +114,11 @@ class PaymentMethodDialog(QDialog):
         self.chk_cash = QCheckBox()
         self._form.addRow("", self.chk_cash)
 
+        if self._kind_locked:
+            tip = _t("payment_methods.kind_locked")
+            self.chk_cash.setEnabled(False)
+            self.chk_cash.setToolTip(tip)
+
         self.chk_drawer = QCheckBox()
         self._form.addRow("", self.chk_drawer)
 
@@ -191,7 +196,9 @@ class PaymentMethodDialog(QDialog):
         self._lbl_kind.setText(_t("payment_methods.form_kind"))
         self.lbl_kind_help.setText(_t("payment_methods.kind_help"))
         if self._kind_locked:
-            self.cmb_kind.setToolTip(_t("payment_methods.kind_locked"))
+            tip = _t("payment_methods.kind_locked")
+            self.cmb_kind.setToolTip(tip)
+            self.chk_cash.setToolTip(tip)
         # Refresh combo item texts
         cur_data = self.cmb_kind.currentData()
         self.cmb_kind.blockSignals(True)

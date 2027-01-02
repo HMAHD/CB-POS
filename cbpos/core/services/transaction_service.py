@@ -1391,14 +1391,16 @@ class TransactionService:
                 locked_customer=locked_customer,
             )
 
-            # Look up open shift for this cashier on this terminal (#884)
+            # Look up and lock open shift for this cashier on this terminal (#884, #1124)
             terminal_id = ConfigService.get("terminal_id") or "TERM-01"
             open_shift = session.scalars(
-                select(Shift.id).where(
+                select(Shift.id)
+                .where(
                     Shift.user_id == cashier_id,
                     Shift.terminal_id == terminal_id,
                     Shift.status == ShiftStatus.OPEN,
                 )
+                .with_for_update()
             ).first()
 
             # 3. Write the numbered sale header, then its credit ledger row

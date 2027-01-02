@@ -25,6 +25,7 @@ from reportlab.platypus import (
 
 from cbpos.core.models.tax_invoice import TaxInvoice
 from cbpos.core.utils.formatters import format_currency, format_quantity
+from cbpos.core.utils.money import round_money
 from cbpos.infrastructure.pdf_fonts import make_shaped_paragraph
 
 _NAVY = colors.HexColor("#003366")
@@ -314,7 +315,7 @@ class TaxInvoicePDFBuilder:
             "Description",
             "Qty & Unit",
             "Unit Price",
-            "Discount",
+            "Bill disc.",
             "Net Amount",
             "VAT %",
             "VAT",
@@ -332,6 +333,12 @@ class TaxInvoicePDFBuilder:
             desc_text = line.product_name_snapshot or ""
             if line.item_code_snapshot:
                 desc_text = f"[{line.item_code_snapshot}] {desc_text}"
+
+            # A split lot's rounded unit price times quantity can differ from
+            # its posted amount. Show the subtotal without inferring a discount.
+            subtotal = line.total_amount + (line.discount_amount or Decimal("0.00"))
+            if round_money(line.quantity * line.unit_price) != subtotal:
+                desc_text += f"\nLine subtotal: {format_currency(subtotal)}"
 
             if line.product_id and line.product_id in warranties_by_prod:
                 w_list = warranties_by_prod[line.product_id]
@@ -386,10 +393,8 @@ class TaxInvoicePDFBuilder:
         ]
 
         # Right side: Totals breakdown
-        summary_rows = [
-            ("Subtotal (Gross):", format_currency(invoice.subtotal_amount or Decimal("0.00"))),
-        ]
         disc = invoice.discount_amount or Decimal("0.00")
+        summary_rows = [("Subtotal:", format_currency(invoice.subtotal_amount or Decimal("0.00")))]
         if disc > Decimal("0.00"):
             summary_rows.append(("Bill Discount:", f"-{format_currency(disc)}"))
 

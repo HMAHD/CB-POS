@@ -138,7 +138,7 @@ def test_refund_generates_tax_credit_note(test_setup, db_session):
         user_id=user_id,
     )
     assert invoice is not None
-    assert invoice.serial.startswith("26")
+    assert invoice.serial.startswith(invoice.issued_at.strftime("%y"))
 
     # 2. Process refund for 1 item
     req = RefundLineRequest(sale_item_id=item_id, qty=Decimal("1.000"), reason="Damaged Packaging")

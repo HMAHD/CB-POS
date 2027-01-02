@@ -118,6 +118,30 @@ class SaleHistoryDialog(QDialog):
 
         layout.addLayout(filter_bar)
 
+        # All-dates search scope indicator (B02)
+        self.lbl_search_scope = QLabel(_t("receipt_reprint.all_dates_scope"))
+        self.lbl_search_scope.setObjectName("SaleHistorySearchScopeBanner")
+        self.lbl_search_scope.setProperty("class", "secondary")
+        self.lbl_search_scope.setVisible(False)
+        layout.addWidget(self.lbl_search_scope)
+
+        # Inline error banner with Retry action (B05)
+        self.error_banner = QFrame()
+        self.error_banner.setObjectName("SaleHistoryErrorBanner")
+        err_layout = QHBoxLayout(self.error_banner)
+        err_layout.setContentsMargins(8, 6, 8, 6)
+        err_layout.setSpacing(8)
+        self.lbl_error_message = QLabel()
+        self.lbl_error_message.setProperty("class", "danger")
+        self.lbl_error_message.setWordWrap(True)
+        err_layout.addWidget(self.lbl_error_message, 1)
+        self.btn_retry = QPushButton(_t("receipt_reprint.btn_retry"))
+        self.btn_retry.setProperty("class", "secondary")
+        self.btn_retry.clicked.connect(self._load_sales)
+        err_layout.addWidget(self.btn_retry)
+        self.error_banner.setVisible(False)
+        layout.addWidget(self.error_banner)
+
         # --- Horizontal Splitter: Master sales table (left) + Receipt inspector (right) ---
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setObjectName("SaleHistorySplitter")
@@ -430,8 +454,6 @@ class SaleHistoryDialog(QDialog):
     def _on_filter_clicked(self, key: str) -> None:
         """Handle quick filter button click."""
         self._active_filter = key
-        for k, btn in self._filter_buttons.items():
-            btn.setChecked(k == key)
         self._load_sales()
 
     def _on_search_changed(self, text: str) -> None:
@@ -475,6 +497,15 @@ class SaleHistoryDialog(QDialog):
         from_date, to_date = self._get_date_range()
         search_term = self.search_input.text().strip() or None
 
+        if search_term:
+            self.lbl_search_scope.setVisible(True)
+            for btn in self._filter_buttons.values():
+                btn.setChecked(False)
+        else:
+            self.lbl_search_scope.setVisible(False)
+            for k, btn in self._filter_buttons.items():
+                btn.setChecked(k == self._active_filter)
+
         query_from = None if search_term else from_date
         query_to = None if search_term else to_date
 
@@ -491,11 +522,19 @@ class SaleHistoryDialog(QDialog):
             logger.error("Failed to load sales history: %s", error)
             self._sales = []
             self._refund_states = {}
+            self._load_error = error
+            self.lbl_error_message.setText(_t("receipt_reprint.error_banner_msg", error=error))
+            self.error_banner.setVisible(True)
+            with batch_table_update(self.sales_table):
+                self.sales_table.setRowCount(0)
+            self.lbl_record_count.setText(_t("receipt_reprint.error_banner_msg", error=error))
         else:
+            self._load_error = ""
+            self.error_banner.setVisible(False)
             self._sales = list(sales or [])
             self._refund_states = dict(refund_states or {})
+            self._populate_sales_table()
 
-        self._populate_sales_table()
         self._selected_sale = None
         self._show_detail_state(False)
         self.btn_reprint.setEnabled(False)

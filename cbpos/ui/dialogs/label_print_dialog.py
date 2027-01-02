@@ -104,6 +104,7 @@ class LabelPrintDialog(QDialog):
         self.products_cache: dict[str, Any] = {}
         self._completer_activated = False
         self._print_job_id: str | None = None
+        self._pending_job_counts: dict[str, int] = {}
 
         PrintWorker.instance().job_result.connect(self._on_print_job_result)
         call_on_destroyed(self, self._disconnect_print_worker)
@@ -428,19 +429,37 @@ class LabelPrintDialog(QDialog):
 
     # ── Options & Validation ──
 
+    def _parse_custom_dimensions(self) -> tuple[float, float] | None:
+        """Parse both custom width and height inputs; return None if blank or invalid."""
+        w_text = self.input_width.text().strip()
+        h_text = self.input_height.text().strip()
+        if not w_text or not h_text:
+            return None
+        try:
+            w_mm = float(w_text)
+            h_mm = float(h_text)
+        except ValueError:
+            return None
+        if w_mm <= 0 or h_mm <= 0:
+            return None
+        return w_mm, h_mm
+
     def _get_current_options(self) -> LabelOptions:
         lang = self.combo_language.currentData() or "en"
         preset = self.combo_size.currentData() or "50x30"
+        paper_w = ConfigService.get("paper_width") or "80mm"
 
         if preset == "custom":
-            try:
-                w_mm = float(self.input_width.text().strip() or "50")
-            except ValueError:
-                w_mm = 50.0
-            try:
-                h_mm = float(self.input_height.text().strip() or "30")
-            except ValueError:
-                h_mm = 30.0
+            dims = self._parse_custom_dimensions()
+            if dims is None:
+                return LabelOptions(
+                    preset=preset,
+                    width_mm=0.0,
+                    height_mm=0.0,
+                    language=lang,
+                    paper_width=paper_w,
+                )
+            w_mm, h_mm = dims
         else:
             w_mm, h_mm = PRESET_DIMENSIONS.get(preset, (50.0, 30.0))
 
@@ -449,12 +468,30 @@ class LabelPrintDialog(QDialog):
             width_mm=w_mm,
             height_mm=h_mm,
             language=lang,
+            paper_width=paper_w,
         )
+
+    def _find_overflow_products(self, options: LabelOptions) -> list[Any]:
+        """Return queued products whose barcode exceeds the narrower of label and printer width."""
+        overflow: list[Any] = []
+        for item in self.label_items:
+            prod = item.get("product")
+            if prod is None:
+                continue
+            if LabelService.create_layout(prod, options).barcode_overflow:
+                overflow.append(prod)
+        return overflow
 
     def _update_validation(self) -> bool:
         options = self._get_current_options()
-        paper_w = ConfigService.get("paper_width") or "80mm"
+        paper_w = options.paper_width
         max_printable_w = 58.0 if paper_w == "58mm" else 80.0
+
+        if options.preset == "custom" and self._parse_custom_dimensions() is None:
+            self.lbl_dimension_error.setText(_t("labels.err_dimensions_invalid"))
+            self.lbl_dimension_error.setVisible(True)
+            self.btn_print.setEnabled(False)
+            return False
 
         is_valid, err_key = LabelService.validate_dimensions(options.width_mm, options.height_mm, max_printable_w)
 
@@ -467,7 +504,11 @@ class LabelPrintDialog(QDialog):
             self.btn_print.setEnabled(False)
             return False
 
-        self.lbl_dimension_error.setVisible(False)
+        if self._find_overflow_products(options):
+            self.lbl_dimension_error.setText(_t("labels.barcode_overflow_warning"))
+            self.lbl_dimension_error.setVisible(True)
+        else:
+            self.lbl_dimension_error.setVisible(False)
         has_items = len(self.label_items) > 0
         self.btn_print.setEnabled(has_items and self._print_job_id is None)
         return True
@@ -730,28 +771,45 @@ class LabelPrintDialog(QDialog):
 
         try:
             options = self._get_current_options()
+            overflow_products = self._find_overflow_products(options)
+            if overflow_products:
+                reply = QMessageBox.warning(
+                    self,
+                    _t("labels.barcode_overflow_title"),
+                    _t("labels.barcode_overflow_confirm", count=len(overflow_products)),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+            submitted_count = sum(item["quantity"] for item in self.label_items)
             commands = LabelService.generate_batch_commands(self.label_items, options)
             self.btn_print.setEnabled(False)
             worker = PrintWorker.instance()
-            self._print_job_id = worker.add_job("print_commands", commands)
+            job_id = worker.add_job("print_commands", commands)
+            self._pending_job_counts[job_id] = submitted_count
+            self._print_job_id = job_id
         except Exception as e:
             logger.error("Label printing failed: %s", e)
             self._update_validation()
             QMessageBox.critical(self, _t("common.error"), _t("label_print.print_failed"))
 
     def _on_print_job_result(self, job_id: str, ok: bool, message: str) -> None:
-        if self._print_job_id is None or job_id != self._print_job_id:
+        submitted_count = self._pending_job_counts.pop(job_id, None)
+        if submitted_count is None:
             return
-        self._print_job_id = None
+        if job_id == self._print_job_id:
+            self._print_job_id = next(iter(self._pending_job_counts), None)
         self._update_validation()
         if ok:
-            self._on_print_finished()
+            self._on_print_finished(submitted_count)
         else:
             self._on_print_error(message)
 
-    def _on_print_finished(self) -> None:
-        total = sum(item["quantity"] for item in self.label_items)
-        QMessageBox.information(self, _t("label_print.printing_title"), _t("label_print.print_success", count=total))
+    def _on_print_finished(self, submitted_count: int) -> None:
+        QMessageBox.information(
+            self, _t("label_print.printing_title"), _t("label_print.print_success", count=submitted_count)
+        )
 
     def _on_print_error(self, message: str) -> None:
         logger.error("Label printing failed: %s", message)

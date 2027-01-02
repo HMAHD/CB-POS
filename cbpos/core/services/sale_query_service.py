@@ -94,7 +94,7 @@ class SaleQueryService:
                     joinedload(Sale.payments),
                     joinedload(Sale.warranties),
                 )
-                .order_by(Sale.date.desc())
+                .order_by(Sale.date.desc(), Sale.id.desc())
                 .limit(limit)
                 .all()
             )

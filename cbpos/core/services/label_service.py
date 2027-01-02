@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cbpos.core.services.product_service import ProductService
-from cbpos.core.utils.barcode import choose_barcode
+from cbpos.core.utils.barcode import choose_barcode, code128_module_count
 from cbpos.core.utils.formatters import format_currency
+from cbpos.core.utils.thermal_image import PAPER_DOT_WIDTH
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class LabelOptions:
     width_mm: float = 50.0
     height_mm: float = 30.0
     language: str = "en"  # "en", "si", "ta", "en+si", "en+ta"
+    paper_width: str = "80mm"  # "58mm" or "80mm"
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class LabelLayout:
     barcode_value: str = ""
     barcode_symbology: str = "CODE128"
     barcode_payload: str = ""
+    barcode_overflow: bool = False
     price_text: str = ""
     commands: list[dict[str, Any]] = field(default_factory=list)
 
@@ -102,9 +105,21 @@ class LabelService:
         price = getattr(product, "price", 0)
         price_text = format_currency(price) if price is not None else ""
 
-        # Scale dimensions for barcode and feed
+        # Scale dimensions for barcode and feed; fit module width to narrower of label and printer.
         bc_height = 40 if options.height_mm <= 25.0 else (55 if options.height_mm <= 30.0 else 70)
-        bc_width = 2 if options.width_mm <= 45.0 else 3
+        printer_dots = PAPER_DOT_WIDTH.get(options.paper_width, PAPER_DOT_WIDTH["80mm"])
+        label_dots = max(0, int(options.width_mm * 8))
+        max_dots = min(label_dots, printer_dots)
+        barcode_overflow = False
+        if raw_barcode:
+            modules = 95 if symbology == "EAN13" else code128_module_count(payload)
+            if modules > max_dots:
+                bc_width = 1
+                barcode_overflow = True
+            else:
+                bc_width = max(1, min(3, max_dots // modules))
+        else:
+            bc_width = 2 if options.width_mm <= 45.0 else 3
         feed_lines = 1 if options.height_mm <= 30.0 else 2
 
         commands: list[dict[str, Any]] = [
@@ -145,6 +160,7 @@ class LabelService:
             barcode_value=raw_barcode,
             barcode_symbology=symbology,
             barcode_payload=payload,
+            barcode_overflow=barcode_overflow,
             price_text=price_text,
             commands=commands,
         )

@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, lazyload
 
 from cbpos.core.constants.features import Features
 from cbpos.core.constants.permissions import Permissions
@@ -31,6 +31,15 @@ from cbpos.core.services.stock_service import StockService
 from cbpos.core.services.supplier_payable_service import SupplierPayableService, acquire_sqlite_write_lock
 from cbpos.core.utils.date_ranges import range_for
 from cbpos.core.utils.money import round_money, round_quantity
+
+# Product defines lazy="joined" on category, unit, and purchase_unit.
+# PostgreSQL rejects FOR UPDATE on the nullable side of an outer join, so
+# every Product row-lock query must override those joins with lazyload.
+_PRODUCT_LOCK_OPTIONS = (
+    lazyload(Product.category),
+    lazyload(Product.unit),
+    lazyload(Product.purchase_unit),
+)
 
 
 class _Unset:
@@ -413,6 +422,157 @@ def _resolve_ordinal_and_split_approval(
     return next_ordinal, split_meta
 
 
+def _post_grn_lines_and_finalize(
+    session: Session,
+    *,
+    purchase: Purchase,
+    supplier: Supplier | None,
+    validated_lines: list[ValidatedGrnLine],
+    order: PurchaseOrder | None,
+    order_items_by_product: dict[int, list[Any]],
+    operator: User,
+    approver: User,
+    split_meta: dict[str, Any] | None,
+) -> Decimal:
+    """Post validated GRN lines, reconcile stock/batches/AVCO/PO/payables, and write audit logs."""
+    total_purchase_cost = Decimal("0.00")
+
+    for vline in validated_lines:
+        order_rows = order_items_by_product.get(vline.product_id, [])
+        primary_order_item = PurchaseOrderService.allocate_qty_to_order_items(order_rows, vline.base_qty)
+
+        line_batch_id = vline.batch_id
+        if vline.product.tracks_batches and line_batch_id is None:
+            # Lock parent Product first to preserve Product -> ProductBatch hierarchy.
+            (
+                session.query(Product)
+                .filter(Product.id == vline.product_id)
+                .options(*_PRODUCT_LOCK_OPTIONS)
+                .with_for_update()
+                .first()
+            )
+            existing_batch = (
+                session.query(ProductBatch)
+                .filter(
+                    ProductBatch.product_id == vline.product_id,
+                    ProductBatch.batch_no == vline.batch_no,
+                    ProductBatch.expiry_date == vline.expiry_date,
+                    ProductBatch.mrp == vline.mrp,
+                )
+                .with_for_update()
+                .first()
+            )
+            if existing_batch is not None:
+                existing_batch.received_at = datetime.now()
+                line_batch_id = existing_batch.id
+            else:
+                new_batch = ProductBatch(
+                    product_id=vline.product_id,
+                    batch_no=vline.batch_no,
+                    expiry_date=vline.expiry_date,
+                    mrp=vline.mrp,
+                    cost=vline.base_unit_cost,
+                    qty_on_hand=Decimal("0.000"),
+                    is_active=True,
+                )
+                session.add(new_batch)
+                session.flush()
+                line_batch_id = new_batch.id
+
+        purchase_item = PurchaseItem(
+            purchase_id=purchase.id,
+            product_id=vline.product_id,
+            qty_received=vline.base_qty,
+            unit_cost=vline.base_unit_cost,
+            purchase_order_item_id=primary_order_item.id if primary_order_item else None,
+            purchase_unit_id=vline.purchase_unit_id,
+            purchase_factor=vline.purchase_factor,
+            purchase_qty=vline.purchase_qty,
+            purchase_unit_cost=vline.purchase_unit_cost,
+            purchase_unit_name=vline.p_unit_name,
+            base_unit_name=vline.b_unit_name,
+            batch_id=line_batch_id,
+        )
+        session.add(purchase_item)
+
+        total_purchase_cost += vline.supplier_line_total
+
+        old_qty = vline.product.stock_qty
+        old_cost = vline.product.cost if vline.product.cost is not None else Decimal("0.00")
+
+        StockService.record_movement(
+            product_id=vline.product_id,
+            qty_change=vline.base_qty,
+            movement_type="PURCHASE",
+            user_id=purchase.user_id,
+            document_id=purchase.id,
+            session=session,
+            batch_id=line_batch_id,
+        )
+
+        # Invariant 2 (#899): if old_qty <= 0, new_cost = base_unit_cost; else weighted average
+        if old_qty <= Decimal("0"):
+            vline.product.cost = vline.base_unit_cost
+        else:
+            vline.product.cost = round_money(
+                (old_qty * old_cost + vline.base_qty * vline.base_unit_cost) / (old_qty + vline.base_qty)
+            )
+
+    purchase.total_cost = total_purchase_cost
+    purchase.status = DocumentStatus.COMPLETED
+
+    if order:
+        order.status = (
+            PurchaseOrderService.STATUS_RECEIVED
+            if all(item.qty_received >= item.qty_ordered for item in order.items)
+            else PurchaseOrderService.STATUS_PARTIALLY_RECEIVED
+        )
+
+    # Update supplier payable atomically and write matching ledger entry (T03).
+    if supplier is not None:
+        new_balance = SupplierPayableService.apply_payable_delta_in_session(
+            session,
+            supplier.id,
+            total_purchase_cost,
+        )
+        SupplierPayableService.record_purchase_in_session(
+            session,
+            supplier.id,
+            purchase.id,
+            total_purchase_cost,
+            purchase.document_number,
+            new_balance,
+            purchase.user_id,
+        )
+
+    if split_meta is not None:
+        split_meta["purchase_id"] = purchase.id
+        split_meta["document_number"] = purchase.document_number
+        session.add(
+            AuditLog(
+                user_id=purchase.user_id,
+                action="SPLIT_PURCHASE_DELIVERY",
+                event_type="PURCHASE",
+                details=json.dumps(split_meta, sort_keys=True),
+            )
+        )
+
+    effective_approver_id = split_meta["approver_user_id"] if split_meta is not None else approver.id
+    session.add(
+        AuditLog(
+            user_id=purchase.user_id,
+            action="COMMIT_PURCHASE",
+            event_type="PURCHASE",
+            details=(
+                f"Committed GRN {purchase.document_number} "
+                f"({len(validated_lines)} item(s), total cost {total_purchase_cost:.2f}, "
+                f"operator_user_id={operator.id}, approver_user_id={effective_approver_id})."
+            ),
+        )
+    )
+    return total_purchase_cost
+
+
 @dataclass
 class GrnRequest:
     """Payload for committing a GRN in a single atomic transaction."""
@@ -710,135 +870,17 @@ class PurchaseService:
                 session.add(purchase)
                 session.flush()
 
-                total_purchase_cost = Decimal("0.00")
-
-                for vline in validated_lines:
-                    order_rows = order_items_by_product.get(vline.product_id, [])
-                    primary_order_item = PurchaseOrderService.allocate_qty_to_order_items(order_rows, vline.base_qty)
-
-                    line_batch_id = vline.batch_id
-                    if vline.product.tracks_batches and line_batch_id is None:
-                        # Lock parent Product first to preserve Product -> ProductBatch hierarchy
-                        session.query(Product).filter(Product.id == vline.product_id).with_for_update().first()
-                        existing_batch = (
-                            session.query(ProductBatch)
-                            .filter(
-                                ProductBatch.product_id == vline.product_id,
-                                ProductBatch.batch_no == vline.batch_no,
-                                ProductBatch.expiry_date == vline.expiry_date,
-                                ProductBatch.mrp == vline.mrp,
-                            )
-                            .with_for_update()
-                            .first()
-                        )
-                        if existing_batch is not None:
-                            existing_batch.received_at = datetime.now()
-                            line_batch_id = existing_batch.id
-                        else:
-                            new_batch = ProductBatch(
-                                product_id=vline.product_id,
-                                batch_no=vline.batch_no,
-                                expiry_date=vline.expiry_date,
-                                mrp=vline.mrp,
-                                cost=vline.base_unit_cost,
-                                qty_on_hand=Decimal("0.000"),
-                                is_active=True,
-                            )
-                            session.add(new_batch)
-                            session.flush()
-                            line_batch_id = new_batch.id
-
-                    purchase_item = PurchaseItem(
-                        purchase_id=purchase.id,
-                        product_id=vline.product_id,
-                        qty_received=vline.base_qty,
-                        unit_cost=vline.base_unit_cost,
-                        purchase_order_item_id=primary_order_item.id if primary_order_item else None,
-                        purchase_unit_id=vline.purchase_unit_id,
-                        purchase_factor=vline.purchase_factor,
-                        purchase_qty=vline.purchase_qty,
-                        purchase_unit_cost=vline.purchase_unit_cost,
-                        purchase_unit_name=vline.p_unit_name,
-                        base_unit_name=vline.b_unit_name,
-                        batch_id=line_batch_id,
-                    )
-                    session.add(purchase_item)
-
-                    total_purchase_cost += vline.supplier_line_total
-
-                    # Record stock movement and compute AVCO
-                    old_qty = vline.product.stock_qty
-                    old_cost = vline.product.cost if vline.product.cost is not None else Decimal("0.00")
-
-                    StockService.record_movement(
-                        product_id=vline.product_id,
-                        qty_change=vline.base_qty,
-                        movement_type="PURCHASE",
-                        user_id=request.user_id,
-                        document_id=purchase.id,
-                        session=session,
-                        batch_id=line_batch_id,
-                    )
-
-                    # Invariant 2: if old_qty <= 0, new_cost = base_unit_cost; else weighted average
-                    if old_qty <= Decimal("0"):
-                        new_cost = vline.base_unit_cost
-                    else:
-                        new_cost = round_money(
-                            (old_qty * old_cost + vline.base_qty * vline.base_unit_cost) / (old_qty + vline.base_qty)
-                        )
-                    vline.product.cost = new_cost
-
-                purchase.total_cost = total_purchase_cost
-
-                if order:
-                    order.status = (
-                        PurchaseOrderService.STATUS_RECEIVED
-                        if all(item.qty_received >= item.qty_ordered for item in order.items)
-                        else PurchaseOrderService.STATUS_PARTIALLY_RECEIVED
-                    )
-
-                # Update supplier payable atomically and write matching ledger entry (T03)
-                new_balance = SupplierPayableService.apply_payable_delta_in_session(
+                _post_grn_lines_and_finalize(
                     session,
-                    supplier.id,
-                    total_purchase_cost,
+                    purchase=purchase,
+                    supplier=supplier,
+                    validated_lines=validated_lines,
+                    order=order,
+                    order_items_by_product=order_items_by_product,
+                    operator=operator,
+                    approver=approver,
+                    split_meta=split_meta,
                 )
-                SupplierPayableService.record_purchase_in_session(
-                    session,
-                    supplier.id,
-                    purchase.id,
-                    total_purchase_cost,
-                    purchase.document_number,
-                    new_balance,
-                    purchase.user_id,
-                )
-
-                # Audit log(s)
-                if split_meta is not None:
-                    split_meta["purchase_id"] = purchase.id
-                    split_meta["document_number"] = purchase.document_number
-                    session.add(
-                        AuditLog(
-                            user_id=purchase.user_id,
-                            action="SPLIT_PURCHASE_DELIVERY",
-                            event_type="PURCHASE",
-                            details=json.dumps(split_meta, sort_keys=True),
-                        )
-                    )
-
-                effective_approver_id = split_meta["approver_user_id"] if split_meta is not None else approver.id
-                log = AuditLog(
-                    user_id=purchase.user_id,
-                    action="COMMIT_PURCHASE",
-                    event_type="PURCHASE",
-                    details=(
-                        f"Committed GRN {purchase.document_number} "
-                        f"({len(request.lines)} item(s), total cost {total_purchase_cost:.2f}, "
-                        f"operator_user_id={operator.id}, approver_user_id={effective_approver_id})."
-                    ),
-                )
-                session.add(log)
 
                 session.commit()
                 session.refresh(purchase)
@@ -980,7 +1022,6 @@ class PurchaseService:
                     fallback_approver_id=None,
                 )
 
-                total_purchase_cost = Decimal("0.00")
                 is_unit_conv_on = FeatureFlags.is_on(Features.UNIT_CONVERSION)
                 if expected_unit_conversion_on is not _UNSET and expected_unit_conversion_on is not None:
                     if expected_unit_conversion_on != is_unit_conv_on:
@@ -1053,136 +1094,18 @@ class PurchaseService:
                 purchase.delivery_ordinal = next_ordinal
                 session.flush()
 
-                for vline in validated_items:
-                    order_rows = order_items_by_product.get(vline.product_id, [])
-                    primary_order_item = PurchaseOrderService.allocate_qty_to_order_items(order_rows, vline.base_qty)
-
-                    line_batch_id = vline.batch_id
-                    if vline.product.tracks_batches and line_batch_id is None:
-                        # Lock parent Product first to preserve Product -> ProductBatch hierarchy
-                        session.query(Product).filter(Product.id == vline.product_id).with_for_update().first()
-                        existing_batch = (
-                            session.query(ProductBatch)
-                            .filter(
-                                ProductBatch.product_id == vline.product_id,
-                                ProductBatch.batch_no == vline.batch_no,
-                                ProductBatch.expiry_date == vline.expiry_date,
-                                ProductBatch.mrp == vline.mrp,
-                            )
-                            .with_for_update()
-                            .first()
-                        )
-                        if existing_batch is not None:
-                            existing_batch.received_at = datetime.now()
-                            line_batch_id = existing_batch.id
-                        else:
-                            new_batch = ProductBatch(
-                                product_id=vline.product_id,
-                                batch_no=vline.batch_no,
-                                expiry_date=vline.expiry_date,
-                                mrp=vline.mrp,
-                                cost=vline.base_unit_cost,
-                                qty_on_hand=Decimal("0.000"),
-                                is_active=True,
-                            )
-                            session.add(new_batch)
-                            session.flush()
-                            line_batch_id = new_batch.id
-
-                    # Create Purchase Item
-                    purchase_item = PurchaseItem(
-                        purchase_id=purchase.id,
-                        product_id=vline.product_id,
-                        qty_received=vline.base_qty,
-                        unit_cost=vline.base_unit_cost,
-                        purchase_order_item_id=primary_order_item.id if primary_order_item else None,
-                        purchase_unit_id=vline.purchase_unit_id,
-                        purchase_factor=vline.purchase_factor,
-                        purchase_qty=vline.purchase_qty,
-                        purchase_unit_cost=vline.purchase_unit_cost,
-                        purchase_unit_name=vline.p_unit_name,
-                        base_unit_name=vline.b_unit_name,
-                        batch_id=line_batch_id,
-                    )
-                    session.add(purchase_item)
-
-                    total_purchase_cost += vline.supplier_line_total
-
-                    old_qty = vline.product.stock_qty
-                    old_cost = vline.product.cost if vline.product.cost is not None else Decimal("0.00")
-
-                    # 1. Update Stock & Log Movement via StockService
-                    StockService.record_movement(
-                        product_id=vline.product_id,
-                        qty_change=vline.base_qty,
-                        movement_type="PURCHASE",
-                        user_id=purchase.user_id,
-                        document_id=purchase.id,
-                        session=session,
-                        batch_id=line_batch_id,
-                    )
-
-                    # 2. Calculate Weighted Average Cost (Invariant 2, #899)
-                    if old_qty <= Decimal("0"):
-                        vline.product.cost = vline.base_unit_cost
-                    else:
-                        vline.product.cost = round_money(
-                            (old_qty * old_cost + vline.base_qty * vline.base_unit_cost) / (old_qty + vline.base_qty)
-                        )
-
-                # Finalize Purchase
-                purchase.total_cost = total_purchase_cost
                 purchase.input_vat = input_vat
-                purchase.status = DocumentStatus.COMPLETED
-
-                if order:
-                    order.status = (
-                        PurchaseOrderService.STATUS_RECEIVED
-                        if all(item.qty_received >= item.qty_ordered for item in order.items)
-                        else PurchaseOrderService.STATUS_PARTIALLY_RECEIVED
-                    )
-
-                # Update supplier payable atomically (T03); supplier was locked before duplicate check.
-                if supplier:
-                    new_balance = SupplierPayableService.apply_payable_delta_in_session(
-                        session,
-                        supplier.id,
-                        total_purchase_cost,
-                    )
-                    SupplierPayableService.record_purchase_in_session(
-                        session,
-                        supplier.id,
-                        purchase.id,
-                        total_purchase_cost,
-                        purchase.document_number,
-                        new_balance,
-                        purchase.user_id,
-                    )
-
-                if split_meta is not None:
-                    split_meta["purchase_id"] = purchase.id
-                    split_meta["document_number"] = purchase.document_number
-                    session.add(
-                        AuditLog(
-                            user_id=purchase.user_id,
-                            action="SPLIT_PURCHASE_DELIVERY",
-                            event_type="PURCHASE",
-                            details=json.dumps(split_meta, sort_keys=True),
-                        )
-                    )
-
-                effective_approver_id = split_meta["approver_user_id"] if split_meta is not None else acting_user.id
-                log = AuditLog(
-                    user_id=purchase.user_id,
-                    action="COMMIT_PURCHASE",
-                    event_type="PURCHASE",
-                    details=(
-                        f"Committed GRN {purchase.document_number} "
-                        f"({len(items_data)} item(s), total cost {total_purchase_cost:.2f}, "
-                        f"operator_user_id={operator.id}, approver_user_id={effective_approver_id})."
-                    ),
+                _post_grn_lines_and_finalize(
+                    session,
+                    purchase=purchase,
+                    supplier=supplier,
+                    validated_lines=validated_items,
+                    order=order,
+                    order_items_by_product=order_items_by_product,
+                    operator=operator,
+                    approver=acting_user,
+                    split_meta=split_meta,
                 )
-                session.add(log)
 
                 session.commit()
                 session.refresh(purchase)

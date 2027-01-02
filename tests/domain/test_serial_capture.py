@@ -668,18 +668,15 @@ class TestIssueT16PartialSerialRefunds:
             sale_item_id=sale_item.id,
             qty=Decimal("1.000"),
             reason="Return blank unit",
+            selected_serials=[""],
         )
-        # Pass via dict kwarg to exercise WarrantyService directly; PR #1142
-        # (refund_service.py:70 & get_active_serials_by_sale_item) still strips blanks
-        # today, so the post-#1142 integration PR will update RefundLineRequest.__post_init__,
-        # RefundService.get_active_serials_by_sale_item, and SerialRefundSelectionDialog together.
+        assert req.selected_serials == [""]
         with patch.object(AuthService, "get_current_user", return_value=user):
             RefundService.refund(
                 sale_id=sale.id,
                 lines=[req],
                 reason="Return blank unit",
                 user_id=user.id,
-                selected_serials={sale_item.id: [""]},
             )
 
         db_session.expire_all()
@@ -692,6 +689,51 @@ class TestIssueT16PartialSerialRefunds:
         assert w_list[0].status == "ACTIVE"
         assert w_list[1].serial_number is None
         assert w_list[1].status == "CANCELLED"
+
+    def test_issue_t16_refund_blank_first_slot_separately_and_named_separately(self, db_session, policy_and_user):
+        user = policy_and_user["user"]
+        from cbpos.core.services.refund_service import RefundLineRequest, RefundService
+
+        # Sale A: [None, "SN-REV1"] -> refund blank unit (unit 1) alone
+        sale_a, si_a = self._make_partial_serial_sale(db_session, policy_and_user, [None, "SN-REV1"], "PART-04B")
+        req_a = RefundLineRequest(
+            sale_item_id=si_a.id,
+            qty=Decimal("1.000"),
+            reason="Return blank first slot",
+            selected_serials=[None],
+        )
+        assert req_a.selected_serials == [""]
+        with patch.object(AuthService, "get_current_user", return_value=user):
+            RefundService.refund(sale_id=sale_a.id, lines=[req_a], reason="Return blank first slot", user_id=user.id)
+
+        # Sale B: [None, "SN-REV2"] -> refund named unit (unit 2) alone
+        sale_b, si_b = self._make_partial_serial_sale(db_session, policy_and_user, [None, "SN-REV2"], "PART-04C")
+        req_b = RefundLineRequest(
+            sale_item_id=si_b.id,
+            qty=Decimal("1.000"),
+            reason="Return named second slot",
+            selected_serials=["sn-rev2"],
+        )
+        assert req_b.selected_serials == ["SN-REV2"]
+        with patch.object(AuthService, "get_current_user", return_value=user):
+            RefundService.refund(sale_id=sale_b.id, lines=[req_b], reason="Return named second slot", user_id=user.id)
+
+        db_session.expire_all()
+        wa = list(
+            db_session.scalars(
+                select(Warranty).where(Warranty.sale_item_id == si_a.id).order_by(Warranty.unit_index.asc())
+            ).all()
+        )
+        assert wa[0].serial_number is None and wa[0].status == "CANCELLED"
+        assert wa[1].serial_number == "SN-REV1" and wa[1].status == "ACTIVE"
+
+        wb = list(
+            db_session.scalars(
+                select(Warranty).where(Warranty.sale_item_id == si_b.id).order_by(Warranty.unit_index.asc())
+            ).all()
+        )
+        assert wb[0].serial_number is None and wb[0].status == "ACTIVE"
+        assert wb[1].serial_number == "SN-REV2" and wb[1].status == "CANCELLED"
 
     def test_issue_t16_refund_named_unit_alone_preserves_blank_unit(self, db_session, policy_and_user):
         user = policy_and_user["user"]
@@ -727,18 +769,15 @@ class TestIssueT16PartialSerialRefunds:
             sale_item_id=sale_item.id,
             qty=Decimal("2.000"),
             reason="Return both units",
+            selected_serials=["SN-BOTH1", ""],
         )
-        # Pass via dict kwarg to exercise WarrantyService directly; PR #1142
-        # (refund_service.py:70 & get_active_serials_by_sale_item) still strips blanks
-        # today, so the post-#1142 integration PR will update RefundLineRequest.__post_init__,
-        # RefundService.get_active_serials_by_sale_item, and SerialRefundSelectionDialog together.
+        assert req.selected_serials == ["SN-BOTH1", ""]
         with patch.object(AuthService, "get_current_user", return_value=user):
             RefundService.refund(
                 sale_id=sale.id,
                 lines=[req],
                 reason="Return both units",
                 user_id=user.id,
-                selected_serials={sale_item.id: ["SN-BOTH1", ""]},
             )
 
         db_session.expire_all()
@@ -752,12 +791,14 @@ class TestIssueT16PartialSerialRefunds:
     def test_issue_t16_refund_blank_when_none_available_fails_closed(self, db_session, policy_and_user):
         user = policy_and_user["user"]
         sale, sale_item = self._make_partial_serial_sale(db_session, policy_and_user, ["SN-F1", "SN-F2"], "PART-07")
+        from cbpos.core.models import Sale, SaleItem
         from cbpos.core.services.refund_service import RefundLineRequest, RefundService
 
         req = RefundLineRequest(
             sale_item_id=sale_item.id,
             qty=Decimal("1.000"),
             reason="Bogus blank return",
+            selected_serials=[""],
         )
         with pytest.raises(ValueError, match="blank"):
             with patch.object(AuthService, "get_current_user", return_value=user):
@@ -766,9 +807,164 @@ class TestIssueT16PartialSerialRefunds:
                     lines=[req],
                     reason="Bogus blank return",
                     user_id=user.id,
-                    selected_serials={sale_item.id: [""]},
                 )
 
         db_session.expire_all()
         w_list = list(db_session.scalars(select(Warranty).where(Warranty.sale_item_id == sale_item.id)).all())
         assert all(w.status == "ACTIVE" for w in w_list)
+        assert db_session.get(SaleItem, sale_item.id).refunded_qty == Decimal("0.000")
+        refund_sales = list(db_session.scalars(select(Sale).where(Sale.refund_of_sale_id == sale.id)).all())
+        assert refund_sales == []
+
+    def test_issue_t16_refund_line_request_preserves_blank_slots(self):
+        from cbpos.core.services.refund_service import RefundLineRequest
+
+        req = RefundLineRequest(
+            sale_item_id=1,
+            qty=Decimal("4"),
+            selected_serials=[" sn-a ", "", "   ", None],
+        )
+        assert req.selected_serials == ["SN-A", "", "", ""]
+
+        req_empty = RefundLineRequest(sale_item_id=1, qty=Decimal("1"), selected_serials=[])
+        assert req_empty.selected_serials == []
+
+        req_none = RefundLineRequest(sale_item_id=1, qty=Decimal("1"), selected_serials=None)
+        assert req_none.selected_serials is None
+
+    def test_issue_t16_bulk_get_active_serials_preserves_blanks_and_dedupes_extended(self, db_session, policy_and_user):
+        from cbpos.core.services.refund_service import RefundService
+
+        user = policy_and_user["user"]
+        base_policy = policy_and_user["policy"]
+
+        _, si_first_named = self._make_partial_serial_sale(db_session, policy_and_user, ["SN-B1", None], "PART-08")
+        _, si_second_named = self._make_partial_serial_sale(db_session, policy_and_user, [None, "SN-B2"], "PART-09")
+        _, si_all_blank = self._make_partial_serial_sale(db_session, policy_and_user, [None, None], "PART-10")
+
+        # Also test a line with both base and extended warranties
+        ext_policy = WarrantyPolicy(
+            name="Extended 1Y T16",
+            warranty_type="EXTENDED",
+            duration=1,
+            duration_unit="YEARS",
+            remedy="REPAIR_OR_REPLACE",
+            extended_starts="AFTER_BASE",
+            is_active=True,
+        )
+        db_session.add(ext_policy)
+        db_session.flush()
+        plan_prod = Product(
+            name_en="Ext Plan T16",
+            price=Decimal("2000.00"),
+            barcode="PLAN-T16",
+            is_service=True,
+            is_warranty_plan=True,
+            plan_policy_id=ext_policy.id,
+        )
+        covered_prod = Product(
+            name_en="Covered Item T16",
+            price=Decimal("15000.00"),
+            stock_qty=Decimal("5.0"),
+            barcode="PART-11",
+            serial_mode="OPTIONAL",
+            warranty_override="POLICY",
+            warranty_policy_id=base_policy.id,
+        )
+        db_session.add_all([plan_prod, covered_prod])
+        db_session.commit()
+
+        cart = CartService()
+        cart.add_item(covered_prod, Decimal("2"))
+        cart.set_item_serials(0, ["SN-EXT1", None])
+        covered_line_id = cart.items[0]["line_id"]
+        cart.add_item(plan_prod, qty=Decimal("2.000"), covered_line_id=covered_line_id)
+        with patch.object(AuthService, "get_current_user", return_value=user):
+            ext_sale = TransactionService.process_sale(
+                cart,
+                [{"method": "CASH", "amount": Decimal("34000.00")}],
+            )
+        si_ext = next(it for it in ext_sale.items if it.product_id == covered_prod.id)
+
+        result = RefundService.get_active_serials_by_sale_item(
+            [si_first_named.id, si_second_named.id, si_all_blank.id, si_ext.id],
+            session=db_session,
+        )
+        assert result[si_first_named.id] == ["SN-B1", ""]
+        assert result[si_second_named.id] == ["", "SN-B2"]
+        assert si_all_blank.id not in result
+        assert result[si_ext.id] == ["SN-EXT1", ""]
+
+        # Refunding blank unit alone cancels blank base + blank extended, leaves SN-EXT1 base + extended ACTIVE
+        from cbpos.core.services.refund_service import RefundLineRequest
+
+        with patch.object(AuthService, "get_current_user", return_value=user):
+            RefundService.refund(
+                sale_id=ext_sale.id,
+                lines=[
+                    RefundLineRequest(
+                        sale_item_id=si_ext.id,
+                        qty=Decimal("1.000"),
+                        reason="Return blank with ext",
+                        selected_serials=[""],
+                    )
+                ],
+                reason="Return blank with ext",
+                user_id=user.id,
+            )
+
+        db_session.expire_all()
+        w_ext_all = list(
+            db_session.scalars(
+                select(Warranty).where(Warranty.sale_item_id == si_ext.id).order_by(Warranty.id.asc())
+            ).all()
+        )
+        base_named = next(w for w in w_ext_all if w.plan_sale_item_id is None and w.serial_number == "SN-EXT1")
+        base_blank = next(w for w in w_ext_all if w.plan_sale_item_id is None and w.serial_number is None)
+        ext_named = next(w for w in w_ext_all if w.covers_warranty_id == base_named.id)
+        ext_blank = next(w for w in w_ext_all if w.covers_warranty_id == base_blank.id)
+        assert base_named.status == "ACTIVE"
+        assert ext_named.status == "ACTIVE"
+        assert base_blank.status == "CANCELLED"
+        assert ext_blank.status == "CANCELLED"
+
+    def test_issue_t16_cancel_units_for_update_pg_sql_has_no_outer_join(self, db_session, policy_and_user):
+        """WarrantyService.cancel_units_for_refund_in_session emits PG-safe FOR UPDATE SQL without outer joins."""
+        from sqlalchemy.dialects import postgresql
+
+        from cbpos.core.services.refund_service import RefundLineRequest, RefundService
+
+        user = policy_and_user["user"]
+        sale, sale_item = self._make_partial_serial_sale(db_session, policy_and_user, ["SN-PG1", None], "PART-PG")
+
+        captured_sql: list[str] = []
+        orig_scalars = db_session.scalars
+
+        def spy_scalars(statement, *args, **kwargs):
+            sql = str(statement.compile(dialect=postgresql.dialect()))
+            if "FOR UPDATE" in sql and "warranties" in sql.lower():
+                captured_sql.append(sql)
+            return orig_scalars(statement, *args, **kwargs)
+
+        with (
+            patch.object(db_session, "scalars", side_effect=spy_scalars),
+            patch.object(AuthService, "get_current_user", return_value=user),
+        ):
+            RefundService.refund(
+                sale_id=sale.id,
+                lines=[
+                    RefundLineRequest(
+                        sale_item_id=sale_item.id,
+                        qty=Decimal("1.000"),
+                        reason="PG check",
+                        selected_serials=[""],
+                    )
+                ],
+                reason="PG check",
+                user_id=user.id,
+                session=db_session,
+            )
+
+        assert captured_sql, "Expected FOR UPDATE query on warranties"
+        for sql in captured_sql:
+            assert "LEFT OUTER JOIN" not in sql, f"PG rejects FOR UPDATE on outer join: {sql}"

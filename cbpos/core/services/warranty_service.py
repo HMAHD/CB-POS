@@ -11,7 +11,7 @@ from typing import Any
 
 from dateutil.relativedelta import relativedelta
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from cbpos.core.constants.audit import WARRANTY_EVENT
 from cbpos.core.constants.permissions import Permissions
@@ -762,7 +762,7 @@ class WarrantyService:
                         Warranty.plan_sale_item_id == sale_item_id,
                         Warranty.status == "ACTIVE",
                     )
-                    .options(joinedload(Warranty.claims))
+                    .options(selectinload(Warranty.claims))
                     .order_by(Warranty.unit_index.desc())
                     .with_for_update()
                 )
@@ -783,7 +783,7 @@ class WarrantyService:
                     Warranty.status == "ACTIVE",
                     Warranty.plan_sale_item_id.is_(None),
                 )
-                .options(joinedload(Warranty.claims))
+                .options(selectinload(Warranty.claims))
                 .order_by(Warranty.unit_index.desc())
                 .with_for_update()
             )
@@ -796,7 +796,7 @@ class WarrantyService:
                         Warranty.sale_item_id == sale_item_id,
                         Warranty.status == "ACTIVE",
                     )
-                    .options(joinedload(Warranty.claims))
+                    .options(selectinload(Warranty.claims))
                     .order_by(Warranty.unit_index.desc())
                     .with_for_update()
                 )
@@ -896,7 +896,7 @@ class WarrantyService:
                             Warranty.covers_warranty_id == w.id,
                             Warranty.status == "ACTIVE",
                         )
-                        .options(joinedload(Warranty.claims))
+                        .options(selectinload(Warranty.claims))
                         .with_for_update()
                     )
                     .unique()

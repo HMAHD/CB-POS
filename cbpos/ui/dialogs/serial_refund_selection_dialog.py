@@ -21,17 +21,18 @@ class SerialRefundSelectionDialog(QDialog):
     def __init__(
         self,
         product_name: str,
-        active_serials: list[str],
+        active_serials: list[str | None],
         required_count: int,
         parent=None,
     ):
         super().__init__(parent)
         self.setObjectName("SerialRefundSelectionDialog")
         self.product_name = product_name
-        self.active_serials = list(active_serials or [])
+        self.active_serials = ["" if s is None else str(s).strip().upper() for s in (active_serials or [])]
         self.required_count = max(1, int(required_count))
 
         self._checkboxes: list[QCheckBox] = []
+        self._slot_values: list[str] = []
 
         self.setWindowTitle(_t("refund.select_serials_title", default="Select Serials to Refund"))
         self.setMinimumWidth(440)
@@ -71,12 +72,19 @@ class SerialRefundSelectionDialog(QDialog):
         c_layout.setContentsMargins(4, 4, 4, 4)
         c_layout.setSpacing(8)
 
-        for sn in self.active_serials:
-            chk = QCheckBox(sn)
-            chk.setObjectName(f"chk_serial_{sn}")
+        for idx, sn in enumerate(self.active_serials, start=1):
+            if sn:
+                label = sn
+                obj_name = f"chk_serial_{sn}"
+            else:
+                label = f"{_t('serial_entry.unit_label', index=idx)} {_t('common.none')}"
+                obj_name = f"chk_serial_blank_{idx}"
+            chk = QCheckBox(label)
+            chk.setObjectName(obj_name)
             chk.toggled.connect(self._on_toggled)
             c_layout.addWidget(chk)
             self._checkboxes.append(chk)
+            self._slot_values.append(sn)
 
         c_layout.addStretch()
         scroll.setWidget(container)
@@ -125,5 +133,5 @@ class SerialRefundSelectionDialog(QDialog):
         self.btn_confirm.setEnabled(selected == self.required_count)
 
     def get_selected_serials(self) -> list[str]:
-        """Return the list of checked serial numbers."""
-        return [chk.text() for chk in self._checkboxes if chk.isChecked()]
+        """Return the raw serial slot values for checked units (``""`` for blank slots)."""
+        return [val for chk, val in zip(self._checkboxes, self._slot_values, strict=True) if chk.isChecked()]

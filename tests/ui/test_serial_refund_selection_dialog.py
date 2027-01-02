@@ -49,3 +49,36 @@ class TestSerialRefundSelectionDialogUI:
         # Uncheck third -> back to 2 -> enabled
         dlg._checkboxes[2].setChecked(False)
         assert dlg.btn_confirm.isEnabled() is True
+
+    def test_blank_serial_slots_have_labels_and_return_empty_strings(self, qtbot):
+        dlg = SerialRefundSelectionDialog(
+            product_name="Laptop",
+            active_serials=["SN-001", "", "SN-003", None],
+            required_count=2,
+        )
+        qtbot.addWidget(dlg)
+        dlg.show()
+
+        assert len(dlg._checkboxes) == 4
+        # Named slots keep serial labels
+        assert dlg._checkboxes[0].text() == "SN-001"
+        assert dlg._checkboxes[2].text() == "SN-003"
+        # Blank slots have visible, distinct localized labels and distinct object names
+        blank_label_2 = dlg._checkboxes[1].text().strip()
+        blank_label_4 = dlg._checkboxes[3].text().strip()
+        assert blank_label_2 != ""
+        assert blank_label_4 != ""
+        assert blank_label_2 != blank_label_4
+        assert dlg._checkboxes[1].objectName() != dlg._checkboxes[3].objectName()
+
+        # Selecting named + blank returns raw values (not display label)
+        dlg._checkboxes[0].setChecked(True)
+        dlg._checkboxes[1].setChecked(True)
+        assert dlg.btn_confirm.isEnabled() is True
+        assert dlg.get_selected_serials() == ["SN-001", ""]
+
+        # Selecting both blank slots returns ["", ""]
+        dlg._checkboxes[0].setChecked(False)
+        dlg._checkboxes[3].setChecked(True)
+        assert dlg.btn_confirm.isEnabled() is True
+        assert dlg.get_selected_serials() == ["", ""]

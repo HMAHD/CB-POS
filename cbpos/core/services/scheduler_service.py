@@ -116,6 +116,7 @@ class SchedulerService:
     _receiver: _SchedulerReceiver | None = None
     _email_sender: Callable[[str, str, str, str], None] | None = None
     _pending_email_result: tuple[bool, str, str] | None = None
+    _active_business_date: str | None = None
 
     @classmethod
     def _get_receiver(cls) -> _SchedulerReceiver:
@@ -159,11 +160,10 @@ class SchedulerService:
         success, message, today_str = result
         if success:
             logger.info("Auto-Report email delivered.")
-            ConfigService.set("auto_report_last_run", today_str)
-            ConfigService.set("auto_report_last_error", "")
+            cls._on_worker_success(today_str, is_empty=False)
         else:
             logger.error("Auto-Report email failed: %s", message)
-            ConfigService.set("auto_report_last_error", message)
+            cls._on_worker_failure(message, business_date=today_str)
 
     @classmethod
     def _deliver_auto_report(
@@ -249,19 +249,32 @@ class SchedulerService:
 
         now = datetime.now()
         today_str = now.strftime("%Y-%m-%d")
+        pending_date = (config.get("auto_report_pending_date") or "").strip()
+        failures_date = config.get("auto_report_failures_date", "")
+        failures = _safe_int(config.get("auto_report_failures"))
 
-        # If already run today, skip
-        if last_sent_str == today_str:
-            return
+        # Clear stale pending date if that business date already finished or hit max retries
+        if pending_date and (last_sent_str == pending_date or (failures_date == pending_date and failures >= 5)):
+            ConfigService.set("auto_report_pending_date", "")
+            pending_date = ""
 
-        # Check time
-        try:
-            report_time = datetime.strptime(report_time_str, "%H:%M").time()
-        except ValueError:
-            return
+        if pending_date:
+            # Retry the outstanding business date even after midnight (before today's scheduled time)
+            target_date = pending_date
+        else:
+            # If already run today, skip
+            if last_sent_str == today_str:
+                return
 
-        if now.time() < report_time:
-            return
+            # Check time
+            try:
+                report_time = datetime.strptime(report_time_str, "%H:%M").time()
+            except ValueError:
+                return
+
+            if now.time() < report_time:
+                return
+            target_date = today_str
 
         # 1. Stuck in-progress check (15 minutes)
         in_progress_str = config.get("auto_report_in_progress_since", "")
@@ -292,20 +305,22 @@ class SchedulerService:
                 logger.warning("Invalid auto_report_next_attempt '%s': %s", next_attempt_str, e)
                 ConfigService.set("auto_report_next_attempt", "")
 
-        # 3. Max failures check (5 failures in a day)
-        failures_date = config.get("auto_report_failures_date", "")
-        failures = _safe_int(config.get("auto_report_failures"))
-        if failures_date == today_str and failures >= 5:
-            logger.info("Auto-Report reached max daily retries (5) on %s; stopping for today.", today_str)
+        # 3. Max failures check (5 failures for target business date)
+        if failures_date == target_date and failures >= 5:
+            logger.info("Auto-Report reached max daily retries (5) on %s; stopping for today.", target_date)
+            if pending_date == target_date:
+                ConfigService.set("auto_report_pending_date", "")
             return
 
-        # Mark in progress
+        # Mark in progress and persist target business date across midnight/restarts
         ConfigService.set("auto_report_in_progress_since", now.isoformat())
+        ConfigService.set("auto_report_pending_date", target_date)
+        cls._active_business_date = target_date
 
         # Start background worker
         receipt_lang = config.get("receipt_language") or "en"
         worker = AutoReportWorker(
-            today_str=today_str,
+            today_str=target_date,
             admin_email=admin_email,
             receipt_lang=receipt_lang,
         )
@@ -323,25 +338,48 @@ class SchedulerService:
         ConfigService.set("auto_report_last_run", today_str)
         if not is_empty:
             ConfigService.set("auto_report_last_sent_date", today_str)
+        pending_date = (ConfigService.get("auto_report_pending_date") or "").strip()
+        if not pending_date or pending_date == today_str:
+            ConfigService.set("auto_report_pending_date", "")
         ConfigService.set("auto_report_failures", 0)
         ConfigService.set("auto_report_failures_date", "")
         ConfigService.set("auto_report_next_attempt", "")
         ConfigService.set("auto_report_last_error", "")
         cls._worker = None
+        cls._active_business_date = None
 
     @classmethod
-    def _on_worker_failure(cls, err_msg: str) -> None:
+    def _on_worker_failure(cls, err_msg: str, business_date: str | None = None) -> None:
         """Handle auto-report worker failure on the main thread, incrementing backoff."""
         now = datetime.now()
-        today_str = now.strftime("%Y-%m-%d")
+        target_date = (
+            (business_date or "").strip()
+            or (cls._active_business_date or "").strip()
+            or (ConfigService.get("auto_report_pending_date") or "").strip()
+            or now.strftime("%Y-%m-%d")
+        )
         logger.error("Auto-Report worker failed: %s", err_msg)
         ConfigService.set("auto_report_in_progress_since", "")
 
-        failures_date = ConfigService.get("auto_report_failures_date") or ""
+        last_sent_str = (ConfigService.get("auto_report_last_run") or "").strip() or (
+            ConfigService.get("auto_report_last_sent_date") or ""
+        ).strip()
+        failures_date = (ConfigService.get("auto_report_failures_date") or "").strip()
+        if target_date == last_sent_str or (failures_date and target_date < failures_date):
+            logger.info(
+                "Ignoring stale auto-report failure for %s (last_sent=%s, failures_date=%s).",
+                target_date,
+                last_sent_str or "-",
+                failures_date or "-",
+            )
+            cls._worker = None
+            cls._active_business_date = None
+            return
+
         failures = _safe_int(ConfigService.get("auto_report_failures"))
-        if failures_date != today_str:
+        if failures_date != target_date:
             failures = 1
-            ConfigService.set("auto_report_failures_date", today_str)
+            ConfigService.set("auto_report_failures_date", target_date)
         else:
             failures += 1
         ConfigService.set("auto_report_failures", failures)
@@ -355,9 +393,16 @@ class SchedulerService:
         ConfigService.set("auto_report_last_error", sanitized)
 
         if failures >= 5:
-            ConfigService.set("auto_report_pending_notice", sanitized)
+            ConfigService.set("auto_report_pending_date", "")
+            notice_date = (ConfigService.get("auto_report_notice_date") or "").strip()
+            if notice_date != target_date:
+                ConfigService.set("auto_report_pending_notice", sanitized)
+                ConfigService.set("auto_report_notice_date", target_date)
+        else:
+            ConfigService.set("auto_report_pending_date", target_date)
 
         cls._worker = None
+        cls._active_business_date = None
 
     @staticmethod
     def _sanitize_error(err_msg: str) -> str:

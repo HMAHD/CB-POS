@@ -53,9 +53,15 @@ def test_issue_792_not_configured_button_disabled(qapp, email_ui_sale):
 @pytest.mark.ui
 def test_issue_792_configured_button_sends_email(qapp, email_ui_sale):
     dummy_worker = DummyWorker()
+
+    def _fake_send(sale_or_id, to_email=None, callback=None):
+        if callback is not None:
+            dummy_worker.finished.connect(callback)
+        return dummy_worker
+
     with (
         patch.object(EmailService, "is_configured", return_value=True),
-        patch.object(EmailService, "send_receipt", return_value=dummy_worker) as mock_send,
+        patch.object(EmailService, "send_receipt", side_effect=_fake_send) as mock_send,
         patch("cbpos.ui.dialogs.receipt_options_dialog.QInputDialog.getText", return_value=("test@example.com", True)),
         patch("cbpos.ui.dialogs.receipt_options_dialog.QMessageBox.information") as mock_info,
     ):
@@ -64,7 +70,7 @@ def test_issue_792_configured_button_sends_email(qapp, email_ui_sale):
 
         dialog.email_receipt()
 
-        mock_send.assert_called_once_with(email_ui_sale, "test@example.com")
+        mock_send.assert_called_once_with(email_ui_sale, "test@example.com", callback=dialog.on_email_finished)
         assert dialog.btn_email.isEnabled() is False
 
         dummy_worker.finished.emit(True, "")

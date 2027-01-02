@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.receipt_builder import ReceiptBuilder
 from cbpos.core.services.sale_query_service import SaleQueryService
+from cbpos.core.utils.destroy_hooks import call_on_destroyed
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.core.utils.formatters import format_currency, format_datetime
 from cbpos.i18n import _t
@@ -56,12 +57,26 @@ class ReceiptReprintDialog(QDialog):
         self.results = []
         self._selected_sale = None
         self._active_filter = "today"
+        self._search_limit = 100
         self._reprint_job_id: str | None = None
         self._warranty_reprint_job_id: str | None = None
+        self._pending_reprint_jobs: dict[str, tuple[str, str]] = {}
         PrintWorker.instance().job_result.connect(self._on_reprint_job_result)
+        call_on_destroyed(self, self._disconnect_print_worker)
         self._init_ui()
         install_wheel_guard(self)  # hover + wheel scrolls, never changes a field (#598)
         self.perform_search()
+
+    def _disconnect_print_worker(self) -> None:
+        try:
+            PrintWorker.instance().job_result.disconnect(self._on_reprint_job_result)
+        except Exception:
+            pass
+
+    def done(self, result: int) -> None:
+        """Disconnect PrintWorker signal before closing the dialog."""
+        self._disconnect_print_worker()
+        super().done(result)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -115,6 +130,30 @@ class ReceiptReprintDialog(QDialog):
 
         left_layout.addLayout(top_filter_layout)
 
+        # All-dates search scope indicator (B02)
+        self.lbl_search_scope = QLabel(_t("receipt_reprint.all_dates_scope"))
+        self.lbl_search_scope.setObjectName("SearchScopeBanner")
+        self.lbl_search_scope.setProperty("class", "secondary")
+        self.lbl_search_scope.setVisible(False)
+        left_layout.addWidget(self.lbl_search_scope)
+
+        # Inline error banner with Retry action (B05)
+        self.error_banner = QFrame()
+        self.error_banner.setObjectName("ReceiptSearchErrorBanner")
+        err_layout = QHBoxLayout(self.error_banner)
+        err_layout.setContentsMargins(8, 6, 8, 6)
+        err_layout.setSpacing(8)
+        self.lbl_error_message = QLabel()
+        self.lbl_error_message.setProperty("class", "danger")
+        self.lbl_error_message.setWordWrap(True)
+        err_layout.addWidget(self.lbl_error_message, 1)
+        self.btn_retry = QPushButton(_t("receipt_reprint.btn_retry"))
+        self.btn_retry.setProperty("class", "secondary")
+        self.btn_retry.clicked.connect(lambda: self.perform_search(preserve_limit=True))
+        err_layout.addWidget(self.btn_retry)
+        self.error_banner.setVisible(False)
+        left_layout.addWidget(self.error_banner)
+
         # Retained compatibility widgets for external tests
         self.date_from = QDateEdit()
         self.date_from.setVisible(False)
@@ -156,6 +195,20 @@ class ReceiptReprintDialog(QDialog):
         self.results_table.doubleClicked.connect(self.reprint_selected)
         self.results_table.currentItemChanged.connect(self._on_selection_changed)
         left_layout.addWidget(self.results_table)
+
+        # Truncation notice + Load More pagination bar (B03)
+        trunc_layout = QHBoxLayout()
+        trunc_layout.setSpacing(8)
+        self.lbl_truncation = QLabel()
+        self.lbl_truncation.setProperty("class", "secondary")
+        self.lbl_truncation.setVisible(False)
+        trunc_layout.addWidget(self.lbl_truncation, 1)
+        self.btn_load_more = QPushButton(_t("receipt_reprint.load_more"))
+        self.btn_load_more.setProperty("class", "secondary")
+        self.btn_load_more.setVisible(False)
+        self.btn_load_more.clicked.connect(self._on_load_more_clicked)
+        trunc_layout.addWidget(self.btn_load_more)
+        left_layout.addLayout(trunc_layout)
 
         self.splitter.addWidget(left_pane)
 
@@ -229,6 +282,26 @@ class ReceiptReprintDialog(QDialog):
         self.lbl_preview_prompt.setVisible(True)
         self.preview_scroll.setVisible(False)
 
+    def _clear_preview_and_actions(self) -> None:
+        """Clear selection preview and disable output actions."""
+        self._selected_sale = None
+        self.lbl_preview_prompt.setVisible(True)
+        self.preview_scroll.setVisible(False)
+        self.btn_reprint.setEnabled(False)
+        self.btn_reprint_warranty.setEnabled(False)
+        if hasattr(self, "btn_export_warranty_pdf"):
+            self.btn_export_warranty_pdf.setEnabled(False)
+
+    def _selected_sale_has_warranties(self) -> bool:
+        """Return True when the currently selected sale is non-VOID and has warranties."""
+        sale = self._selected_sale
+        if sale is None or getattr(sale, "status", "") == "VOID":
+            return False
+        try:
+            return bool(getattr(sale, "warranties", None))
+        except Exception:
+            return False
+
     def _on_selection_changed(
         self,
         current: QTableWidgetItem | None = None,
@@ -236,17 +309,19 @@ class ReceiptReprintDialog(QDialog):
     ) -> None:
         """Update thermal receipt preview when a transaction row is selected."""
         if not current:
-            self._selected_sale = None
-            self.lbl_preview_prompt.setVisible(True)
-            self.preview_scroll.setVisible(False)
-            self.btn_reprint.setEnabled(False)
-            self.btn_reprint_warranty.setEnabled(False)
-            if hasattr(self, "btn_export_warranty_pdf"):
-                self.btn_export_warranty_pdf.setEnabled(False)
+            self._clear_preview_and_actions()
             return
 
         row = current.row()
         if row < 0 or row >= len(self.results):
+            return
+
+        if (
+            previous is not None
+            and row == previous.row()
+            and self._selected_sale is not None
+            and getattr(self._selected_sale, "id", None) == getattr(self.results[row], "id", None)
+        ):
             return
 
         sale = self.results[row]
@@ -276,10 +351,26 @@ class ReceiptReprintDialog(QDialog):
                     sale=sale,
                     refund_amount=abs(sale.total_amount),
                     authorized_by=sale.user.username if getattr(sale, "user", None) else "",
+                    refund_timestamp=sale.date,
                     is_reprint=True,
                 )
             else:
-                commands = ReceiptBuilder.build_receipt(sale, is_reprint=True)
+                raw_note = getattr(sale, "part_refunded_note", None)
+                if isinstance(raw_note, str):
+                    part_refunded_note = raw_note
+                else:
+                    try:
+                        from cbpos.core.services.receipt_reprint_service import ReceiptReprintService
+
+                        part_refunded_note = ReceiptReprintService.get_part_refunded_note(getattr(sale, "id", None))
+                    except Exception as e:
+                        logger.debug("Could not load partial-refund note for preview: %s", e)
+                        part_refunded_note = None
+                commands = ReceiptBuilder.build_receipt(
+                    sale,
+                    is_reprint=True,
+                    part_refunded_note=part_refunded_note,
+                )
             self.receipt_preview.set_commands(commands)
             self.lbl_preview_prompt.setVisible(False)
             self.preview_scroll.setVisible(True)
@@ -304,12 +395,17 @@ class ReceiptReprintDialog(QDialog):
     def _on_filter_clicked(self, key: str) -> None:
         """Handle quick filter button click."""
         self._active_filter = key
-        for k, btn in self._filter_buttons.items():
-            btn.setChecked(k == key)
+        self._search_limit = 100
         self.perform_search()
+
+    def _on_load_more_clicked(self) -> None:
+        """Fetch an additional page of matching receipts (B03)."""
+        self._search_limit += 100
+        self.perform_search(preserve_limit=True)
 
     def _on_search_changed(self, text: str) -> None:
         """Restart debounce timer on search text change."""
+        self._search_limit = 100
         self._search_timer.start()
 
     def _get_date_range(self) -> tuple[datetime, datetime]:
@@ -330,25 +426,63 @@ class ReceiptReprintDialog(QDialog):
             return month_start, now
         return today_start, now
 
-    def perform_search(self) -> None:
+    def perform_search(self, preserve_limit: bool = False) -> None:
         """Search for past sales by receipt number, customer, phone, or active date filter."""
+        # Stop any pending debounced reload so explicit submission runs once (B04)
+        self._search_timer.stop()
+        if not preserve_limit:
+            self._search_limit = 100
+
         search_term = self.search_input.text().strip() or None
         from_dt, to_dt = self._get_date_range()
+
+        # Make all-date scope explicit and reflect chip state (B02)
+        if search_term:
+            self.lbl_search_scope.setVisible(True)
+            for btn in self._filter_buttons.values():
+                btn.setChecked(False)
+        else:
+            self.lbl_search_scope.setVisible(False)
+            for k, btn in self._filter_buttons.items():
+                btn.setChecked(k == self._active_filter)
+
+        # Invalidate previous selection before querying so failures never leave stale state (B01)
+        self.results = []
+        self._clear_preview_and_actions()
 
         query_from = None if search_term else from_dt
         query_to = None if search_term else to_dt
 
         try:
-            self.results = SaleQueryService.get_sales_history(
+            fetched = SaleQueryService.get_sales_history(
                 from_date=query_from,
                 to_date=query_to,
                 search_term=search_term,
-                limit=100,
+                limit=self._search_limit,
             )
+            self.results = sorted(
+                fetched or [],
+                key=lambda s: (getattr(s, "date", None) or datetime.min, int(getattr(s, "id", 0) or 0)),
+                reverse=True,
+            )
+            self.error_banner.setVisible(False)
             self._populate_table()
+            if len(self.results) >= self._search_limit:
+                self.lbl_truncation.setText(_t("receipt_reprint.results_truncated", count=len(self.results)))
+                self.lbl_truncation.setVisible(True)
+                self.btn_load_more.setVisible(True)
+            else:
+                self.lbl_truncation.setVisible(False)
+                self.btn_load_more.setVisible(False)
         except Exception as e:
             logger.error(f"Receipt search failed: {e}")
-            QMessageBox.critical(self, _t("common.error"), _t("receipt_reprint.search_failed", error=e))
+            self.results = []
+            self._populate_table()
+            self._clear_preview_and_actions()
+            self.lbl_truncation.setVisible(False)
+            self.btn_load_more.setVisible(False)
+            self.lbl_error_message.setText(_t("receipt_reprint.error_banner_msg", error=str(e)))
+            self.error_banner.setVisible(True)
 
     def _populate_table(self) -> None:
         """Fill results table with sales data."""
@@ -408,8 +542,7 @@ class ReceiptReprintDialog(QDialog):
     def reprint_selected(self) -> None:
         """Reprint receipt for the selected sale."""
         row = self.results_table.currentRow()
-        if row < 0:
-            QMessageBox.warning(self, _t("receipt_reprint.no_selection"), _t("receipt_reprint.select_sale"))
+        if row < 0 or row >= len(self.results):
             return
 
         sale = self.results[row]
@@ -463,8 +596,11 @@ class ReceiptReprintDialog(QDialog):
                 user_id=user_id,
                 approver_id=approver_id,
             )
+            doc_number = getattr(sale, "document_number", "") or str(sale.id)
             worker = PrintWorker.instance()
-            self._reprint_job_id = worker.add_job("print_receipt", job.commands)
+            job_id = worker.add_job("print_receipt", job.commands)
+            self._pending_reprint_jobs[job_id] = ("receipt", doc_number)
+            self._reprint_job_id = job_id
         except ValueError as e:
             if str(e) == "reprint_void":
                 QMessageBox.warning(self, _t("common.warning"), _t("reprint.void_blocked"))
@@ -477,7 +613,7 @@ class ReceiptReprintDialog(QDialog):
     def reprint_warranty_selected(self) -> None:
         """Reprint warranty cards for the selected sale (#824)."""
         row = self.results_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.results):
             QMessageBox.warning(self, _t("receipt_reprint.no_selection"), _t("receipt_reprint.select_sale"))
             return
 
@@ -518,8 +654,11 @@ class ReceiptReprintDialog(QDialog):
         def _on_result(commands: list) -> None:
             if sip.isdeleted(self):
                 return
+            doc_number = getattr(sale, "document_number", "") or str(sale.id)
             worker_inst = PrintWorker.instance()
-            self._warranty_reprint_job_id = worker_inst.add_job("print_commands", commands)
+            job_id = worker_inst.add_job("print_commands", commands)
+            self._pending_reprint_jobs[job_id] = ("warranty", doc_number)
+            self._warranty_reprint_job_id = job_id
 
         def _on_error(err_str: str) -> None:
             if sip.isdeleted(self):
@@ -544,7 +683,7 @@ class ReceiptReprintDialog(QDialog):
     def export_warranty_pdf_selected(self) -> None:
         """Export standalone warranty certificate PDF for the selected sale (#824)."""
         row = self.results_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.results):
             QMessageBox.warning(self, _t("receipt_reprint.no_selection"), _t("receipt_reprint.select_sale"))
             return
 
@@ -618,10 +757,25 @@ class ReceiptReprintDialog(QDialog):
         start_background_job(worker)
 
     def _on_reprint_job_result(self, job_id: str, ok: bool, message: str) -> None:
-        """Called when a print job completes. Ignores jobs other than this dialog's reprint (#842)."""
-        if self._warranty_reprint_job_id and job_id == self._warranty_reprint_job_id:
-            self._warranty_reprint_job_id = None
-            self.btn_reprint_warranty.setEnabled(True)
+        """Called when a print job completes. Tracks every queued job by ID and document (B09, #842)."""
+        entry = self._pending_reprint_jobs.pop(job_id, None)
+        if entry is None:
+            if self._warranty_reprint_job_id and job_id == self._warranty_reprint_job_id:
+                entry = ("warranty", "")
+            elif self._reprint_job_id and job_id == self._reprint_job_id:
+                entry = ("receipt", "")
+            else:
+                return
+
+        kind, doc_number = entry
+        if kind == "warranty":
+            if self._warranty_reprint_job_id == job_id:
+                self._warranty_reprint_job_id = next(
+                    (jid for jid, (k, _) in self._pending_reprint_jobs.items() if k == "warranty"),
+                    None,
+                )
+            if self._warranty_reprint_job_id is None:
+                self.btn_reprint_warranty.setEnabled(self._selected_sale_has_warranties())
             if ok:
                 QMessageBox.information(self, _t("receipt_reprint.title"), _t("receipt_options.warranty_print_success"))
             else:
@@ -631,11 +785,23 @@ class ReceiptReprintDialog(QDialog):
                 )
             return
 
-        if not self._reprint_job_id or job_id != self._reprint_job_id:
-            return
-        self._reprint_job_id = None
+        if self._reprint_job_id == job_id:
+            self._reprint_job_id = next(
+                (jid for jid, (k, _) in self._pending_reprint_jobs.items() if k == "receipt"),
+                None,
+            )
         if ok:
-            QMessageBox.information(self, _t("receipt_reprint.title"), _t("receipt_reprint.reprint_success"))
+            msg = (
+                _t("receipt_reprint.reprint_success_doc", document=doc_number)
+                if doc_number
+                else _t("receipt_reprint.reprint_success")
+            )
+            QMessageBox.information(self, _t("receipt_reprint.title"), msg)
         else:
-            logger.error("Reprint failed: %s", message)
-            QMessageBox.critical(self, _t("common.error"), _t("receipt_reprint.reprint_failed"))
+            logger.error("Reprint failed for %s: %s", doc_number or job_id, message)
+            msg = (
+                _t("receipt_reprint.reprint_failed_doc", document=doc_number, error=translate_error(message))
+                if doc_number
+                else _t("receipt_reprint.reprint_failed")
+            )
+            QMessageBox.critical(self, _t("common.error"), msg)

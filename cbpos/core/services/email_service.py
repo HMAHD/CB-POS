@@ -185,8 +185,9 @@ class EmailReceiptWorker(QThread):
 
     def run(self) -> None:
         """Generate A4 invoice PDF and deliver via SMTP in background."""
-        temp_dir = tempfile.mkdtemp(prefix="cbpos_receipt_email_")
+        temp_dir: str | None = None
         try:
+            temp_dir = tempfile.mkdtemp(prefix="cbpos_receipt_email_")
             if not is_valid_email(self.to_email):
                 self._emit_finished(False, "Invalid email address.")
                 return
@@ -236,7 +237,8 @@ class EmailReceiptWorker(QThread):
             logger.error("Failed to email receipt: %s", e)
             self._emit_finished(False, str(e))
         finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            if temp_dir and os.path.exists(temp_dir):
+                shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 class EmailService:

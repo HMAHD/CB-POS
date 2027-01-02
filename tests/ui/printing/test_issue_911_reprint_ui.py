@@ -259,8 +259,9 @@ def test_issue_824_reprint_dialog_warranty_reprint(qapp, qtbot, sample_sales, te
         assert dlg._warranty_reprint_job_id == "job-warranty-123"
         mock_add_job.assert_called_once_with("print_commands", [{"type": "text", "val": "WARRANTY"}])
 
-        # Simulate job completion
-        dlg._on_reprint_job_result("job-warranty-123", True, "OK")
+        # Simulate job completion for an eligible sale carrying a warranty
+        with patch.object(dlg, "_selected_sale_has_warranties", return_value=True):
+            dlg._on_reprint_job_result("job-warranty-123", True, "OK")
         mock_box.information.assert_called_once()
         assert dlg._warranty_reprint_job_id is None
         assert dlg.btn_reprint_warranty.isEnabled() is True

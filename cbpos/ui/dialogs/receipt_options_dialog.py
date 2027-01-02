@@ -372,8 +372,7 @@ class ReceiptOptionsDialog(QDialog):
 
         self._last_email = email
         self.btn_email.setEnabled(False)
-        self.worker = EmailService.send_receipt(self.sale, email)
-        self.worker.finished.connect(self.on_email_finished)
+        self.worker = EmailService.send_receipt(self.sale, email, callback=self.on_email_finished)
 
     def on_email_finished(self, success: bool, message: str) -> None:
         """Show status message when the background email send finishes."""

@@ -200,6 +200,7 @@ class ESCPOSDriver(IPrinter):
         self._drawer_pin = drawer_pin
         self.last_error: str | None = None
         self.last_error_detail = ""
+        self.last_command_errors: list[tuple[str, str]] = []
 
     @property
     def printer_type(self) -> str:
@@ -299,7 +300,7 @@ class ESCPOSDriver(IPrinter):
         if self.printer:
             self.printer.cut()
 
-    def print_commands(self, commands: list[dict[str, Any]]) -> None:
+    def print_commands(self, commands: list[dict[str, Any]]) -> bool:
         """Execute a batch of print commands (text, image, barcode, feed, cut).
 
         Text is sent as text, except lines with Sinhala/Tamil characters,
@@ -309,19 +310,25 @@ class ESCPOSDriver(IPrinter):
 
         No-op if the printer is not connected. Each command is a dict with
         a "type" key; a failing command (e.g. a missing image file) is
-        logged and skipped so it doesn't abort the rest of the receipt.
+        logged and skipped so it doesn't abort the rest of the receipt,
+        and recorded in ``last_command_errors`` so callers know the job
+        was incomplete (returns False).
+
+        Returns:
+            True when every command succeeded (or printer not connected);
+            False when one or more commands failed.
 
         Raises:
-            Exception: Connection errors (see `is_connection_error`) are
-                re-raised -- the printer is gone, so the job failed.
+            Exception: Connection errors (see `is_connection_error`) and
+                ``BarcodeError`` are re-raised -- the job failed.
         """
+        self.last_command_errors = []
         if not self.printer:
-            return
+            return True
 
         for cmd in commands:
+            c_type = cmd.get("type")
             try:
-                c_type = cmd.get("type")
-
                 if c_type == "text":
                     val = cmd.get("val") or ""
                     if needs_raster(val):
@@ -345,6 +352,7 @@ class ESCPOSDriver(IPrinter):
                             img = dither_for_thermal_print(img, paper_width)
                         except Exception as e:
                             logger.error("Failed to print image: %s", e)
+                            self.last_command_errors.append(("image", str(e)))
                             continue
                         self.printer.image(img)
 
@@ -400,8 +408,12 @@ class ESCPOSDriver(IPrinter):
             except Exception as e:
                 # A lost printer or barcode failure must fail the job, not print "nothing" as success.
                 if is_connection_error(e) or isinstance(e, BarcodeError):
+                    self.last_command_errors.append((str(c_type or "unknown"), str(e)))
                     raise
-                logger.error("Error processing print command %s: %s", cmd.get("type"), e)
+                logger.error("Error processing print command %s: %s", c_type, e)
+                self.last_command_errors.append((str(c_type or "unknown"), str(e)))
+
+        return not self.last_command_errors
 
     def kick_drawer(self, pin: int | None = None) -> None:
         """Pulse the cash drawer kick pin (2 or 5), if connected.
@@ -617,7 +629,16 @@ class PrintWorker(QThread):
                 if job_type == "kick_drawer":
                     current_printer.kick_drawer()
                 else:
-                    current_printer.print_commands(data)
+                    printed = current_printer.print_commands(data)
+                    if printed is False:
+                        errs = getattr(current_printer, "last_command_errors", None) or []
+                        detail = "; ".join(f"{t}: {m}" for t, m in errs) if errs else "incomplete"
+                        err_msg = _t("printer.incomplete_print", detail=detail)
+                        logger.error("Print job '%s' incomplete: %s", job_type, detail)
+                        current_printer.disconnect()
+                        self.error_occurred.emit(err_msg)
+                        self.job_result.emit(job_id, False, err_msg)
+                        continue
 
                 current_printer.disconnect()
                 self.job_completed.emit()

@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from cbpos.core.constants.permissions import Permissions
 from cbpos.core.constants.status import DocumentStatus
 from cbpos.core.models import Permission, Product, Role, Sale, Supplier, User
 from cbpos.core.reports.definitions.financial_reports import TaxLiabilityReport
@@ -15,7 +16,12 @@ from cbpos.i18n import _t
 def test_user(db_session):
     suffix = uuid.uuid4().hex[:8]
     permission = Permission(code=f"tax_liab_test_{suffix}")
-    role = Role(name=f"TaxLiabRole_{suffix}", permissions=[permission])
+    grn_perm = db_session.query(Permission).filter_by(code=Permissions.PURCHASE_CREATE_GRN).first()
+    if not grn_perm:
+        grn_perm = Permission(code=Permissions.PURCHASE_CREATE_GRN, description="Create GRN", group="Purchase")
+        db_session.add(grn_perm)
+        db_session.flush()
+    role = Role(name=f"TaxLiabRole_{suffix}", permissions=[permission, grn_perm])
     user = User(username=f"tax_liab_user_{suffix}", pin_hash="hash", role=role)
     db_session.add_all([permission, role, user])
     db_session.flush()

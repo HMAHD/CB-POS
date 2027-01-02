@@ -522,8 +522,10 @@ def test_issue_1116_y05_record_adjustment_expected_balance_conflict_and_target_b
     db_session.add(customer)
     db_session.commit()
 
-    # Stale expected_balance must be rejected with zero mutation
-    with pytest.raises(ValueError, match="changed"):
+    # Stale expected_balance must be rejected with typed BalanceChangedError and zero mutation
+    from cbpos.core.services.customer_credit_service import BalanceChangedError
+
+    with pytest.raises(BalanceChangedError, match="changed"):
         CustomerCreditService.record_adjustment(
             customer_id=customer.id,
             amount=Decimal("-50.00"),
@@ -540,7 +542,7 @@ def test_issue_1116_y05_record_adjustment_expected_balance_conflict_and_target_b
     CustomerCreditService.record_adjustment(
         customer_id=customer.id,
         amount=Decimal("0.00"),
-        note="Set balance to 50 after review",
+        note="  Set balance to 50 after review  ",
         user_id=test_user.id,
         expected_balance=Decimal("120.00"),
         target_balance=Decimal("50.00"),
@@ -550,6 +552,7 @@ def test_issue_1116_y05_record_adjustment_expected_balance_conflict_and_target_b
     entry = db_session.query(CustomerLedgerEntry).filter_by(customer_id=customer.id).one()
     assert entry.amount == Decimal("-70.00")
     assert entry.balance_after == Decimal("50.00")
+    assert entry.note == "Set balance to 50 after review"
 
 
 def test_issue_1116_y07_record_adjustment_target_zero_leaves_zero_residue(db_session, test_user):
@@ -587,7 +590,7 @@ def test_issue_1116_y15_customer_search_escapes_percent_underscore_backslash(db_
     db_session.commit()
 
     svc = CustomerService()
-    for term in ("100%", "Demo_", "Demo_100%", r"%\Shop"):
+    for term in ("100%", "Demo_", "Demo_100%", r"%\Shop", "\\"):
         results = svc.search_customers(term)
         assert [c.id for c in results] == [literal.id], f"Failed literal search for {term!r}"
 

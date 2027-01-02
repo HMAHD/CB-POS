@@ -20,7 +20,8 @@ from PyQt6.QtWidgets import (
 )
 
 from cbpos.core.services.auth_service import AuthService
-from cbpos.core.services.loyalty_service import LoyaltyService
+from cbpos.core.services.customer_service import CustomerService
+from cbpos.core.services.loyalty_service import LoyaltyService, PointsChangedError
 from cbpos.core.services.theme_service import ThemeService
 from cbpos.core.utils.error_messages import translate_error
 from cbpos.i18n import _t
@@ -59,6 +60,7 @@ class AdjustPointsDialog(QDialog):
         super().__init__(parent)
         self.customer = customer
         self.mode = self.MODE_ADD
+        self._original_points = int(getattr(self.customer, "loyalty_points", 0) or 0)
 
         self.setWindowTitle(_t("adjust_points.title"))
         self.setMinimumWidth(480)
@@ -91,10 +93,10 @@ class AdjustPointsDialog(QDialog):
         lbl_name.setObjectName("AdjustCustName")
         info_layout.addWidget(lbl_name)
 
-        curr_pts = getattr(self.customer, "loyalty_points", 0) or 0
-        lbl_pts = QLabel(f"{_t('adjust_points.current_points')} {curr_pts} pts")
-        lbl_pts.setObjectName("AdjustCustPoints")
-        info_layout.addWidget(lbl_pts)
+        self.lbl_pts = QLabel()
+        self.lbl_pts.setObjectName("AdjustCustPoints")
+        self._update_points_label()
+        info_layout.addWidget(self.lbl_pts)
 
         card_layout.addLayout(info_layout)
         card_layout.addStretch()
@@ -225,6 +227,9 @@ class AdjustPointsDialog(QDialog):
 
         layout.addLayout(btn_box)
 
+    def _update_points_label(self) -> None:
+        self.lbl_pts.setText(f"{_t('adjust_points.current_points')} {self._original_points} pts")
+
     def _add_spin_val(self, inc: int) -> None:
         self.points_spin.setValue(self.points_spin.value() + inc)
 
@@ -233,16 +238,19 @@ class AdjustPointsDialog(QDialog):
         self.mode = mode
         if mode == self.MODE_ADD:
             self.btn_mode_add.setChecked(True)
+            self.points_spin.setMinimum(1)
         elif mode == self.MODE_DEDUCT:
             self.btn_mode_deduct.setChecked(True)
+            self.points_spin.setMinimum(1)
         elif mode == self.MODE_SET:
             self.btn_mode_set.setChecked(True)
+            self.points_spin.setMinimum(0)
         self._recalculate()
 
     def calculate_delta(self) -> int:
         """Calculate the points delta."""
         pts = self.points_spin.value()
-        curr = getattr(self.customer, "loyalty_points", 0) or 0
+        curr = self._original_points
         if self.mode == self.MODE_ADD:
             return pts
         elif self.mode == self.MODE_DEDUCT:
@@ -252,12 +260,11 @@ class AdjustPointsDialog(QDialog):
 
     def calculate_new_balance(self) -> int:
         """Calculate the resulting points balance."""
-        curr = getattr(self.customer, "loyalty_points", 0) or 0
-        return curr + self.calculate_delta()
+        return self._original_points + self.calculate_delta()
 
     def _recalculate(self) -> None:
         """Update formula and preview display."""
-        curr = getattr(self.customer, "loyalty_points", 0) or 0
+        curr = self._original_points
         pts = self.points_spin.value()
         new_pts = self.calculate_new_balance()
 
@@ -278,38 +285,71 @@ class AdjustPointsDialog(QDialog):
 
     def validate(self) -> bool:
         """Validate input values."""
-        if self.points_spin.value() <= 0:
-            return False
-        if self.calculate_new_balance() < 0:
+        pts = self.points_spin.value()
+        if self.mode == self.MODE_SET:
+            if pts < 0 or self.calculate_delta() == 0:
+                return False
+        elif pts <= 0 or self.calculate_new_balance() < 0:
             return False
         return bool(self.reason_edit.text().strip())
 
     def save(self) -> None:
-        """Record the points adjustment."""
+        """Record the points adjustment, reconfirming if points changed while open."""
         if not self.validate():
-            if self.points_spin.value() <= 0:
+            pts = self.points_spin.value()
+            if self.mode == self.MODE_SET and self.calculate_delta() == 0:
+                QMessageBox.warning(self, _t("common.error"), _t("adjust_points.no_change"))
+            elif self.mode != self.MODE_SET and pts <= 0:
                 QMessageBox.warning(self, _t("common.error"), _t("adjust_points.invalid_points"))
-            elif self.calculate_new_balance() < 0:
+            elif pts < 0 or self.calculate_new_balance() < 0:
                 QMessageBox.warning(self, _t("common.error"), _t("adjust_points.below_zero"))
             else:
                 QMessageBox.warning(self, _t("common.error"), _t("adjust_points.reason_required"))
             return
 
         current_user = AuthService.get_current_user()
-        user_id = current_user.id if current_user else 1
+        if not current_user:
+            QMessageBox.warning(self, _t("common.error"), _t("adjust_points.no_user_error"))
+            return
 
         delta = self.calculate_delta()
         reason = self.reason_edit.text().strip()
 
         try:
-            entry = LoyaltyService.adjust_points(
-                customer_id=self.customer.id,
-                points_delta=delta,
-                reason=reason,
-                user_id=user_id,
-            )
+            if self.mode == self.MODE_SET:
+                entry = LoyaltyService.adjust_points(
+                    customer_id=self.customer.id,
+                    reason=reason,
+                    user_id=current_user.id,
+                    expected_points=self._original_points,
+                    target_points=self.points_spin.value(),
+                )
+            else:
+                entry = LoyaltyService.adjust_points(
+                    customer_id=self.customer.id,
+                    points_delta=delta,
+                    reason=reason,
+                    user_id=current_user.id,
+                    expected_points=self._original_points,
+                )
             self.customer.loyalty_points = entry.balance_after
             self.accept()
+        except PointsChangedError:
+            old_points = self._original_points
+            latest = CustomerService().get_customer(self.customer.id)
+            if latest is None:
+                QMessageBox.warning(self, _t("common.error"), translate_error("Customer not found."))
+                return
+            self.customer.loyalty_points = latest.loyalty_points
+            self._original_points = int(latest.loyalty_points or 0)
+            self._update_points_label()
+            self._recalculate()
+            QMessageBox.warning(
+                self,
+                _t("common.error"),
+                _t("adjust_points.points_changed", old=old_points, new=self._original_points),
+            )
+            return
         except Exception as e:
             logger.error("Failed to record points adjustment: %s", e)
             QMessageBox.critical(self, _t("common.error"), translate_error(str(e)))

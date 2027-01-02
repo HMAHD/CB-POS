@@ -71,3 +71,23 @@ class TestUpdateSupplierValidation:
         db_session.expire_all()
         assert db_session.get(Supplier, supplier.id).is_active is False
         assert supplier.id not in [s.id for s in SupplierService.get_all_suppliers()]
+
+
+def test_issue_1116_y15_supplier_search_escapes_percent_underscore_backslash(db_session):
+    """Y15: Supplier search treats %, _, and \\ literally across company, phone, and contact."""
+    literal = Supplier(
+        company_name=r"Acme_100%\Supply",
+        phone="077_100%",
+        contact_person=r"Ali\Khan_50%",
+    )
+    similar = Supplier(
+        company_name="AcmeX100999Supply",
+        phone="077X100999",
+        contact_person="AliXKhanX50999",
+    )
+    db_session.add_all([literal, similar])
+    db_session.commit()
+
+    for term in ("100%", "Acme_", "Acme_100%", r"%\Supply", "\\", r"Ali\Khan", "_50%", "077_100%"):
+        results = SupplierService.search_suppliers(term)
+        assert [s.id for s in results] == [literal.id], f"Failed literal supplier search for {term!r}"

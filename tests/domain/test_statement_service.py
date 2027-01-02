@@ -363,3 +363,82 @@ class TestStatementService:
         assert "2027-01-01" in full_text
         assert "2027-01-05" in full_text
         assert "2027-01-06" not in full_text
+
+    def test_issue_1116_w13_statement_receipt_builder_matches_classified_statement(self, db_session):
+        """W13: StatementReceiptBuilder and ReceiptBuilder emit identical classified totals as StatementService."""
+        from cbpos.core.services.receipt_builder import ReceiptBuilder
+        from cbpos.core.services.statement_receipt_builder import StatementReceiptBuilder
+
+        customer = self._create_customer(db_session, debt=Decimal("370.00"))
+        user = self._create_user(db_session)
+        now = datetime.now()
+
+        entries = [
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="SALE",
+                amount=Decimal("500.00"),
+                balance_after=Decimal("500.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=4),
+                reference_doc="INV-W13-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="PAYMENT",
+                amount=Decimal("-100.00"),
+                balance_after=Decimal("400.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=3),
+                reference_doc="PMT-W13-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="ADJUSTMENT",
+                amount=Decimal("20.00"),
+                balance_after=Decimal("420.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=2),
+                reference_doc="ADJ-W13-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="REFUND",
+                amount=Decimal("-30.00"),
+                balance_after=Decimal("390.00"),
+                user_id=user.id,
+                timestamp=now - timedelta(days=1),
+                reference_doc="REF-W13-1",
+            ),
+            CustomerLedgerEntry(
+                customer_id=customer.id,
+                entry_type="VOID",
+                amount=Decimal("-20.00"),
+                balance_after=Decimal("370.00"),
+                user_id=user.id,
+                timestamp=now,
+                reference_doc="VOID-W13-1",
+            ),
+        ]
+        db_session.add_all(entries)
+        db_session.commit()
+
+        period_from = now - timedelta(days=5)
+        period_to = now
+        with patch("cbpos.core.services.statement_service.ConfigService") as mock_config:
+            mock_config.get.return_value = "Test Shop"
+            stmt = StatementService.generate_statement(customer.id, period_from.date(), period_to.date())
+            cmds_service = StatementService.build_thermal_commands(stmt)
+            cmds_builder = StatementReceiptBuilder.build_customer_statement(customer, entries, period_from, period_to)
+            cmds_facade = ReceiptBuilder.build_customer_statement(customer, entries, period_from, period_to)
+
+        text_service = "\n".join(c["val"] for c in cmds_service if c.get("type") == "text")
+        text_builder = "\n".join(c["val"] for c in cmds_builder if c.get("type") == "text")
+        text_facade = "\n".join(c["val"] for c in cmds_facade if c.get("type") == "text")
+
+        assert text_builder == text_service
+        assert text_facade == text_service
+        for expected in ("0.00", "500.00", "100.00", "-30.00", "370.00"):
+            assert expected in text_builder
+        assert "520.00" not in text_builder
+        assert "150.00" not in text_builder

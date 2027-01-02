@@ -165,9 +165,9 @@ class SupplierService:
         with db.get_session() as session:
             safe_query = escape_like(query)
             stmt = select(Supplier).where(
-                (Supplier.company_name.ilike(f"%{safe_query}%"))
-                | (Supplier.phone.ilike(f"%{safe_query}%"))
-                | (Supplier.contact_person.ilike(f"%{safe_query}%"))
+                (Supplier.company_name.ilike(f"%{safe_query}%", escape="\\"))
+                | (Supplier.phone.ilike(f"%{safe_query}%", escape="\\"))
+                | (Supplier.contact_person.ilike(f"%{safe_query}%", escape="\\"))
             )
             return list(session.scalars(stmt).all())
 

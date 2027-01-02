@@ -2879,7 +2879,10 @@
     "preview": "New Debt Balance: {value}",
     "confirm": "Save Adjustment",
     "invalid_amount": "Please enter a valid amount greater than zero.",
-    "reason_required": "Please provide a reason for the balance adjustment."
+    "reason_required": "Please provide a reason for the balance adjustment.",
+    "no_change": "New balance is the same as the current balance.",
+    "balance_changed": "Balance changed from {old} to {new} while this dialog was open. Please review the updated preview and save again.",
+    "no_user_error": "No user logged in. Cannot adjust balance."
   },
   "adjust_points": {
     "title": "Adjust Loyalty Points",
@@ -2894,7 +2897,10 @@
     "confirm": "Save Points",
     "invalid_points": "Please enter a valid points value greater than zero.",
     "reason_required": "Please provide a reason for the points adjustment.",
-    "below_zero": "Loyalty points cannot be negative."
+    "below_zero": "Loyalty points cannot be negative.",
+    "no_change": "New points balance is the same as the current balance.",
+    "points_changed": "Points changed from {old} to {new} while this dialog was open. Please review the updated preview and save again.",
+    "no_user_error": "No user logged in. Cannot adjust points."
   },
   "data_export": {
     "title": "Data Export",

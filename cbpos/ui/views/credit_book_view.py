@@ -769,7 +769,10 @@ class CreditBookView(QWidget, Activatable):
 
     def update_header(self, customer) -> None:
         """Update the DetailHeader identity, metadata, and semantic KPI metrics."""
-        self.detail_header.set_title(customer.name)
+        title = customer.name
+        if not getattr(customer, "is_active", True):
+            title = f"{title}{_t('common.inactive_suffix')}"
+        self.detail_header.set_title(title)
         cid = getattr(customer, "id", None)
         self.detail_header.set_subtitle(f"#CUST-{cid:04d}" if isinstance(cid, int) else f"#{cid or ''}")
 

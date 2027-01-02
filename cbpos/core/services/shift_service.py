@@ -55,23 +55,39 @@ class ShiftExpectedCashChangedError(ValueError):
         )
 
 
-def _validate_nonneg_money(value: Any, label: str = "Counted cash", *, allow_none: bool = False) -> Decimal | None:
-    """Convert ``int``/``Decimal`` to a finite non-negative 2-dp ``Decimal`` before rounding."""
+def _coerce_finite_decimal(value: Any, label: str, *, allow_none: bool = False) -> Decimal | None:
+    """Validate ``int``/``Decimal`` input and check finiteness before rounding."""
     if value is None:
         if allow_none:
             return None
-        raise ValueError(f"{label} must be a non-negative Decimal.")
+        raise ValueError(f"{label} must be a finite Decimal.")
     if isinstance(value, (bool, float)):
         suffix = " or None." if allow_none else "."
-        raise ValueError(f"{label} must be a non-negative Decimal{suffix}")
+        raise ValueError(f"{label} must be a finite Decimal{suffix}")
     if isinstance(value, int):
         dec = Decimal(value)
     elif isinstance(value, Decimal):
         dec = value
     else:
         suffix = " or None." if allow_none else "."
-        raise ValueError(f"{label} must be a non-negative Decimal{suffix}")
-    if not dec.is_finite() or dec < Decimal("0"):
+        raise ValueError(f"{label} must be a finite Decimal{suffix}")
+    if not dec.is_finite():
+        raise ValueError(f"{label} must be a finite number.")
+    return dec
+
+
+def _validate_finite_money(value: Any, label: str = "Expected cash", *, allow_none: bool = False) -> Decimal | None:
+    """Convert ``int``/``Decimal`` to a finite 2-dp ``Decimal`` (negatives allowed)."""
+    dec = _coerce_finite_decimal(value, label, allow_none=allow_none)
+    return round_money(dec) if dec is not None else None
+
+
+def _validate_nonneg_money(value: Any, label: str = "Counted cash", *, allow_none: bool = False) -> Decimal | None:
+    """Convert ``int``/``Decimal`` to a finite non-negative 2-dp ``Decimal`` before rounding."""
+    dec = _coerce_finite_decimal(value, label, allow_none=allow_none)
+    if dec is None:
+        return None
+    if dec < Decimal("0"):
         raise ValueError(f"{label} cannot be negative.")
     return round_money(dec)
 
@@ -575,8 +591,9 @@ class ShiftService:
             ShiftExpectedCashChangedError: If expected cash changed since review.
         """
         counted = _validate_nonneg_money(counted_cash, "Counted cash")
+        # expected_cash can legitimately be negative when payouts/drops exceed float + cash sales.
         reviewed_expected = (
-            _validate_nonneg_money(expected_cash, "Expected cash") if expected_cash is not None else None
+            _validate_finite_money(expected_cash, "Expected cash") if expected_cash is not None else None
         )
 
         clean_notes = notes.strip() if isinstance(notes, str) else notes

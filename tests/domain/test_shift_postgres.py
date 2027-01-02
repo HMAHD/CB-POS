@@ -20,8 +20,28 @@ from cbpos.core.database import Base, Database
 from cbpos.core.models import PaymentMethod, Permission, Product, Role, Shift, User
 from cbpos.core.services.auth_service import AuthService
 from cbpos.core.services.cart_service import CartService
+from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.shift_service import ShiftExpectedCashChangedError, ShiftService
 from cbpos.core.services.transaction_service import TransactionService
+
+
+def _wait_for_lock_waiter(engine, timeout: float = 5.0) -> bool:
+    """Poll pg_stat_activity until another backend in this DB waits on a Lock."""
+    deadline = time.monotonic() + timeout
+    query = text(
+        "SELECT 1 FROM pg_stat_activity "
+        "WHERE datname = current_database() "
+        "AND pid <> pg_backend_pid() "
+        "AND wait_event_type = 'Lock' "
+        "AND state = 'active' "
+        "LIMIT 1"
+    )
+    while time.monotonic() < deadline:
+        with engine.connect() as conn:
+            if conn.execute(query).first() is not None:
+                return True
+        time.sleep(0.02)
+    return False
 
 
 @pytest.mark.postgres
@@ -132,7 +152,7 @@ def test_shift_and_payment_method_postgres_migration_and_locks(pg_engine):
             t = threading.Thread(target=_worker)
             t.start()
             lock_acquired.wait(timeout=5)
-            time.sleep(0.2)
+            assert _wait_for_lock_waiter(shop_engine), "record_cash_movement did not wait on Shift FOR UPDATE lock"
             assert t.is_alive(), "record_cash_movement did not block on Shift FOR UPDATE lock"
             locked.status = ShiftStatus.CLOSED
             lock_session.commit()
@@ -141,6 +161,13 @@ def test_shift_and_payment_method_postgres_migration_and_locks(pg_engine):
         assert isinstance(outcome["result"], ValueError)
 
         # 4. Serialization: sale posting blocks on Shift FOR UPDATE lock and sees closed shift
+        real_cfg_get = ConfigService.get
+
+        def _cfg_get(key):
+            if key == "terminal_id":
+                return "TERM-01"
+            return real_cfg_get(key)
+
         s5 = svc.start_shift(cashier_id, Decimal("80.00"), terminal_id="TERM-01")
         with Session() as s:
             cashier_obj = s.get(User, cashier_id, options=[joinedload(User.role).joinedload(Role.permissions)])
@@ -149,7 +176,10 @@ def test_shift_and_payment_method_postgres_migration_and_locks(pg_engine):
             s.expunge(prod_obj)
         cart = CartService()
         cart.add_item(prod_obj, qty=Decimal("1"))
-        with patch.object(AuthService, "get_current_user", return_value=cashier_obj):
+        with (
+            patch.object(ConfigService, "get", side_effect=_cfg_get),
+            patch.object(AuthService, "get_current_user", return_value=cashier_obj),
+        ):
             sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal("30.00")}])
         assert sale.shift_id == s5.id
         with pytest.raises(ShiftExpectedCashChangedError):
@@ -165,7 +195,10 @@ def test_shift_and_payment_method_postgres_migration_and_locks(pg_engine):
                 try:
                     c2 = CartService()
                     c2.add_item(prod_obj, qty=Decimal("1"))
-                    with patch.object(AuthService, "get_current_user", return_value=cashier_obj):
+                    with (
+                        patch.object(ConfigService, "get", side_effect=_cfg_get),
+                        patch.object(AuthService, "get_current_user", return_value=cashier_obj),
+                    ):
                         posted = TransactionService.process_sale(c2, [{"method": "Cash", "amount": Decimal("30.00")}])
                     sale_outcome["shift_id"] = posted.shift_id
                 except Exception as exc:
@@ -174,7 +207,9 @@ def test_shift_and_payment_method_postgres_migration_and_locks(pg_engine):
             st = threading.Thread(target=_sale_worker)
             st.start()
             sale_lock_acquired.wait(timeout=5)
-            time.sleep(0.2)
+            assert _wait_for_lock_waiter(shop_engine), (
+                "TransactionService.process_sale did not wait on Shift FOR UPDATE lock"
+            )
             assert st.is_alive(), "TransactionService.process_sale did not block on Shift FOR UPDATE lock"
             locked5.status = ShiftStatus.CLOSED
             lock_session.commit()

@@ -507,19 +507,38 @@ def test_parse_currency_amount_rejects_non_ascii_digits(raw):
 
 
 @pytest.mark.domain
-@pytest.mark.parametrize("bad_val", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"), Decimal("-0.01")])
-def test_shift_close_rejects_nonfinite_and_negative_before_rounding(db_session, cashier, manager, bad_val):
+@pytest.mark.parametrize("bad_val", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
+def test_shift_close_rejects_nonfinite_before_rounding(db_session, cashier, manager, bad_val):
     svc = ShiftService()
     shift = svc.start_shift(cashier.id, Decimal("100.00"), terminal_id=f"TERM-VAL-{_next()}")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="finite"):
         svc.close_shift(shift.id, counted_cash=bad_val)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="finite"):
         svc.close_shift(shift.id, counted_cash=Decimal("100.00"), expected_cash=bad_val)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="finite"):
         svc.force_close_shift(shift.id, counted_cash=bad_val, reason="Test", closed_by_user_id=manager.id)
+
+
+@pytest.mark.domain
+@pytest.mark.parametrize("neg_val", [Decimal("-0.01"), Decimal("-0.001")])
+def test_shift_close_rejects_negative_counted_but_allows_negative_expected(db_session, cashier, manager, neg_val):
+    svc = ShiftService()
+    shift = svc.start_shift(cashier.id, Decimal("100.00"), terminal_id=f"TERM-NEG-{_next()}")
+
+    with pytest.raises(ValueError, match="negative"):
+        svc.close_shift(shift.id, counted_cash=neg_val)
+
+    with pytest.raises(ValueError, match="negative"):
+        svc.force_close_shift(shift.id, counted_cash=neg_val, reason="Test", closed_by_user_id=manager.id)
+
+    # Payout exceeding starting float legitimately yields negative expected_cash.
+    svc.record_cash_movement(shift.id, "PAYOUT", Decimal("150.00"), "Vendor payout", cashier.id)
+    closed = svc.close_shift(shift.id, counted_cash=Decimal("0.00"), expected_cash=Decimal("-50.00"))
+    assert closed["expected_cash"] == Decimal("-50.00")
+    assert closed["variance"] == Decimal("50.00")
 
 
 # ── Spec #4: PG FOR UPDATE compiled SQL check (no outer join) ───────────

@@ -14,6 +14,8 @@ import secrets
 import socket
 import ssl
 import threading
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
@@ -126,11 +128,15 @@ def _query_accepted_movement_ids(
 
 def prune_old_sync_deletions(now: datetime | None = None, db: Database | None = None) -> int:
     """Delete SyncDeletion tombstones older than the retention window."""
-    cutoff = (now or datetime.now()) - timedelta(days=_DELETION_RETENTION_DAYS)
-    database = db or Database()
-    with database.get_session() as session:
-        deleted = session.query(SyncDeletion).filter(SyncDeletion.deleted_at < cutoff).delete()
-        session.commit()
+    with _sync_request_guard() as entered:
+        if not entered:
+            logger.debug("Skipping sync deletion cleanup during restore window")
+            return 0
+        cutoff = (now or datetime.now()) - timedelta(days=_DELETION_RETENTION_DAYS)
+        database = db or Database()
+        with database.get_session() as session:
+            deleted = session.query(SyncDeletion).filter(SyncDeletion.deleted_at < cutoff).delete()
+            session.commit()
     if deleted:
         logger.info("Pruned %d sync deletion tombstone(s) older than %d days", deleted, _DELETION_RETENTION_DAYS)
     return deleted
@@ -269,6 +275,108 @@ _signal_emitter: Optional["SyncServer"] = None
 # commit anyway; the lock just keeps that from surfacing as a 500.
 _push_apply_lock = threading.Lock()
 
+# Process-wide RW drain gate for exclusive database restores (#1115 / T02).
+# While _restore_active is True (or _restore_keep_closed is True after a
+# committed restore or failed rollback), new sync requests immediately receive
+# HTTP 503 {"error": "restore_in_progress"}. Requests already inside the gate
+# finish before restore takes its pre-restore safety snapshot.
+_restore_cond = threading.Condition()
+_restore_active = False
+_restore_keep_closed = False
+_active_requests = 0
+
+
+class _RestoreWindowHandle:
+    """Controller yielded by :func:`exclusive_restore_window`."""
+
+    __slots__ = ("_kept_closed",)
+
+    def __init__(self) -> None:
+        self._kept_closed = False
+
+    def keep_closed(self) -> None:
+        """Keep rejecting sync requests with HTTP 503 until process restart."""
+        global _restore_keep_closed
+        with _restore_cond:
+            _restore_keep_closed = True
+            self._kept_closed = True
+
+
+@contextmanager
+def exclusive_restore_window(timeout: float = 30.0):
+    """Block new sync requests with 503 and drain in-flight requests.
+
+    If another restore already holds the window, waits up to ``timeout``
+    seconds (total budget) for it to finish before taking ownership. Raises
+    ``TimeoutError`` and re-opens the gate if active requests do not drain in
+    time (leaving ``_restore_keep_closed`` untouched if already committed).
+
+    Call ``gate.keep_closed()`` on the yielded handle after a committed restore
+    or failed rollback so sync requests keep returning HTTP 503 until restart.
+    """
+    global _restore_active
+    deadline = time.monotonic() + timeout
+    with _restore_cond:
+        while _restore_active:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Timed out waiting for concurrent restore to finish")
+            _restore_cond.wait(timeout=remaining)
+        _restore_active = True
+        try:
+            while _active_requests > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Timed out after {timeout}s waiting for {_active_requests} active sync request(s) to finish"
+                    )
+                _restore_cond.wait(timeout=remaining)
+        except BaseException:
+            _restore_active = False
+            _restore_cond.notify_all()
+            raise
+
+    handle = _RestoreWindowHandle()
+    try:
+        yield handle
+    finally:
+        with _restore_cond:
+            _restore_active = False
+            _restore_cond.notify_all()
+
+
+@contextmanager
+def _sync_request_guard():
+    """Enter a DB-touching sync operation unless a restore holds the gate.
+
+    Yields ``True`` when the caller may proceed, or ``False`` when a restore
+    is active (or committed pending restart) and the caller must abort.
+    """
+    global _active_requests
+    with _restore_cond:
+        if _restore_active or _restore_keep_closed:
+            entered = False
+        else:
+            _active_requests += 1
+            entered = True
+    try:
+        yield entered
+    finally:
+        if entered:
+            with _restore_cond:
+                _active_requests -= 1
+                if _active_requests == 0:
+                    _restore_cond.notify_all()
+
+
+def reset_restore_gate() -> None:
+    """Reset restore gate flags back to open (for test isolation only)."""
+    global _restore_active, _restore_keep_closed
+    with _restore_cond:
+        _restore_active = False
+        _restore_keep_closed = False
+        _restore_cond.notify_all()
+
 
 # ---------------------------------------------------------------------------
 # HTTP Request Handler
@@ -320,32 +428,40 @@ class SyncRequestHandler(BaseHTTPRequestHandler):
     # --- Routing ---
 
     def do_GET(self):
-        """Route an authorized GET request to heartbeat, pull-catalog, or pull-stock; 401/404 otherwise."""
-        if not self._authorized():
-            self._send_json({"error": "Unauthorized"}, 401)
-            return
-        if self.path == EP_HEARTBEAT:
-            self._handle_heartbeat()
-        elif self.path.startswith(EP_PULL_CATALOG):
-            self._handle_pull_catalog()
-        elif self.path.startswith(EP_PULL_STOCK):
-            self._handle_pull_stock()
-        else:
-            self._send_json({"error": "Not found"}, 404)
+        """Route an authorized GET request to heartbeat, pull-catalog, or pull-stock; 401/404/503 otherwise."""
+        with _sync_request_guard() as entered:
+            if not entered:
+                self._send_json({"error": "restore_in_progress"}, 503)
+                return
+            if not self._authorized():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            if self.path == EP_HEARTBEAT:
+                self._handle_heartbeat()
+            elif self.path.startswith(EP_PULL_CATALOG):
+                self._handle_pull_catalog()
+            elif self.path.startswith(EP_PULL_STOCK):
+                self._handle_pull_stock()
+            else:
+                self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self):
-        """Route an authorized POST request to register, push-transactions, or push-audit; 401/404 otherwise."""
-        if not self._authorized():
-            self._send_json({"error": "Unauthorized"}, 401)
-            return
-        if self.path == EP_REGISTER:
-            self._handle_register()
-        elif self.path == EP_PUSH_TRANSACTIONS:
-            self._handle_push_transactions()
-        elif self.path == EP_PUSH_AUDIT:
-            self._handle_push_audit()
-        else:
-            self._send_json({"error": "Not found"}, 404)
+        """Route an authorized POST request to register, push-transactions, or push-audit; 401/404/503 otherwise."""
+        with _sync_request_guard() as entered:
+            if not entered:
+                self._send_json({"error": "restore_in_progress"}, 503)
+                return
+            if not self._authorized():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            if self.path == EP_REGISTER:
+                self._handle_register()
+            elif self.path == EP_PUSH_TRANSACTIONS:
+                self._handle_push_transactions()
+            elif self.path == EP_PUSH_AUDIT:
+                self._handle_push_audit()
+            else:
+                self._send_json({"error": "Not found"}, 404)
 
     # --- Endpoint Implementations ---
 

@@ -303,32 +303,52 @@ class BackupService:
             BackupService._validate_database(extracted_db)
             BackupService._validate_settings(tmp_path / "settings.json")
 
-            # Safety snapshot of the current data -- no snapshot, no restore
-            if db_file.exists():
-                snapshot_password = ConfigService.get_backup_password()
-                if not snapshot_password:
-                    raise BackupError("no_password", "a shop backup password is needed for the safety snapshot")
-                if snapshot_dir is None:
-                    snapshot_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
-                try:
-                    Path(snapshot_dir).mkdir(parents=True, exist_ok=True)
-                    snapshot_path = BackupService.create_backup(
-                        str(snapshot_dir), snapshot_password, kind=KIND_SNAPSHOT
-                    )
-                    if not BackupService.verify_backup(snapshot_path, snapshot_password)["valid"]:
-                        raise ValueError("Safety snapshot failed verification")
-                except Exception as e:
-                    raise BackupError("snapshot_failed", str(e)) from e
-                logger.info("Pre-restore snapshot saved: %s", snapshot_path)
+            from cbpos.infrastructure import sync_server
 
-            from cbpos.core.database import Database
-
-            BackupService._prepare_database(extracted_db)
+            # Block new sync traffic and drain in-flight requests before the
+            # pre-restore safety snapshot so no accepted sale is lost across
+            # the snapshot-to-swap window (#1115 / T02).
             try:
-                Database().engine.dispose()
-            except Exception as e:
+                restore_window = sync_server.exclusive_restore_window()
+                gate = restore_window.__enter__()
+            except TimeoutError as e:
                 raise BackupError("db_in_use", str(e)) from e
-            BackupService._publish_restore(tmp_path, db_file)
+
+            try:
+                # Safety snapshot of the current data -- no snapshot, no restore
+                if db_file.exists():
+                    snapshot_password = ConfigService.get_backup_password()
+                    if not snapshot_password:
+                        raise BackupError("no_password", "a shop backup password is needed for the safety snapshot")
+                    if snapshot_dir is None:
+                        snapshot_dir = ConfigService.get("backup_dir") or BackupService.get_default_backup_dir()
+                    try:
+                        Path(snapshot_dir).mkdir(parents=True, exist_ok=True)
+                        snapshot_path = BackupService.create_backup(
+                            str(snapshot_dir), snapshot_password, kind=KIND_SNAPSHOT
+                        )
+                        if not BackupService.verify_backup(snapshot_path, snapshot_password)["valid"]:
+                            raise ValueError("Safety snapshot failed verification")
+                    except Exception as e:
+                        raise BackupError("snapshot_failed", str(e)) from e
+                    logger.info("Pre-restore snapshot saved: %s", snapshot_path)
+
+                from cbpos.core.database import Database
+
+                BackupService._prepare_database(extracted_db)
+                try:
+                    Database().engine.dispose()
+                except Exception as e:
+                    raise BackupError("db_in_use", str(e)) from e
+                try:
+                    BackupService._publish_restore(tmp_path, db_file)
+                except BackupError as e:
+                    if e.code == "rollback_failed":
+                        gate.keep_closed()
+                    raise
+                gate.keep_closed()
+            finally:
+                restore_window.__exit__(None, None, None)
 
         logger.info("Backup restored successfully from: %s", backup_path)
         return True

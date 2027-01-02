@@ -97,8 +97,8 @@ def test_proforma_search_finds_sinhala_and_tamil_products(monkeypatch):
         lambda self: [p_si, p_ta],
     )
     monkeypatch.setattr(
-        "cbpos.ui.dialogs.proforma_dialog.CustomerService.get_all_customers",
-        lambda self: [],
+        "cbpos.ui.dialogs.proforma_dialog.ProformaService.get_active_customer_choices",
+        list,
     )
 
     set_language("si")

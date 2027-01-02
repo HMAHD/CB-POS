@@ -1,12 +1,13 @@
 import logging
 import re
 import time
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
 from cbpos.core.database import Database
-from cbpos.core.models import Document
+from cbpos.core.models import Document, SyncTerminal
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,12 @@ _TOKEN_RE = re.compile(r"\{[^{}]*\}|[{}]")
 _VALID_SEQ_RE = re.compile(r"\{seq(?::0[1-9]d)?\}")
 _TRAILING_DIGITS_RE = re.compile(r"(\d+)$")
 _STATIC_PLACEHOLDERS = ("{Y}", "{M}", "{D}", "{T}", "{terminal}")
+_DATE_WILDCARDS: dict[str, str] = {
+    "{Y}": "____",
+    "{M}": "__",
+    "{D}": "__",
+}
+_WILDCARD_RUN_RE = re.compile(r"(_+|%)")
 DOC_NUMBER_MAX_LENGTH: int = Document.__table__.c.document_number.type.length
 
 DEFAULT_PATTERNS: dict[str, str] = {
@@ -39,9 +46,77 @@ _TERMINAL_SCOPED_TYPES = ("SALE", "RETURN", "PURCHASE", "WARRANTY_CLAIM")
 _SYNC_TERMINAL_MODES = ("main", "terminal")
 
 
+class TerminalPrefixConflictError(ValueError):
+    """Raised when two distinct terminal IDs normalize to the same document prefix."""
+
+
 def _terminal_short(terminal_id: str) -> str:
     """Return the terminal prefix with non-alphanumerics removed: "TERM-01" -> "TERM01", "TILL-01" -> "TILL01" (#867)."""
     return re.sub(r"[^A-Za-z0-9]", "", terminal_id).upper()
+
+
+def terminal_prefix(terminal_id: str) -> str:
+    """Return the normalized document-number prefix for ``terminal_id``."""
+    return _terminal_short(terminal_id)
+
+
+def find_terminal_prefix_conflict(terminal_id: str, existing_terminal_ids: Iterable[str]) -> str | None:
+    """Return a distinct existing terminal ID whose normalized prefix collides with ``terminal_id``.
+
+    Existing terminal pairs such as ``TERM-01`` and ``TILL-01`` keep their
+    legacy prefixes (``TERM01`` and ``TILL01``), while distinct IDs that fold
+    to the same prefix (such as ``TERM-01`` and ``TERM01``) are rejected.
+    Matching IDs ignoring surrounding whitespace and case are not conflicts.
+    """
+    candidate = (terminal_id or "").strip()
+    candidate_prefix = _terminal_short(candidate)
+    if not candidate_prefix:
+        return None
+    candidate_upper = candidate.upper()
+    for existing in existing_terminal_ids:
+        other = (existing or "").strip()
+        if not other or other.upper() == candidate_upper:
+            continue
+        if _terminal_short(other) == candidate_prefix:
+            return other
+    return None
+
+
+def _collect_existing_terminal_ids(session) -> list[str]:
+    """Collect active sync terminal IDs and terminal IDs recorded on existing documents."""
+    seen: list[str] = []
+    for (tid,) in session.query(SyncTerminal.terminal_id).filter(SyncTerminal.released.is_(False)).all():
+        if tid:
+            seen.append(tid)
+    for (tid,) in session.query(Document.terminal_id).filter(Document.terminal_id.isnot(None)).distinct().all():
+        if tid:
+            seen.append(tid)
+    for (tid,) in (
+        session.query(Document.origin_terminal_id).filter(Document.origin_terminal_id.isnot(None)).distinct().all()
+    ):
+        if tid:
+            seen.append(tid)
+    return seen
+
+
+def _raise_if_terminal_prefix_conflict(session, terminal_id: str) -> None:
+    """Fail closed if ``terminal_id`` shares its rendered prefix with another terminal."""
+    prefix = _terminal_short(terminal_id)
+    if not prefix:
+        raise TerminalPrefixConflictError(f"Terminal ID {terminal_id!r} has no usable prefix characters.")
+    conflict = find_terminal_prefix_conflict(terminal_id, _collect_existing_terminal_ids(session))
+    if conflict is not None:
+        raise TerminalPrefixConflictError(
+            f"Terminal ID {terminal_id!r} shares document prefix {prefix!r} with existing terminal {conflict!r}."
+        )
+
+
+def _check_max_length(number: str) -> None:
+    """Fail closed if a generated document number exceeds the database column width."""
+    if len(number) > DOC_NUMBER_MAX_LENGTH:
+        raise ValueError(
+            f"Generated document number {number!r} ({len(number)} chars) exceeds max length {DOC_NUMBER_MAX_LENGTH}."
+        )
 
 
 def _render_static(pattern: str, now: datetime, terminal_id: str) -> str:
@@ -79,17 +154,26 @@ def render_pattern(pattern: str, seq: int, now: datetime, terminal_id: str) -> s
     return rendered.replace(match.group(0), seq_str)
 
 
-def validate_doc_pattern(pattern: str, terminal_id: str = "TERM-01") -> str | None:
+def validate_doc_pattern(
+    pattern: str,
+    terminal_id: str = "TERM-01",
+    *,
+    doc_type: str = "",
+    terminal_mode: str = "standalone",
+) -> str | None:
     """Check a document number pattern before it is saved or used.
 
     Rules: not empty; exactly one ``{seq}``/``{seq:0Nd}`` (N 1-9) and it is
     the last thing in the pattern; only known placeholders; no ``%`` or
-    ``_`` (they break the LIKE prefix search); rendered length fits the
+    ``_`` (they break the LIKE prefix search); usable terminal prefix when
+    terminal scoping is active; final scoped rendered length fits the
     ``document_number`` column.
 
     Args:
         pattern: Format to check.
         terminal_id: Terminal ID used to measure the rendered length.
+        doc_type: Optional document type so sync-mode auto-prefixing is included.
+        terminal_mode: ``"standalone"``, ``"main"`` or ``"terminal"``.
 
     Returns:
         An i18n error key under ``settings.documents``, or None if valid.
@@ -112,8 +196,13 @@ def validate_doc_pattern(pattern: str, terminal_id: str = "TERM-01") -> str | No
         return "settings.documents.fmt_error_seq_once"
     if not pattern.endswith(seq_tokens[0]):
         return "settings.documents.fmt_error_seq_not_last"
-    # Leave room for at least five sequence digits
-    if len(render_pattern(pattern, 99999, datetime.now(), terminal_id)) > DOC_NUMBER_MAX_LENGTH:
+
+    scoped_pattern = terminal_scoped_pattern(pattern, doc_type, terminal_mode)
+    if ("{T}" in scoped_pattern or "{terminal}" in scoped_pattern) and not _terminal_short(terminal_id):
+        return "settings.documents.fmt_error_empty_terminal"
+
+    # Leave room for at least five sequence digits on the final scoped format.
+    if len(render_pattern(scoped_pattern, 99999, datetime.now(), terminal_id)) > DOC_NUMBER_MAX_LENGTH:
         return "settings.documents.fmt_error_too_long"
     return None
 
@@ -149,21 +238,44 @@ def terminal_scoped_pattern(pattern: str, doc_type: str, terminal_mode: str) -> 
 def _search_prefix(pattern: str, reset_period: str, now: datetime, terminal_id: str) -> str:
     """Build the LIKE prefix that scopes the sequence to the reset period.
 
-    YEARLY wildcards the month/day, MONTHLY wildcards the day, NEVER uses
-    the rendered text before ``{seq}`` as-is.
+    Uses fixed-width SQL ``_`` wildcards for date digits so adjacent date and
+    sequence tokens (e.g. ``{Y}{M}{D}{seq:05d}``) cannot shift boundaries:
+    - ``YEARLY`` wildcards ``{M}`` and ``{D}``.
+    - ``MONTHLY`` wildcards ``{D}``.
+    - ``NEVER`` wildcards ``{Y}``, ``{M}`` and ``{D}`` so the running counter
+      continues without resetting across day, month, or year rollovers.
     """
     pre_seq = pattern.split("{seq", 1)[0]
     if reset_period == "YEARLY":
-        pre_seq = pre_seq.replace("{M}", "%").replace("{D}", "%")
+        pre_seq = pre_seq.replace("{M}", _DATE_WILDCARDS["{M}"]).replace("{D}", _DATE_WILDCARDS["{D}"])
     elif reset_period == "MONTHLY":
-        pre_seq = pre_seq.replace("{D}", "%")
+        pre_seq = pre_seq.replace("{D}", _DATE_WILDCARDS["{D}"])
+    elif reset_period == "NEVER":
+        for token, wildcard in _DATE_WILDCARDS.items():
+            pre_seq = pre_seq.replace(token, wildcard)
     return _render_static(pre_seq, now, terminal_id)
+
+
+def _search_prefix_to_regex(search_prefix: str) -> re.Pattern[str]:
+    """Compile a ``_search_prefix()`` string to a full-match sequence regex."""
+    parts: list[str] = ["^"]
+    pos = 0
+    for match in _WILDCARD_RUN_RE.finditer(search_prefix):
+        if match.start() > pos:
+            parts.append(re.escape(search_prefix[pos : match.start()]))
+        token = match.group(0)
+        parts.append(".*" if token == "%" else rf"\d{{{len(token)}}}")
+        pos = match.end()
+    if pos < len(search_prefix):
+        parts.append(re.escape(search_prefix[pos:]))
+    parts.append(r"(\d+)$")
+    return re.compile("".join(parts))
 
 
 def _next_seq(session, search_prefix: str) -> int:
     """Return the sequence that follows the highest number under ``search_prefix``."""
     rows = session.query(Document.document_number).filter(Document.document_number.like(f"{search_prefix}%")).all()
-    regex = re.compile("^" + ".*".join(re.escape(p) for p in search_prefix.split("%")) + r"(\d+)$")
+    regex = _search_prefix_to_regex(search_prefix)
     max_seq = 0
     for (doc_num,) in rows:
         if not doc_num:
@@ -191,6 +303,22 @@ class DocumentService:
         "PROFORMA": "QUO",
         "WARRANTY_CLAIM": "WC",
     }
+
+    @staticmethod
+    def validate_pattern(pattern: str, terminal_id: str = "TERM-01", doc_type: str = "") -> str | None:
+        """Validate ``pattern`` using the active terminal mode so scoped length is enforced."""
+        from cbpos.core.services.config_service import ConfigService
+
+        terminal_mode = ConfigService.get("terminal_mode") or "standalone"
+        return validate_doc_pattern(pattern, terminal_id, doc_type=doc_type, terminal_mode=terminal_mode)
+
+    @staticmethod
+    def find_terminal_prefix_conflict(terminal_id: str, session=None) -> str | None:
+        """Return a distinct existing terminal ID sharing the rendered prefix of ``terminal_id``."""
+        if session is not None:
+            return find_terminal_prefix_conflict(terminal_id, _collect_existing_terminal_ids(session))
+        with Database().get_session() as db_session:
+            return find_terminal_prefix_conflict(terminal_id, _collect_existing_terminal_ids(db_session))
 
     @staticmethod
     def adds_terminal_prefix(pattern: str, doc_type: str) -> bool:
@@ -257,18 +385,31 @@ class DocumentService:
         pattern = settings.get(key, default_pattern)
         reset_period = settings.get("doc_reset_period", "YEARLY")  # YEARLY, MONTHLY, NEVER
         terminal_id = settings.get("terminal_id", "TERM-01") or "TERM-01"
+        terminal_mode = settings.get("terminal_mode") or "standalone"
 
-        error = validate_doc_pattern(pattern, terminal_id)
+        error = validate_doc_pattern(pattern, terminal_id, doc_type=doc_type, terminal_mode=terminal_mode)
         if error:
             logger.warning("Invalid %s %r (%s); using default %r", key, pattern, error, default_pattern)
             pattern = default_pattern
-        pattern = terminal_scoped_pattern(pattern, doc_type, settings.get("terminal_mode") or "standalone")
+        pattern = terminal_scoped_pattern(pattern, doc_type, terminal_mode)
 
         now = datetime.now()
+        uses_terminal = "{T}" in pattern or "{terminal}" in pattern
+        if uses_terminal and not _terminal_short(terminal_id):
+            raise TerminalPrefixConflictError(f"Terminal ID {terminal_id!r} has no usable prefix characters.")
+
+        scoped_err = validate_doc_pattern(pattern, terminal_id, doc_type=doc_type, terminal_mode=terminal_mode)
+        if scoped_err:
+            raise ValueError(f"Final scoped pattern {pattern!r} is invalid ({scoped_err}).")
+
         search_prefix = _search_prefix(pattern, reset_period, now, terminal_id)
 
         if session is not None:
-            return render_pattern(pattern, _next_seq(session, search_prefix), now, terminal_id)
+            if uses_terminal:
+                _raise_if_terminal_prefix_conflict(session, terminal_id)
+            final_number = render_pattern(pattern, _next_seq(session, search_prefix), now, terminal_id)
+            _check_max_length(final_number)
+            return final_number
 
         # Retry loop for concurrency. Use serializable isolation in network
         # mode to prevent two terminals from reading the same max sequence.
@@ -278,11 +419,14 @@ class DocumentService:
             try:
                 db = Database()
                 with db.get_session(serializable=True) as session:
+                    if uses_terminal:
+                        _raise_if_terminal_prefix_conflict(session, terminal_id)
                     current_max = _next_seq(session, search_prefix)
                     if base_seq is None or current_max > base_seq:
                         base_seq = current_max
                     seq = base_seq + attempt
                     final_number = render_pattern(pattern, seq, now, terminal_id)
+                    _check_max_length(final_number)
 
                     # Verify uniqueness within the same serializable
                     # transaction — concurrent terminals will block here.
@@ -293,6 +437,8 @@ class DocumentService:
                     # Number already exists — retry with next sequence
                     logger.info("Document number %s already exists, retrying...", final_number)
 
+            except (TerminalPrefixConflictError, ValueError):
+                raise
             except IntegrityError:
                 logger.warning("Document number collision on attempt %d, retrying...", attempt + 1)
                 time.sleep(0.05)

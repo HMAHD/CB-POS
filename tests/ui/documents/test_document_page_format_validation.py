@@ -19,6 +19,7 @@ def page(db_session):
     p = DocumentPage()
     p.load({"terminal_id": "TERM-01", "doc_reset_period": "YEARLY"})
     yield p
+    p._preview_timer.stop()
     p.deleteLater()
 
 
@@ -66,12 +67,13 @@ def test_sale_and_return_formats_show_next_number(page, monkeypatch):
     assert not page._preview_sale.isHidden()
 
 
-def test_sync_till_preview_explains_the_terminal_prefix(page, monkeypatch):
+def test_sync_till_preview_explains_the_terminal_prefix(page, qtbot, monkeypatch):
     from cbpos.core.services.config_service import ConfigService
 
     monkeypatch.setattr(ConfigService, "get", lambda key, default=None: {"terminal_mode": "terminal"}.get(key, default))
     page.input_terminal_id.setText("TERM-02")
     page.input_fmt_sale.setText("INV-{Y}-{seq:05d}")
+    qtbot.waitUntil(lambda: not page._preview_timer.isActive(), timeout=2000)
 
     year = datetime.now().strftime("%Y")
     assert f"TERM02-INV-{year}-00001" in page._preview_sale.text()

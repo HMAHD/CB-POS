@@ -146,6 +146,7 @@ class SalesView(QWidget):
 
         self._autosave_generation: int = CartAutosaveService.issue_generation(self._get_terminal_id())
         self._autosave_recovery_checked: bool = False
+        self._deferred_autosave_id: int | None = None
         self._autosave_worker = None
         self._pending_autosave: bool = False
         self._had_items: bool = False
@@ -1385,7 +1386,8 @@ class SalesView(QWidget):
             self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
             if self._had_items:
                 self._had_items = False
-                CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
+                if self._deferred_autosave_id is None:
+                    CartAutosaveService.invalidate_and_delete(self._get_terminal_id())
             return
 
         self._had_items = True
@@ -1422,7 +1424,13 @@ class SalesView(QWidget):
             gen = self._autosave_generation
             term_id = self._get_terminal_id()
 
-            worker = CartAutosaveWorker(snapshot, term_id, gen, parent=None)
+            worker = CartAutosaveWorker(
+                snapshot,
+                term_id,
+                gen,
+                parent=None,
+                preserve_existing_id=self._deferred_autosave_id,
+            )
             worker.finished_result.connect(self._on_autosave_worker_finished)
             self._autosave_worker = worker
             start_background_job(worker)
@@ -1435,8 +1443,14 @@ class SalesView(QWidget):
 
     def _on_autosave_worker_finished(self, ok: bool, terminal_id: str, generation: int) -> None:
         """Handle background save completion, retrying on transient failure or draining pending snapshot (Defect 6)."""
+        finished_worker = self._autosave_worker
         self._autosave_worker = None
         if ok:
+            preserved_id = getattr(finished_worker, "preserve_existing_id", None)
+            if preserved_id is not None and self._deferred_autosave_id == preserved_id:
+                self._deferred_autosave_id = None
+                if hasattr(self, "order_bar"):
+                    self.order_bar.refresh_tabs()
             self._autosave_retry_count = 0
             if getattr(self, "_pending_autosave", False):
                 self._pending_autosave = False
@@ -1496,14 +1510,14 @@ class SalesView(QWidget):
                 return
 
             dlg = AutosaveRecoveryDialog(summary, self)
-            if dlg.exec() and dlg.action == AutosaveAction.CONTINUE:
+            accepted = dlg.exec()
+            if accepted and dlg.action == AutosaveAction.CONTINUE:
                 res = CartAutosaveService.restore_autosave(term_id, self.cart_service)
                 if res.ok:
-                    recalled_customer = self.cart_service.get_customer()
-                    if recalled_customer:
-                        self.set_customer(recalled_customer)
-                    else:
-                        self.clear_customer()
+                    self._deferred_autosave_id = None
+                    # restore_autosave() already restored (or cleared) the customer on cart_service;
+                    # sync view display state without repricing the recovered bill (W03).
+                    self._sync_customer_display(self.cart_service.get_customer())
                     self._had_items = True
                     self.update_cart_display()
                     notices = getattr(res, "notices", [])
@@ -1514,6 +1528,17 @@ class SalesView(QWidget):
                             _t("orders.recall_notices_title", default="Notice"),
                             bullet_lines,
                         )
+            elif accepted and dlg.action == AutosaveAction.DISCARD:
+                self._deferred_autosave_id = None
+            elif accepted and dlg.action == AutosaveAction.HOLD:
+                self._deferred_autosave_id = None
+                if hasattr(self, "order_bar"):
+                    self.order_bar.refresh_tabs()
+                held_id = getattr(dlg, "held_bill_id", None)
+                if held_id is not None:
+                    QMessageBox.information(self, _t("orders.held_title"), _t("orders.held_message", id=held_id))
+            elif dlg.action == AutosaveAction.IGNORE:
+                self._deferred_autosave_id = summary.get("id")
         except Exception as e:
             logger.error("Error during autosave recovery check: %s", e)
 
@@ -1523,6 +1548,31 @@ class SalesView(QWidget):
         if dialog.exec():
             self.set_customer(dialog.selected_customer)
         self._focus_search()
+
+    def _current_pricing_context(self) -> tuple[int | None, int | None]:
+        """Return the active pricing context (customer_id, price_list_id) for undo validation."""
+        customer = self.cart_service.get_customer()
+        if customer is None:
+            return (None, None)
+        return (getattr(customer, "id", None), getattr(customer, "price_list_id", None))
+
+    def _reset_bill_state(self, *, clear_active_order: bool = False) -> None:
+        """Reset cart, customer, discounts, loyalty, undo, proforma, and autosave timer state."""
+        if hasattr(self, "_autosave_timer"):
+            self._autosave_timer.stop()
+        if hasattr(self, "_autosave_retry_timer"):
+            self._autosave_retry_timer.stop()
+        self._pending_autosave = False
+        self._had_items = False
+        self._pending_proforma_id = None
+        self._clear_undo()
+        self.cart_service.clear()
+        self._sync_customer_display(None)
+        if hasattr(self, "cart_table"):
+            self.update_cart_display()
+        if clear_active_order and hasattr(self, "order_bar"):
+            self.order_bar.set_active_bill(None)
+            self.order_bar.refresh_tabs()
 
     def _sync_customer_display(self, customer) -> None:
         """Sync view customer display state without repricing cart items."""
@@ -1534,6 +1584,14 @@ class SalesView(QWidget):
 
     def set_customer(self, customer):
         """Display the given customer and apply their pricing to the cart."""
+        old_ctx = self._current_pricing_context()
+        new_ctx = (
+            (getattr(customer, "id", None), getattr(customer, "price_list_id", None))
+            if customer is not None
+            else (None, None)
+        )
+        if old_ctx != new_ctx:
+            self._clear_undo()
         self.customer = customer
         self.action_panel.set_customer_info(self.customer.name, self.customer.phone, self.customer.loyalty_points)
         # CartService tracks its own customer for pricing (customer-specific
@@ -1604,6 +1662,8 @@ class SalesView(QWidget):
 
     def clear_customer(self):
         """Reset the sale back to Walk-in Customer."""
+        if self._current_pricing_context() != (None, None):
+            self._clear_undo()
         self.customer = None
         self.action_panel.clear_customer_info()
         self.cart_service.set_customer(None)
@@ -1695,18 +1755,14 @@ class SalesView(QWidget):
             return True
 
         term_id = self._get_terminal_id()
-        held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(self.cart_service, term_id)
+        held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(
+            self.cart_service,
+            term_id,
+            preserve_existing_id=self._deferred_autosave_id,
+        )
         if held_id:
-            self._autosave_timer.stop()
-            if hasattr(self, "_autosave_retry_timer"):
-                self._autosave_retry_timer.stop()
-            self._pending_autosave = False
-            self._had_items = False
-            self._pending_proforma_id = None
-            self._clear_undo()
-            self.cart_service.clear()
-            self.clear_customer()
-            self.update_cart_display()
+            self._deferred_autosave_id = None
+            self._reset_bill_state(clear_active_order=False)
             self.order_bar.refresh_tabs()
             QMessageBox.information(self, _t("orders.held_title"), _t("orders.held_message", id=held_id))
             self._focus_search()
@@ -1723,8 +1779,8 @@ class SalesView(QWidget):
         self._autosave_recovery_checked = False
 
         if not self.cart_service.items:
-            self.clear_customer()
-            self.update_cart_display()
+            self._deferred_autosave_id = None
+            self._reset_bill_state(clear_active_order=False)
             return None
 
         current_user = AuthService.get_current_user()
@@ -1733,19 +1789,18 @@ class SalesView(QWidget):
         term_id = self._get_terminal_id()
         held_id = None
         try:
-            held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(self.cart_service, term_id, note=note)
+            held_id = SuspendedTransactionService.hold_bill_and_consume_autosave(
+                self.cart_service,
+                term_id,
+                note=note,
+                preserve_existing_id=self._deferred_autosave_id,
+            )
         except Exception as e:
             logger.error("Auto-holding cart on %s failed: %s", reason, e)
 
         if held_id:
-            self._autosave_timer.stop()
-            if hasattr(self, "_autosave_retry_timer"):
-                self._autosave_retry_timer.stop()
-            self._pending_autosave = False
-            self._had_items = False
-            self.cart_service.clear()
-            self.clear_customer()
-            self.update_cart_display()
+            self._deferred_autosave_id = None
+            self._reset_bill_state(clear_active_order=False)
             if hasattr(self, "order_bar"):
                 self.order_bar.refresh_tabs()
             return held_id
@@ -1759,19 +1814,18 @@ class SalesView(QWidget):
         saved = False
         if snapshot:
             try:
-                saved = CartAutosaveService.save(snapshot, term_id, gen)
+                saved = CartAutosaveService.save(
+                    snapshot,
+                    term_id,
+                    gen,
+                    preserve_existing_id=self._deferred_autosave_id,
+                )
             except Exception as e:
                 logger.error("Synchronous autosave fallback failed: %s", e)
 
         if saved:
-            self._autosave_timer.stop()
-            if hasattr(self, "_autosave_retry_timer"):
-                self._autosave_retry_timer.stop()
-            self._pending_autosave = False
-            self._had_items = False
-            self.cart_service.clear()
-            self.clear_customer()
-            self.update_cart_display()
+            self._deferred_autosave_id = None
+            self._reset_bill_state(clear_active_order=False)
             if hasattr(self, "order_bar"):
                 self.order_bar.refresh_tabs()
             return None
@@ -1789,40 +1843,14 @@ class SalesView(QWidget):
         return False
 
     def recall_bill(self):
-        """Recall the most recently held bill back into the cart (F7)."""
+        """Recall the most recently held bill back into the cart (F7), guarding any open cart."""
         suspended = SuspendedTransactionService.get_latest_suspended()
         if not suspended:
             QMessageBox.information(self, _t("orders.empty_title"), _t("orders.empty_message"))
             self._focus_search()
             return
 
-        result = SuspendedTransactionService.recall_bill(suspended.id, self.cart_service)
-        if result:
-            self._pending_proforma_id = None
-            self._clear_undo()
-            # recall_bill() already restored (or cleared) the customer on
-            # cart_service itself -- sync this view's own display state
-            # without calling set_customer()/repricing the recalled bill.
-            self._sync_customer_display(self.cart_service.get_customer())
-
-            self.order_bar.set_active_bill(suspended.id)
-            self.update_cart_display()
-            self.order_bar.refresh_tabs()
-            notices = getattr(result, "notices", [])
-            if notices:
-                bullet_lines = "\n".join(f"• {n}" for n in notices)
-                QMessageBox.information(
-                    self,
-                    _t("orders.recall_notices_title"),
-                    f"{_t('orders.recalled_message', id=suspended.id)}\n\n{bullet_lines}",
-                )
-            else:
-                QMessageBox.information(
-                    self, _t("orders.recalled_title"), _t("orders.recalled_message", id=suspended.id)
-                )
-        else:
-            QMessageBox.critical(self, _t("common.error"), _t("orders.recall_error"))
-        self._focus_search()
+        self._switch_to_held_bill(suspended.id, show_success_message=True)
 
     def void_bill(self):
         """Void the in-progress cart after permission check and confirmation (Delete)."""
@@ -2321,7 +2349,11 @@ class SalesView(QWidget):
                 details=f"Removed '{primary_item['product'].name_en}' (qty {primary_item['qty']}) and {len(removed_items) - 1} linked plan(s)",
             )
 
-            self._undo_data = {"items": [it.copy() for it in removed_items], "index": row}
+            self._undo_data = {
+                "items": [dict(it, serials=list(it.get("serials", []))) for it in removed_items],
+                "index": row,
+                "pricing_context": self._current_pricing_context(),
+            }
 
             if hasattr(self, "_scan_feedback_timer") and self._scan_feedback_timer.isActive():
                 self._scan_feedback_timer.stop()
@@ -2416,14 +2448,50 @@ class SalesView(QWidget):
         if self._undo_data is None:
             return
 
+        if (
+            "pricing_context" in self._undo_data
+            and self._undo_data["pricing_context"] != self._current_pricing_context()
+        ):
+            self._clear_undo()
+            return
+
         if "items" in self._undo_data:
             removed_items = self._undo_data["items"]
         else:
             removed_items = [self._undo_data["item"]]
+
+        # Validate serial uniqueness before restoring any item or linked warranty plan (Y04).
+        existing_serials = self.cart_service.get_all_cart_serials()
+        seen_in_restore: set[str] = set()
+        conflicts: list[str] = []
+        for item in removed_items:
+            for raw_serial in item.get("serials", []):
+                if raw_serial and str(raw_serial).strip():
+                    norm = str(raw_serial).strip().upper()
+                    if (norm in existing_serials or norm in seen_in_restore) and norm not in conflicts:
+                        conflicts.append(norm)
+                    seen_in_restore.add(norm)
+
+        if conflicts:
+            self._clear_undo()
+            QMessageBox.warning(
+                self,
+                _t("common.validation_error"),
+                _t(
+                    "cart.undo_serial_conflict",
+                    serials=", ".join(conflicts),
+                    default=f"Cannot restore item because serial number(s) already exist in the cart: {', '.join(conflicts)}",
+                ),
+            )
+            return
+
         index = min(self._undo_data["index"], len(self.cart_service.items))
 
         for offset, item in enumerate(removed_items):
-            self.cart_service.items.insert(index + offset, item)
+            restored = dict(item)
+            if "serials" in item:
+                restored["serials"] = list(item["serials"])
+            self.cart_service.items.insert(index + offset, restored)
         self.update_cart_display()
 
         self._clear_undo()
@@ -2654,26 +2722,29 @@ class SalesView(QWidget):
                 self.update_cart_display()
         self._focus_search()
 
-    def switch_to_order(self, suspended_id):
-        """
-        Switch to a held order.
-        1. Hold current order (if has items).
-        2. Recall target order.
-        """
-        # 1. Hold Current (Auto-Hold)
+    def _switch_to_held_bill(self, suspended_id: int, *, show_success_message: bool = False) -> bool:
+        """Guard switching to a held bill by auto-holding the current cart first."""
         if self.cart_service.items:
-            # We don't ask for note here for speed, or maybe use "Auto-Hold" note
             if not SuspendedTransactionService.hold_bill_and_consume_autosave(
-                self.cart_service, self._get_terminal_id(), note="Auto-Switch"
+                self.cart_service,
+                self._get_terminal_id(),
+                note="Auto-Switch",
+                preserve_existing_id=self._deferred_autosave_id,
             ):
                 QMessageBox.critical(self, _t("common.error"), _t("orders.switch_error"))
                 self._focus_search()
-                return
+                return False
+            self._deferred_autosave_id = None
             self.cart_service.clear()
 
-        # 2. Recall Target
         result = SuspendedTransactionService.recall_bill(suspended_id, self.cart_service)
         if result:
+            if hasattr(self, "_autosave_timer"):
+                self._autosave_timer.stop()
+            if hasattr(self, "_autosave_retry_timer"):
+                self._autosave_retry_timer.stop()
+            self._pending_autosave = False
+            self._had_items = bool(self.cart_service.items)
             # recall_bill() already restored (or cleared) the customer on cart_service;
             # sync view state without repricing the recalled bill.
             self._sync_customer_display(self.cart_service.get_customer())
@@ -2686,43 +2757,57 @@ class SalesView(QWidget):
             notices = getattr(result, "notices", [])
             if notices:
                 bullet_lines = "\n".join(f"• {n}" for n in notices)
+                msg = (
+                    f"{_t('orders.recalled_message', id=suspended_id)}\n\n{bullet_lines}"
+                    if show_success_message
+                    else bullet_lines
+                )
                 QMessageBox.information(
                     self,
                     _t("orders.recall_notices_title"),
-                    bullet_lines,
+                    msg,
                 )
-        else:
-            self.clear_customer()
-            self.update_cart_display()
-            QMessageBox.warning(self, _t("common.error"), _t("orders.recall_taken_error"))
-            self.order_bar.refresh_tabs()
+            elif show_success_message:
+                QMessageBox.information(
+                    self,
+                    _t("orders.recalled_title"),
+                    _t("orders.recalled_message", id=suspended_id),
+                )
+            self._focus_search()
+            return True
+
+        self._reset_bill_state(clear_active_order=True)
+        QMessageBox.warning(self, _t("common.error"), _t("orders.recall_taken_error"))
         self._focus_search()
+        return False
+
+    def switch_to_order(self, suspended_id):
+        """
+        Switch to a held order.
+        1. Hold current order (if has items).
+        2. Recall target order.
+        """
+        self._switch_to_held_bill(suspended_id, show_success_message=False)
 
     def create_new_order(self):
         """
         Start a new order.
         1. Hold current order (if has items).
-        2. Clear cart, customer, pending proforma and undo state.
+        2. Reset all bill state (items, discounts, loyalty, customer, pending proforma, undo).
         """
         if self.cart_service.items:
             if SuspendedTransactionService.hold_bill_and_consume_autosave(
-                self.cart_service, self._get_terminal_id(), note="Auto-Switch"
+                self.cart_service,
+                self._get_terminal_id(),
+                note="Auto-Switch",
+                preserve_existing_id=self._deferred_autosave_id,
             ):
-                self._pending_proforma_id = None
-                self._clear_undo()
-                self.cart_service.clear()
-                self.clear_customer()
-                self.update_cart_display()
-                self.order_bar.set_active_bill(None)
-                self.order_bar.refresh_tabs()
+                self._deferred_autosave_id = None
+                self._reset_bill_state(clear_active_order=True)
             else:
                 QMessageBox.critical(self, _t("common.error"), _t("orders.held_error"))
         else:
-            self._pending_proforma_id = None
-            self._clear_undo()
-            self.clear_customer()
-            self.order_bar.set_active_bill(None)
-            self.order_bar.refresh_tabs()
+            self._reset_bill_state(clear_active_order=True)
         self._focus_search()
 
     def open_receive_payment(self) -> None:
@@ -2890,14 +2975,17 @@ class SalesView(QWidget):
     def _finalize_sale(self, sale) -> None:
         """Common post-sale cleanup: sound, clear cart, optionally show receipt dialog."""
         self._autosave_timer.stop()
+        if hasattr(self, "_autosave_retry_timer"):
+            self._autosave_retry_timer.stop()
+        self._pending_autosave = False
+        self._had_items = False
+        self._deferred_autosave_id = None
         from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
-        # Autosave row is tombstoned atomically in _execute_sale; also queue async cleanup
-        # so callers that bypass _execute_sale never leave a stale draft row behind.
-        from cbpos.ui.workers import CartAutosaveDeleteWorker, start_background_job
-
+        # Autosave row is tombstoned atomically in _execute_sale; advance the in-memory
+        # generation without spawning an unbound post-commit delete worker that could
+        # clobber a subsequent draft (W01).
         self._autosave_generation = CartAutosaveService.issue_generation(self._get_terminal_id())
-        start_background_job(CartAutosaveDeleteWorker(self._get_terminal_id()))
         self._pending_proforma_id = None
         self._clear_undo()
 

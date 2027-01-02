@@ -1269,18 +1269,26 @@ class CartAutosaveWorker(QThread):
         terminal_id: str,
         generation: int,
         parent: QObject | None = None,
+        *,
+        preserve_existing_id: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.finished.connect(self.deleteLater)
         self.snapshot = snapshot
         self.terminal_id = terminal_id
         self.generation = generation
+        self.preserve_existing_id = preserve_existing_id
 
     def run(self) -> None:
         """Persist open cart snapshot in background and emit outcome signal."""
         from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
-        ok = CartAutosaveService.save(self.snapshot, self.terminal_id, self.generation)
+        ok = CartAutosaveService.save(
+            self.snapshot,
+            self.terminal_id,
+            self.generation,
+            preserve_existing_id=self.preserve_existing_id,
+        )
         self.finished_result.emit(ok, self.terminal_id, self.generation)
 
 

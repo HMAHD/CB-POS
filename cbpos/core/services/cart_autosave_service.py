@@ -132,7 +132,98 @@ class CartAutosaveService:
             return None
 
     @classmethod
-    def save(cls, snapshot: dict, terminal_id: str, generation: int) -> bool:
+    def _preserve_deferred_autosave_in_session(
+        cls,
+        session: Session,
+        terminal_id: str,
+        preserve_existing_id: int,
+        note: str | None = None,
+    ) -> int | None:
+        """Promote a matching deferred autosave draft into a separate held bill inside session."""
+        row = (
+            session.query(SuspendedTransaction)
+            .filter(
+                SuspendedTransaction.id == preserve_existing_id,
+                SuspendedTransaction.is_autosave.is_(True),
+                SuspendedTransaction.terminal_id == terminal_id,
+            )
+            .first()
+        )
+        if row is None or row.data is None or not row.data.strip():
+            return None
+
+        held = SuspendedTransaction(
+            is_autosave=False,
+            data=row.data,
+            customer_id=row.customer_id,
+            note=note or "Auto-held deferred bill",
+            timestamp=datetime.now(),
+        )
+        session.add(held)
+        session.flush()
+        return held.id
+
+    @classmethod
+    def hold_autosave(cls, terminal_id: str, note: str | None = None) -> int | None:
+        """Atomically move a terminal's active autosave draft into a held bill and tombstone the draft."""
+        if not terminal_id or not terminal_id.strip():
+            return None
+
+        db = Database()
+        try:
+            with db.get_session() as session:
+                row = (
+                    session.query(SuspendedTransaction)
+                    .filter(
+                        SuspendedTransaction.is_autosave.is_(True),
+                        SuspendedTransaction.terminal_id == terminal_id,
+                    )
+                    .first()
+                )
+                if row is None or row.data is None or not row.data.strip():
+                    return None
+
+                held = SuspendedTransaction(
+                    is_autosave=False,
+                    data=row.data,
+                    customer_id=row.customer_id,
+                    note=note or "Held from recovery",
+                    timestamp=datetime.now(),
+                )
+                session.add(held)
+                session.flush()
+                cls.delete_autosave_in_session(session, terminal_id)
+                session.commit()
+                return held.id
+        except Exception as e:
+            logger.error("Failed to hold autosave for terminal %s: %s", terminal_id, e)
+            return None
+
+    @classmethod
+    def get_all_autosave_scope(cls) -> tuple[int, int]:
+        """Return (draft_count, terminal_count) for active non-empty autosave drafts across all terminals."""
+        db = Database()
+        with db.get_session() as session:
+            rows = (
+                session.query(SuspendedTransaction.terminal_id, SuspendedTransaction.data)
+                .filter(
+                    SuspendedTransaction.is_autosave.is_(True),
+                    SuspendedTransaction.data.is_not(None),
+                )
+                .all()
+            )
+            active = [term_id for term_id, data in rows if data and data.strip()]
+            return len(active), len(set(active))
+
+    @classmethod
+    def save(
+        cls,
+        snapshot: dict,
+        terminal_id: str,
+        generation: int,
+        *,
+        preserve_existing_id: int | None = None,
+    ) -> bool:
         """Persist cart snapshot for terminal_id if generation is active and feature enabled.
 
         Does NOT hold a process lock across DB I/O. Uses database revision checks
@@ -193,6 +284,14 @@ class CartAutosaveService:
                 if cls._before_write_hook is not None:
                     cls._before_write_hook(terminal_id, target_revision)
 
+                preserved_id = None
+                if preserve_existing_id is not None:
+                    preserved_id = cls._preserve_deferred_autosave_in_session(
+                        session,
+                        terminal_id,
+                        preserve_existing_id,
+                    )
+
                 cas_stmt = (
                     update(SuspendedTransaction)
                     .where(
@@ -225,6 +324,8 @@ class CartAutosaveService:
                     .count()
                 )
                 if existing_count > 0:
+                    if preserved_id is not None:
+                        session.rollback()
                     logger.debug(
                         "Dropping stale autosave for %s (persisted revision >= target revision %s)",
                         terminal_id,
@@ -417,7 +518,7 @@ class CartAutosaveService:
 
         Guarantees:
         - If replay succeeds: row is tombstoned, transaction committed, RecallResult(ok=True).
-        - If replay fails: cart state is preserved/reverted, DB transaction rolled back,
+        - If replay or commit fails: cart state is reverted, DB transaction rolled back,
           autosave row remains untouched and restorable, RecallResult(ok=False).
         """
         if not terminal_id or not terminal_id.strip():
@@ -431,7 +532,7 @@ class CartAutosaveService:
         from cbpos.i18n import _t
 
         cart_backup = {
-            "items": [dict(it) for it in cart_service.items],
+            "items": [dict(it, serials=list(it.get("serials", []))) for it in cart_service.items],
             "customer": cart_service.get_customer(),
             "cart_discount_type": getattr(cart_service, "cart_discount_type", "NONE"),
             "cart_discount_value": getattr(cart_service, "cart_discount_value", Decimal("0.00")),

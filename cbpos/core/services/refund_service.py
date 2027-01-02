@@ -62,13 +62,13 @@ class RefundLineRequest:
     sale_item_id: int
     qty: Decimal
     reason: str | None = None
-    selected_serials: list[str] | None = None
+    selected_serials: list[str | None] | None = None
 
     def __post_init__(self):
         if not isinstance(self.qty, Decimal):
             self.qty = Decimal(str(self.qty))
         if self.selected_serials is not None:
-            self.selected_serials = [str(s).strip().upper() for s in self.selected_serials if str(s).strip()]
+            self.selected_serials = ["" if s is None else str(s).strip().upper() for s in self.selected_serials]
 
 
 @dataclass
@@ -191,19 +191,27 @@ class RefundService:
 
         def _fetch(s: Session) -> dict[int, list[str]]:
             stmt = (
-                select(Warranty.sale_item_id, Warranty.serial_number)
+                select(Warranty.sale_item_id, Warranty.plan_sale_item_id, Warranty.serial_number)
                 .where(
                     Warranty.sale_item_id.in_(unique_ids),
                     Warranty.status == "ACTIVE",
-                    Warranty.serial_number.is_not(None),
                 )
                 .order_by(Warranty.sale_item_id.asc(), Warranty.unit_index.asc())
             )
+            base_rows: dict[int, list[str]] = {}
+            standalone_rows: dict[int, list[str]] = {}
+            for sale_item_id, plan_sale_item_id, serial in s.execute(stmt).all():
+                clean = str(serial).strip().upper() if serial and str(serial).strip() else ""
+                if plan_sale_item_id is None:
+                    base_rows.setdefault(sale_item_id, []).append(clean)
+                else:
+                    standalone_rows.setdefault(sale_item_id, []).append(clean)
+
             grouped: dict[int, list[str]] = {}
-            for sale_item_id, serial in s.execute(stmt).all():
-                clean = str(serial).strip().upper() if serial else ""
-                if clean:
-                    grouped.setdefault(sale_item_id, []).append(clean)
+            for sale_item_id in unique_ids:
+                slots = base_rows.get(sale_item_id) or standalone_rows.get(sale_item_id) or []
+                if any(slots):
+                    grouped[sale_item_id] = slots
             return grouped
 
         if session is not None:
@@ -733,7 +741,7 @@ class RefundService:
         override_reason: str | None = None,
         override_approver_id: int | None = None,
         peripherals: TransactionPeripherals | None = None,
-        selected_serials: dict[int, list[str]] | None = None,
+        selected_serials: dict[int, list[str | None]] | None = None,
         claim_id: int | None = None,
         expected_total: Decimal | None = None,
         expected_tenders: list[tuple[str, str, Decimal]] | None = None,

@@ -242,6 +242,57 @@ class TestRefundDialogUI:
 
         dialog.deleteLater()
 
+    def test_issue_1129_t16_partial_and_full_refund_preserve_blank_serial_slot(
+        self, db_session, sample_sale, manager_user
+    ):
+        dialog = RefundDialog()
+        dialog.load_sale(sample_sale)
+
+        # Case 1: qty=1 with ["SN-A", ""] -> dialog invoked, blank slot returned as ""
+        dialog._spinboxes[0].setValue(1)
+        with (
+            patch("cbpos.ui.dialogs.refund_dialog.check_permission_with_override", return_value=manager_user),
+            patch(
+                "cbpos.core.services.refund_service.RefundService.get_active_serials_by_sale_item",
+                return_value={sample_sale.items[0].id: ["SN-A", ""]},
+            ),
+            patch(
+                "cbpos.ui.dialogs.serial_refund_selection_dialog.SerialRefundSelectionDialog.exec",
+                return_value=QDialog.DialogCode.Accepted,
+            ),
+            patch(
+                "cbpos.ui.dialogs.serial_refund_selection_dialog.SerialRefundSelectionDialog.get_selected_serials",
+                return_value=[""],
+            ),
+            patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+            patch.object(QMessageBox, "information"),
+            patch.object(RefundService, "refund") as mock_refund,
+            patch.object(dialog, "accept"),
+        ):
+            dialog.process_refund()
+            mock_refund.assert_called_once()
+            assert mock_refund.call_args[1]["lines"][0].selected_serials == [""]
+
+        # Case 2: qty=2 with ["SN-A", ""] -> auto-selected preserving ""
+        dialog._refunding = False
+        dialog._spinboxes[0].setValue(2)
+        with (
+            patch("cbpos.ui.dialogs.refund_dialog.check_permission_with_override", return_value=manager_user),
+            patch(
+                "cbpos.core.services.refund_service.RefundService.get_active_serials_by_sale_item",
+                return_value={sample_sale.items[0].id: ["SN-A", ""]},
+            ),
+            patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+            patch.object(QMessageBox, "information"),
+            patch.object(RefundService, "refund") as mock_refund,
+            patch.object(dialog, "accept"),
+        ):
+            dialog.process_refund()
+            mock_refund.assert_called_once()
+            assert mock_refund.call_args[1]["lines"][0].selected_serials == ["SN-A", ""]
+
+        dialog.deleteLater()
+
 
 @pytest.fixture
 def similar_receipts(db_session, manager_user):

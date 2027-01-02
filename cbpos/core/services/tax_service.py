@@ -109,34 +109,148 @@ class TaxService:
         return vat_rate, sscl_rate, turnover_rate
 
     @staticmethod
+    def _scale_weights_to_ints(weights: list[Decimal]) -> list[int]:
+        """Scale nonnegative Decimals to exact arbitrary-precision integers."""
+        dec_weights = [max(Decimal("0"), Decimal(str(w))) for w in weights]
+        if not dec_weights:
+            return []
+        max_dp = max((max(0, -w.as_tuple().exponent) for w in dec_weights), default=0)
+        scale = Decimal(10) ** max_dp
+        return [int(w * scale) for w in dec_weights]
+
+    @staticmethod
+    def allocate_proportional(total_to_allocate: Decimal, weights: list[Decimal]) -> list[Decimal]:
+        """Allocate ``total_to_allocate`` in exact integer cents by largest remainder.
+
+        Args:
+            total_to_allocate: Nonnegative amount to split.
+            weights: Nonnegative weights (same length as result).
+
+        Returns:
+            list[Decimal]: Nonnegative cent amounts summing to ``round_money(total_to_allocate)``
+                when at least one weight is positive (else zeros).
+        """
+        n = len(weights)
+        if n == 0:
+            return []
+        target_cents = max(0, int(round_money(total_to_allocate) * 100))
+        if target_cents == 0:
+            return [Decimal("0.00")] * n
+
+        int_weights = TaxService._scale_weights_to_ints(weights)
+        total_weight = sum(int_weights)
+        if total_weight <= 0:
+            return [Decimal("0.00")] * n
+
+        allocated = [(target_cents * w) // total_weight for w in int_weights]
+        remainders = [(target_cents * w) % total_weight for w in int_weights]
+        leftover = target_cents - sum(allocated)
+        if leftover > 0:
+            order = sorted(
+                (i for i in range(n) if int_weights[i] > 0),
+                key=lambda i: (-remainders[i], -int_weights[i], i),
+            )
+            for i in order[:leftover]:
+                allocated[i] += 1
+
+        return [Decimal(c) / Decimal("100") for c in allocated]
+
+    @staticmethod
+    def allocate_cents(
+        capacities: list[Decimal],
+        total_to_allocate: Decimal,
+        weights: list[Decimal] | None = None,
+    ) -> list[Decimal]:
+        """Allocate ``total_to_allocate`` in integer cents within each slot's capacity.
+
+        Uses water-filling with exact integer largest-remainder tie-breaking
+        (larger weight first, then earliest index). Every returned amount is in
+        ``[0.00, max(0.00, round_money(cap))]`` and the sum equals
+        ``min(max(0.00, round_money(total_to_allocate)), sum(caps))`` exactly.
+        """
+        n = len(capacities)
+        if n == 0:
+            return []
+
+        cap_cents = [max(0, int(round_money(c) * 100)) for c in capacities]
+        total_cap = sum(cap_cents)
+        target_cents = max(0, int(round_money(total_to_allocate) * 100))
+        if target_cents == 0 or total_cap == 0:
+            return [Decimal("0.00")] * n
+        if target_cents >= total_cap:
+            return [Decimal(c) / Decimal("100") for c in cap_cents]
+
+        raw_weights = list(capacities) if weights is None else list(weights)
+        int_weights = TaxService._scale_weights_to_ints(raw_weights)
+        if sum(int_weights[i] for i in range(n) if cap_cents[i] > 0) <= 0:
+            int_weights = list(cap_cents)
+
+        allocated = [0] * n
+        active = [i for i in range(n) if cap_cents[i] > 0 and int_weights[i] > 0]
+        rem_target = target_cents
+
+        while rem_target > 0 and active:
+            total_weight = sum(int_weights[i] for i in active)
+            if total_weight <= 0:
+                break
+
+            saturated: list[int] = []
+            floors: dict[int, int] = {}
+            fracs: dict[int, int] = {}
+            for i in active:
+                num = rem_target * int_weights[i]
+                f_val = num // total_weight
+                floors[i] = f_val
+                fracs[i] = num % total_weight
+                if allocated[i] + f_val >= cap_cents[i]:
+                    saturated.append(i)
+
+            if saturated:
+                for i in saturated:
+                    room = cap_cents[i] - allocated[i]
+                    allocated[i] = cap_cents[i]
+                    rem_target -= room
+                sat_set = set(saturated)
+                active = [i for i in active if i not in sat_set]
+                continue
+
+            for i in active:
+                allocated[i] += floors[i]
+                rem_target -= floors[i]
+
+            if rem_target > 0:
+                order = sorted(active, key=lambda i: (-fracs[i], -int_weights[i], i))
+                for i in order[:rem_target]:
+                    allocated[i] += 1
+                rem_target = 0
+
+        return [Decimal(c) / Decimal("100") for c in allocated]
+
+    @staticmethod
     def distribute_bill_discount(
         line_amounts: list[Decimal],
         total_discount: Decimal,
     ) -> list[Decimal]:
-        """Distribute bill-level discount proportionally across lines (#831).
+        """Distribute bill-level discount proportionally across lines (#831, R19).
 
-        Args:
-            line_amounts: The gross amount of each line.
-            total_discount: Total bill-level discount (cart + loyalty) to distribute.
-
-        Returns:
-            list[Decimal]: The post-discount amount for each line, summing exactly
-                to sum(line_amounts) - total_discount (or 0 if discount >= subtotal).
+        Allocates integer discount cents by largest remainder respecting each
+        line's capacity so every returned net line is nonnegative and sums
+        exactly to ``sum(round_money(a)) - round_money(total_discount)``
+        (or all zeros if discount >= subtotal).
         """
-        subtotal = sum(line_amounts, Decimal("0.00"))
-        if subtotal <= Decimal("0.00") or total_discount <= Decimal("0.00"):
-            return [round_money(a) for a in line_amounts]
-        if total_discount >= subtotal:
+        if not line_amounts:
+            return []
+        rounded_amounts = [round_money(a) for a in line_amounts]
+        caps = [max(Decimal("0.00"), a) for a in rounded_amounts]
+        subtotal = sum(caps, Decimal("0.00"))
+        disc_rounded = round_money(total_discount)
+        if subtotal <= Decimal("0.00") or disc_rounded <= Decimal("0.00"):
+            return rounded_amounts
+        if disc_rounded >= subtotal:
             return [Decimal("0.00") for _ in line_amounts]
 
-        ratio = total_discount / subtotal
-        discounts = [round_money(amt * ratio) for amt in line_amounts]
-        diff = total_discount - sum(discounts)
-        if diff != Decimal("0.00") and discounts:
-            max_idx = max(range(len(discounts)), key=lambda i: discounts[i])
-            discounts[max_idx] += diff
-
-        return [max(Decimal("0.00"), amt - disc) for amt, disc in zip(line_amounts, discounts, strict=False)]
+        discounts = TaxService.allocate_cents(caps, disc_rounded, weights=caps)
+        return [cap - disc for cap, disc in zip(caps, discounts, strict=True)]
 
     @staticmethod
     def calculate_taxes(

@@ -289,17 +289,13 @@ _active_requests = 0
 class _RestoreWindowHandle:
     """Controller yielded by :func:`exclusive_restore_window`."""
 
-    __slots__ = ("_kept_closed",)
-
-    def __init__(self) -> None:
-        self._kept_closed = False
+    __slots__ = ()
 
     def keep_closed(self) -> None:
         """Keep rejecting sync requests with HTTP 503 until process restart."""
         global _restore_keep_closed
         with _restore_cond:
             _restore_keep_closed = True
-            self._kept_closed = True
 
 
 @contextmanager
@@ -307,9 +303,10 @@ def exclusive_restore_window(timeout: float = 30.0):
     """Block new sync requests with 503 and drain in-flight requests.
 
     If another restore already holds the window, waits up to ``timeout``
-    seconds (total budget) for it to finish before taking ownership. Raises
-    ``TimeoutError`` and re-opens the gate if active requests do not drain in
-    time (leaving ``_restore_keep_closed`` untouched if already committed).
+    seconds (total budget) for it to finish before taking ownership. Fails
+    closed with ``RuntimeError`` if a restore has already committed (or failed
+    rollback) pending restart. Raises ``TimeoutError`` and re-opens the gate
+    if active requests do not drain in time.
 
     Call ``gate.keep_closed()`` on the yielded handle after a committed restore
     or failed rollback so sync requests keep returning HTTP 503 until restart.
@@ -317,11 +314,15 @@ def exclusive_restore_window(timeout: float = 30.0):
     global _restore_active
     deadline = time.monotonic() + timeout
     with _restore_cond:
+        if _restore_keep_closed:
+            raise RuntimeError("A database restore already completed; restart required before restoring again")
         while _restore_active:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Timed out waiting for concurrent restore to finish")
             _restore_cond.wait(timeout=remaining)
+            if _restore_keep_closed:
+                raise RuntimeError("A database restore already completed; restart required before restoring again")
         _restore_active = True
         try:
             while _active_requests > 0:

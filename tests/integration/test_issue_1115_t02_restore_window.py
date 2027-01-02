@@ -366,8 +366,14 @@ def test_issue_1115_inflight_push_drains_before_safety_snapshot(live_env, monkey
 
         t_restore.start()
 
-        # Give restore a moment to enter exclusive_restore_window and wait on the in-flight request.
-        assert not snapshot_started.wait(timeout=0.3), "safety snapshot started before in-flight push finished"
+        # Poll deterministically until restore has claimed the exclusive gate
+        # (no fixed sleep race on slow CI workers).
+        deadline = time.monotonic() + 5.0
+        while not sync_server._restore_active:
+            assert time.monotonic() < deadline, "restore never acquired _restore_active"
+            time.sleep(0.01)
+
+        assert not snapshot_started.wait(timeout=0.05), "safety snapshot started before in-flight push finished"
 
         # A second push arriving while restore is waiting to drain must get 503 immediately.
         status2, body2 = _http_request(port, cert_pem, "POST", EP_PUSH_TRANSACTIONS, env2)
@@ -464,7 +470,7 @@ def test_issue_1115_post_restore_success_keeps_server_closed(live_env):
 
 
 def test_issue_1115_preswap_failures_resume_serving(live_env, monkeypatch):
-    """Pre-swap failures (wrong password, snapshot_failed, migration_failed) reopen the gate."""
+    """Pre-swap failures (wrong password, no_password, snapshot_failed, migration_failed) reopen the gate."""
     port, cert_pem = live_env["port"], live_env["cert_pem"]
 
     # 1. Wrong password
@@ -473,7 +479,17 @@ def test_issue_1115_preswap_failures_resume_serving(live_env, monkeypatch):
     assert exc.value.code == "wrong_password"
     assert _http_request(port, cert_pem, "GET", EP_HEARTBEAT)[0] == 200
 
-    # 2. Snapshot failure
+    # 2. Missing shop backup password (fails inside exclusive_restore_window before snapshot)
+    (live_env["tmp_path"] / ".backup_password").unlink()
+    try:
+        with pytest.raises(BackupError) as exc:
+            BackupService.restore_backup(live_env["backup_zip"], SHOP_PASSWORD, snapshot_dir=str(live_env["snapshots"]))
+        assert exc.value.code == "no_password"
+        assert _http_request(port, cert_pem, "GET", EP_HEARTBEAT)[0] == 200
+    finally:
+        ConfigService.set_backup_password(SHOP_PASSWORD)
+
+    # 3. Snapshot failure
     real_create = BackupService.create_backup
 
     def fail_snapshot(destination_dir, password, kind="manual"):
@@ -489,7 +505,7 @@ def test_issue_1115_preswap_failures_resume_serving(live_env, monkeypatch):
     assert exc.value.code == "snapshot_failed"
     assert _http_request(port, cert_pem, "GET", EP_HEARTBEAT)[0] == 200
 
-    # 3. Migration failure (only on the restored DB, not the safety snapshot verification)
+    # 4. Migration failure (only on the restored DB, not the safety snapshot verification)
     real_migrate = SchemaMigrationService.migrate_to_head
 
     def fail_migrate(db_uri, status=None):
@@ -610,3 +626,56 @@ def test_issue_1115_sync_client_keeps_rows_unsynced_on_503(live_env):
             assert s.get(StockMovement, mv_id).synced is True
     finally:
         till_db.engine.dispose()
+
+
+def test_issue_1115_second_restore_fails_closed_after_keep_closed(live_env):
+    """Concurrent and sequential restore attempts fail closed once keep_closed() is set."""
+    # Part A: Concurrent caller B blocked in exclusive_restore_window fails closed
+    # when caller A commits with gate.keep_closed().
+    entered_a = threading.Event()
+    release_a = threading.Event()
+    b_error: list[BaseException] = []
+    b_started = threading.Event()
+
+    def caller_a():
+        with sync_server.exclusive_restore_window(timeout=5.0) as gate:
+            entered_a.set()
+            assert release_a.wait(timeout=5.0)
+            gate.keep_closed()
+
+    def caller_b():
+        b_started.set()
+        try:
+            with sync_server.exclusive_restore_window(timeout=5.0):
+                pass
+        except BaseException as exc:
+            b_error.append(exc)
+
+    ta = threading.Thread(target=caller_a)
+    tb = threading.Thread(target=caller_b)
+    ta.start()
+    try:
+        assert entered_a.wait(timeout=5.0)
+        tb.start()
+        assert b_started.wait(timeout=5.0)
+        # Ensure caller B is actually blocked in _restore_cond.wait() before releasing A.
+        time.sleep(0.05)
+        assert tb.is_alive()
+    finally:
+        release_a.set()
+        ta.join(timeout=5.0)
+        tb.join(timeout=5.0)
+
+    assert len(b_error) == 1
+    assert isinstance(b_error[0], RuntimeError)
+    assert "restart required" in str(b_error[0]).lower()
+    assert sync_server._restore_keep_closed is True
+    assert sync_server._restore_active is False
+
+    # Part B: Sequential BackupService.restore_backup() after commit fails closed
+    # with BackupError("db_in_use") and leaves the DB untouched.
+    with pytest.raises(BackupError) as exc:
+        BackupService.restore_backup(live_env["backup_zip"], SHOP_PASSWORD, snapshot_dir=str(live_env["snapshots"]))
+    assert exc.value.code == "db_in_use"
+    assert read_marker(live_env["db_path"]) == "live data"
+    assert _http_request(live_env["port"], live_env["cert_pem"], "GET", EP_HEARTBEAT)[0] == 503

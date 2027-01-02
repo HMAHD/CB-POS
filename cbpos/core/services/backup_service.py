@@ -303,18 +303,19 @@ class BackupService:
             BackupService._validate_database(extracted_db)
             BackupService._validate_settings(tmp_path / "settings.json")
 
+            from contextlib import ExitStack
+
             from cbpos.infrastructure import sync_server
 
             # Block new sync traffic and drain in-flight requests before the
             # pre-restore safety snapshot so no accepted sale is lost across
             # the snapshot-to-swap window (#1115 / T02).
-            try:
-                restore_window = sync_server.exclusive_restore_window()
-                gate = restore_window.__enter__()
-            except TimeoutError as e:
-                raise BackupError("db_in_use", str(e)) from e
+            with ExitStack() as stack:
+                try:
+                    gate = stack.enter_context(sync_server.exclusive_restore_window())
+                except (TimeoutError, RuntimeError) as e:
+                    raise BackupError("db_in_use", str(e)) from e
 
-            try:
                 # Safety snapshot of the current data -- no snapshot, no restore
                 if db_file.exists():
                     snapshot_password = ConfigService.get_backup_password()
@@ -347,8 +348,6 @@ class BackupService:
                         gate.keep_closed()
                     raise
                 gate.keep_closed()
-            finally:
-                restore_window.__exit__(None, None, None)
 
         logger.info("Backup restored successfully from: %s", backup_path)
         return True

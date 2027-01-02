@@ -9,7 +9,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import case
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session, joinedload
 
 from cbpos.core.database import Database
@@ -133,6 +133,18 @@ class BatchService:
             return _query(s)
 
     @staticmethod
+    def effective_batch_mrp(
+        batch_mrp: Decimal | None,
+        fallback_price: Decimal | None,
+    ) -> Decimal:
+        """Return effective batch MRP, inheriting fallback only when MRP is None."""
+        if batch_mrp is not None:
+            return Decimal(str(batch_mrp))
+        if fallback_price is not None:
+            return Decimal(str(fallback_price))
+        return Decimal("0.00")
+
+    @staticmethod
     def get_active_differing_mrps(
         product_id: int,
         session: Session | None = None,
@@ -140,18 +152,22 @@ class BatchService:
         """Return distinct effective active MRP values on hand for a tracked product."""
 
         def _query(s: Session) -> list[Decimal]:
-            product = s.get(Product, product_id)
-            fallback_mrp = Decimal(str(product.price)) if product and product.price is not None else Decimal("0.00")
-            batches = (
-                s.query(ProductBatch)
-                .filter(
-                    ProductBatch.product_id == product_id,
-                    ProductBatch.is_active.is_(True),
-                    ProductBatch.qty_on_hand > 0,
+            product_price = s.execute(select(Product.price).where(Product.id == product_id)).scalar_one_or_none()
+            fallback_mrp = BatchService.effective_batch_mrp(None, product_price)
+            raw_mrps = (
+                s.execute(
+                    select(ProductBatch.mrp)
+                    .distinct()
+                    .where(
+                        ProductBatch.product_id == product_id,
+                        ProductBatch.is_active.is_(True),
+                        ProductBatch.qty_on_hand > 0,
+                    )
                 )
+                .scalars()
                 .all()
             )
-            effective_mrps = {Decimal(str(b.mrp)) if b.mrp is not None else fallback_mrp for b in batches}
+            effective_mrps = {BatchService.effective_batch_mrp(mrp, fallback_mrp) for mrp in raw_mrps}
             return sorted(effective_mrps)
 
         if session is not None:
@@ -365,13 +381,61 @@ class BatchService:
             return _validate(s)
 
     @staticmethod
+    def _check_reconciliation_no_negative(
+        product: Product,
+        existing_batches: list[ProductBatch],
+    ) -> tuple[Decimal, ProductBatch | None]:
+        """Validate batch reconciliation cannot leave any lot negative (D27).
+
+        Returns ``(discrepancy, opening_batch)`` when safe to reconcile.
+        Raises ``ValueError`` if any existing lot is negative or if a negative
+        discrepancy cannot be absorbed by an ``OPENING`` lot without going negative.
+        """
+        negative_lot = next(
+            (b for b in existing_batches if Decimal(str(b.qty_on_hand or 0)) < Decimal("0.000")),
+            None,
+        )
+        if negative_lot is not None:
+            raise ValueError(
+                f"Cannot enable batch tracking for '{product.name_en}': batch "
+                f"'{negative_lot.batch_no or negative_lot.id}' has negative quantity "
+                f"({Decimal(str(negative_lot.qty_on_hand)):.3f}). Allocate the discrepancy first."
+            )
+
+        total_batch_qty = sum((Decimal(str(b.qty_on_hand or 0)) for b in existing_batches), Decimal("0.000"))
+        target_qty = Decimal(str(product.stock_qty or 0))
+        discrepancy = target_qty - total_batch_qty
+        opening_batch = next((b for b in existing_batches if b.batch_no == "OPENING"), None)
+
+        if discrepancy < Decimal("0.000"):
+            if opening_batch is None or (Decimal(str(opening_batch.qty_on_hand or 0)) + discrepancy) < Decimal("0.000"):
+                raise ValueError(
+                    f"Cannot enable batch tracking for '{product.name_en}': batch quantities "
+                    f"({total_batch_qty:.3f}) exceed product stock ({target_qty:.3f}) by "
+                    f"{abs(discrepancy):.3f}. Allocate the discrepancy to specific lots first."
+                )
+
+        return discrepancy, opening_batch
+
+    @staticmethod
+    def validate_tracking_enable(
+        product: Product,
+        session: Session,
+    ) -> None:
+        """Fail closed before enabling ``tracks_batches`` if reconciliation would create negative lots (D27)."""
+        existing_batches = session.query(ProductBatch).filter(ProductBatch.product_id == product.id).all()
+        if existing_batches:
+            BatchService._check_reconciliation_no_negative(product, existing_batches)
+
+    @staticmethod
     def create_synthetic_opening_batch(
         product: Product,
         session: Session,
     ) -> ProductBatch | None:
         """Generate or reconcile a synthetic opening batch when tracking is enabled.
 
-        Preserves invariant: sum(batch.qty_on_hand) == product.stock_qty.
+        Preserves invariant: sum(batch.qty_on_hand) == product.stock_qty, and
+        refuses to create negative RECONCILE lots or drive OPENING negative (D27).
         """
         if not product.tracks_batches:
             return None
@@ -392,30 +456,26 @@ class BatchService:
             session.flush()
             return opening
 
-        total_batch_qty = sum(b.qty_on_hand for b in existing_batches)
-        target_qty = Decimal(str(product.stock_qty or 0))
-        discrepancy = target_qty - total_batch_qty
+        discrepancy, opening_batch = BatchService._check_reconciliation_no_negative(product, existing_batches)
         if discrepancy != Decimal("0.000"):
-            opening_batch = next((b for b in existing_batches if b.batch_no == "OPENING"), None)
             if opening_batch is not None:
-                opening_batch.qty_on_hand += discrepancy
+                opening_batch.qty_on_hand = Decimal(str(opening_batch.qty_on_hand or 0)) + discrepancy
                 if opening_batch.qty_on_hand > Decimal("0.000") and not opening_batch.is_active:
                     opening_batch.is_active = True
                 session.flush()
                 return opening_batch
-            else:
-                reconcile_batch = ProductBatch(
-                    product_id=product.id,
-                    batch_no="RECONCILE",
-                    expiry_date=None,
-                    qty_on_hand=discrepancy,
-                    cost=Decimal(str(product.cost or 0)),
-                    mrp=Decimal(str(product.price or 0)),
-                    is_active=True,
-                )
-                session.add(reconcile_batch)
-                session.flush()
-                return reconcile_batch
+            reconcile_batch = ProductBatch(
+                product_id=product.id,
+                batch_no="RECONCILE",
+                expiry_date=None,
+                qty_on_hand=discrepancy,
+                cost=Decimal(str(product.cost or 0)),
+                mrp=Decimal(str(product.price or 0)),
+                is_active=True,
+            )
+            session.add(reconcile_batch)
+            session.flush()
+            return reconcile_batch
 
         return existing_batches[0]
 

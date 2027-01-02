@@ -75,6 +75,7 @@ class BatchPickerModal(QDialog):
         self.txt_filter.setObjectName("TxtBatchFilter")
         self.txt_filter.setPlaceholderText(_t("batch_picker.search_placeholder", default="Filter batches..."))
         self.txt_filter.textChanged.connect(self._filter_batches)
+        self.txt_filter.returnPressed.connect(self._on_confirm)
         layout.addWidget(self.txt_filter)
 
         # Interactive Table
@@ -121,6 +122,13 @@ class BatchPickerModal(QDialog):
         self._all_batches = BatchService.get_batches_for_product(self.product.id)
         self._render_rows(self._all_batches)
 
+    def _effective_mrp(self, batch: ProductBatch) -> Decimal:
+        """Return the effective display/search MRP for ``batch`` (shared with BatchService)."""
+        return BatchService.effective_batch_mrp(
+            batch.mrp,
+            getattr(self.product, "price", None),
+        )
+
     def _render_rows(self, batches: list[ProductBatch]) -> None:
         self.tbl_batches.setRowCount(len(batches))
         today = date.today()
@@ -143,7 +151,7 @@ class BatchPickerModal(QDialog):
             self.tbl_batches.setItem(row, 1, item_exp)
 
             # Col 2: MRP
-            mrp_val = batch.mrp if batch.mrp is not None else getattr(self.product, "price", Decimal("0.00"))
+            mrp_val = self._effective_mrp(batch)
             item_mrp = QTableWidgetItem(format_currency(mrp_val))
             item_mrp.setTextAlignment(NUMERIC_ALIGNMENT)
             self.tbl_batches.setItem(row, 2, item_mrp)
@@ -156,8 +164,12 @@ class BatchPickerModal(QDialog):
 
         if batches:
             self.tbl_batches.selectRow(0)
+            self._selected_batch = batches[0]
             self.btn_ok.setEnabled(True)
         else:
+            self.tbl_batches.clearSelection()
+            self.tbl_batches.setCurrentCell(-1, -1)
+            self._selected_batch = None
             self.btn_ok.setEnabled(False)
 
     def _filter_batches(self, text: str) -> None:
@@ -165,13 +177,16 @@ class BatchPickerModal(QDialog):
         if not search:
             filtered = self._all_batches
         else:
-            filtered = [
-                b
-                for b in self._all_batches
-                if (b.batch_no and search in b.batch_no.lower())
-                or (b.expiry_date and search in str(b.expiry_date))
-                or (b.mrp and search in str(b.mrp))
-            ]
+            filtered = []
+            for b in self._all_batches:
+                mrp_val = self._effective_mrp(b)
+                if (
+                    (b.batch_no and search in b.batch_no.lower())
+                    or (b.expiry_date and search in str(b.expiry_date))
+                    or search in str(mrp_val).lower()
+                    or search in format_currency(mrp_val).lower()
+                ):
+                    filtered.append(b)
         self._render_rows(filtered)
 
     def _on_selection_changed(self) -> None:
@@ -192,11 +207,14 @@ class BatchPickerModal(QDialog):
         curr_row = self.tbl_batches.currentRow()
         if curr_row >= 0:
             item = self.tbl_batches.item(curr_row, 0)
-            if item:
-                self._selected_batch = item.data(Qt.ItemDataRole.UserRole)
-                self.accept()
-                return
-        self.reject()
+            if item is not None:
+                batch = item.data(Qt.ItemDataRole.UserRole)
+                if batch is not None:
+                    self._selected_batch = batch
+                    self.accept()
+                    return
+        self._selected_batch = None
+        self.btn_ok.setEnabled(False)
 
     def get_selected_batch(self) -> ProductBatch | None:
         """Return the confirmed selected ProductBatch, or None if cancelled."""
@@ -206,9 +224,8 @@ class BatchPickerModal(QDialog):
         """Handle keyboard navigation: Up/Down for selection, Enter to accept, Esc to cancel."""
         key = event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if self._selected_batch is not None:
-                self.accept()
-                return
+            self._on_confirm()
+            return
         elif key == Qt.Key.Key_Escape:
             self.reject()
             return

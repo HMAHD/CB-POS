@@ -180,6 +180,7 @@ class PriceBoardDialog(QDialog):
         acting_user_id: int,
         parent: QWidget | None = None,
         initial_items: list[PriceBoardItem] | None = None,
+        initial_query: str = "",
     ) -> None:
         super().__init__(parent)
         self.acting_user_id = acting_user_id
@@ -187,6 +188,7 @@ class PriceBoardDialog(QDialog):
         self.items: list[PriceBoardItem] = []
         self._print_labels_after_save = False
         self._is_saving = False
+        self._initial_query = (initial_query or "").strip()
 
         self.setWindowTitle(_t("price_board.title"))
         self.setObjectName("PriceBoardDialog")
@@ -379,10 +381,16 @@ class PriceBoardDialog(QDialog):
 
         self._populate_table()
         self.stack.setCurrentIndex(2)
-        # Select first row's new price cell
-        if self.table.rowCount() > 0:
-            self.table.setCurrentCell(0, 3)
-            self.table.edit(self.table.model().index(0, 3))
+        if self._initial_query:
+            self.search_input.setText(self._initial_query)
+        # Select first visible row's new price cell
+        first_visible = next(
+            (r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)),
+            -1,
+        )
+        if first_visible >= 0:
+            self.table.setCurrentCell(first_visible, 3)
+            self.table.edit(self.table.model().index(first_visible, 3))
 
     def _on_load_error(self, error_msg: str) -> None:
         QMessageBox.critical(self, _t("price_board.error_title"), error_msg)

@@ -413,11 +413,16 @@ class InventoryService:
             )
             data["is_composite"] = has_recipe
 
+        tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
+        if tracks_batches_enabled:
+            from cbpos.core.services.batch_service import BatchService
+
+            # Validate before mutating product or recording logs so caller sessions stay clean on failure (D27).
+            BatchService.validate_tracking_enable(product, session=session)
+
         if data.get("price") is not None:
             price_change = diff_changes({"price": product.price}, {"price": Decimal(str(data["price"]))})
             LoggingService.add_change(session, "PRODUCT_PRICE_CHANGE", "INVENTORY", product.name_en, price_change)
-
-        tracks_batches_enabled = data.get("tracks_batches") is True and not product.tracks_batches
 
         for key, value in data.items():
             if hasattr(product, key):

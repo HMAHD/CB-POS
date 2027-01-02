@@ -225,3 +225,13 @@ class TestBulkAdjustIntegrity:
         applied = service.apply_bulk_adjust(test_list.id, final_preview, rule_summary="10% off")
         assert applied == 2
         assert len(service.get_items(test_list.id)) == 2
+
+        # Concurrent override change (old_list_price mismatch) must also abort before any write
+        override_preview = service.calculate_preview(test_list.id, rule)
+        service.set_item_price(test_list.id, test_product.id, Decimal("77.77"))
+
+        with pytest.raises(StalePreviewError, match="changed since preview"):
+            service.apply_bulk_adjust(test_list.id, override_preview, rule_summary="10% off")
+
+        items_after = {it.product_id: it.price for it in service.get_items(test_list.id)}
+        assert items_after[test_product.id] == Decimal("77.77")

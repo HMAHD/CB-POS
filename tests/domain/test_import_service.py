@@ -269,6 +269,42 @@ class TestImportServiceAuditFixes:
         assert p.price == Decimal("1250.00")
         assert p.cost == Decimal("900.00")
 
+    def test_u03_symmetric_trailing_empty_comma_allowed(self, db_session, test_user, tmp_path: Path):
+        trailing = tmp_path / "trailing_comma.csv"
+        trailing.write_text("Barcode,Name,Price,Cost,\n123,Foo,100,50,\n", encoding="utf-8")
+        result = ImportService().import_products_from_csv(str(trailing), acting_user_id=test_user.id)
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        p = db_session.query(Product).filter_by(barcode="123").first()
+        assert p is not None and p.price == Decimal("100.00") and p.cost == Decimal("50.00")
+
+        # Asymmetric extra trailing comma on data row without matching header comma is still rejected
+        asym = tmp_path / "asym_trailing.csv"
+        asym.write_text("Barcode,Name,Price,Cost\n124,Bar,100,50,\n", encoding="utf-8")
+        with pytest.raises(ImportError_):
+            ImportService().import_products_from_csv(str(asym), acting_user_id=test_user.id)
+
+    def test_u04_xlsx_numeric_floats_not_rejected_with_comma_separator(self, db_session, test_user, tmp_path: Path):
+        import openpyxl
+
+        xlsx_file = tmp_path / "numeric_floats.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Products"
+        ws.append(["Barcode", "Name", "Price", "Cost"])
+        ws.append(["XLSX-01", "Excel Float Item", 12.5, 8.25])
+        wb.save(xlsx_file)
+
+        result = ImportService().import_products_from_csv(
+            str(xlsx_file), acting_user_id=test_user.id, decimal_separator=","
+        )
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        p = db_session.query(Product).filter_by(barcode="XLSX-01").first()
+        assert p is not None
+        assert p.price == Decimal("12.50")
+        assert p.cost == Decimal("8.25")
+
     def test_u04_ambiguous_decimal_comma_blocked_before_write(self, db_session, test_user, tmp_path: Path):
         csv_file = tmp_path / "ambiguous_numbers.csv"
         csv_file.write_text(

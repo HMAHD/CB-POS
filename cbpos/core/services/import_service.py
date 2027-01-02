@@ -438,12 +438,14 @@ class ImportService:
         raw_headers = next(reader, None)
         if not raw_headers:
             raise ImportError_("no_header", "CSV file has no headers")
+        raw_header_count = len(raw_headers)
         trimmed_headers = [_clean_cell_text(h) for h in raw_headers]
         while trimmed_headers and trimmed_headers[-1] == "":
             trimmed_headers.pop()
         if not trimmed_headers or all(h == "" for h in trimmed_headers):
             raise ImportError_("no_header", "CSV file has no headers")
 
+        trailing_empty_headers = raw_header_count - len(trimmed_headers)
         expected_count = len(trimmed_headers)
         headers = [h for h in trimmed_headers if h]
         rows = []
@@ -453,6 +455,15 @@ class ImportService:
             if _is_footer_or_blank_values(cleaned_vals):
                 continue
             data_row_num += 1
+            if trailing_empty_headers > 0:
+                trimmed_count = 0
+                while (
+                    len(cleaned_vals) > expected_count
+                    and trimmed_count < trailing_empty_headers
+                    and cleaned_vals[-1] == ""
+                ):
+                    cleaned_vals.pop()
+                    trimmed_count += 1
             if len(cleaned_vals) != expected_count:
                 raise ImportError_(
                     "column_count_mismatch",
@@ -612,6 +623,7 @@ class ImportService:
         }
 
         validated_path = self._validate_file_path(file_path)
+        effective_decimal_separator = "." if validated_path.suffix.lower() == ".xlsx" else decimal_separator
         headers, rows = self._read_rows(validated_path)
         if not rows:
             raise ImportError_("empty", "The file has no rows")
@@ -693,12 +705,20 @@ class ImportService:
                     continue
 
                 try:
-                    price_str = _clean_number(mapped.get("price", ""), decimal_separator=decimal_separator)
-                    cost_str = _clean_number(mapped.get("cost", ""), decimal_separator=decimal_separator)
-                    stock_str = _clean_number(mapped.get("stock_qty", ""), decimal_separator=decimal_separator)
-                    reorder_str = _clean_number(mapped.get("reorder_point", ""), decimal_separator=decimal_separator)
-                    preferred_str = _clean_number(mapped.get("preferred_qty", ""), decimal_separator=decimal_separator)
-                    factor_str = _clean_number(mapped.get("purchase_factor", ""), decimal_separator=decimal_separator)
+                    price_str = _clean_number(mapped.get("price", ""), decimal_separator=effective_decimal_separator)
+                    cost_str = _clean_number(mapped.get("cost", ""), decimal_separator=effective_decimal_separator)
+                    stock_str = _clean_number(
+                        mapped.get("stock_qty", ""), decimal_separator=effective_decimal_separator
+                    )
+                    reorder_str = _clean_number(
+                        mapped.get("reorder_point", ""), decimal_separator=effective_decimal_separator
+                    )
+                    preferred_str = _clean_number(
+                        mapped.get("preferred_qty", ""), decimal_separator=effective_decimal_separator
+                    )
+                    factor_str = _clean_number(
+                        mapped.get("purchase_factor", ""), decimal_separator=effective_decimal_separator
+                    )
 
                     price = round_money(Decimal(price_str)) if price_str else (None if existing else Decimal("0.00"))
                     cost = round_money(Decimal(cost_str)) if cost_str else Decimal("0.00")

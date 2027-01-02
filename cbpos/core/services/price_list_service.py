@@ -473,14 +473,24 @@ class PriceListService:
             if not price_list:
                 raise ValueError(f"Price list with ID {list_id} not found.")
 
-            # Re-read current product prices and costs inside the write transaction before any write
+            # Re-read and lock current product prices/costs and overrides before any write
             target_product_ids = [item.product_id for item in items]
             current_products = {
                 row.id: row
                 for row in session.execute(
-                    select(Product.id, Product.price, Product.cost, Product.is_active).where(
-                        Product.id.in_(target_product_ids)
-                    )
+                    select(Product.id, Product.price, Product.cost, Product.is_active)
+                    .where(Product.id.in_(target_product_ids))
+                    .order_by(Product.id)
+                    .with_for_update()
+                ).all()
+            }
+            existing_items_map = {
+                item.product_id: item
+                for item in session.scalars(
+                    select(PriceListItem)
+                    .where(PriceListItem.price_list_id == list_id)
+                    .order_by(PriceListItem.product_id)
+                    .with_for_update()
                 ).all()
             }
             for preview_item in items:
@@ -497,12 +507,17 @@ class PriceListService:
                     raise StalePreviewError(
                         "Product prices or costs changed since preview. Please refresh the preview before applying adjustments."
                     )
-
-            # Load all existing PriceListItem rows for this list
-            existing_items_map = {
-                item.product_id: item
-                for item in session.scalars(select(PriceListItem).where(PriceListItem.price_list_id == list_id)).all()
-            }
+                existing = existing_items_map.get(preview_item.product_id)
+                current_old_list_price = round_money(Decimal(str(existing.price))) if existing is not None else None
+                expected_old_list_price = (
+                    round_money(Decimal(str(preview_item.old_list_price)))
+                    if preview_item.old_list_price is not None
+                    else None
+                )
+                if current_old_list_price != expected_old_list_price:
+                    raise StalePreviewError(
+                        "Product prices or costs changed since preview. Please refresh the preview before applying adjustments."
+                    )
 
             below_cost_count = 0
             for preview_item in items:

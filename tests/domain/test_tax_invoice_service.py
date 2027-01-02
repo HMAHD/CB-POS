@@ -548,3 +548,194 @@ def test_issue_926_tax_invoice_includes_batch_and_expiry(test_db):
     assert len(inv.lines) == 1
     assert "INS-2028" in inv.lines[0].product_name_snapshot
     assert "2028-06-30" in inv.lines[0].product_name_snapshot
+
+
+@pytest.mark.parametrize(("percent", "sscl"), [(10, False), (0, True), (10, True)])
+def test_issue_1125_checkout_invoice_reconciles_to_posted_sale_and_pdf(test_db, tmp_path, percent, sscl):
+    import pypdf
+
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.tax_invoice_pdf_builder import TaxInvoicePDFBuilder
+    from cbpos.core.utils.formatters import format_currency
+
+    ConfigService.set("sscl_registered", sscl)
+    cart = CartService()
+    for number in (1, 2):
+        product = Product(barcode=f"INV-{number}", name_en=f"Item {number}", price=Decimal(500), stock_qty=Decimal(5))
+        test_db.add(product)
+        test_db.flush()
+        cart.add_item(product, qty=Decimal(1))
+    test_db.commit()
+    if percent:
+        cart.restore_cart_discount("PERCENTAGE", Decimal(percent))
+    due = Decimal(900 if percent else 1000)
+    sale = TransactionService.process_sale(
+        cart,
+        [{"method": "Cash", "amount": due}],
+        tax_invoice_details={"name": "Buyer", "address": "Colombo", "tin": "123456789"},
+    )
+    invoice = TaxInvoiceService.get_tax_invoice_by_sale_id(sale.id)
+    assert bool(sale.tax_sscl) == sscl
+    assert invoice.discount_amount == 1000 - due
+    assert invoice.net_amount == due - sale.tax_vat
+    assert sale.net_revenue == invoice.net_amount - sale.tax_sscl
+    assert [line.total_amount for line in invoice.lines] == [due / 2] * 2
+    assert sum(line.vat_amount for line in invoice.lines) == sale.tax_vat
+    assert sum(line.net_amount for line in invoice.lines) == invoice.net_amount
+    assert sum(line.discount_amount for line in invoice.lines) == invoice.discount_amount
+
+    path = tmp_path / "checkout.pdf"
+    TaxInvoicePDFBuilder.generate_pdf(invoice, str(path))
+    text = " ".join(pypdf.PdfReader(path).pages[0].extract_text().split())
+    assert f"Net Liable (Excl. VAT): {format_currency(due - sale.tax_vat)}" in text
+    assert f"Output VAT (18%): {format_currency(sale.tax_vat)}" in text
+    assert f"TOTAL AMOUNT DUE: {format_currency(due)}" in text
+    if percent:
+        assert f"Bill Discount: -{format_currency(100)}" in text
+
+
+def test_issue_1125_late_invoice_combines_loyalty_and_percent_without_taxing_exempt_line(test_db):
+    sale = _create_sample_sale(test_db, subtotal=Decimal(500), total=Decimal(850), vat=Decimal("64.83"))
+    sale.additional_discount_type = "PERCENTAGE"
+    sale.additional_discount_value = Decimal(10)
+    sale.loyalty_points_value = Decimal(50)
+    sale.tax_sscl = Decimal(20)
+    sale.net_revenue = sale.total_amount - sale.tax_vat - sale.tax_sscl
+    first = sale.items[0]
+    first.qty = Decimal(1)
+    first.vat_exempt = False
+    test_db.add(
+        SaleItem(
+            sale_id=sale.id,
+            product_id=first.product_id,
+            qty=1,
+            unit_price=500,
+            original_price=500,
+            subtotal=500,
+            vat_exempt=True,
+        )
+    )
+    test_db.commit()
+    test_db.expire_all()
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    invoice = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, sale.user_id)
+    assert invoice.discount_amount == 150
+    assert sorted((line.total_amount, line.vat_amount) for line in invoice.lines) == [(425, 0), (425, Decimal("64.83"))]
+    assert all(line.discount_amount == 75 for line in invoice.lines)
+    assert invoice.net_amount == Decimal("785.17")
+
+
+def test_issue_1125_one_cent_lines_use_stable_discount_allocation(test_db):
+    sale = _create_sample_sale(test_db, subtotal=Decimal("0.01"), total=Decimal("0.05"), vat=Decimal("0.01"))
+    sale.additional_discount_type = "FIXED"
+    sale.additional_discount_value = Decimal("0.05")
+    first = sale.items[0]
+    first.qty = Decimal(1)
+    first.unit_price = first.original_price = Decimal("0.01")
+    for _ in range(9):
+        test_db.add(
+            SaleItem(
+                sale_id=sale.id,
+                product_id=first.product_id,
+                qty=1,
+                unit_price=Decimal("0.01"),
+                original_price=Decimal("0.01"),
+                subtotal=Decimal("0.01"),
+            )
+        )
+    test_db.commit()
+    test_db.expire_all()
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    invoice = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, sale.user_id)
+    lines = sorted(invoice.lines, key=lambda line: line.item_number)
+    assert [line.total_amount for line in lines] == [Decimal(0)] * 5 + [Decimal("0.01")] * 5
+    assert sum(line.vat_amount for line in lines) == Decimal("0.01")
+    assert all(0 <= line.vat_amount <= line.total_amount for line in lines)
+    assert all(line.total_amount + line.discount_amount == Decimal("0.01") for line in lines)
+
+
+def test_issue_1125_inconsistent_sale_cannot_consume_invoice_number(test_db):
+    sale = _create_sample_sale(test_db, subtotal=Decimal(100), total=Decimal(150), vat=Decimal(18))
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    sale_id = sale.id
+    user_id = sale.user_id
+    with pytest.raises(ValueError, match="invalid_sale_totals"):
+        TaxInvoiceService.issue_tax_invoice(sale_id, buyer, user_id)
+    assert TaxInvoiceService.get_tax_invoice_by_sale_id(sale_id) is None
+    assert test_db.query(TaxInvoiceSequence).count() == 0
+
+
+@pytest.mark.parametrize(("kind", "value"), [("FIXED", 50), ("PERCENTAGE", 10)])
+def test_issue_1125_item_and_bill_discounts_are_printed_once(test_db, tmp_path, kind, value):
+    import pypdf
+
+    from cbpos.core.services.cart_service import CartService
+    from cbpos.core.services.tax_invoice_pdf_builder import TaxInvoicePDFBuilder
+
+    product = Product(barcode="BOTH", name_en="Combined", price=Decimal(500), stock_qty=Decimal(5))
+    test_db.add(product)
+    test_db.commit()
+    cart = CartService()
+    cart.add_item(product, qty=Decimal(1))
+    cart.restore_line_discount(0, kind, Decimal(value))
+    cart.restore_cart_discount("PERCENTAGE", Decimal(10))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal(405)}])
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    invoice = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, sale.user_id)
+    line = invoice.lines[0]
+    assert line.discount_amount == 45
+    assert line.total_amount == 405
+    assert invoice.subtotal_amount == 450
+    assert invoice.discount_amount == 45
+    path = tmp_path / "combined.pdf"
+    TaxInvoicePDFBuilder.generate_pdf(invoice, str(path))
+    text = " ".join(pypdf.PdfReader(path).pages[0].extract_text().split())
+    from cbpos.core.utils.formatters import format_currency
+
+    assert f"Line subtotal: {format_currency(450)}" in text
+    assert f"Bill Discount: -{format_currency(45)}" in text
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "due", "manual"),
+    [
+        ("FIXED", "0.20", "0.85", False),
+        ("PERCENTAGE", "20", "0.84", False),
+        ("PERCENTAGE", "20", "0.84", True),
+    ],
+)
+def test_issue_1125_fractional_lots_keep_posted_subtotals(test_db, kind, value, due, manual):
+    from cbpos.core.models import ProductBatch
+    from cbpos.core.services.cart_service import CartService
+
+    product = Product(
+        name_en="Rice",
+        barcode="LOT-1125",
+        price=Decimal("1.05"),
+        stock_qty=Decimal(1),
+        tracks_batches=True,
+        is_weighted=True,
+    )
+    test_db.add(product)
+    test_db.flush()
+    lots = [ProductBatch(product_id=product.id, batch_no=batch, qty_on_hand=Decimal("0.5")) for batch in ("A", "B")]
+    test_db.add_all(lots)
+    test_db.commit()
+    cart = CartService()
+    if manual:
+        for lot in lots:
+            index = cart.add_item(product, qty=Decimal("0.5"), batch_id=lot.id)
+            cart.restore_line_discount(index, kind, Decimal(value))
+    else:
+        cart.add_item(product, qty=Decimal(1))
+        cart.restore_line_discount(0, kind, Decimal(value))
+    sale = TransactionService.process_sale(cart, [{"method": "Cash", "amount": Decimal(due)}])
+    buyer = {"name": "Buyer", "address": "Colombo", "tin": "123456789"}
+    invoice = TaxInvoiceService.issue_tax_invoice(sale.id, buyer, sale.user_id)
+    assert len(invoice.lines) == 2
+    assert sum(line.total_amount for line in invoice.lines) == Decimal(due)
+    assert sorted(line.total_amount for line in invoice.lines) == sorted(
+        item.subtotal for item in test_db.get(Sale, sale.id).items
+    )
+    assert all(line.discount_amount == 0 for line in invoice.lines)
+    assert invoice.discount_amount == 0

@@ -4144,6 +4144,7 @@
     "error_missing_sale_date": "Sale transaction date is missing. Cannot verify statutory 28-day window.",
     "conflicting_supplier_tin": "Configured company TIN and VAT numbers conflict. Check Settings.",
     "missing_supplier_tin": "Shop VAT/TIN number is not configured in Settings.",
+    "invalid_sale_totals": "The sale amounts do not add up. Review the sale before issuing a tax invoice.",
     "sale_has_vat_but_no_taxable_lines": "Sale has VAT charged but contains no taxable line items.",
     "tax_invoice_not_found": "Tax invoice record not found.",
     "ineligible_sale": "Sale transaction is ineligible for a VAT Tax Invoice.",

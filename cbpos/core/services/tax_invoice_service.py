@@ -34,7 +34,6 @@ from cbpos.core.models.tax_invoice import (
 from cbpos.core.services.config_service import ConfigService
 from cbpos.core.services.tax_service import TaxService
 from cbpos.core.utils.amount_to_words import amount_to_words
-from cbpos.core.utils.money import round_money
 from cbpos.core.utils.permission_helper import check_permission_with_override
 
 logger = logging.getLogger(__name__)
@@ -381,48 +380,46 @@ class TaxInvoiceService:
         # Payment method snapshot
         payment_method = str(sale.payment_method or "CASH").upper()
 
-        # Monetary reconciliation and line snapshots
-        sale_items = sale.items or []
-        subtotal_sum = sum((item.subtotal for item in sale_items), Decimal("0.00"))
-        sale_discount = Decimal(str(sale.additional_discount_value or 0))
-        loyalty_discount = Decimal(str(sale.loyalty_points_value or 0))
-        total_bill_discount = sale_discount + loyalty_discount
+        # Use posted amounts, not the configured discount input (which may
+        # be a percentage). The difference already includes redeemed points.
+        # Match refund allocation order when multiple lines tie for a cent.
+        sale_items = sorted(sale.items, key=lambda item: item.id)
+        subtotals = [item.subtotal for item in sale_items]
+        zero = Decimal("0.00")
+        subtotal_sum = sum(subtotals, zero)
+        expected_total = sale.total_amount
+        expected_vat = sale.tax_vat or zero
+        # SSCL reduces internal revenue, not the amount owed by the buyer.
+        expected_net = expected_total - expected_vat
+        if not sale_items or expected_net < zero or expected_vat < zero or any(value < zero for value in subtotals):
+            raise ValueError("invalid_sale_totals")
+
+        # Some historical rows store pre-VAT subtotals. Only treat them as
+        # such when they reconcile exactly to the posted amount excluding VAT.
+        exclusive = subtotal_sum < expected_total
+        if exclusive and subtotal_sum != expected_net:
+            raise ValueError("invalid_sale_totals")
+        total_bill_discount = zero if exclusive else subtotal_sum - expected_total
+        amounts = TaxService.distribute_bill_discount(subtotals, total_bill_discount)
+        rate = TaxService.resolve_historical_vat_rate(sale)
+        taxable = [
+            zero if item.vat_exempt or rate <= zero else amount
+            for item, amount in zip(sale_items, amounts, strict=True)
+        ]
+        if expected_vat > zero and not any(taxable):
+            raise ValueError("sale_has_vat_but_no_taxable_lines")
+        if not exclusive and expected_vat > sum(taxable, zero):
+            raise ValueError("invalid_sale_totals")
+        vat_amounts = TaxService.allocate_proportional(expected_vat, taxable)
 
         lines: list[TaxInvoiceLine] = []
-        allocated_discounts = Decimal("0.00")
-
-        expected_total = sale.total_amount
-        expected_vat = sale.tax_vat or Decimal("0.00")
-        expected_net = sale.net_revenue if sale.net_revenue is not None else (expected_total - expected_vat)
-
-        # Backward VAT extraction per line (retail prices in CB POS are VAT-inclusive)
-        for idx, item in enumerate(sale_items):
-            if subtotal_sum > Decimal("0.00") and total_bill_discount > Decimal("0.00"):
-                if idx == len(sale_items) - 1:
-                    line_discount = total_bill_discount - allocated_discounts
-                else:
-                    line_discount = round_money(total_bill_discount * (item.subtotal / subtotal_sum))
-                    allocated_discounts += line_discount
-            else:
-                line_discount = Decimal("0.00")
-
-            line_gross = item.subtotal - line_discount
-
-            if item.vat_exempt:
-                vat_rate = Decimal("0.00")
-            elif sale.vat_rate is not None:
-                vat_rate = Decimal(str(sale.vat_rate))
-            else:
-                vat_rate = Decimal(str(ConfigService.get("tax_vat_rate") or 18.0))
-
-            if vat_rate > Decimal("0.00"):
-                line_vat = line_gross - round_money(line_gross / (Decimal("1.00") + (vat_rate / Decimal("100.00"))))
-                line_net = line_gross - line_vat
-            else:
-                line_vat = Decimal("0.00")
-                line_net = line_gross
-
-            line_total = line_gross
+        for idx, (item, amount, line_vat) in enumerate(zip(sale_items, amounts, vat_amounts, strict=True)):
+            # Both header and line discounts represent the bill allocation.
+            # Item discounts have already reduced each posted subtotal.
+            line_discount = item.subtotal - amount
+            vat_rate = zero if item.vat_exempt else rate
+            line_total = amount + line_vat if exclusive else amount
+            line_net = line_total - line_vat
 
             product = item.product
             unit_name = "pcs"
@@ -463,25 +460,6 @@ class TaxInvoiceService:
             )
             lines.append(line)
 
-        # Statutory check: positive VAT requires at least one taxable line
-        if expected_vat > Decimal("0.00") and all(line_item.vat_rate == Decimal("0.00") for line_item in lines):
-            raise ValueError("sale_has_vat_but_no_taxable_lines")
-
-        # Line total reconciliation with Sale totals
-        curr_net = sum((line.net_amount for line in lines), Decimal("0.00"))
-        curr_vat = sum((line.vat_amount for line in lines), Decimal("0.00"))
-
-        net_diff = expected_net - curr_net
-        vat_diff = expected_vat - curr_vat
-
-        if lines and (net_diff != Decimal("0.00") or vat_diff != Decimal("0.00")):
-            target_line = next(
-                (line_item for line_item in reversed(lines) if line_item.vat_rate > Decimal("0.00")), lines[-1]
-            )
-            target_line.net_amount += net_diff
-            target_line.vat_amount += vat_diff
-            target_line.total_amount = target_line.net_amount + target_line.vat_amount
-
         # Consideration in words
         words = amount_to_words(expected_total, language=issue_language)
 
@@ -503,7 +481,7 @@ class TaxInvoiceService:
             issue_language=issue_language,
             print_count=0,
             original_printed_at=None,
-            subtotal_amount=subtotal_sum,
+            subtotal_amount=expected_total + total_bill_discount,
             discount_amount=total_bill_discount,
             net_amount=expected_net,
             tax_vat=expected_vat,

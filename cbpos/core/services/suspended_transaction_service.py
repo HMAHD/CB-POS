@@ -117,12 +117,14 @@ class SuspendedTransactionService:
         note: str | None = None,
         *,
         preserve_existing_id: int | None = None,
+        preserve_existing_revision: int | None = None,
     ) -> int | None:
         """Suspend the current cart as an ordinary held bill and atomically tombstone
         the terminal's power-cut autosave in the exact same transaction.
 
-        If preserve_existing_id matches an active autosave row on this terminal,
-        that deferred draft is preserved as a separate held bill before tombstoning.
+        If preserve_existing_id (and optional preserve_existing_revision) matches an
+        active autosave row on this terminal, that deferred draft is preserved as a
+        separate held bill before tombstoning.
         """
         from cbpos.core.services.cart_autosave_service import CartAutosaveService
 
@@ -134,6 +136,7 @@ class SuspendedTransactionService:
                         session,
                         terminal_id,
                         preserve_existing_id,
+                        preserve_existing_revision=preserve_existing_revision,
                     )
 
                 json_data, customer_id = serialize_cart_v2(cart_service)

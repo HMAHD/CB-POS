@@ -307,3 +307,171 @@ def test_issue_1122_x13_disable_flag_without_clearing_keeps_drafts_recoverable(c
     # Existing drafts remain intact and recoverable
     assert CartAutosaveService.has_autosave("TERM-X13-1") is True
     assert CartAutosaveService.has_autosave("TERM-X13-2") is True
+
+
+@pytest.mark.domain
+def test_issue_1122_w02_stale_deferred_revision_does_not_duplicate_new_draft(clean_suspended, products):
+    """W02: Stale (id, revision) pointer must NOT duplicate draft B written in place to the same PK."""
+    p1, p2 = products
+    term_id = "TERM-1122-W02-REV"
+
+    cart_a = CartService()
+    cart_a.add_item(p1, Decimal("1.000"))
+    assert CartAutosaveService.save(CartAutosaveService.snapshot_cart(cart_a), term_id, 1) is True
+    summary_a = CartAutosaveService.get_autosave_summary(term_id)
+    assert summary_a is not None
+    assert "revision" in summary_a
+
+    # Worker saves B in place (same row PK, higher revision) and promotes A to held bill
+    cart_b = CartService()
+    cart_b.add_item(p2, Decimal("3.000"))
+    assert (
+        CartAutosaveService.save(
+            CartAutosaveService.snapshot_cart(cart_b),
+            term_id,
+            2,
+            preserve_existing_id=summary_a["id"],
+            preserve_existing_revision=summary_a["revision"],
+        )
+        is True
+    )
+    assert SuspendedTransactionService.get_held_bill_count() == 1
+
+    # Before queued finished_result arrives, UI calls hold_bill_and_consume_autosave with STALE (id, rev_a).
+    # Draft B shares the same PK but has a newer revision, so B must NOT be promoted twice!
+    held_b = SuspendedTransactionService.hold_bill_and_consume_autosave(
+        cart_b,
+        term_id,
+        note="Manual hold B",
+        preserve_existing_id=summary_a["id"],
+        preserve_existing_revision=summary_a["revision"],
+    )
+    assert held_b is not None
+    held_bills = SuspendedTransactionService.get_held_bills()
+    assert len(held_bills) == 2, f"Expected exactly 2 held bills (A and B), got {len(held_bills)}"
+    product_ids = set()
+    for bill in held_bills:
+        c = CartService()
+        assert SuspendedTransactionService.recall_bill(bill.id, c).ok is True
+        product_ids.add(c.items[0]["product"].id)
+    assert product_ids == {p1.id, p2.id}
+
+
+@pytest.mark.domain
+def test_issue_1122_w02_save_integrity_error_retry_preserves_deferred_draft(clean_suspended, products):
+    """W02: On IntegrityError during save insert, retry path must re-preserve deferred draft A."""
+    from sqlalchemy.exc import IntegrityError
+
+    p1, p2 = products
+    term_id = "TERM-1122-W02-INT"
+
+    cart_a = CartService()
+    cart_a.add_item(p1, Decimal("2.000"))
+    assert CartAutosaveService.save(CartAutosaveService.snapshot_cart(cart_a), term_id, 1) is True
+    summary_a = CartAutosaveService.get_autosave_summary(term_id)
+    assert summary_a is not None
+
+    cart_b = CartService()
+    cart_b.add_item(p2, Decimal("4.000"))
+    snap_b = CartAutosaveService.snapshot_cart(cart_b)
+
+    from sqlalchemy.orm.session import Session as _Session
+
+    orig_execute = _Session.execute
+    orig_commit = _Session.commit
+    state = {"first_cas_zero": True, "raise_integrity_once": True}
+
+    def _patched_execute(self, statement, *args, **kwargs):
+        res = orig_execute(self, statement, *args, **kwargs)
+        # Force the initial CAS UPDATE to miss (rowcount=0) so save() enters the insert + IntegrityError path.
+        if state["first_cas_zero"] and "UPDATE suspended_transactions" in str(statement):
+            state["first_cas_zero"] = False
+            from unittest.mock import MagicMock
+
+            fake_res = MagicMock()
+            fake_res.rowcount = 0
+            return fake_res
+        return res
+
+    def _patched_commit(self, *args, **kwargs):
+        if state["raise_integrity_once"]:
+            state["raise_integrity_once"] = False
+            raise IntegrityError("INSERT", {}, Exception("simulated unique conflict"))
+        return orig_commit(self, *args, **kwargs)
+
+    # Mock existing_count=0 so save attempts insert and hits IntegrityError retry
+    orig_query = _Session.query
+
+    class _ZeroCountQuery:
+        def __init__(self, q):
+            self._q = q
+
+        def filter(self, *args, **kwargs):
+            return _ZeroCountQuery(self._q.filter(*args, **kwargs))
+
+        def count(self):
+            return 0
+
+        def __getattr__(self, name):
+            return getattr(self._q, name)
+
+    count_hook_used = {"used": False}
+
+    def _patched_query(self, *entities, **kwargs):
+        q = orig_query(self, *entities, **kwargs)
+        if not count_hook_used["used"] and len(entities) == 1 and str(entities[0]) == "SuspendedTransaction.id":
+            count_hook_used["used"] = True
+            return _ZeroCountQuery(q)
+        return q
+
+    with (
+        patch.object(_Session, "execute", _patched_execute),
+        patch.object(_Session, "query", _patched_query),
+        patch.object(_Session, "commit", _patched_commit),
+    ):
+        saved = CartAutosaveService.save(
+            snap_b,
+            term_id,
+            2,
+            preserve_existing_id=summary_a["id"],
+            preserve_existing_revision=summary_a["revision"],
+        )
+
+    assert saved is True
+    # Draft B is in autosave
+    summary_b = CartAutosaveService.get_autosave_summary(term_id)
+    assert summary_b is not None
+    assert summary_b["total"] == Decimal("1000.00")
+    # Draft A was re-preserved on IntegrityError retry as a held bill
+    held_bills = SuspendedTransactionService.get_held_bills()
+    assert len(held_bills) == 1
+    recalled_a = CartService()
+    assert SuspendedTransactionService.recall_bill(held_bills[0].id, recalled_a).ok is True
+    assert recalled_a.items[0]["product"].id == p1.id
+
+
+@pytest.mark.domain
+def test_issue_1122_x13_audit_log_records_clear_autosaves_flag(clean_suspended, admin_user, products):
+    """X13: AuditLog.details includes clear_autosaves when disabling power_cut_autosave."""
+    import json
+
+    from cbpos.core.models import AuditLog
+
+    FeatureFlags.set(
+        Features.POWER_CUT_AUTOSAVE,
+        False,
+        acting_user_id=admin_user.id,
+        clear_autosaves=False,
+    )
+    with clean_suspended.get_session() as session:
+        log = (
+            session.query(AuditLog)
+            .filter_by(action="SET_FEATURE_FLAG", user_id=admin_user.id)
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        assert log is not None
+        details = json.loads(log.details)
+        assert details["flag"] == Features.POWER_CUT_AUTOSAVE
+        assert details["new_enabled"] is False
+        assert details["clear_autosaves"] is False

@@ -144,17 +144,18 @@ class FeatureFlags:
                 CartAutosaveService.delete_all_autosaves_in_session(session)
 
             # Write AuditLog
+            audit_details = {
+                "flag": name,
+                "old_enabled": old_enabled,
+                "new_enabled": enabled,
+            }
+            if name == "power_cut_autosave" and not enabled:
+                audit_details["clear_autosaves"] = clear_autosaves
             log = AuditLog(
                 user_id=effective_user_id,
                 action="SET_FEATURE_FLAG",
                 event_type=FEATURE_FLAG_EVENT,
-                details=json.dumps(
-                    {
-                        "flag": name,
-                        "old_enabled": old_enabled,
-                        "new_enabled": enabled,
-                    }
-                ),
+                details=json.dumps(audit_details),
             )
             session.add(log)
             session.commit()

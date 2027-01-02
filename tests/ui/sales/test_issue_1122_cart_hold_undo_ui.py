@@ -567,3 +567,66 @@ def test_issue_1122_t09_recall_bill_uses_guarded_switch_when_hold_fails(qtbot, c
     recalled_b = CartService()
     assert SuspendedTransactionService.recall_bill(held_b_id, recalled_b).ok is True
     assert recalled_b.items[0]["product"].id == p2.id
+
+
+@pytest.mark.ui
+def test_issue_1122_w02_void_bill_preserves_deferred_autosave_draft(
+    qtbot, clean_suspended, admin_user, products, monkeypatch
+):
+    """W02/W01: Esc-defer A -> scan B -> void B must leave deferred draft A intact and recoverable."""
+    p1, p2 = products
+    term_id = "TERM-1122-W02-VOID"
+    ConfigService.set("terminal_id", term_id)
+
+    cart_a = CartService()
+    cart_a.add_item(p1, Decimal("2.000"))
+    assert CartAutosaveService.save(CartAutosaveService.snapshot_cart(cart_a), term_id, 1) is True
+
+    view = SalesView()
+    qtbot.addWidget(view)
+
+    def _defer_exec(dlg_self):
+        dlg_self.action = AutosaveAction.IGNORE
+        return False
+
+    with patch.object(AutosaveRecoveryDialog, "exec", _defer_exec):
+        view.check_autosave_recovery()
+
+    assert view._deferred_autosave_id is not None
+    assert view._deferred_autosave_revision is not None
+
+    view.cart_service.add_item(p2, Decimal("1.000"))
+    view.update_cart_display()
+
+    monkeypatch.setattr("cbpos.core.utils.permission_helper.check_permission_with_override", lambda *a: admin_user)
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        view.void_bill()
+
+    assert view.cart_service.items == []
+    assert view._had_items is False
+    assert view._pending_autosave is False
+    assert view._deferred_autosave_id is not None
+
+    summary = CartAutosaveService.get_autosave_summary(term_id)
+    assert summary is not None, "Deferred draft A must NOT be deleted when voiding new cart B!"
+    assert summary["total"] == Decimal("200.00")
+
+
+@pytest.mark.ui
+def test_issue_1122_x13_features_page_scope_db_error_reverts_toggle(qtbot, clean_suspended, admin_user):
+    """X13: If get_all_autosave_scope fails on toggle off, checkbox reverts and error dialog shows."""
+    page = FeaturesPage()
+    page.set_user(admin_user)
+    qtbot.addWidget(page)
+    chk = page._switches[Features.POWER_CUT_AUTOSAVE]
+    assert chk.isChecked() is True
+
+    with (
+        patch.object(CartAutosaveService, "get_all_autosave_scope", side_effect=RuntimeError("DB down")),
+        patch.object(QMessageBox, "critical") as mock_crit,
+    ):
+        chk.setChecked(False)
+
+    mock_crit.assert_called_once()
+    assert chk.isChecked() is True
+    assert FeatureFlags.is_on(Features.POWER_CUT_AUTOSAVE) is True

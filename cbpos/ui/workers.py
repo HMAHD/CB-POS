@@ -1271,6 +1271,7 @@ class CartAutosaveWorker(QThread):
         parent: QObject | None = None,
         *,
         preserve_existing_id: int | None = None,
+        preserve_existing_revision: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.finished.connect(self.deleteLater)
@@ -1278,6 +1279,7 @@ class CartAutosaveWorker(QThread):
         self.terminal_id = terminal_id
         self.generation = generation
         self.preserve_existing_id = preserve_existing_id
+        self.preserve_existing_revision = preserve_existing_revision
 
     def run(self) -> None:
         """Persist open cart snapshot in background and emit outcome signal."""
@@ -1288,6 +1290,7 @@ class CartAutosaveWorker(QThread):
             self.terminal_id,
             self.generation,
             preserve_existing_id=self.preserve_existing_id,
+            preserve_existing_revision=self.preserve_existing_revision,
         )
         self.finished_result.emit(ok, self.terminal_id, self.generation)
 

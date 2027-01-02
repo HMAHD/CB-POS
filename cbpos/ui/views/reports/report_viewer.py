@@ -64,7 +64,7 @@ class ReportWorker(QThread):
     result = pyqtSignal(object)
     error = pyqtSignal(str)
 
-    def __init__(self, report, filters, user=None, generation: int = 0):
+    def __init__(self, report, filters, user=None, generation: int = 0, filter_summary: str = ""):
         """Initialize the worker with a report instance, filter values, and executing user."""
         super().__init__()
         self.finished.connect(self.deleteLater)
@@ -72,6 +72,7 @@ class ReportWorker(QThread):
         self.filters = filters
         self.user = user
         self.generation = generation
+        self.filter_summary = filter_summary
 
     def run(self):
         """Generate the report's DataFrame via ReportService and emit result or error."""
@@ -355,6 +356,9 @@ class ReportViewer(QWidget):
         self.export_service = ExportService()
         self.current_report = None
         self._full_df = pd.DataFrame()
+        self._result_filters: dict[str, Any] = {}
+        self._result_filter_summary: str = ""
+        self._result_stale: bool = False
         self._report_generation = 0
         self._hub_category = "all"
         self._sidebar_vat_active: bool | None = None
@@ -1048,6 +1052,9 @@ class ReportViewer(QWidget):
         self.filter_bar.setVisible(False)
         self._overlay.hide_loading()
         self._full_df = pd.DataFrame()
+        self._result_filters = {}
+        self._result_filter_summary = ""
+        self._result_stale = False
         self.table_model.set_data(pd.DataFrame())
         self._clear_totals_row()
         self._clear_summary_cards()
@@ -1056,6 +1063,7 @@ class ReportViewer(QWidget):
         self.empty_state_widget.set_subtitle(_t("report_viewer.empty_subtitle"))
         self.content_stack.setCurrentIndex(0)
         self.action_bar.setVisible(False)
+        self._set_export_buttons_enabled(False)
         self.pagination.setVisible(False)
         self._set_live_status("", "ready")
         self._last_updated_time = ""
@@ -1146,10 +1154,14 @@ class ReportViewer(QWidget):
         # Switch to full-width detail view & reset content
         self._overlay.hide_loading()
         self._full_df = pd.DataFrame()
+        self._result_filters = {}
+        self._result_filter_summary = ""
+        self._result_stale = False
         self.table_model.set_data(pd.DataFrame())
         self._clear_totals_row()
         self._clear_summary_cards()
         self.action_bar.setVisible(False)
+        self._set_export_buttons_enabled(False)
         self.pagination.setVisible(False)
         self._empty_state_mode = "idle"
         self.empty_state_widget.set_title(_t("report_viewer.empty_title"))
@@ -1182,8 +1194,17 @@ class ReportViewer(QWidget):
             self.filter_bar.layout().invalidate()
             self.filter_bar.layout().activate()
 
+    def _mark_result_stale(self) -> None:
+        """Mark the currently displayed report result stale and disable output actions."""
+        self._result_stale = True
+        self._set_export_buttons_enabled(False)
+        self._set_live_status(_t("report_viewer.status_updating"), "loading")
+
     def _schedule_auto_run(self) -> None:
         if self.current_report is not None:
+            # Invalidate any in-flight worker started for the previous filter state.
+            self._report_generation += 1
+            self._mark_result_stale()
             self._filter_reload_timer.start()
 
     def _clear_summary_cards(self) -> None:
@@ -1232,8 +1253,9 @@ class ReportViewer(QWidget):
         self._report_generation += 1
         generation = self._report_generation
         filters = self.filter_widget.get_filter_values()
+        filter_summary = self.filter_widget.get_filter_summary()
 
-        self._set_live_status(_t("report_viewer.status_updating"), "loading")
+        self._mark_result_stale()
 
         from cbpos.core.services.auth_service import AuthService
 
@@ -1243,6 +1265,7 @@ class ReportViewer(QWidget):
             filters,
             user=current_user,
             generation=generation,
+            filter_summary=filter_summary,
         )
         self._report_worker.result.connect(self._on_report_finished)
         self._report_worker.error.connect(self._on_report_error)
@@ -1253,7 +1276,15 @@ class ReportViewer(QWidget):
         if isinstance(sender, ReportWorker) and sender.generation != self._report_generation:
             return
 
+        if isinstance(sender, ReportWorker):
+            self._result_filters = dict(sender.filters) if sender.filters else {}
+            self._result_filter_summary = sender.filter_summary
+        else:
+            self._result_filters = self.filter_widget.get_filter_values()
+            self._result_filter_summary = self.filter_widget.get_filter_summary()
+
         self._full_df = df
+        self._result_stale = False
         has_data = not df.empty
 
         if has_data:
@@ -1264,6 +1295,7 @@ class ReportViewer(QWidget):
             self._update_totals_row()
             self.row_count_label.setText(_t("common.row_count", count=len(df)))
             self.action_bar.setVisible(True)
+            self._set_export_buttons_enabled(True)
             self._update_summary_cards()
             self._last_updated_time = datetime.now().strftime("%H:%M:%S")
             self._set_live_status(_t("report_viewer.status_updated", time=self._last_updated_time), "ready")
@@ -1272,6 +1304,7 @@ class ReportViewer(QWidget):
             self._clear_totals_row()
             self._clear_summary_cards()
             self.action_bar.setVisible(False)
+            self._set_export_buttons_enabled(False)
             self.pagination.setVisible(False)
             self._empty_state_mode = "no_data"
             self.empty_state_widget.set_title(_t("report_viewer.no_data_title"))
@@ -1348,10 +1381,14 @@ class ReportViewer(QWidget):
             return
 
         self._full_df = pd.DataFrame()
+        self._result_filters = {}
+        self._result_filter_summary = ""
+        self._result_stale = False
         self.table_model.set_data(pd.DataFrame())
         self._clear_totals_row()
         self._clear_summary_cards()
         self.action_bar.setVisible(False)
+        self._set_export_buttons_enabled(False)
         self.pagination.setVisible(False)
         self._empty_state_mode = "error"
         self._last_error_msg = error_msg
@@ -1369,13 +1406,16 @@ class ReportViewer(QWidget):
 
         user = AuthService.get_current_user()
         username = getattr(user, "username", "") if user else ""
-        filter_summary = self.filter_widget.get_filter_summary() if hasattr(self, "filter_widget") else ""
+        filter_summary = self._result_filter_summary
         return build_report_export_context(
             self.current_report,
             self._full_df,
             filter_summary=filter_summary,
             generated_by=username,
         )
+
+    def _can_output_result(self) -> bool:
+        return not self._result_stale and not self._full_df.empty and self.current_report is not None
 
     def export_excel(self) -> None:
         """Prompt for a save path and export the full report DataFrame to Excel."""
@@ -1385,14 +1425,14 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        if self._full_df.empty or self.current_report is None:
+        if not self._can_output_result():
             return
 
         default_name = suggested_filename(self.current_report.name, "xlsx")
         filename, _ = QFileDialog.getSaveFileName(
             self, _t("report_viewer.save_excel_title"), default_name, _t("report_viewer.excel_filter")
         )
-        if filename:
+        if filename and self._can_output_result():
             self._start_export(self._full_df, filename, "excel")
 
     def export_pdf(self) -> None:
@@ -1403,14 +1443,14 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        if self._full_df.empty or self.current_report is None:
+        if not self._can_output_result():
             return
 
         default_name = suggested_filename(self.current_report.name, "pdf")
         filename, _ = QFileDialog.getSaveFileName(
             self, _t("report_viewer.save_pdf_title"), default_name, _t("report_viewer.pdf_filter")
         )
-        if filename:
+        if filename and self._can_output_result():
             self._start_export(self._full_df, filename, "pdf")
 
     def _start_export(self, df: pd.DataFrame, filepath: str, fmt: str) -> None:
@@ -1433,14 +1473,14 @@ class ReportViewer(QWidget):
 
     def _on_export_finished(self, message: str) -> None:
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         QMessageBox.information(self, _t("common.success"), message)
 
     def _on_export_error(self, error_msg: str) -> None:
         from cbpos.core.utils.paths import format_export_error
 
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         msg = format_export_error(error_msg)
         QMessageBox.critical(self, _t("common.error"), _t("report_viewer.export_failed", error=msg))
 
@@ -1461,9 +1501,9 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        df = self._full_df
-        if df.empty or self.current_report is None:
+        if not self._can_output_result():
             return
+        df = self._full_df
 
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
@@ -1473,6 +1513,9 @@ class ReportViewer(QWidget):
         dialog = QPrintDialog(printer, self)
         if dialog.exec() != QPrintDialog.DialogCode.Accepted:
             return
+        if not self._can_output_result():
+            return
+        df = self._full_df
 
         self._set_export_buttons_enabled(False)
         self._overlay.show_loading(_t("report_viewer.printing"))
@@ -1492,12 +1535,12 @@ class ReportViewer(QWidget):
 
     def _on_print_finished(self) -> None:
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         QMessageBox.information(self, _t("common.print"), _t("report_viewer.print_sent", name=self._print_report_name))
 
     def _on_print_error(self, error_msg: str) -> None:
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         QMessageBox.critical(self, _t("common.error"), _t("report_viewer.print_failed", error=error_msg))
 
     def email_report(self) -> None:
@@ -1509,7 +1552,7 @@ class ReportViewer(QWidget):
         if not check_permission_with_override(Permissions.REPORTS_EXPORT, self):
             return
 
-        if self._full_df.empty or self.current_report is None:
+        if not self._can_output_result():
             return
 
         ctx = self._build_export_context()
@@ -1524,12 +1567,12 @@ class ReportViewer(QWidget):
 
     def _on_email_sent(self, recipient: str) -> None:
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         QMessageBox.information(self, _t("common.email"), _t("report_viewer.email_sent", email=recipient))
 
     def _on_email_error(self, stage: str, detail: str) -> None:
         self._overlay.hide_loading()
-        self._set_export_buttons_enabled(True)
+        self._set_export_buttons_enabled(self._can_output_result())
         if stage == ReportEmailWorker.STAGE_NOT_CONFIGURED:
             message = _t("report_viewer.email_not_configured")
         elif stage == ReportEmailWorker.STAGE_EXPORT:

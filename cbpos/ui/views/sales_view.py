@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy.exc import SQLAlchemyError
 
 from cbpos.config import Config
 from cbpos.core.services.auth_service import AuthService
@@ -1052,7 +1053,7 @@ class SalesView(QWidget):
 
         parsed_qty: Decimal | None = None
         query = raw_query
-        m_qty = re.match(r"^(\d+(?:\.\d{1,3})?)\*(.+)$", raw_query)
+        m_qty = re.match(r"^(\d+(?:\.\d{1,3})?)\*(.+)$", raw_query, flags=re.ASCII)
         if m_qty:
             try:
                 candidate_qty = Decimal(m_qty.group(1))
@@ -1717,6 +1718,8 @@ class SalesView(QWidget):
         succeeds so Cancel or any loading error leaves the active cart intact.
         """
         dialog_parent = parent if parent is not None else self
+        if self._processing or self._active_checkout is not None:
+            return False
         preserve_quoted = bool(cart_data.get("preserve_quoted_terms", False))
         approved_by = (
             cart_data.get("authorized_by_user_id")
@@ -1737,7 +1740,7 @@ class SalesView(QWidget):
                 if product is None:
                     raise ValueError("Missing product in quotation item")
                 qty = Decimal(str(item.get("quantity", 1)))
-                idx = staged_cart.add_item(product, qty)
+                idx = staged_cart.add_item(product, qty, merge=False)
                 if preserve_quoted:
                     quoted_raw = item.get("quoted_unit_price")
                     if quoted_raw is None:
@@ -1750,11 +1753,12 @@ class SalesView(QWidget):
                         disc_val = round_money(disc_val_raw)
                         if disc_val > Decimal("0.00"):
                             staged_cart.restore_line_discount(idx, disc_type, disc_val)
-        except (InvalidOperation, ValueError, TypeError, RuntimeError) as exc:
+        except (InvalidOperation, ValueError, TypeError, RuntimeError, SQLAlchemyError) as exc:
             logger.error("Failed to stage proforma cart %s: %s", cart_data.get("proforma_id"), exc)
             QMessageBox.critical(dialog_parent, _t("common.error"), _t("document_browser.convert_failed"))
             return False
 
+        discarded_active = False
         if self.cart_service.items:
             box = QMessageBox(dialog_parent)
             box.setWindowTitle(_t("main_window.exit_confirm_title"))
@@ -1772,8 +1776,17 @@ class SalesView(QWidget):
             if clicked is hold_btn:
                 if not self.hold_bill():
                     return False
+            else:
+                discarded_active = True
 
         self._reset_bill_state(clear_active_order=True)
+        if discarded_active and not staged_cart.items and self._deferred_autosave_id is None:
+            from cbpos.core.services.cart_autosave_service import CartAutosaveService
+            from cbpos.ui.workers import CartAutosaveDeleteWorker, start_background_job
+
+            term_id = self._get_terminal_id()
+            self._autosave_generation = CartAutosaveService.issue_generation(term_id)
+            start_background_job(CartAutosaveDeleteWorker(term_id))
         target = self.cart_service
         target.items = staged_cart.items
         target._customer = staged_cart._customer
@@ -2626,7 +2639,7 @@ class SalesView(QWidget):
     def on_advanced_search_product_selected(self, product, qty: Decimal | None = None):
         """Handle product selection from advanced search, honoring parsed multiplier qty (#1123 Z05)."""
         self._clear_scan_feedback()
-        if qty is not None and qty > Decimal("0") and qty != Decimal("1"):
+        if isinstance(qty, Decimal) and qty.is_finite() and qty > Decimal("0") and qty != Decimal("1"):
             if self._confirm_age_restriction(product):
                 self._add_product_to_cart_with_serials(product, qty)
         else:

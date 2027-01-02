@@ -470,3 +470,176 @@ def test_issue_1127_t14_cancel_hold_discard_and_staging_failure_preserve_active_
     assert len(view.cart_service.items) == 1
     assert view.cart_service.items[0]["product"].id == quote_prod.id
     assert view.cart_service.items[0]["unit_price"] == Decimal("190.00")
+
+
+def test_issue_1127_t14_duplicate_product_quote_lines_do_not_merge(view, db_session):
+    prod = _make_product(db_session, "Dup Quote Item", "DUP-T14", price="200.00")
+    db_session.commit()
+
+    mw = _make_main_window_stub(view)
+    cart_data = {
+        "proforma_id": 601,
+        "document_number": "PRO-0601",
+        "customer_id": None,
+        "authorized_by_user_id": 7,
+        "preserve_quoted_terms": True,
+        "items": [
+            {
+                "product": prod,
+                "quantity": Decimal("2"),
+                "quoted_unit_price": Decimal("180.00"),
+                "discount_type": "PERCENTAGE",
+                "discount_value": Decimal("10.00"),
+            },
+            {
+                "product": prod,
+                "quantity": Decimal("3"),
+                "quoted_unit_price": Decimal("150.00"),
+                "discount_type": "FIXED",
+                "discount_value": Decimal("25.00"),
+            },
+        ],
+    }
+
+    mw.on_convert_proforma(cart_data)
+
+    assert len(view.cart_service.items) == 2
+    line0, line1 = view.cart_service.items
+    assert line0["qty"] == Decimal("2")
+    assert line0["unit_price"] == Decimal("180.00")
+    assert line0["discount_type"] == "PERCENTAGE"
+    assert line0["discount_value"] == Decimal("10.00")
+    assert line0["total"] == Decimal("324.00")
+    assert line1["qty"] == Decimal("3")
+    assert line1["unit_price"] == Decimal("150.00")
+    assert line1["discount_type"] == "FIXED"
+    assert line1["discount_value"] == Decimal("25.00")
+    assert line1["total"] == Decimal("425.00")
+    assert view.cart_service.get_totals()["final_total"] == Decimal("749.00")
+
+
+def test_issue_1127_t14_sqlalchemy_error_and_inflight_guard_preserve_active_cart(view, db_session, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    orig_prod = _make_product(db_session, "Active Keep", "KEEP-T14", price="90.00")
+    quote_cust = _make_customer(db_session, "Err Buyer", "0773333000")
+    quote_prod = _make_product(db_session, "Err Quote Item", "ERR-T14", price="200.00")
+    db_session.commit()
+
+    view.cart_service.add_item(orig_prod, Decimal("2"))
+    view._pending_proforma_id = 19
+    mw = _make_main_window_stub(view)
+    other_widget = mw.stack.currentWidget()
+
+    cart_data = {
+        "proforma_id": 602,
+        "document_number": "PRO-0602",
+        "customer_id": quote_cust.id,
+        "preserve_quoted_terms": True,
+        "items": [{"product": quote_prod, "quantity": Decimal("1"), "quoted_unit_price": Decimal("190.00")}],
+    }
+
+    # 1. SQLAlchemy OperationalError during staging fails closed & preserves active cart
+    shown_errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **kw: shown_errors.append(a))
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            CustomerService,
+            "get_customer",
+            lambda self, cid: (_ for _ in ()).throw(OperationalError("SELECT 1", {}, Exception("locked"))),
+        )
+        assert view.load_proforma_cart(cart_data, parent=mw) is False
+    assert len(shown_errors) == 1
+    assert view._pending_proforma_id == 19
+    assert len(view.cart_service.items) == 1
+    assert view.cart_service.items[0]["product"].id == orig_prod.id
+
+    # 2. In-flight checkout guard returns False immediately without prompting or mutating cart
+    view._processing = True
+    assert view.load_proforma_cart(cart_data, parent=mw) is False
+    assert view._pending_proforma_id == 19
+    assert mw.stack.currentWidget() is other_widget
+    view._processing = False
+
+    view._active_checkout = object()
+    assert view.load_proforma_cart(cart_data, parent=mw) is False
+    assert view._pending_proforma_id == 19
+    view._active_checkout = None
+
+
+def test_issue_1127_t14_w02_deferred_autosave_and_empty_quote_discard_cleanup(view, db_session, monkeypatch):
+    orig_prod = _make_product(db_session, "Draft Orig", "DRAFT-T14", price="60.00")
+    quote_prod = _make_product(db_session, "Draft Quote", "DQUOTE-T14", price="80.00")
+    db_session.commit()
+
+    def _mock_role(role: QMessageBox.ButtonRole):
+        def _exec(self):
+            self._clicked = next(btn for btn in self.buttons() if self.buttonRole(btn) == role)
+            return 0
+
+        monkeypatch.setattr(QMessageBox, "exec", _exec)
+        monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: getattr(self, "_clicked", None))
+
+    non_empty_quote = {
+        "proforma_id": 701,
+        "customer_id": None,
+        "preserve_quoted_terms": True,
+        "items": [{"product": quote_prod, "quantity": Decimal("1"), "quoted_unit_price": Decimal("80.00")}],
+    }
+
+    # 1. Discard preserves _deferred_autosave_id / _deferred_autosave_revision (W02)
+    view.cart_service.add_item(orig_prod, Decimal("1"))
+    view._deferred_autosave_id = 55
+    view._deferred_autosave_revision = 3
+    _mock_role(QMessageBox.ButtonRole.DestructiveRole)
+    assert view.load_proforma_cart(non_empty_quote) is True
+    assert view._deferred_autosave_id == 55
+    assert view._deferred_autosave_revision == 3
+
+    # 2. Hold clears _deferred_autosave_id / _deferred_autosave_revision (consumed by hold_bill)
+    def _consume_hold():
+        view._deferred_autosave_id = None
+        view._deferred_autosave_revision = None
+        view._reset_bill_state(clear_active_order=True)
+        return True
+
+    monkeypatch.setattr(view, "hold_bill", _consume_hold)
+    _mock_role(QMessageBox.ButtonRole.AcceptRole)
+    assert view.load_proforma_cart(non_empty_quote) is True
+    assert view._deferred_autosave_id is None
+    assert view._deferred_autosave_revision is None
+
+    # 3. Discard into an empty quote with no deferred autosave dispatches background delete worker
+    started_workers = []
+    monkeypatch.setattr("cbpos.ui.workers.start_background_job", started_workers.append)
+    empty_quote = {"proforma_id": 702, "customer_id": None, "preserve_quoted_terms": True, "items": []}
+    _mock_role(QMessageBox.ButtonRole.DestructiveRole)
+    assert view.load_proforma_cart(empty_quote) is True
+    delete_workers = [w for w in started_workers if type(w).__name__ == "CartAutosaveDeleteWorker"]
+    assert len(delete_workers) == 1
+
+
+@pytest.mark.parametrize("bad_qty", [Decimal("NaN"), Decimal("Infinity"), "3"])
+def test_issue_1123_z05_non_finite_or_non_decimal_qty_falls_back_to_quantity_dialog(
+    view, db_session, monkeypatch, bad_qty
+):
+    prod = _make_product(db_session, "Guard Prod", "GRD-Z05", price="50.00")
+    db_session.commit()
+
+    opened = []
+
+    class _FakeQty:
+        def __init__(self, product, parent=None):
+            opened.append(product.id)
+
+        def exec(self):
+            return True
+
+        def get_quantity(self):
+            return Decimal("1")
+
+    monkeypatch.setattr(sales_view_module, "QuantityDialog", _FakeQty)
+    view.on_advanced_search_product_selected(prod, bad_qty)
+
+    assert opened == [prod.id]
+    assert view.cart_service.items[0]["qty"] == Decimal("1")

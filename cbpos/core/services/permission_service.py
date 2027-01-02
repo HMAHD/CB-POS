@@ -134,12 +134,18 @@ class PermissionService:
             return permissions
 
     @staticmethod
-    def update_role_permissions(
+    def _apply_role_permissions(
+        session,
         role_id: int,
         permission_ids: list[int],
         acting_user_id: int | None = None,
+        *,
+        admin_role=None,
+        actor=None,
+        actor_is_admin: bool | None = None,
+        logger_id: int | None = None,
     ) -> bool:
-        """Update permissions for a role.
+        """Apply permission grants for one role within an existing session (no commit).
 
         SAFETY:
         - Prevents revoking critical permissions from Admin.
@@ -147,67 +153,124 @@ class PermissionService:
         - Non-Admin cannot edit their own role.
         - Non-Admin cannot grant permissions they do not possess themselves.
         """
+        from cbpos.core.models import AuditLog, Permission, Role, User
+
+        role = session.get(Role, role_id)
+        if not role:
+            return False
+
+        # Non-Admin restrictions apply when an acting user is provided
+        if acting_user_id is not None:
+            if actor_is_admin is None:
+                if admin_role is None:
+                    admin_role = session.execute(select(Role).where(Role.name == ADMIN_ROLE_NAME)).scalar_one_or_none()
+                if actor is None:
+                    actor = session.get(User, acting_user_id)
+                actor_is_admin = bool(actor and admin_role and actor.role_id == admin_role.id)
+            if not actor_is_admin:
+                if role.name == ADMIN_ROLE_NAME:
+                    raise ValueError("only_admin_can_modify_admin_role")
+                if actor and role.id == actor.role_id:
+                    raise ValueError("cannot_edit_own_role")
+
+                actor_perm_ids = {p.id for p in actor.role.permissions} if (actor and actor.role) else set()
+                for pid in permission_ids:
+                    if pid not in actor_perm_ids:
+                        raise ValueError("cannot_grant_unheld_permission")
+
+        # Fetch new permissions
+        new_perms = session.query(Permission).filter(Permission.id.in_(permission_ids)).all()
+
+        # --- SAFETY CHECK: ADMIN LOCKOUT PREVENTION ---
+        if role.name == ADMIN_ROLE_NAME:
+            critical_codes = CRITICAL_ADMIN_PERMISSIONS
+            critical_perms = session.query(Permission).filter(Permission.code.in_(critical_codes)).all()
+            current_ids = {p.id for p in new_perms}
+            for cp in critical_perms:
+                if cp.id not in current_ids:
+                    new_perms.append(cp)
+        # ----------------------------------------------
+
+        role.permissions = new_perms
+        role.last_modified = datetime.now()
+
+        effective_logger_id = logger_id if logger_id is not None else acting_user_id
+        if effective_logger_id is None:
+            curr = AuthService.get_current_user()
+            if curr:
+                effective_logger_id = curr.id
+        if effective_logger_id is not None:
+            log = AuditLog(
+                user_id=effective_logger_id,
+                action="UPDATE_PERMISSIONS",
+                event_type="SECURITY",
+                details=f"Updated permissions for role '{role.name}' ({len(new_perms)} permission(s) granted).",
+            )
+            session.add(log)
+
+        return True
+
+    @staticmethod
+    def update_role_permissions(
+        role_id: int,
+        permission_ids: list[int],
+        acting_user_id: int | None = None,
+    ) -> bool:
+        """Update permissions for a single role in one transaction."""
         from cbpos.core.utils.terminal_guard import require_catalog_writable
 
         require_catalog_writable()
         from cbpos.core.database import Database
-        from cbpos.core.models import AuditLog, Permission, Role, User
 
         db = Database()
         with db.get_session() as session:
-            role = session.get(Role, role_id)
-            if not role:
-                return False
+            return PermissionService._apply_role_permissions(
+                session,
+                role_id,
+                permission_ids,
+                acting_user_id=acting_user_id,
+            )
 
-            # Non-Admin restrictions apply when an acting user is provided
+    @staticmethod
+    def update_roles_permissions(
+        role_permission_map: dict[int, list[int]],
+        acting_user_id: int | None = None,
+    ) -> bool:
+        """Update permissions for multiple roles atomically in a single transaction."""
+        from cbpos.core.utils.terminal_guard import require_catalog_writable
+
+        require_catalog_writable()
+        if not role_permission_map:
+            return True
+
+        from cbpos.core.database import Database
+        from cbpos.core.models import Role, User
+
+        db = Database()
+        with db.get_session() as session:
+            admin_role = None
+            actor = None
+            actor_is_admin = None
+            logger_id = acting_user_id
             if acting_user_id is not None:
                 admin_role = session.execute(select(Role).where(Role.name == ADMIN_ROLE_NAME)).scalar_one_or_none()
                 actor = session.get(User, acting_user_id)
                 actor_is_admin = bool(actor and admin_role and actor.role_id == admin_role.id)
-                if not actor_is_admin:
-                    if role.name == ADMIN_ROLE_NAME:
-                        raise ValueError("only_admin_can_modify_admin_role")
-                    if actor and role.id == actor.role_id:
-                        raise ValueError("cannot_edit_own_role")
-
-                    actor_perm_ids = {p.id for p in actor.role.permissions} if (actor and actor.role) else set()
-                    for pid in permission_ids:
-                        if pid not in actor_perm_ids:
-                            raise ValueError("cannot_grant_unheld_permission")
-
-            # Fetch new permissions
-            new_perms = session.query(Permission).filter(Permission.id.in_(permission_ids)).all()
-
-            # --- SAFETY CHECK: ADMIN LOCKOUT PREVENTION ---
-            if role.name == ADMIN_ROLE_NAME:
-                critical_codes = CRITICAL_ADMIN_PERMISSIONS
-
-                # Get IDs of critical permissions
-                critical_perms = session.query(Permission).filter(Permission.code.in_(critical_codes)).all()
-
-                # Add them to new_perms if not already there
-                current_ids = {p.id for p in new_perms}
-                for cp in critical_perms:
-                    if cp.id not in current_ids:
-                        new_perms.append(cp)
-            # ----------------------------------------------
-
-            role.permissions = new_perms
-            role.last_modified = datetime.now()
-
-            logger_id = acting_user_id
-            if logger_id is None:
+            else:
                 curr = AuthService.get_current_user()
                 if curr:
                     logger_id = curr.id
-            if logger_id is not None:
-                log = AuditLog(
-                    user_id=logger_id,
-                    action="UPDATE_PERMISSIONS",
-                    event_type="SECURITY",
-                    details=f"Updated permissions for role '{role.name}' ({len(new_perms)} permission(s) granted).",
-                )
-                session.add(log)
 
-            session.commit()
+            for role_id, permission_ids in role_permission_map.items():
+                PermissionService._apply_role_permissions(
+                    session,
+                    role_id,
+                    permission_ids,
+                    acting_user_id=acting_user_id,
+                    admin_role=admin_role,
+                    actor=actor,
+                    actor_is_admin=actor_is_admin,
+                    logger_id=logger_id,
+                )
+
             return True

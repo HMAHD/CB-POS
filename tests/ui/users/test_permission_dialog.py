@@ -67,9 +67,7 @@ class TestSaveChanges:
         ):
             dialog.save_changes()
 
-        mock_service.update_role_permissions.assert_any_call(10, [1, 2])
-        mock_service.update_role_permissions.assert_any_call(20, [])
-        assert mock_service.update_role_permissions.call_count == 2
+        mock_service.update_roles_permissions.assert_called_once_with({10: [1, 2], 20: []})
 
     def test_a_role_with_no_checked_permissions_still_gets_its_list_cleared(self):
         """Regression guard: the old buggy version silently dropped roles with 0
@@ -87,4 +85,4 @@ class TestSaveChanges:
         ):
             dialog.save_changes()
 
-        mock_service.update_role_permissions.assert_called_once_with(5, [])
+        mock_service.update_roles_permissions.assert_called_once_with({5: []})
